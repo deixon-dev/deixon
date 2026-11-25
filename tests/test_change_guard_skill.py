@@ -1,0 +1,55 @@
+"""change-guard.md: the agent's instructions for the golden tools name only tools and
+parameters the server has, keep the person's decisions theirs, and say there is no hosted CI."""
+
+import inspect
+import re
+from pathlib import Path
+
+from deixon_engine.mcp.server import build_server
+
+SKILLS = Path(__file__).resolve().parent.parent / "src" / "deixon_engine" / "skills"
+
+
+def _flat(name: str) -> str:
+    return " ".join((SKILLS / name).read_text().split())
+
+
+def _tools():
+    return build_server(prerequisite_problems=[])._tool_manager._tools
+
+
+def test_every_golden_call_and_parameter_the_skill_names_exists():
+    text = _flat("change-guard.md")
+    tools = _tools()
+    calls = re.findall(r"`(golden_\w+)\(([^)]*)\)`", text)
+    assert {name for name, _ in calls} == {"golden_review", "golden_approve", "golden_run"}
+    for name, args in calls:
+        params = set(inspect.signature(tools[name].fn).parameters)
+        named = {a.strip() for a in args.split(",") if a.strip() not in ("", "...")}
+        assert named <= params, (name, named - params)
+    for word in set(re.findall(r"`(\w+)`", text)) & {"decision", "gate", "drop_properties",
+                                                      "drop_alloy_properties", "ref", "base", "head"}:
+        assert any(word in inspect.signature(t.fn).parameters for t in tools.values()), word
+    for name in set(re.findall(r"`(golden_\w+)`", text)):
+        assert name in tools, name
+
+
+def test_the_skill_keeps_the_persons_decisions_theirs():
+    t = _flat("change-guard.md")
+    assert "You MUST NOT decide for them" in t
+    assert "You MUST NOT re-approve to clear a BLOCKING or WARN item yourself" in t
+    assert "You MUST drop a property only when the person names it" in t
+    assert t.count("**No check") == 2                       # the unmechanised MUSTs say so (Rule 1); the drop is checked
+    assert "(**checked**: the drop needs an elicitation accept record)" in t
+
+
+def test_the_skill_says_there_is_no_ci_job_and_what_blocking_means():
+    t = _flat("change-guard.md")
+    assert "There is no hosted CI and no merge gate." in t
+    assert ".git/deixon-guard/latest.txt" in t and "never blocks" in t
+    assert "a BLOCKING item is a finding to reproduce, not yet a proven bug" in t
+    assert '"no temporal or structural change in modelled slices" is a result' in t
+
+
+def test_review_diff_points_to_the_change_guard_skill():
+    assert "change-guard.md`, beside this file" in _flat("review-diff.md")

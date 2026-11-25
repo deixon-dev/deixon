@@ -1,0 +1,363 @@
+"""Issue reporting: collect locally, redact, verify, approve, file — raw bytes never ship."""
+import inspect
+import json
+import re
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from deixon_engine.diagnostics import IssueRefused, bundle as B, github as G, redact as R, verify as V
+from deixon_engine.mcp.server import build_server
+
+TLA = """---- MODULE AcmeCounter ----
+EXTENDS Naturals, TLC
+CONSTANTS Limit
+VARIABLES AcmeCount
+TypeOK == AcmeCount \\in 0..Limit
+Init == AcmeCount = 0
+Bump == /\\ AcmeCount < Limit
+        /\\ AcmeCount' = AcmeCount + 1
+Next == Bump
+Spec == Init /\\ [][Next]_AcmeCount
+====
+"""
+CFG = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCONSTANT Limit = 3\n"
+
+
+def _tree(tmp_path, tla=TLA, cfg=CFG):
+    proj = tmp_path / "acmeproj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "AcmeCounter.tla").write_text(tla)
+    (proj / "src" / "AcmeCounter.cfg").write_text(cfg)
+    return proj
+
+
+def _collect(tmp_path, **kw):
+    proj = _tree(tmp_path)
+    args = {"root": str(proj), "tool": "tla_check", "error": "boom",
+            "spec_paths": [str(proj / "src" / "AcmeCounter.tla"),
+                           str(proj / "src" / "AcmeCounter.cfg")]}
+    args.update(kw)
+    return Path(B.collect_bundle(**args)["bundle"]), proj
+
+
+def _tool(name):
+    return build_server(prerequisite_problems=[])._tool_manager._tools[name].fn
+
+
+# ---------------------------------------------------------------- collect
+
+
+def test_collect_lays_out_the_bundle_with_hashes_and_engine_identity(tmp_path):
+    b, _ = _collect(tmp_path, args={"root": "/x", "token": "s3cr3t"})
+    mf = json.loads((b / "manifest.json").read_text())
+    assert mf["engine"]["version"] and mf["engine"]["digest"]
+    assert mf["args"] == {"root": "/x", "token": "<redacted-secret>"}
+    assert (b / "raw" / "error.txt").read_text() == "boom"
+    assert len(mf["files"]) == 2 and all(len(f["sha256"]) == 64 for f in mf["files"])
+
+
+def test_collect_refuses_a_missing_root_or_file(tmp_path):
+    with pytest.raises(IssueRefused):
+        B.collect_bundle(str(tmp_path / "nope"), "t", "e")
+    with pytest.raises(IssueRefused):
+        B.collect_bundle(str(tmp_path), "t", "e", spec_paths=[str(tmp_path / "nope.tla")])
+
+
+def test_load_manifest_refuses_a_non_bundle(tmp_path):
+    with pytest.raises(IssueRefused):
+        B.load_manifest(tmp_path)
+
+
+# ---------------------------------------------------------------- redact
+
+
+def test_redact_maps_every_project_token_and_stays_clean(tmp_path):
+    b, _ = _collect(tmp_path)
+    rep = R.redact_bundle(b)
+    assert rep["clean"] and rep["leaks"] == [] and rep["unknowns"] == []
+    mapping = json.loads((b / "map.json").read_text())["map"]
+    assert {"AcmeCounter", "AcmeCount", "Limit", "Bump"} <= set(mapping)
+    files = [p for p in (b / "redacted").rglob("*") if p.is_file()]
+    blob = "\n".join([p.read_text() for p in files] + [p.name for p in files])
+    for k in mapping:
+        assert k not in blob, k
+    for k in ("AcmeCounter", "AcmeCount", "Limit", "Bump"):
+        assert re.search(r"\b" + re.escape(mapping[k]) + r"\b", blob), k
+    names = [p.name for p in files]
+    assert not any("Acme" in n for n in names) and any(n.endswith(".tla") for n in names)
+    R.redact_bundle(b)
+    again = json.loads((b / "map.json").read_text())["map"]
+    assert again == mapping
+
+
+def test_redact_honours_pins_and_rejects_bad_ones(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b, rename_map={"AcmeCount": "Counter"})
+    blob = "\n".join(p.read_text() for p in (b / "redacted").rglob("*") if p.is_file())
+    assert "Counter" in blob and "AcmeCount" not in blob
+    with pytest.raises(IssueRefused):
+        R.make_map(["AcmeCount"], set(), {"AcmeCount": "not an identifier"})
+    with pytest.raises(IssueRefused):
+        R.make_map(["AcmeCount"], set(), {"AcmeCount": "MODULE"})
+
+
+def test_redact_refuses_reasonless_allowlists_and_flags_non_ascii(tmp_path):
+    b, _ = _collect(tmp_path)
+    with pytest.raises(IssueRefused):
+        R.redact_bundle(b, allowlist={"Limit": ""})
+    rep = R.redact_bundle(b, allowlist={"Limit": "generic English word"})
+    blob = "\n".join(p.read_text() for p in (b / "redacted").rglob("*") if p.is_file())
+    assert re.search(r"\bLimit\b", blob) and rep["allowlisted"] == ["Limit"]
+    (b / "raw" / "note.txt").write_text("status \u03a9\u03a9 ok\n")
+    rep = R.redact_bundle(b, allowlist={"Limit": "generic English word"})
+    assert any(u.startswith("non-ascii:") for u in rep["unknowns"]) and not rep["clean"]
+
+
+def test_read_text_refuses_binary_files(tmp_path):
+    p = tmp_path / "b.bin"
+    p.write_bytes(b"\xff\xfe\x00bad")
+    with pytest.raises(IssueRefused):
+        R._read_text(p)
+
+
+def test_scan_catches_a_planted_leak_and_an_uncovered_file(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    red = next((b / "redacted").glob("*.tla"))
+    red.write_text(red.read_text() + "\n\\* AcmeCount\n")
+    rep = R.leak_scan(b)
+    assert not rep["clean"] and rep["leaks"] and rep["leaks"][0]["token"] == "AcmeCount"
+    (b / "raw" / "late.txt").write_text("hello\n")
+    rep = R.leak_scan(b)
+    assert rep["uncovered"] == ["late.txt"] and not rep["clean"]
+
+
+def test_scan_without_a_map_is_refused(tmp_path):
+    b, _ = _collect(tmp_path)
+    with pytest.raises(IssueRefused):
+        R.leak_scan(b)
+
+
+# ---------------------------------------------------------------- verify
+
+
+def test_verify_matches_identical_specs_and_mismatches_changed_ones(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    raw_spec = str(b / "raw" / "AcmeCounter.tla")
+    red_spec = str(next((b / "redacted").glob("*.tla")))
+    raw_cfg = str(b / "raw" / "AcmeCounter.cfg")
+    red_cfg = str(next((b / "redacted").glob("*.cfg")))
+    assert V.verify_repro(b, "lint_tla", raw_spec, red_spec, raw_cfg, red_cfg)["match"] is True
+    Path(red_cfg).write_text("INIT Init\nNEXT Next\n")
+    assert V.verify_repro(b, "lint_tla", raw_spec, red_spec, raw_cfg, red_cfg)["match"] is False
+
+
+def test_verify_matches_through_a_real_tlc_run(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    out = V.verify_repro(b, "check_tla", str(b / "raw" / "AcmeCounter.tla"),
+                         str(next((b / "redacted").glob("*.tla"))),
+                         str(b / "raw" / "AcmeCounter.cfg"),
+                         str(next((b / "redacted").glob("*.cfg"))), timeout=120)
+    assert out["match"] is True and out["raw"]["outcome"] == out["redacted"]["outcome"]
+
+
+def test_verify_validates_its_inputs(tmp_path):
+    b, _ = _collect(tmp_path)
+    with pytest.raises(IssueRefused):
+        V.verify_repro(b, "bogus", "a", "b")
+    with pytest.raises(IssueRefused):
+        V.verify_repro(b, "lint_tla", "nope", "nope")
+    with pytest.raises(IssueRefused):
+        V.verify_repro(b, "none")
+    assert V.verify_repro(b, "none", reason="crash in unrelated code")["entry"] == "none"
+    with pytest.raises(IssueRefused):
+        V._signature("bogus", "a", None, b, 1)
+
+
+# ---------------------------------------------------------------- review + zip
+
+
+def test_review_records_approval_over_the_digest(tmp_path):
+    b, _ = _collect(tmp_path)
+    with pytest.raises(IssueRefused):
+        B.record_review(b, "approve")
+    with pytest.raises(IssueRefused):
+        B.record_review(b, "maybe")
+    R.redact_bundle(b)
+    sheet = B.review_sheet(b)
+    assert sheet["redacted_files"] and sheet["map"] is not None
+    rec = B.record_review(b, "approve")
+    assert rec["digest"] == B.bundle_digest(b)
+    assert B.record_review(b, "reject")["decision"] == "reject"
+
+
+def test_zip_holds_no_raw_bytes_or_paths(tmp_path):
+    b, proj = _collect(tmp_path)
+    (b / "raw" / "secret.txt").write_text("zzAcmeLeak/inner\n")
+    R.redact_bundle(b, allowlist={})
+    zf = G.build_zip(b)
+    with zipfile.ZipFile(zf["zip"]) as z:
+        names = z.namelist()
+        assert not any(n.startswith("raw/") or n == "raw" for n in names)
+        blob = "\n".join(names) + "\n" + "\n".join(
+            z.read(n).decode("utf-8", errors="replace") for n in names)
+    assert "zzAcmeLeak" not in blob and "acmeproj" not in blob and str(proj) not in blob
+    assert len(zf["sha256"]) == 64
+
+
+def test_build_zip_refuses_without_a_map_or_with_a_leak(tmp_path):
+    b, _ = _collect(tmp_path)
+    with pytest.raises(IssueRefused):
+        G.build_zip(b)
+    R.redact_bundle(b)
+    red = next((b / "redacted").glob("*.tla"))
+    red.write_text(red.read_text() + "\n\\* AcmeCount\n")
+    with pytest.raises(IssueRefused):
+        G.build_zip(b)
+
+
+# ---------------------------------------------------------------- file gates
+
+
+def _approved(tmp_path, monk=None):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    raw_spec = str(b / "raw" / "AcmeCounter.tla")
+    red_spec = str(next((b / "redacted").glob("*.tla")))
+    V.verify_repro(b, "lint_tla", raw_spec, red_spec, str(b / "raw" / "AcmeCounter.cfg"),
+                   str(next((b / "redacted").glob("*.cfg"))))
+    B.record_review(b, "approve")
+    return b
+
+
+def test_file_refuses_without_approval_clean_scan_and_match(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "t", decision="file")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "t", decision="maybe")
+    B.record_review(b, "approve")
+    red = next((b / "redacted").glob("*.tla"))
+    red.write_text(red.read_text() + "x")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "t", decision="file")
+    R.redact_bundle(b)
+    (b / "redacted" / red.name).write_text((b / "redacted" / red.name).read_text() + "\n\\* AcmeCount\n")
+    B.record_review(b, "approve")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "t", decision="file")
+
+
+def test_file_preview_shows_what_would_ship(tmp_path):
+    b = _approved(tmp_path)
+    out = G.file_issue(b, "o/r", "TLA crash on X")
+    assert out["title"] == "TLA crash on X" and out["zip"]["bytes"] > 0
+    assert "gh_available" in out and "approvals" in out
+
+
+def test_file_without_gh_returns_paste_ready_text(tmp_path, monkeypatch):
+    b = _approved(tmp_path)
+    monkeypatch.setattr(G, "gh_available", lambda: False)
+    out = G.file_issue(b, "o/r", "TLA crash on X", decision="file")
+    assert out["filed"] is False and "zip" in out["paste_ready"]
+    assert "TLA crash on X" in out["paste_ready"]["title"]
+    assert Path(out["paste_ready"]["zip"]).is_file()
+
+
+def test_file_refuses_project_tokens_in_title_body_and_blank_titles(tmp_path):
+    b = _approved(tmp_path)
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "AcmeCount crash", decision="file")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "crash", "see AcmeCount", decision="file")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "  ", decision="file")
+
+
+def test_file_honours_the_latest_review_decision(tmp_path):
+    b = _approved(tmp_path)
+    B.record_review(b, "reject")
+    with pytest.raises(IssueRefused):
+        G.file_issue(b, "o/r", "crash", decision="file")
+
+
+def test_paste_ready_body_carries_no_project_tokens(tmp_path, monkeypatch):
+    proj = _tree(tmp_path)
+    out = B.collect_bundle(str(proj), "tla_check", "boom in AcmeCount",
+                           [str(proj / "src" / "AcmeCounter.tla")], note="AcmeCount breaks")
+    b = Path(out["bundle"])
+    R.redact_bundle(b)
+    V.verify_repro(b, "none", reason="notes only")
+    B.record_review(b, "approve")
+    monkeypatch.setattr(G, "gh_available", lambda: False)
+    body = G.file_issue(b, "o/r", "counter breaks", decision="file")["paste_ready"]["body"]
+    assert "AcmeCount" not in body and "acmeproj" not in body
+
+
+def test_file_with_gh_files_and_records_urls(tmp_path, monkeypatch):
+    b = _approved(tmp_path)
+    calls = []
+
+    def fake_run(argv, timeout):
+        calls.append(argv)
+        class R:
+            returncode = 0
+            stdout = ("https://gist.github.com/u/abc\n" if "gist" in argv
+                      else "https://github.com/o/r/issues/7\n")
+            stderr = ""
+        return R()
+    monkeypatch.setattr(G, "_run", fake_run)
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    out = G.file_issue(b, "o/r", "TLA crash on X", decision="file")
+    assert out["filed"] is True and out["issue_url"].endswith("/issues/7")
+    assert json.loads((b / "manifest.json").read_text())["filed"]["issue_url"] == out["issue_url"]
+    assert any("gist" in a for a in calls) and any("issue" in a for a in calls)
+
+
+def test_file_reports_gh_failures_explicitly(tmp_path, monkeypatch):
+    b = _approved(tmp_path)
+
+    def fake_run(argv, timeout):
+        class R:
+            returncode = 1
+            stdout = ""
+            stderr = "auth broken"
+        return R()
+    monkeypatch.setattr(G, "_run", fake_run)
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    out = G.file_issue(b, "o/r", "t", decision="file")
+    assert out["filed"] is False and "auth broken" in out["error"]
+
+
+# ---------------------------------------------------------------- MCP surface + skill
+
+
+def test_issue_tools_exist_with_the_documented_parameters():
+    tools = build_server(prerequisite_problems=[])._tool_manager._tools
+    for name in ("collect_issue_bundle", "redact_issue_bundle", "review_issue_bundle",
+                 "verify_issue_repro", "file_issue"):
+        assert name in tools, name
+    assert "decision" in inspect.signature(tools["file_issue"].fn).parameters
+
+
+def test_collect_tool_refuses_through_the_server_shape(tmp_path):
+    out = _tool("collect_issue_bundle")(root=str(tmp_path / "nope"), tool="t", error="e")
+    assert out["refused"] == "IssueRefused" and "not a directory" in out["reason"]
+
+
+def test_report_issue_skill_names_only_tools_and_parameters_the_server_has():
+    text = " ".join((Path(__file__).resolve().parent.parent / "src" / "deixon_engine"
+                     / "skills" / "report-issue.md").read_text().split())
+    tools = build_server(prerequisite_problems=[])._tool_manager._tools
+    for name, args in re.findall(r"`((?:\w*_issue_\w+|file_issue))\(([^)]*)\)`", text):
+        assert name in tools, name
+        params = set(inspect.signature(tools[name].fn).parameters)
+        assert {a.strip() for a in args.split(",") if a.strip()} <= params
+    assert "You MUST NOT decide for them" in text

@@ -1,0 +1,4 @@
+{
+ "_comment": "Read is located by its @at tag; Write here.",
+ "write": {"file": "confapp/counters.py", "fragment": "self.val = v + 1", "within": "Counter.incr"}
+}

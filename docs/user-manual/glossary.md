@@ -1,0 +1,41 @@
+# Glossary
+
+*Level L1 · Audience: anyone who hit an unfamiliar word · Time: 5 min · Prereqs: none · Next: [key-concepts.md](key-concepts.md) for the full version of each*
+
+One-line definitions. Every term expands into [key-concepts.md](key-concepts.md).
+
+- **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
+- **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run` or `python -m deixon_engine.forge.frozen <root>`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
+- **Bug** — a finding reproduced on real code (or statically confirmed), at the person's evidence bar. Nothing else earns the word.
+- **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
+- **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.
+- **Feature grounding** — a feature's `@grounded` targets resolve to published interface operations or accepted golden properties; the feature instances interfaces instead of copying them (`check_grounding`). Not intent grounding.
+- **Control cfg** — a cfg marked `\* @control <reason>`, whose failure is expected. It explains a failure only beside a real check; a spec's only check marked as a control stays a finding.
+- **Counterexample** — the exact trace or snapshot breaking a property. The deliverable of every violation.
+- **Deployment model** — what the code runs as (threads, runtime, replicas, options). Every verdict names its conditions.
+- **Drop log** — the golden store's `dropped` list: every guard property dropped, with who approved it. A property the person accepted is dropped only with their yes.
+- **EGM (Elephant-Goldfish Model)** — Google's open-source design-review plugin ([repo](https://github.com/google/elephant-goldfish-model)): a long "Elephant" session drafts, fresh "Goldfish" agents review the document alone. deixon works with it upstream and downstream.
+- **Evidence policy** — what the person allows: read-only, run locally, or a test environment — and what a bug must reach.
+- **Estimate** — a long call's opening time bid from tree size, with a refined ETA as stages complete.
+- **E0 / E1 / E2 / E3** — the workflow's four entries: adoption on existing code, new system from prose, change with stated intent, check-in. Each runs stages S1–S5 in order toward a golden copy.
+- **Falsifiable** — a requirement carried by a property shown able to fail. Unrefuted properties ship no findings.
+- **First look** — the initial pass over a tree: census, coverage, ranked slice proposals, depth checks in budget.
+- **Fresh reader** — an agent that never saw the drafting conversation and reads only the requirements, after EGM's Goldfish. Opt-in; its formal readings are judged by Alloy.
+- **Golden** — a pinned property that held. A later change breaking it is a regression by definition.
+- **Intent grounding** — matching each intent-record item to the change: affected slices, fired bundles, and per-item evidence (`gate_change`). An "accepted-ungrounded" item counts only with the person's recorded yes; a blocked item BLOCKs. Not feature grounding.
+- **Intent item** — one claim in a change's intent record for the merge gate. "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
+- **Model-level finding** — a hypothesis: the checker broke something, not yet reproduced on code.
+- **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
+- **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, or the agent.
+- **Owed slice** — a module with risk and no real verdict yet. It stays owed until a check gives one: a violation, or a property shown able to fail.
+- **Proven fresh** — a fresh reading deixon ran itself, in an empty folder with only the reader's instructions (set `DEIXON_READER_COMMAND`). Readings the agent hands over are "recorded, not proven fresh".
+- **Reader command** — the agent CLI deixon runs for fresh readers (`claude -p`, `codex exec`, `gemini -p`), set by the person in the server's environment so the agent cannot change it.
+- **Reading differs** — a requirement two readings take differently: Alloy shows a situation one allows and the other forbids. Asked as a question.
+- **Requirement removed** — a requirement a check has seen that is no longer in the document. Done waits until the person says "Yes, remove it", or it is put back.
+- **Scan setting** — a first-look budget value in `policy.yaml`. One that reads less than the default counts only with the person's yes; otherwise the default is used and the report says so.
+- **Scenario** — one behavior in plain given/when/then, generated from the checked model. The contract the person signs.
+- **Slice** — the unit of modeling: one behavior, the state it owns, the property at risk.
+- **Specs-R / specs-I** — the requirements' model (withheld from the coding agent) and the code-as-shipped model. Each `@req` property is carried from R to I, shown holding and falsifiable, before R is archived.
+- **TLA+** — the behavioral checker: describes states and actions; TLC explores every reachable state at small scope.
+- **Withdrawal proposed** — a bug the agent asked to withdraw that the person has not agreed to. It stays in the report, marked, until they say yes.
+- **Witness** — a run showing the model can do something interesting. An unsatisfiable witness means a vacuous model.

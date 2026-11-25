@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deixon-engine"
+version = "0.2.0"
+description = "Engine for deixon (requirements and code modes): real-checker verdicts, lints, falsification and traceability for agent-written TLA+ and Alloy specs"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{name = "Ashit Patel"}]
+requires-python = ">=3.12"
+dependencies = ["mcp>=2", "pydantic>=2", "pyyaml>=6", "cryptography>=44",
+                # pinned tree-sitter grammars for the Node extractor (exact: trees must not drift)
+                "tree-sitter==0.26.1", "tree-sitter-javascript==0.25.0", "tree-sitter-typescript==0.23.2",
+                # pinned grammars for Java/Go statement extraction (exact: node shapes must not drift)
+                "tree-sitter-java==0.23.5", "tree-sitter-go==0.25.0"]
+
+[tool.setuptools.packages.find]
+# deixon_engine from src/, and the scheduler shim dxshim (repro.SHIMS) from shims/python/, so an
+# installed wheel carries both as top-level packages
+where = ["src", "shims/python"]
+include = ["deixon_engine*", "dxshim*"]
+
+[tool.setuptools.package-data]
+deixon_engine = ["tools/dx-java-extract.jar", "tools/*.java", "tools/PROVENANCE.md", "tools/jars.yaml", "tools/go-extract/*", "platform/*.tla", "platform/LIBRARY.json", "platform/probes/*.tla", "platform/probes/*.cfg", "catalogue/meta_patterns.yaml", "catalogue/examples/*/*.tla", "catalogue/examples/*/*.cfg", "catalogue/examples/*/*.als", "skills/*.md"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

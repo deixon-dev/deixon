@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "A per-call buffer promoted to a shared field (a limit: objects are paired by class)",
+ "mechanism": "temporal M16 (non-thread-safe object promoted to shared)",
+ "research": "Tu et al. ASPLOS 2019: objects shared implicitly (etcd#7816)",
+ "change": "fix",
+ "spec": "RenderBuffer",
+ "proposal_state": "t6.Renderer.buf"
+}

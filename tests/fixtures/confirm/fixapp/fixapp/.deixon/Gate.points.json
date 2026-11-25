@@ -1,0 +1,5 @@
+{
+ "_comment": "Check is located by its @at tag; Act and Close here.",
+ "act": {"file": "fixapp/gates.py", "fragment": "self.queue.append(item)", "within": "Gate.offer"},
+ "close": {"file": "fixapp/gates.py", "fragment": "self.state = \"closed\"", "within": "Gate._close"}
+}

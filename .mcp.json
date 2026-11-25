@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "deixon": {
+      "command": "tools/deixon-mcp.sh"
+    }
+  }
+}

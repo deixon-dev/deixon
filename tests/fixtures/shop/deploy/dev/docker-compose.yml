@@ -1,0 +1,8 @@
+services:
+  shop:
+    image: shop:dev
+    command: gunicorn --workers 1 shop.app:app
+    environment:
+      DATABASE_URL: postgresql://shop@db/shop
+  db:
+    image: postgres:16

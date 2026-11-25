@@ -1,0 +1,1497 @@
+{
+ "version": 1,
+ "ref": "b4480d31cadb5bacd02b0dfe1482edc8120d9e92",
+ "limits": {},
+ "slices": {
+  "index.concurrency._Analysis._start_ctx": {
+   "code_hash": "d01cfc6853a01912",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.sites": {
+   "code_hash": "3020491c89c6ca2e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors.__dict__": {
+   "code_hash": "dceae9bfcb335a0c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.__dict__": {
+   "code_hash": "c6cf6faaf0f14495",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.notes": {
+   "code_hash": "bfc14bcc0e17dcff",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Intent.table": {
+   "code_hash": "76a543120bbb1bd9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._BUILTIN_EXC": {
+   "code_hash": "98eb3c851a05547f",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.model.DeploymentModel.values": {
+   "code_hash": "a63251a8ecae6a52",
+   "approved": true,
+   "verdict": null
+  },
+  "skeleton.tla._Source.__dict__": {
+   "code_hash": "485934a289c8788c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.closures": {
+   "code_hash": "a47e4c91d2a758c6",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._cache": {
+   "code_hash": "514609f417be7997",
+   "approved": true,
+   "verdict": null
+  },
+  "mcp.server._FACTS_CACHE": {
+   "code_hash": "95991de3a704e06d",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ConcurrencyFacts.questions": {
+   "code_hash": "32aef50d37fa3c08",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.codes": {
+   "code_hash": "0709653b9e507488",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._done_sites_memo": {
+   "code_hash": "b79c01a73a8261e5",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.attrs": {
+   "code_hash": "ef4888ad7d7136b3",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.invariants": {
+   "code_hash": "0f1cbe024a0e1238",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.unresolved": {
+   "code_hash": "50bd6b1337a2641c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.unresolved_accesses": {
+   "code_hash": "f70132e6011b2767",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.r66_accs": {
+   "code_hash": "d78e37db6afa9e92",
+   "approved": true,
+   "verdict": null
+  },
+  "index.signal_masks._Masks.entry": {
+   "code_hash": "4430dabc5c63393c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._ctx_handoffs": {
+   "code_hash": "5258c4d93e1dc31a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._CtxFlow._pcls": {
+   "code_hash": "022298f25dd4a540",
+   "approved": true,
+   "verdict": null
+  },
+  "index.start_sharing._Sites.node_site": {
+   "code_hash": "8e8580126e02b359",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.reach": {
+   "code_hash": "a2d4edafe44142ae",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._UF.p": {
+   "code_hash": "a6a2f1ab8aad9457",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.one_loop": {
+   "code_hash": "f32fa916e829ed68",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._thread_fns": {
+   "code_hash": "a21276acb0d115a7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.task_args": {
+   "code_hash": "fde71674fd73e547",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.risk": {
+   "code_hash": "f5c5edb1b4105ceb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.class_values": {
+   "code_hash": "0f95b1a896a8a186",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._More._elems": {
+   "code_hash": "511fa557a11d800e",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.constants": {
+   "code_hash": "1d63df75007c47ec",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._r86_text": {
+   "code_hash": "6d65a1883a3b150c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.loop_thread_record": {
+   "code_hash": "cbb23a590c04db45",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.collection_dispatch": {
+   "code_hash": "2e140b3f94748528",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._PY2_CACHE": {
+   "code_hash": "84d7bd00a56b788c",
+   "approved": true,
+   "verdict": null
+  },
+  "mcp.server._ENGINE_STAMP": {
+   "code_hash": "1076c128e1d1bff5",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._C_KINDS": {
+   "code_hash": "c86e01758cf12684",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Acc.path": {
+   "code_hash": "7e22c86a34bb2f16",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.obj_ctx": {
+   "code_hash": "25b823cc4486ee3a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.gil_note": {
+   "code_hash": "d92ab2c8bce856af",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.gil": {
+   "code_hash": "b15a134d2ed97972",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.model.DeploymentModel.confirmation": {
+   "code_hash": "0ddd72c61d29280a",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.defs": {
+   "code_hash": "1a30e0b366937bc2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._fresh_cache": {
+   "code_hash": "f359f46c0ba91f9d",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._blocks": {
+   "code_hash": "4b6c014e5be5aca2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._pl_wrap": {
+   "code_hash": "209e4f3084c3a183",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._cls_bindings": {
+   "code_hash": "016f67a53e615ed6",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Sources.files": {
+   "code_hash": "779890c0ad775319",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Structure.cache": {
+   "code_hash": "f70c139a5f5c229c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.classes": {
+   "code_hash": "265dad71eafa5d34",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Context.evidence": {
+   "code_hash": "561af2fb2f633c0a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.elem_stores": {
+   "code_hash": "01e122e13995c9eb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.caller_pairs": {
+   "code_hash": "107e96952c52af35",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.elem_how": {
+   "code_hash": "bfeddf7773788282",
+   "approved": true,
+   "verdict": null
+  },
+  "index.signal_masks._Masks.memo": {
+   "code_hash": "a8c30b9ea7192b41",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Walk.loops": {
+   "code_hash": "18e723d9c3d35dfc",
+   "approved": true,
+   "verdict": null
+  },
+  "skeleton.tla._ProgressContext._mro": {
+   "code_hash": "443911dee6bd1e90",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.raw": {
+   "code_hash": "0b8d5cf31b2f73b7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._literal_vals": {
+   "code_hash": "c6cadd55a2111cf9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.acquires": {
+   "code_hash": "3463b91c58f8e1ba",
+   "approved": true,
+   "verdict": null
+  },
+  "index.start_sharing._Sites.elems": {
+   "code_hash": "990004e81bdc3320",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._caller_run": {
+   "code_hash": "2a37cc44f2ba95ea",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors._attr_values": {
+   "code_hash": "4c718af4b99c0365",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors._stores": {
+   "code_hash": "891babc5ca93b390",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._implicit_binds": {
+   "code_hash": "4c2af76c7abfce77",
+   "approved": true,
+   "verdict": null
+  },
+  "guard.canonical._ParentCache.sig": {
+   "code_hash": "eb85b0b9e2e4d0c9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.pts": {
+   "code_hash": "e190cb894ab74394",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World._sites_by_fn": {
+   "code_hash": "672a7fe430801be0",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._CtxFlow._res": {
+   "code_hash": "c258556422a02bcb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.bases": {
+   "code_hash": "5d5b426288e2d8f6",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.cm_locks": {
+   "code_hash": "9b08e259c79ad4a7",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.interface": {
+   "code_hash": "031b05a37b3cc4fe",
+   "approved": true,
+   "verdict": null
+  },
+  "datamodel.schema.Table.columns": {
+   "code_hash": "d39907dd66e48ad5",
+   "approved": true,
+   "verdict": null
+  },
+  "forge.requirements.Requirements.items": {
+   "code_hash": "33b06b8abd3a0c32",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors._trigger_reach": {
+   "code_hash": "2703047bf25bf301",
+   "approved": true,
+   "verdict": null
+  },
+  "checker.graph.StateGraph.states": {
+   "code_hash": "3ef97cf148e4369e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.kind": {
+   "code_hash": "4458d54108e3b20d",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._mro": {
+   "code_hash": "535aca0fe20c7fa5",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors._putters": {
+   "code_hash": "1bfd3876da4459b3",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.states": {
+   "code_hash": "b15f5d0420aedeb5",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._r66b": {
+   "code_hash": "81c9a202c73118d5",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.blocking": {
+   "code_hash": "49e0df26650b17d9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.symbols": {
+   "code_hash": "ec25bd0b6bec61fa",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.may_alias": {
+   "code_hash": "290a6c5825a92422",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Walk.sync_recv": {
+   "code_hash": "e12f74dbc605f0bf",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._deco_called": {
+   "code_hash": "1d9f856fb08ec7c3",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.pclosures": {
+   "code_hash": "0b34d27662bef003",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._ctx_tsafe": {
+   "code_hash": "dc5e571513ca21ba",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._pyc_cids": {
+   "code_hash": "1492307a86c077d3",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code.__dict__": {
+   "code_hash": "1133cece79edeed0",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Eval.ambiguity": {
+   "code_hash": "3a0b7c52253fff30",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.accs": {
+   "code_hash": "e737c3e6c64b7979",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.assigns": {
+   "code_hash": "ccc197dc1400f683",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.fns": {
+   "code_hash": "0316862275d2fd08",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.ext_bases": {
+   "code_hash": "19f879f08b9034e9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.py2_texts": {
+   "code_hash": "2dbb0e6d80b59410",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.trees": {
+   "code_hash": "32df64b12d7b470f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Context.id": {
+   "code_hash": "eff73f7f5d92c6bc",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.owners": {
+   "code_hash": "8856b647d39d9d28",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.caller_gil": {
+   "code_hash": "0eedbd5b34fe7b57",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ConcurrencyFacts.loop_candidates": {
+   "code_hash": "e9172b984afca5f4",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.py2_files": {
+   "code_hash": "ad49c1ffa17565a7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.start_groups": {
+   "code_hash": "20c56495676263ad",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ConcurrencyFacts.process_facts": {
+   "code_hash": "a7a91bb537ad5a64",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Form.sites": {
+   "code_hash": "7aca99151319430a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.elem_types": {
+   "code_hash": "fe4a1689bff43d74",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.methods": {
+   "code_hash": "d08f925e3cd74b99",
+   "approved": true,
+   "verdict": null
+  },
+  "index.signal_masks._Masks.at": {
+   "code_hash": "42478d533e9114bc",
+   "approved": true,
+   "verdict": null
+  },
+  "index.start_sharing._Sites.kind": {
+   "code_hash": "5eb7648d28ec1257",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.attrs": {
+   "code_hash": "dc787ee43122fedb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._loop_handoffs": {
+   "code_hash": "9092647bb131215f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._coll_classes": {
+   "code_hash": "12f6e75dcdb5db4c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.set_calls": {
+   "code_hash": "90a346373c9f1196",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._File.names": {
+   "code_hash": "aca4d32b5d73ecaf",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.children": {
+   "code_hash": "9e410fc000d11602",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.ret_types": {
+   "code_hash": "079a4f2d6d888532",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.concurrency": {
+   "code_hash": "71d3776aa1b69bb5",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.for_pairs": {
+   "code_hash": "0a444c6938ccd8b7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.attr_assigns": {
+   "code_hash": "763a3c602e9f0c24",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._handoff_ix": {
+   "code_hash": "3e3b111089edb85f",
+   "approved": true,
+   "verdict": null
+  },
+  "repro._SpecOrders._cache": {
+   "code_hash": "f18d9c36daede0f6",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._blocking": {
+   "code_hash": "64157bf222a2fc20",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Context.entries": {
+   "code_hash": "1431c0c9ff2b7946",
+   "approved": true,
+   "verdict": null
+  },
+  "mcp.server._TABLES": {
+   "code_hash": "4e35dabe00d09b97",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python._Builder.function_nodes": {
+   "code_hash": "2217ecb2d35809bf",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Structure._reach": {
+   "code_hash": "2f6bee2f83064bb1",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._fstored": {
+   "code_hash": "0998faac1851e39c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.canon": {
+   "code_hash": "bc50a5b8df4a7273",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._param_src": {
+   "code_hash": "5203bea2f66d12d8",
+   "approved": true,
+   "verdict": null
+  },
+  "skeleton.tla._Source._imports": {
+   "code_hash": "e927964b4fe796f9",
+   "approved": true,
+   "verdict": null
+  },
+  "skeleton.tla._Source.trees": {
+   "code_hash": "b9cbbb7364a4f452",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._procs": {
+   "code_hash": "2ccb334a53432455",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.unparsed_versions": {
+   "code_hash": "3f8eaccb70d8d456",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._ctxs": {
+   "code_hash": "280214ccd5e6034c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._loop_states": {
+   "code_hash": "b14823981ca07065",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._thread_states": {
+   "code_hash": "d04f7f14a9b1af0d",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.fwd_starts": {
+   "code_hash": "d274e15df7e7f8bb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._handoffs": {
+   "code_hash": "77e3aabfa1a3d8e6",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.queue_dispatch": {
+   "code_hash": "9445ace57094f86e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.iter_edges": {
+   "code_hash": "7cfcaeab7169ad26",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis._task_thread": {
+   "code_hash": "63318d6cbec38486",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.setters": {
+   "code_hash": "9a3452eda6746b49",
+   "approved": true,
+   "verdict": null
+  },
+  "index.start_sharing._PT.changed": {
+   "code_hash": "c7ca8e686d64b44e",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._More._sites": {
+   "code_hash": "5f026822c4c4533d",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._escaped": {
+   "code_hash": "b729a9da348a029c",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._More._stores": {
+   "code_hash": "3e8b1227427ecb9d",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._More._ty": {
+   "code_hash": "5f039fa86dfbdd98",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._accs": {
+   "code_hash": "6370a12cf3b76182",
+   "approved": true,
+   "verdict": null
+  },
+  "guard.canonical._ParentCache.ids": {
+   "code_hash": "1f66287bec27b043",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._indirect": {
+   "code_hash": "f404067b2b750c6e",
+   "approved": true,
+   "verdict": null
+  },
+  "repro._SpecOrders._parts": {
+   "code_hash": "7ef8666328065794",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._More._param": {
+   "code_hash": "61a81bddf7eeaca1",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._closure": {
+   "code_hash": "a86090c8004e7903",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._locks": {
+   "code_hash": "3c3d793e8525ba4a",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code._writes": {
+   "code_hash": "47f1330bd953be3b",
+   "approved": true,
+   "verdict": null
+  },
+  "guard.canonical._ParentCache.ms": {
+   "code_hash": "91c74c91cfecf17c",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.code": {
+   "code_hash": "60da4b7ea93bafed",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._File.calls": {
+   "code_hash": "456e2ac8e7426cdd",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ProcessCandidate._all_windows": {
+   "code_hash": "69afb40a1e807257",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.pos": {
+   "code_hash": "9cffe5e2b37498a2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.param_types": {
+   "code_hash": "4fee11eed81e5a9a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.LoopCandidate._all_windows": {
+   "code_hash": "af1663812beaa539",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.r66b_accs": {
+   "code_hash": "8fbd083afdfa6573",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.dunders": {
+   "code_hash": "841031719732e6ac",
+   "approved": true,
+   "verdict": null
+  },
+  "index.signal_masks._Masks.changes": {
+   "code_hash": "831239ff8200593f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.obj_src": {
+   "code_hash": "39cbed7f46e35e01",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.locals": {
+   "code_hash": "d220197087fcc533",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.nested": {
+   "code_hash": "f8236f05ece78e85",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine._oparam": {
+   "code_hash": "eb2695dd649819f2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.method_names": {
+   "code_hash": "0aabe1dde13a104f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.other_binds": {
+   "code_hash": "d3cd501bec49d0ef",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.disputed": {
+   "code_hash": "f8cfabb82f4fa021",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.param_names": {
+   "code_hash": "3b14b1657c3e9379",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.at_fork": {
+   "code_hash": "c668846bbc5aba1b",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Walk.call_funcs": {
+   "code_hash": "cea47f851559ef4a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.patterns._Detectors._reach": {
+   "code_hash": "56194d2e7a1ebb72",
+   "approved": true,
+   "verdict": null
+  },
+  "forge.behaviour.BehaviourReport.unrefuted": {
+   "code_hash": "ad24ce70483f86f2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ConcurrencyFacts.deployment": {
+   "code_hash": "7f8e0d4599f15df3",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.__dict__": {
+   "code_hash": "51caa9f10d91db3e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.fresh_locks": {
+   "code_hash": "ecdb6a55573108d7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.loop_calls": {
+   "code_hash": "377a5b4c7aadd591",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.contexts": {
+   "code_hash": "a4e0f6d0dc8afd69",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.loop_note": {
+   "code_hash": "90c744e90062786e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.starts": {
+   "code_hash": "58fdd527a03a3ea1",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.arg_edges": {
+   "code_hash": "da87ffc5e52fc6dc",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.files": {
+   "code_hash": "8fda1c4eea21807a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.ctx_method": {
+   "code_hash": "f08837ae746ee722",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.unpacks": {
+   "code_hash": "5dee4e53714d366b",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.guards": {
+   "code_hash": "c3054f76bb227433",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.action_constraints": {
+   "code_hash": "a6d33b798cb92844",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.tsafe": {
+   "code_hash": "92ab15b15dea60a5",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.ConcurrencyFacts.project_loops": {
+   "code_hash": "8112c4587f9e3909",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.returns": {
+   "code_hash": "4dbc73cd581e6e63",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate.caller_caller": {
+   "code_hash": "d362d3ba72854fe7",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._File.module_assigns": {
+   "code_hash": "0d198ceed612b1dd",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.alias_names": {
+   "code_hash": "e9915c2e94e1c1b4",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency.Candidate._all_windows": {
+   "code_hash": "6d17e1f1e9c2a677",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.properties": {
+   "code_hash": "4d63993083d5c99f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.call_recv": {
+   "code_hash": "a2a4ac1c045278a9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.prop_names": {
+   "code_hash": "e292e71520a49c9c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Cls.props": {
+   "code_hash": "afede2aea79e9c5e",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.sync": {
+   "code_hash": "51e9610c55b31c11",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.locks": {
+   "code_hash": "81ca402ebf09a96c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.for_iters": {
+   "code_hash": "db2ef4b4dcc9b5e7",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.coarse": {
+   "code_hash": "3c0918a9590a6beb",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.loop_cbs": {
+   "code_hash": "985d6e001cc1e6a8",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.globals": {
+   "code_hash": "77c6a320f816ae57",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.dotted_rel": {
+   "code_hash": "ba11772a48d5bebe",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.starts": {
+   "code_hash": "75f8cdc04310ccd3",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.globals": {
+   "code_hash": "93b2c93953e791e8",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Option._attr": {
+   "code_hash": "911b203c35938e57",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.risk_files": {
+   "code_hash": "1d9a3633b5abb0f4",
+   "approved": true,
+   "verdict": null
+  },
+  "checker.graph.StateGraph.edges": {
+   "code_hash": "3b7dcfa536e582ae",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census._ScopedIndex.left_out": {
+   "code_hash": "7598021f6f4cad6e",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.key_cls": {
+   "code_hash": "1cf01b3004ad7802",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Structure.starts": {
+   "code_hash": "68041a84259ef98f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.while_spans": {
+   "code_hash": "2285456d6828507b",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.acquire_via": {
+   "code_hash": "367a65198ab88e43",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.attr_unpacks": {
+   "code_hash": "7efbcc4c76139ff6",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.spans": {
+   "code_hash": "9ef7c8777b77d57c",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.ghost": {
+   "code_hash": "7c74df53980ae697",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.race_fixes_fn": {
+   "code_hash": "8d1005ef3a8e8b9d",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.attr_types": {
+   "code_hash": "3714b76295da5002",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Code.more": {
+   "code_hash": "c1cfa4bcf98fbb5c",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.forms": {
+   "code_hash": "819099aced6af881",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.calls": {
+   "code_hash": "1172449f870416ea",
+   "approved": true,
+   "verdict": null
+  },
+  "compose.interfaces.InterfaceRecord.clients": {
+   "code_hash": "e2b781864aa950fd",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Eval.hit": {
+   "code_hash": "975c651696713daf",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.sync_kind": {
+   "code_hash": "8b5617c0ae92c251",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.holders": {
+   "code_hash": "4d34cadf6d219a50",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._File.state": {
+   "code_hash": "f32859c4655bc27f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.state_globals": {
+   "code_hash": "23419f017ccf6ad8",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.obj_how": {
+   "code_hash": "b849384f68e080c0",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.fork_sites": {
+   "code_hash": "371ca1c6986e28a3",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.pre": {
+   "code_hash": "028649a83fe0258e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Engine.attr_names": {
+   "code_hash": "20678861f01dfea9",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.forks": {
+   "code_hash": "cb38b9164ec16f23",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.loop_runs": {
+   "code_hash": "65d4f999c775618c",
+   "approved": true,
+   "verdict": null
+  },
+  "index.start_sharing._PT.pts": {
+   "code_hash": "3f75267c5cb06bb8",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.anns": {
+   "code_hash": "2e2961574c01da02",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.cffi_calls": {
+   "code_hash": "5875a881ae403093",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.at_fork_roles": {
+   "code_hash": "70b5076b4d528004",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.fstores": {
+   "code_hash": "ff205ec586e52c3e",
+   "approved": true,
+   "verdict": null
+  },
+  "index.process_sharing._World.cls_ctx": {
+   "code_hash": "b434dd4bd85e1d8b",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Code.maybe": {
+   "code_hash": "3602c07c7c320c0a",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.run_args": {
+   "code_hash": "de9e2c8f8e0b4c68",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.deployment": {
+   "code_hash": "ad0e9c3dc9a8e8c5",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.scopes": {
+   "code_hash": "4fbc25de6eff5ac8",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.mismatches": {
+   "code_hash": "8692f1f409775776",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.precise": {
+   "code_hash": "02bd419c694f470d",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.scanned": {
+   "code_hash": "dc46b180b7602925",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.local": {
+   "code_hash": "b673c610f1df3403",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.constraints": {
+   "code_hash": "0ea102f59c3d68c5",
+   "approved": true,
+   "verdict": null
+  },
+  "falsify.Refutation.tried": {
+   "code_hash": "16b68ccfcac0e8d3",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.bound": {
+   "code_hash": "a2d758309654afc9",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.external": {
+   "code_hash": "d4f1d0ac42ea0a09",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.check_deadlock": {
+   "code_hash": "e50f10e70e91f990",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Extractor.opts": {
+   "code_hash": "b0641ed7b8de0243",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.functions": {
+   "code_hash": "940800409fb9fa9d",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.locals": {
+   "code_hash": "7cf615883df08a0f",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Form.fam": {
+   "code_hash": "cdfddfc3cc22d070",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.census.Census.profiles": {
+   "code_hash": "eb163f134897cdd7",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.commits": {
+   "code_hash": "4225b2abbdd54ad6",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Option.getters": {
+   "code_hash": "5941a61a1c1a351b",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Option.attr_why": {
+   "code_hash": "68ef512e6bc8b3d4",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Option.why_ambiguous": {
+   "code_hash": "4129b110360c2754",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.ctor_q": {
+   "code_hash": "ba2f902172de5de1",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.race_fixes": {
+   "code_hash": "ca18ac86edd07bcd",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.options._Opt.key_q": {
+   "code_hash": "0deb914917ca4e52",
+   "approved": true,
+   "verdict": null
+  },
+  "deploy.effects._Option._expr": {
+   "code_hash": "7ea86632fdf57d55",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices.History.fixes": {
+   "code_hash": "ef721c061c97d8a0",
+   "approved": true,
+   "verdict": null
+  },
+  "survey.slices._Structure.accs": {
+   "code_hash": "5c443485cb51835c",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.next": {
+   "code_hash": "82d128cbce7b9e44",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.specification": {
+   "code_hash": "e7a604bf3c9e02f1",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.init": {
+   "code_hash": "d703cadf7cb3cb0f",
+   "approved": true,
+   "verdict": null
+  },
+  "forge.requirements.Requirements.duplicates": {
+   "code_hash": "5040f04bb3bd1cdb",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.checks": {
+   "code_hash": "d253bcd5af0d0023",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.req": {
+   "code_hash": "2e2c2918a54338ed",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.base_checks": {
+   "code_hash": "a0b6f2b86b294279",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.at": {
+   "code_hash": "5d91ac8e37c7934f",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.restores": {
+   "code_hash": "293cb954e8e9eef8",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm._Map.attrs": {
+   "code_hash": "a4856b402755379b",
+   "approved": true,
+   "verdict": null
+  },
+  "datamodel.schema.Table.unmodelled": {
+   "code_hash": "1e5624c53548e20e",
+   "approved": true,
+   "verdict": null
+  },
+  "datamodel.schema.Table.uniques": {
+   "code_hash": "dfe75ec2d368acef",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.specs": {
+   "code_hash": "532ab1e6565687d6",
+   "approved": true,
+   "verdict": null
+  },
+  "review.diff.ModuleReview.breaks": {
+   "code_hash": "9741265dbc62e383",
+   "approved": true,
+   "verdict": null
+  },
+  "forge.behaviour.BehaviourReport.falsifiable": {
+   "code_hash": "54e806d3602c3d1f",
+   "approved": true,
+   "verdict": null
+  },
+  "tla.cfg.TlcConfig.symmetry": {
+   "code_hash": "0bf8f65a3374dabb",
+   "approved": true,
+   "verdict": null
+  },
+  "repro._RUNNING": {
+   "code_hash": "7590beb4a26e8fc2",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Analysis.name_dispatch|index.concurrency._Fn.call_nodes|index.concurrency._Fn.calls|index.concurrency._Fn.line_locks": {
+   "code_hash": "9c7c67e66c7d9a83",
+   "approved": true,
+   "verdict": null
+  },
+  "": {
+   "code_hash": "da5a2b29c10ca36b",
+   "approved": true,
+   "verdict": null
+  },
+  "index.python.CodeIndex.__dict__": {
+   "code_hash": "d7fd97fb5f0de22f",
+   "approved": true,
+   "verdict": null
+  },
+  "index.concurrency._Fn.cls": {
+   "code_hash": "0a56a4e8746d50b0",
+   "approved": true,
+   "verdict": null
+  },
+  "confirm.Check.detail": {
+   "code_hash": "db616b60ffd2661b",
+   "approved": true,
+   "verdict": null
+  }
+ },
+ "properties": [
+  {
+   "id": "ReplayResult.tla",
+   "spec": "ReplayResult.tla",
+   "cfg": "ReplayResult.cfg",
+   "lang": "tla",
+   "verdict_at_approve": "refuted",
+   "inputs": "a9d3b3e30a115a88"
+  }
+ ]
+}

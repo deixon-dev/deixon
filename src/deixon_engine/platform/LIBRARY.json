@@ -1,0 +1,13 @@
+{
+ "_about": "The reviewed platform-module library. Each entry pairs a module with its stronger sibling (same operators) and a probe: the probe's invariant is violated under the module and holds under the sibling. deixon_engine.platform_library.verify_library checks every entry with TLC.",
+ "entries": [
+  {"module": "Db_ReadCommitted", "stronger": "Db_Serializable", "failure": "lost update from a read-modify-write over two statements", "probe": "LostUpdate", "invariant": "NoLostUpdate"},
+  {"module": "Db_AsyncReplicaRead", "stronger": "Db_SyncReplicaRead", "failure": "a client does not read its own write", "probe": "StaleRead", "invariant": "ReadYourWrites"},
+  {"module": "Cache_TTL_NoCAS", "stronger": "Cache_CAS", "failure": "lost increment from GET then SET", "probe": "CacheLostUpdate", "invariant": "NoLostIncrement"},
+  {"module": "Queue_AtLeastOnce", "stronger": "Queue_AtMostOnce", "failure": "a redelivered message processed twice", "probe": "DuplicateDelivery", "invariant": "ProcessedAtMostOnce"},
+  {"module": "Queue_Unordered", "stronger": "Queue_OrderedPerPartition", "failure": "messages consumed out of publish order", "probe": "OutOfOrder", "invariant": "InPublishOrder"},
+  {"module": "Pod_CrashRestart", "stronger": "Pod_Stable", "failure": "a crash mid-operation loses acknowledged in-memory state", "probe": "CrashLoss", "invariant": "NothingAckedIsLost"},
+  {"module": "Session_LocalMemory", "stronger": "Session_Sticky", "failure": "a logged-in user's request lands where the session is not", "probe": "LostSession", "invariant": "StaysLoggedIn"},
+  {"module": "RollingDeploy_TwoVersions", "stronger": "Deploy_Recreate", "failure": "an old instance reads data in the new version's format", "probe": "MixedVersions", "invariant": "NoNewerFormatRead"}
+ ]
+}

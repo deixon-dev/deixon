@@ -1,0 +1,156 @@
+"""Issue bundles: collect context locally, review it, approve it.
+
+Layout under ``<root>/.deixon/issues/<id>/`` (``layout.state_dir``):
+
+- ``manifest.json`` — id, engine version/digest, failing tool, sanitized
+  args, error text, file hashes, repro record, approvals, filing record.
+- ``raw/`` — copied context, unredacted, local-only. Never zipped.
+- ``redacted/`` — the shippable tree (``redact.py``). Only this ships.
+- ``map.json``, ``leak.json``, ``review.json`` — the rename map, the
+  last scan, the person's decision.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+from .. import __version__
+from ..layout import state_dir
+from . import IssueRefused
+
+SECRET_KEYS = ("token", "key", "secret", "password", "auth")
+
+
+def _utcnow() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def engine_digest() -> str:
+    """Short digest of the running engine's own bytes (version + sources)."""
+    from .. import __file__ as pkg_init
+    h = hashlib.sha256(__version__.encode())
+    for p in sorted(Path(pkg_init).resolve().parent.rglob("*.py")):
+        h.update(p.name.encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def _next_id(issues: Path) -> str:
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    cand = f"issue-{stamp}"
+    n = 0
+    while (issues / cand).exists():
+        n += 1
+        cand = f"issue-{stamp}-{n}"
+    return cand
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sanitize_args(args: dict) -> dict:
+    """Drop credential-shaped values; the bundle must not hoard secrets."""
+    return {k: ("<redacted-secret>" if any(s in k.lower() for s in SECRET_KEYS) else v)
+            for k, v in args.items()}
+
+
+def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str] | None = None,
+                   extra_files: list[str] | None = None, args: dict | None = None,
+                   note: str = "") -> dict:
+    """Copy context into a new local bundle. Nothing leaves the machine."""
+    if not Path(root).is_dir():
+        raise IssueRefused(f"not a directory: {root}")
+    issues = state_dir(root) / "issues"
+    issues.mkdir(parents=True, exist_ok=True)
+    bundle = issues / _next_id(issues)
+    raw = bundle / "raw"
+    raw.mkdir(parents=True)
+    files = []
+    for src in list(spec_paths or []) + list(extra_files or []):
+        p = Path(src)
+        if not p.is_file():
+            raise IssueRefused(f"bundle input is not a file: {src}")
+        dest = raw / p.name
+        i = 0
+        while dest.exists():
+            i += 1
+            dest = raw / f"{p.stem}-{i}{p.suffix}"
+        shutil.copy(p, dest)
+        files.append({"name": dest.name, "sha256": _sha256_file(dest)})
+    (raw / "error.txt").write_text(error)
+    manifest = {"id": bundle.name, "created": _utcnow(), "tool": tool,
+                "args": sanitize_args(args or {}), "note": note,
+                "engine": {"version": __version__, "digest": engine_digest()},
+                "files": files, "repro": None, "approvals": [], "filed": None}
+    (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    return {"bundle": str(bundle), "id": bundle.name, "files": [f["name"] for f in files]}
+
+
+def load_manifest(bundle: str | Path) -> dict:
+    bundle = Path(bundle)
+    mf = bundle / "manifest.json"
+    if not mf.is_file():
+        raise IssueRefused(f"not an issue bundle (no manifest.json): {bundle}")
+    return json.loads(mf.read_text())
+
+
+def save_manifest(bundle: str | Path, manifest: dict) -> None:
+    Path(bundle, "manifest.json").write_text(json.dumps(manifest, indent=2))
+
+
+def bundle_digest(bundle: str | Path) -> str:
+    """Digest of everything the person approved: redacted tree + map + scan + repro record."""
+    bundle = Path(bundle)
+    h = hashlib.sha256()
+    red = bundle / "redacted"
+    if red.is_dir():
+        for p in sorted(red.rglob("*")):
+            if p.is_file():
+                h.update(str(p.relative_to(red)).encode() + b"\0" + p.read_bytes() + b"\0")
+    manifest = load_manifest(bundle)
+    for name in ("map.json", "leak.json"):
+        f = bundle / name
+        h.update(name.encode() + b"\0" + (f.read_bytes() if f.is_file() else b"") + b"\0")
+    h.update(json.dumps(manifest.get("repro"), sort_keys=True).encode())
+    return h.hexdigest()[:16]
+
+
+def review_sheet(bundle: str | Path) -> dict:
+    """What the person sees before approving: files, map, scan, repro, approvals."""
+    bundle = Path(bundle)
+    manifest = load_manifest(bundle)
+    red = bundle / "redacted"
+    sheet: dict = {"bundle": str(bundle), "id": manifest["id"], "tool": manifest["tool"],
+                   "engine": manifest["engine"], "note": manifest.get("note", ""),
+                   "raw_files": [f["name"] for f in manifest.get("files", [])],
+                   "redacted_files": sorted(str(p.relative_to(red)) for p in red.rglob("*")
+                                            if p.is_file()) if red.is_dir() else [],
+                   "repro": manifest.get("repro"), "approvals": manifest.get("approvals", [])}
+    for name in ("map.json", "leak.json"):
+        f = bundle / name
+        sheet[name.removesuffix(".json")] = json.loads(f.read_text()) if f.is_file() else None
+    return sheet
+
+
+def record_review(bundle: str | Path, decision: str) -> dict:
+    """Record the person's approve/reject over the current digest. The caller passes the
+    person's own words (as with golden_review): the tool cannot tell who chose."""
+    if decision not in ("approve", "reject"):
+        raise IssueRefused(f"decision must be 'approve' or 'reject', got {decision!r}")
+    bundle = Path(bundle)
+    manifest = load_manifest(bundle)
+    if decision == "approve" and not (bundle / "redacted").is_dir():
+        raise IssueRefused("nothing to approve: run redact_issue_bundle first (raw/ never ships)")
+    record = {"decision": decision, "at": _utcnow(), "digest": bundle_digest(bundle)}
+    manifest["approvals"].append(record)
+    (bundle / "review.json").write_text(json.dumps(record, indent=2))
+    save_manifest(bundle, manifest)
+    return record

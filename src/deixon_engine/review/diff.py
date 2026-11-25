@@ -1,0 +1,598 @@
+"""Review a change: base tree → head tree.
+
+1. **What the diff touches**: code symbols whose source changed (by digest), the modules
+   they belong to, and deployment files.
+2. **The gate**: in a spec changed by the diff, an agent element (``@origin agent``, or
+   any hand-written element without an origin tag) may change only if one of its ``@code``
+   symbols was touched, and a generated element must equal what the skeleton generator
+   produces from the head code. Anything else refuses the review — so the spec diff
+   tracks the code change, not variation between agent runs.
+3. **Re-check each changed module** at head: its own properties under the profile, and
+   refinement of its published interface. Properties are compared with base: a property
+   violated at base and holding at head is one the change **restores**; the reverse, one
+   it **breaks**.
+4. **The interface-stability stop rule**: if every changed module still refines an
+   interface the diff did not change, its clients are unaffected and the review stops.
+5. Otherwise every client spec instantiating a changed interface is re-checked against
+   the head interface, and clients outside this clone are listed with the version they pin.
+6. **A deployment change is a change to review**: when deployment files change, the
+   deployment model is re-proposed for base and head, and every module spec is re-checked
+   under each profile whose model changed. The head model is unconfirmed until a person
+   confirms it.
+
+Reported alongside: the spec diff in plain words, mapping drift (code changed under a
+spec element that did not change) and unmodelled change (code no spec cites), and the slice proposals the change
+touches, in every track, unscreened first (``review/touched.py``).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from ..compose.check import check_module_spec
+from ..compose.interfaces import check_refinement, instances, library, read_record
+from ..deploy.infer import propose
+from ..errors import Refusal
+from ..index.python import CodeIndex, bundle_name
+from ..index.tree import tree_index
+from ..skeleton.tla import generate as generate_skeleton
+from .implications import alloy_entry, tla_entry
+from .preconditions import call_facts, precondition_calls
+from .stale import stale_models
+from .touched import base_proposals, touched_proposals
+from ..survey.coverage import module_specs, spec_code_refs
+from ..tla.cfg import read_cfg
+from ..tla.text import TlaModule, read_module, top_level_conjuncts
+from ..layout import STATE, state_path
+
+DEPLOY_SUFFIXES = (".yaml", ".yml")
+
+
+class ReviewRefused(Refusal):
+    pass
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# -- 1. what the diff touches --------------------------------------------------------------
+
+def touched_symbols(base: CodeIndex, head: CodeIndex) -> list[str]:
+    out = []
+    for name in sorted(set(base.symbols) | set(head.symbols)):
+        b, h = base.symbols.get(name), head.symbols.get(name)
+        kind = (h or b).kind
+        if kind == "module":
+            continue
+        if b is None or h is None or b.digest != h.digest:
+            out.append(name)
+    return out
+
+
+def changed_files(base_root: Path, head_root: Path, suffixes: tuple[str, ...]) -> list[str]:
+    def files(root):
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+                if p.is_file() and p.suffix in suffixes and STATE not in p.parts and ".git" not in p.parts}
+    b, h = files(base_root), files(head_root)
+    return sorted(k for k in set(b) | set(h) if b.get(k) != h.get(k))
+
+
+# -- 2. spec diff in plain words, and the gate ---------------------------------------------
+
+def _kind(name: str, mod: TlaModule, cfg_declared: set[str]) -> str:
+    if name in cfg_declared:
+        return "property"
+    d = mod.definitions[name]
+    if "'" in d.body or "UNCHANGED" in d.body:
+        return "action"
+    return "definition"
+
+
+def spec_diff(base_text: str | None, head_text: str | None, base_cfg: str = "", head_cfg: str = "") -> list[str]:
+    """Plain-words differences between two versions of a spec, sorted (deterministic)."""
+    if base_text is None and head_text is None:
+        return []
+    if base_text is None:
+        return [f"new spec {read_module(head_text).name}"]
+    if head_text is None:
+        return [f"spec {read_module(base_text).name} removed"]
+    b, h = read_module(base_text), read_module(head_text)
+    bc, hc = read_cfg(base_cfg), read_cfg(head_cfg)
+    declared = set(bc.declared()) | set(hc.declared())
+    out = []
+    for name in sorted(set(b.definitions) | set(h.definitions)):
+        bd, hd = b.definitions.get(name), h.definitions.get(name)
+        if bd is None:
+            out.append(f"new {_kind(name, h, declared)} {name}: {_norm(hd.body)}")
+            continue
+        if hd is None:
+            out.append(f"{_kind(name, b, declared)} {name} removed")
+            continue
+        if _norm(bd.body) == _norm(hd.body) and bd.params == hd.params:
+            continue
+        kind = _kind(name, h, declared)
+        bparts = {_norm(p) for p in top_level_conjuncts(bd.body)}
+        hparts = {_norm(p) for p in top_level_conjuncts(hd.body)}
+        if len(bparts) > 1 or len(hparts) > 1:
+            for p in sorted(bparts - hparts):
+                out.append(f"{kind} {name} no longer requires: {p}")
+            for p in sorted(hparts - bparts):
+                out.append(f"{kind} {name} now requires: {p}")
+        else:
+            out.append(f"{kind} {name} changed: {_norm(bd.body)} -> {_norm(hd.body)}")
+    for inv in sorted(set(bc.invariants) - set(hc.invariants)):
+        out.append(f"invariant {inv} no longer checked")
+    for inv in sorted(set(hc.invariants) - set(bc.invariants)):
+        out.append(f"invariant {inv} now checked")
+    for p in sorted(set(bc.properties) ^ set(hc.properties)):
+        out.append(f"property {p} {'now' if p in hc.properties else 'no longer'} checked")
+    for k in sorted(set(bc.constants) | set(hc.constants)):
+        if bc.constants.get(k) != hc.constants.get(k):
+            out.append(f"constant {k}: {bc.constants.get(k)} -> {hc.constants.get(k)}")
+    return out
+
+
+_REGENERATE = re.compile(r"^\\\*\s*regenerate with: functions=(\S*)(?: state=(\S*))?\s*$", re.M)
+
+
+def _regenerated(head_text: str, head: CodeIndex, bundle: tuple[str, ...], model=None) -> TlaModule | None:
+    """What the generator produces from the head code for this spec, or None when that cannot be known.
+
+    A per-slice skeleton records its arguments (``regenerate with:``): it is regenerated as that
+    slice, under the review's deployment model. Comparing it with the whole-bundle skeleton refused a faithful
+    slice regeneration whenever the slice's ``vars`` or actions differed from the bundle's. A per-slice spec written
+    before the header line existed cannot be regenerated faithfully, so it gets no comparison (its elements still
+    answer to their ``@code`` symbols)."""
+    if "GENERATED by deixon_engine skeleton" not in head_text:
+        return None
+    m = _REGENERATE.search(head_text)
+    if m:
+        functions = [f for f in m.group(1).split(",") if f]
+        state = [s for s in (m.group(2) or "").split(",") if s] or None
+        return read_module(generate_skeleton(head, bundle, model, functions=functions,
+                                             module=read_module(head_text).name, state=state).text)
+    if "Per-slice skeleton" in head_text:
+        return None
+    return read_module(generate_skeleton(head, bundle, model).text)
+
+
+def gate_spec_edits(base_text: str | None, head_text: str, touched: set[str], head: CodeIndex,
+                    bundle: tuple[str, ...], model=None) -> list[str]:
+    """Reasons the head spec's edits are not allowed by this diff (empty when they are). ``model``: the review's
+    deployment model, which the skeleton was generated under (its platform lines and ``Instances`` follow it)."""
+    if base_text is None:
+        return []
+    b, h = read_module(base_text), read_module(head_text)
+    problems = []
+    regenerated = _regenerated(head_text, head, bundle, model)
+
+    def resolves_touched(refs):
+        return any((s := head.resolve(r)) is not None and s.name in touched for r in refs) or \
+            any(r in touched for r in refs)
+    for name in sorted(set(b.definitions) | set(h.definitions)):
+        bd, hd = b.definitions.get(name), h.definitions.get(name)
+        if bd is not None and hd is not None and _norm(bd.body) == _norm(hd.body):
+            continue
+        d = hd or bd
+        if d.tags.origin == "generated":
+            if regenerated is not None and hd is not None:
+                g = regenerated.definitions.get(name)
+                if g is None or _norm(g.body) != _norm(hd.body):
+                    problems.append(f"generated element {name} differs from what the generator produces from the "
+                                    "head code; mark it @origin agent if it was refined")
+            continue
+        refs = (bd.tags.code if bd else []) + (hd.tags.code if hd else [])
+        if refs and not resolves_touched(refs):
+            problems.append(f"{name} changed, but none of its @code symbols ({', '.join(sorted(set(refs)))}) was "
+                            "touched by this diff")
+        if not refs and _kind(name, h if hd else b, set()) == "action":
+            problems.append(f"action {name} changed and cites no @code symbol, so the diff cannot justify it")
+    return problems
+
+
+# -- the review ----------------------------------------------------------------------------
+
+@dataclass
+class ModuleReview:
+    bundle: str
+    specs: dict[str, list[str]] = field(default_factory=dict)          # spec path -> plain-words diff
+    checks: dict[str, dict] = field(default_factory=dict)              # spec path -> head verdict summary
+    base_checks: dict[str, dict] = field(default_factory=dict)
+    restores: list[str] = field(default_factory=list)
+    breaks: list[str] = field(default_factory=list)
+    interface: dict = field(default_factory=dict)
+    # per checked TLA+ spec, whose failure it is: resolved (base fails, head holds), introduced (base holds,
+    # head fails), pre-existing (both fail), or no-base (head fails, no base check to compare)
+    origins: dict[str, str] = field(default_factory=dict)
+
+
+def _summary(v) -> dict:
+    return {"outcome": v.outcome, "violated": v.violated, "strength": v.strength()}
+
+
+def _check(index, bundle, spec: Path, model, touched_mods=(), keep: dict | None = None):
+    try:
+        v, run, notes = check_module_spec(index, bundle, spec, spec.with_suffix(".cfg"), model, falsify=False,
+                                          touched=list(touched_mods))
+        if keep is not None:                      # the run behind the verdict, for its implications
+            keep["run"] = run
+        return _summary(v)
+    except Refusal as exc:
+        return {"refused": str(exc)}
+
+
+_ALS_BLOCK = re.compile(r"^\s*(?:(?:one|lone|some|abstract|private)\s+)*(sig|pred|fun|fact|assert|check|run)\b\s*"
+                        r"([A-Za-z_][\w']*)?", re.M)
+
+
+def als_blocks(text: str) -> dict[tuple[str, str], str]:
+    """An Alloy model's top-level blocks, (kind, name) -> text up to the next block, less the comment lines
+    just above that block (they introduce it). An
+    unnamed fact or command is named by its place among its kind (``fact #2``)."""
+    ms = list(_ALS_BLOCK.finditer(text))
+    out, n = {}, {}
+    for i, m in enumerate(ms):
+        kind = m.group(1)
+        n[kind] = n.get(kind, 0) + 1
+        name = m.group(2) or f"#{n[kind]}"
+        lines = text[m.start():ms[i + 1].start() if i + 1 < len(ms) else len(text)].rstrip().splitlines()
+        while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith(("--", "//"))):
+            lines.pop()                           # a comment above the next block is that block's
+        out[(kind, name)] = "\n".join(lines)
+    return out
+
+
+def als_diff(base_text: str | None, head_text: str | None) -> list[str]:
+    """Plain-words differences between two versions of an Alloy model, by top-level block, sorted."""
+    if base_text == head_text:
+        return []
+    if base_text is None:
+        m = re.search(r"^\s*module\s+([\w/]+)", head_text or "", re.M)
+        return [f"new model {m.group(1) if m else '?'}"]
+    if head_text is None:
+        return ["model removed"]
+    b, h = als_blocks(base_text), als_blocks(head_text)
+    out = [f"new {k} {n}" for k, n in sorted(set(h) - set(b))] + \
+          [f"removed {k} {n}" for k, n in sorted(set(b) - set(h))] + \
+          [f"changed {k} {n}" for k, n in sorted(set(b) & set(h)) if b[(k, n)] != h[(k, n)]]
+    return sorted(out) or ["changed outside its blocks (module header or comments)"]
+
+
+def _check_als(model: Path, keep: dict | None = None) -> dict:
+    from ..gates import check_alloy
+    try:
+        v, commands = check_alloy(model, profile="none", neighbours={}, mode="code", falsify=False)
+        if keep is not None:                      # the commands behind the verdict (their instances)
+            keep["commands"] = commands
+        return _summary(v)
+    except Refusal as exc:
+        return {"refused": str(exc)}
+    except Exception as exc:                      # a lint rejection or a solver failure: recorded, the review goes on
+        return {"refused": f"{type(exc).__name__}: {exc}"}
+
+
+def stale_cites(model: Path, index) -> list[str]:
+    """The model's ``-- @code`` refs that resolve nowhere in the index (renamed or
+    deleted code the model still cites). Sorted, deduped; [] when all resolve (or no index)."""
+    if index is None:
+        return []
+    from ..alloy.text import load_model
+    refs = [r for p in load_model(model).paragraphs for r in p.tags.code]
+    return sorted({r for r in refs if index.resolve(r) is None})
+
+
+def _review_als(mr, k: str, head: Path, base: Path | None, implications: list | None = None,
+                head_index=None, base_index=None) -> None:
+    """One Alloy model of a reviewed bundle: its diff, its check at head and base, and what it restores or
+    breaks (the TLA+ rule). Each restore or break also gets its implications entry."""
+    mr.specs[k] = als_diff(base.read_text(errors="replace") if base else None, head.read_text(errors="replace"))
+    hk, bk = {}, {}
+    mr.checks[k] = _check_als(head, hk)
+    stale = stale_cites(head, head_index)
+    if stale and isinstance(mr.checks[k], dict):
+        mr.checks[k]["stale_cites"] = stale
+    if base is None:
+        return
+    mr.base_checks[k] = _check_als(base, bk)
+    bo, ho = mr.base_checks[k], mr.checks[k]
+    if bo.get("outcome") == "violated" and ho.get("outcome") == "clean":
+        mr.restores.append(bo.get("violated"))
+        for a in str(bo.get("violated") or "").split(", "):
+            if implications is not None and a:
+                implications.append(alloy_entry(a, "restores", k, bk.get("commands"), base, base_index))
+    if bo.get("outcome") == "clean" and ho.get("outcome") == "violated":
+        mr.breaks.append(ho.get("violated"))
+        for a in str(ho.get("violated") or "").split(", "):
+            if implications is not None and a:
+                implications.append(alloy_entry(a, "breaks", k, hk.get("commands"), head, head_index))
+
+
+def _refinement_under(spec: Path, iface: Path, model, lib):
+    """Refinement checked under the deployment profile, like the module's own properties."""
+    import tempfile
+    from ..compose.interfaces import apply_profile
+    from ..tla.cfg import load_cfg
+    text, cfg = spec.read_text(errors="replace"), load_cfg(spec.with_suffix(".cfg"))
+    if model is not None:
+        text, cfg, _ = apply_profile(text, cfg, model)
+    with tempfile.TemporaryDirectory(prefix="dxe-rev-") as d:
+        m, c = Path(d) / spec.name, Path(d) / spec.with_suffix(".cfg").name
+        m.write_text(text)
+        c.write_text(cfg.render())
+        v, _ = check_refinement(m, c, iface, profile=model.label() if model else "none", lib=lib)
+    return v
+
+
+def _interface_path(root: Path, bundle: tuple[str, ...]) -> Path | None:
+    d = state_path(root, "interfaces", bundle_name(bundle))
+    tla = sorted(d.glob("*.tla")) if d.is_dir() else []
+    return tla[0] if tla else None
+
+
+def _clients_of(index: CodeIndex, iface_module: str) -> list[tuple[tuple[str, ...], Path]]:
+    out = []
+    for b in index.bundles:
+        for spec in module_specs(index, b):
+            if spec.suffix == ".tla" and iface_module in instances(read_module(spec.read_text(errors="replace"), spec)).values():
+                out.append((b, spec))
+    return out
+
+
+def _texts(p: Path | None) -> tuple[str, str | None] | None:
+    """A spec's text and its cfg's text: a change to either is a change to the spec."""
+    if p is None:
+        return None
+    cfg = p.with_suffix(".cfg")
+    return p.read_text(errors="replace"), (cfg.read_text(errors="replace") if cfg.exists() else None)
+
+
+def _relpath(root: Path, p: Path) -> str:
+    return p.relative_to(root).as_posix()
+
+
+def review(base_root: str | Path, head_root: str | Path, *, service: str, profile: str | None = None) -> dict:
+    """The review (module docstring). The head's code is reviewed against the base's person-decided state
+    (``layout.decisions_from``), and the head's edits to that state are listed as ``decision_changes``. Results
+    carry ``origin`` and the review counts them in ``origins``."""
+    from ..layout import decisions_from
+    from .decisions import decision_changes
+    base_root, head_root = Path(base_root).resolve(), Path(head_root).resolve()
+    with decisions_from(head_root, base_root):
+        out = _review(base_root, head_root, service=service, profile=profile)
+    out["decision_changes"] = decision_changes(base_root, head_root)
+    out["origins"] = _origins(out)
+    return out
+
+
+def _origins(out: dict) -> dict:
+    """Counts by origin over the module re-checks and the touched proposals, and one summary line."""
+    counts: dict[str, int] = {}
+    for m in out.get("modules") or []:
+        for o in (m.get("origins") or {}).values():
+            counts[o] = counts.get(o, 0) + 1
+    for p in (out.get("touched_proposals") or {}).get("proposals") or []:
+        if p.get("origin"):
+            counts[p["origin"]] = counts.get(p["origin"], 0) + 1
+    order = ("introduced", "touched", "resolved", "pre-existing", "no-base")
+    line = ", ".join(f"{counts[o]} {o}" for o in order if counts.get(o)) or "nothing to attribute"
+    return {"counts": counts, "summary": line}
+
+
+def _review(base_root: Path, head_root: Path, *, service: str, profile: str | None = None) -> dict:
+    base, head = tree_index(base_root), tree_index(head_root)        # a Java tree's own index
+    touched = touched_symbols(base, head)
+    tset = set(touched)
+    touched_modules = sorted({(head.symbols.get(s) or base.symbols.get(s)).module for s in touched})
+    deploy_changes = changed_files(base_root, head_root, DEPLOY_SUFFIXES)
+    head_models = propose(head_root, service, index=head)
+    base_models = propose(base_root, service, index=base)
+    prof = profile or ("prod" if "prod" in head_models else next(iter(sorted(head_models)), None))
+    model = head_models.get(prof)
+    base_model = base_models.get(prof)
+
+    # specs changed or under touched modules
+    spec_bundles = []
+    for b in head.bundles:
+        hs = {_relpath(head_root, p): p for p in module_specs(head, b)}
+        bs = {_relpath(base_root, p): p for p in module_specs(base, b)} if all(m in base.modules for m in b) else {}
+        changed_specs = sorted(k for k in set(hs) | set(bs) if _texts(hs.get(k)) != _texts(bs.get(k)))
+        if changed_specs or any(m in touched_modules for m in b):
+            spec_bundles.append((b, hs, bs, changed_specs))
+
+    # 2. the gate, before anything is checked
+    problems = []
+    for b, hs, bs, changed in spec_bundles:
+        for k in changed:
+            if k.endswith(".tla") and k in hs:
+                problems += [f"{k}: {p}" for p in gate_spec_edits(bs[k].read_text(errors="replace") if k in bs else None,
+                                                                  hs[k].read_text(errors="replace"), tset, head, b,
+                                                                  model)]
+    if problems:
+        raise ReviewRefused("the head specs change elements this diff does not justify:\n- " + "\n- ".join(problems))
+
+    modules: list[ModuleReview] = []
+    implications: list[dict] = []                 # one entry per property broken or restored
+    stop_reasons, client_rechecks, out_of_clone = [], [], []
+    for b, hs, bs, changed in spec_bundles:
+        mr = ModuleReview(bundle_name(b))
+        for k in sorted(hs):
+            if k.endswith(".als"):                        # Alloy models are diffed and re-checked too
+                _review_als(mr, k, hs[k], bs.get(k), implications, head_index=head, base_index=base)
+                continue
+            if not k.endswith(".tla"):
+                continue
+            cfg_h = hs[k].with_suffix(".cfg")
+            cfg_b = bs[k].with_suffix(".cfg") if k in bs else None
+            mr.specs[k] = spec_diff(bs[k].read_text(errors="replace") if k in bs else None, hs[k].read_text(errors="replace"),
+                                    cfg_b.read_text(errors="replace") if cfg_b and cfg_b.exists() else "",
+                                    cfg_h.read_text(errors="replace") if cfg_h.exists() else "")
+            if not cfg_h.exists():
+                continue
+            hk, bk = {}, {}
+            mr.checks[k] = _check(head, b, hs[k], model, keep=hk)
+            if k in bs and cfg_b and cfg_b.exists():
+                mr.base_checks[k] = _check(base, b, bs[k], base_model, keep=bk)
+                bo, ho = mr.base_checks[k], mr.checks[k]
+                failed = ("violated", "deadlock")     # a deadlock is the failure of deadlock-freedom
+
+                def name(o):
+                    return o.get("violated") or "deadlock-freedom"
+                if bo.get("outcome") in failed and ho.get("outcome") == "clean":
+                    mr.restores.append(name(bo))
+                    mr.origins[k] = "resolved"
+                    implications.append(tla_entry(name(bo), "restores", k, "resolved", bk.get("run"), bs[k], base))
+                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:
+                    mr.breaks.append(name(ho))
+                    mr.origins[k] = "introduced"
+                    implications.append(tla_entry(name(ho), "breaks", k, "introduced", hk.get("run"), hs[k], head))
+                if bo.get("outcome") in failed and ho.get("outcome") in failed:
+                    mr.origins[k] = "pre-existing"
+            elif mr.checks[k].get("outcome") in ("violated", "deadlock"):
+                mr.origins[k] = "no-base"
+        # 3-5. refinement and the stop rule
+        hi, bi = _interface_path(head_root, b), _interface_path(base_root, b)
+        if hi is not None:
+            iface_changed = bi is None or bi.read_text(errors="replace") != hi.read_text(errors="replace")
+            refines = True
+            for k in sorted(hs):
+                if k.endswith(".tla") and hs[k].with_suffix(".cfg").exists() and \
+                        set(read_module(hi.read_text(errors="replace")).variables) <= set(read_module(hs[k].read_text(errors="replace")).variables):
+                    try:
+                        v = _refinement_under(hs[k], hi, model, library(head, b))
+                        mr.interface[k] = _summary(v)
+                        refines = refines and v.outcome == "clean"
+                    except Refusal as exc:
+                        mr.interface[k] = {"refused": str(exc)}
+                        refines = False
+            mr.interface["changed"] = iface_changed
+            mr.interface["refined"] = refines
+            if not iface_changed and refines:
+                stop_reasons.append(f"{bundle_name(b)}: interface unchanged and still refined; clients unaffected")
+            else:
+                why = "interface changed" if iface_changed else "module no longer refines its interface"
+                iname = read_module(hi.read_text(errors="replace")).name
+                for cb, cspec in _clients_of(head, iname):
+                    if cb == b:
+                        continue
+                    res = _check(head, cb, cspec, model)
+                    client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
+                                            "because": f"{bundle_name(b)}: {why}", "head": res})
+                rec = read_record(head_root, bundle_name(b))
+                for client, pin in sorted((rec.clients if rec else {}).items()):
+                    if not all(m in head.modules for m in client.split("+")):
+                        out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
+                                            f"against {bundle_name(b)}'s new interface")
+        modules.append(mr)
+
+    # drift and unmodelled change
+    cited: dict[str, list[str]] = {}
+    for b in head.bundles:
+        for spec in module_specs(head, b):
+            for r in spec_code_refs(spec):
+                s = head.resolve(r)
+                if s is not None:
+                    cited.setdefault(s.name, []).append(_relpath(head_root, spec))
+    by_spec: dict[str, set] = {}                  # what each model cites, for the stale-model flag
+    for sym, specs in cited.items():
+        for sp in specs:
+            by_spec.setdefault(sp, set()).add(sym)
+    drift, unmodelled = [], []
+    for sym in touched:
+        if sym in cited:
+            specs_changed = any(cs in ms.specs and ms.specs[cs] for ms in modules for cs in cited[sym])
+            if not specs_changed:
+                drift.append(f"{sym} changed, but {', '.join(sorted(set(cited[sym])))} did not")
+        else:
+            s = head.symbols.get(sym) or base.symbols.get(sym)
+            if s.kind in ("function", "method"):
+                unmodelled.append(f"{sym} ({s.module}): no spec cites it")
+
+    head_facts = None                             # the head tree's call facts, built once
+    if touched:
+        try:
+            head_facts = call_facts(head_root, head)
+        except Exception:                         # each flag says why it is unavailable
+            head_facts = None
+
+    # 6. deployment
+    deployment = {}
+    if deploy_changes:
+        for p in sorted(set(base_models) | set(head_models)):
+            bm, hm = base_models.get(p), head_models.get(p)
+            bv = {k: v.value for k, v in bm.values.items()} if bm else {}
+            hv = {k: v.value for k, v in hm.values.items()} if hm else {}
+            diffs = sorted(f"{k}: {bv.get(k) or '(none)'} -> {hv.get(k) or '(none)'}" for k in set(bv) | set(hv)
+                           if bv.get(k) != hv.get(k))
+            if not diffs:
+                continue
+            rechecks = {}
+            for b in head.bundles:
+                for spec in module_specs(head, b):
+                    if spec.suffix == ".tla" and spec.with_suffix(".cfg").exists():
+                        k = _relpath(head_root, spec)
+                        before = _check(base, b, base_root / k, bm) if (base_root / k).exists() else None
+                        after = _check(head, b, spec, hm)
+                        rechecks[k] = {"base": before, "head": after,
+                                       "breaks": after.get("violated") if before and before.get("outcome") == "clean"
+                                       and after.get("outcome") == "violated" else None}
+            deployment[p] = {"changes": diffs, "head_model": hm.label() if hm else None,
+                             "confirmation": "owed: the changed deployment model must be confirmed by a person",
+                             "rechecks": rechecks}
+
+    return {
+        "base": str(base_root), "head": str(head_root),
+        "touched": {"symbols": touched, "modules": touched_modules, "deployment_files": deploy_changes},
+        "profile": model.label() if model else "none",
+        "modules": [asdict(m) for m in modules],
+        "stop_rule": stop_reasons,
+        "client_rechecks": client_rechecks,
+        "out_of_clone_clients": out_of_clone,
+        "restores": sorted({p for m in modules for p in m.restores}),
+        "breaks": sorted({p for m in modules for p in m.breaks}),
+        "implications": implications,
+        "drift": drift,
+        "unmodelled": unmodelled,
+        "deployment": deployment,
+        "touched_proposals": touched_proposals(head_root, head, touched, base_proposals=base_proposals(base_root, base)),
+        "precondition_calls": precondition_calls(base_root, head_root, base, head, touched, head=head_facts),
+        "stale_models": _stale(by_spec, head_facts, touched),
+    }
+
+
+def _stale(by_spec: dict[str, set], head_facts, touched) -> dict:
+    """The models the change leaves incomplete (``review/stale.py``)."""
+    if not touched:
+        return {"models": [], "note": "the change touches no symbol"}
+    if not by_spec:
+        return {"models": [], "note": "no spec in the head tree cites code"}
+    if head_facts is None:
+        return {"models": [], "note": "call facts unavailable on the head tree"}
+    flags = stale_models(by_spec, head_facts[0], touched)
+    return {"models": flags, "note": f"{len(flags)} touched function(s) write a model's state, or call a writer of "
+                                     f"it, without the model naming them; {len(by_spec)} model(s) checked"}
+
+
+def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, profile: str | None = None,
+               subdir: str = "") -> dict:
+    """Review two commits of a git repository. Each is exported with ``git archive`` into a
+    temporary directory (no worktree), then reviewed as two trees."""
+    import subprocess
+    import tempfile
+    from ..gitexport import extract_tree
+    repo = Path(repo).resolve()
+    with tempfile.TemporaryDirectory(prefix="dxe-review-") as d:
+        roots = []
+        for name, ref in (("base", base_ref), ("head", head_ref)):
+            r = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", ref],
+                               capture_output=True, timeout=120)
+            if r.returncode != 0:
+                raise ReviewRefused(f"git archive {ref} failed: {r.stderr.decode()[:300]}")
+            dest = Path(d) / name
+            extract_tree(r.stdout, dest)
+            roots.append(dest / subdir if subdir else dest)
+        out = review(roots[0], roots[1], service=service, profile=profile)
+        out["base"], out["head"] = f"{repo}@{base_ref}", f"{repo}@{head_ref}"
+        return out

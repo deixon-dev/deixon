@@ -1,0 +1,108 @@
+# Getting started with deixon
+
+*Level L1 · Audience: first-time users · Time: 15 min · Prereqs: none · Next: [use-cases.md](use-cases.md)*
+
+Install the engine, wire it into your agent, and pick one of three first tasks.
+You never read TLA+ or Alloy: your agent drives the tools and brings you questions
+only a person can answer.
+
+## Install
+
+Requirements: Python 3.12+ and Java 17+ (the checkers run on the JVM).
+
+Supported platforms are macOS and Linux. On Windows, run inside WSL (native
+Windows is unsupported: the launcher, packet runners and parts of the engine
+assume a POSIX shell).
+
+```bash
+gh release download v0.2.0 -R deixon-dev/deixon -p "*.whl"
+mkdir my-project && cd my-project
+python3 -m venv .venv && source .venv/bin/activate
+pip install ./deixon_engine-*-py3-none-any.whl
+```
+
+(The package is not on PyPI yet, so install the wheel from the GitHub
+release. The ten agent skills ship inside the package, under
+`deixon_engine/skills/`; the user guides stay in the repo. Clone the
+repo too if you want them locally — or install from the checkout
+directly with `pip install /path/to/deixon`.)
+
+Wire the MCP server into your agent client (no `PYTHONPATH` needed when installed):
+
+```json
+{
+  "mcpServers": {
+    "deixon": {
+      "command": "/path/to/.venv/bin/python",
+      "args": ["-m", "deixon_engine.mcp"]
+    }
+  }
+}
+```
+
+Check it works:
+
+```bash
+.venv/bin/python -c "
+from deixon_engine.prereqs import check_prerequisites
+from deixon_engine.mcp.server import build_server
+print('prereq problems:', check_prerequisites())
+print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
+```
+
+Expect `prereq problems: []` and 103 tools. (The first checker run downloads
+~25MB of solver jars from pinned upstream releases into
+`~/.cache/deixon` — hash-verified; for offline machines, pre-place the
+jars and set `DX_TOOLS_DIR`.) Find the skills directory with:
+
+```bash
+.venv/bin/python -c "import deixon_engine, os; print(os.path.join(os.path.dirname(deixon_engine.__file__), 'skills'))"
+```
+
+Then open your agent with the server enabled and that directory visible to it.
+
+Long runs keep you posted: tools that take a while first print an estimate from
+the size of your tree, then periodic updates with a refined time-to-finish — as
+MCP progress notifications in agent clients, and as `{"progress": ...}` lines on
+stderr in a terminal (`DX_PROGRESS=1` forces them on when stderr is redirected;
+piped output stays a single JSON document).
+
+## Pick your first task
+
+Open your agent in the project folder. It asks one question first — *what are we
+doing?* — and routes from your answer, so you never need to pick a skill or a doc
+yourself. Behind the scenes it verifies the design with formal models (Alloy for
+structure, TLA+ for behavior) and the code it writes must satisfy them; the specs live
+in `.deixon/` if you ever want to look, and the acceptance scenarios in plain
+English are the contract you actually read.
+
+The three goals it offers:
+
+**A new system from scratch (greenfield).** Offered only when the folder holds no code.
+You describe the system in prose; the agent settles the gaps through approval rounds,
+refines each feature into a checked spec, and then implements against the accepted
+scenarios. Flow: [greenfield-run.md](greenfield-run.md). Skill: `refine-requirements`.
+
+**A new capability.** You have working concurrent code and something to add. Declare the
+intent, receive the change's guardrails, implement, and check them (the gate reports; nothing
+blocks a merge). This path checks the code, not the feature's requirements prose. Flow:
+[use-cases.md](use-cases.md), Use-case 3. Skills: `review-diff`, `change-guard`.
+
+**A bug fix.** You have a bug report — a deadlock trace, a flaky failure, a wrong
+result under concurrency. Reproduce, model the suspect code, verify candidate fixes
+before implementing, and keep the spec as the regression artifact. Flow:
+[use-cases.md](use-cases.md), Use-case 2. Skill: `model-slice`.
+
+## What to expect
+
+- The agent asks you questions through forms (one question, short details, offered
+  answers). Proposed answers are guesses awaiting your approval, never silent defaults.
+- Every finding names your functions and the interleaving or configuration that breaks.
+- A first greenfield run takes about 30–60 minutes; a first-look bug hunt, less.
+  Code-mode timing depends on size and language: a scoped module root (under ~400 files) takes seconds to
+  ~2 minutes for the first look, a mid-size tree minutes; trees over ~2,000 files are refused at the default
+  4 GB ceiling with scoping guidance. Python is the slowest path, Go and Java the fastest.
+- On a first run the agent may offer tools it finds alongside: Spec Kit, Kiro or OpenSpec specs, Petra's solvers, or
+  Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (EGM). In requirements work it
+  also offers fresh readers, an idea borrowed from EGM. Each is asked once, and nothing happens without your yes. See
+  [egm-and-fresh-readers.md](egm-and-fresh-readers.md).

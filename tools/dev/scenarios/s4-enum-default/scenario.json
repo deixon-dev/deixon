@@ -1,0 +1,10 @@
+{
+ "kind": "structural",
+ "title": "A new order state falls into a switch's default branch",
+ "mechanism": "structural M9 (a state added to an enum, but not to every switch)",
+ "research": "Exhaustive switch (JEP 441) exists for this; Yang et al. ICSE 2020 on constraints drifting across versions",
+ "change": "feature",
+ "model": "OrderFlow",
+ "class": "s4.Orders",
+ "pattern": "constraint-satisfaction"
+}

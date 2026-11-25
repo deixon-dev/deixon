@@ -1,0 +1,187 @@
+"""Filing: zip the shippable tree, open the issue, attach the context.
+
+The zip holds the redacted tree plus a shipped manifest (the rename map
+applied to every string field) — never ``raw/``. The zipped bytes are
+scanned for original tokens before anything is filed. Filing goes through
+the person's own ``gh`` CLI (a secret gist carrying the zip
+base64-encoded — gists take text only — linked from the issue); without
+``gh`` or auth the tool returns paste-ready text instead of failing.
+Every gate refusal says what would satisfy it.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+from . import IssueRefused
+from .bundle import bundle_digest, load_manifest, save_manifest
+from .redact import _apply_to_text, leak_scan
+
+# Where the tool files issues about itself; the MCP tool file_issue takes it as its default repo.
+DEFAULT_REPO = "deixon-dev/deixon"
+
+
+def gh_available() -> bool:
+    return shutil.which("gh") is not None
+
+
+def _run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+
+
+def gh_authed() -> bool:
+    if not gh_available():
+        return False
+    try:
+        return _run(["gh", "auth", "status"], 30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _ship_manifest(bundle: Path, mapping: dict) -> dict:
+    manifest = load_manifest(bundle)
+    red = bundle / "redacted"
+    shipped = dict(manifest)
+    shipped["files"] = sorted(str(p.relative_to(red)) for p in red.rglob("*") if p.is_file())
+    shipped.pop("filed", None)
+    text = _apply_to_text(json.dumps(shipped, sort_keys=True), mapping)
+    return json.loads(text)
+
+
+def build_zip(bundle: str | Path) -> dict:
+    """Zip redacted/ + shipped manifest + map/scan/review; scan the bytes; refuse on leak."""
+    bundle = Path(bundle)
+    mf = bundle / "map.json"
+    if not mf.is_file():
+        raise IssueRefused("no map.json: run redact_issue_bundle before building the zip")
+    mapping = json.loads(mf.read_text())["map"]
+    red = bundle / "redacted"
+    if not red.is_dir():
+        raise IssueRefused("no redacted/ tree: run redact_issue_bundle before building the zip")
+    zp = bundle / "issue.zip"
+    if zp.exists():
+        zp.unlink()
+    leak = json.loads((bundle / "leak.json").read_text()) if (bundle / "leak.json").is_file() else {}
+    scrubbed_leak = {"clean": leak.get("clean", False),
+                     "allowlisted": leak.get("allowlisted", []),
+                     "leak_count": len(leak.get("leaks", [])),
+                     "unknown_count": len(leak.get("unknowns", []))}
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", json.dumps(_ship_manifest(bundle, mapping), indent=2))
+        zf.writestr("leak.json", json.dumps(scrubbed_leak, indent=2))
+        # map.json stays local: it pairs neutral names back to project tokens.
+        if (bundle / "review.json").is_file():
+            zf.write(bundle / "review.json", "review.json")
+        for p in sorted(red.rglob("*")):
+            if p.is_file():
+                zf.write(p, str(Path("redacted") / p.relative_to(red)))
+    with zipfile.ZipFile(zp) as zf:
+        for info in zf.infolist():
+            blob = zf.read(info.filename).decode("utf-8", errors="replace")
+            for tok in mapping:
+                if tok in blob or tok in info.filename:
+                    raise IssueRefused(f"original token {tok!r} survives in the zip ({info.filename})")
+    h = hashlib.sha256()
+    h.update(zp.read_bytes())
+    return {"zip": str(zp), "sha256": h.hexdigest(), "bytes": zp.stat().st_size}
+
+
+def render_body(bundle: str | Path, gist_url: str | None, body_extra: str = "") -> str:
+    manifest = load_manifest(bundle)
+    mapping = _mapping_of(Path(bundle))
+    note = _apply_to_text(manifest.get("note", ""), mapping)
+    repro = manifest.get("repro") or {}
+    lines = [f"Tool: `{manifest['tool']}`",
+             f"Engine: {manifest['engine']['version']} ({manifest['engine']['digest']})",
+             f"Repro: {repro.get('entry', 'unrecorded')}"
+             + (f" (redacted matches raw: {repro.get('match')})" if repro.get("entry") not in (None, "none")
+                else (f" — no isolated repro: {repro.get('reason', '')}" if repro else "")),
+             "Redaction: leak scan clean, person-approved."]
+    if note:
+        lines += ["", note]
+    if body_extra:
+        lines += ["", body_extra]
+    if gist_url:
+        lines += ["", f"Context zip (base64 in gist, decode with `base64 -d`): {gist_url}"]
+    return "\n".join(lines)
+
+
+def filing_preview(bundle: str | Path, repo: str, title: str, body_extra: str = "") -> dict:
+    bundle = Path(bundle)
+    manifest = load_manifest(bundle)
+    zf = build_zip(bundle)
+    return {"bundle": str(bundle), "repo": repo, "title": title,
+            "body": render_body(bundle, "<gist-url>", body_extra),
+            "zip": zf, "approvals": manifest.get("approvals", []),
+            "gh_available": gh_available(), "gh_authed": gh_authed()}
+
+
+def file_issue(bundle: str | Path, repo: str, title: str, body_extra: str = "",
+               decision: str | None = None) -> dict:
+    """Gate, zip, gist, issue. Without gh/auth returns paste-ready text (filed False)."""
+    if decision is None:
+        return filing_preview(bundle, repo, title, body_extra)
+    if decision != "file":
+        raise IssueRefused(f"decision must be 'file', got {decision!r}")
+    if not title.strip():
+        raise IssueRefused("title is blank: say what the issue is")
+    bundle = Path(bundle)
+    manifest = load_manifest(bundle)
+    approvals = manifest.get("approvals", [])
+    if not approvals or approvals[-1].get("decision") != "approve":
+        raise IssueRefused("not approved: the person's latest review decision must be approve")
+    if approvals[-1]["digest"] != bundle_digest(bundle):
+        raise IssueRefused("bundle changed since approval: re-run review_issue_bundle")
+    scan = leak_scan(bundle)
+    if not scan["clean"]:
+        raise IssueRefused(f"scan is not clean (leaks={len(scan['leaks'])} unknowns={len(scan['unknowns'])} "
+                           f"uncovered={len(scan['uncovered'])}): re-redact first")
+    mapping = _mapping_of(bundle)
+    file_tokens = json.loads((bundle / "map.json").read_text()).get("file_tokens", list(mapping))
+    repro = manifest.get("repro") or {}
+    freetext = [title, body_extra, repro.get("reason", ""),
+                (repro.get("raw") or {}).get("detail", ""),
+                (repro.get("redacted") or {}).get("detail", "")]
+    for tok in file_tokens:
+        if tok in mapping and any(tok in t for t in freetext):
+            raise IssueRefused(f"project token {tok!r} in the title/body/repro text: "
+                               "reword without project names")
+    if repro.get("entry") not in (None, "none") and repro.get("match") is not True:
+        raise IssueRefused("redacted repro does not match the raw one: fix the redaction or record why none exists")
+    zf = build_zip(bundle)
+    if not gh_available() or not gh_authed():
+        return {"filed": False,
+                "reason": "gh CLI unavailable" if not gh_available() else "gh not authenticated",
+                "paste_ready": {"title": title, "body": render_body(bundle, None, body_extra),
+                                "zip": zf["zip"], "sha256": zf["sha256"]}}
+    b64 = bundle / "issue.zip.b64"
+    b64.write_text(base64.b64encode(Path(zf["zip"]).read_bytes()).decode() + "\n")
+    ship_manifest = bundle / "manifest-shipped.json"
+    ship_manifest.write_text(json.dumps(_ship_manifest(bundle, _mapping_of(bundle)), indent=2))
+    gist = _run(["gh", "gist", "create", str(b64), str(ship_manifest), "-d",
+                 f"deixon issue context {manifest['id']}"], 120)
+    if gist.returncode != 0:
+        return {"filed": False, "error": f"gist upload failed: {gist.stderr.strip()[:300]}"}
+    gist_url = gist.stdout.strip().splitlines()[-1] if gist.stdout.strip() else ""
+    body_file = bundle / "issue-body.md"
+    body_file.write_text(render_body(bundle, gist_url, body_extra))
+    issue = _run(["gh", "issue", "create", "--repo", repo, "--title", title,
+                  "--body-file", str(body_file)], 120)
+    if issue.returncode != 0:
+        return {"filed": False, "error": f"issue create failed: {issue.stderr.strip()[:300]}",
+                "gist_url": gist_url}
+    record = {"issue_url": issue.stdout.strip().splitlines()[-1], "gist_url": gist_url,
+              "repo": repo, "zip_sha256": zf["sha256"]}
+    manifest["filed"] = record
+    save_manifest(bundle, manifest)
+    return {"filed": True, **record}
+
+
+def _mapping_of(bundle: Path) -> dict:
+    return json.loads((bundle / "map.json").read_text())["map"]

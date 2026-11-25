@@ -1,0 +1,10 @@
+{
+ "kind": "structural",
+ "title": "A new rotation job deletes a key that live tokens still reference",
+ "mechanism": "structural M3 (a delete path without a reference check)",
+ "research": "Azure AD, Mar 2021: key rotation removed a key still in use; token validation failed",
+ "change": "feature",
+ "model": "KeyStruct",
+ "class": "s2.KeyStore",
+ "pattern": "consistency-coherence"
+}

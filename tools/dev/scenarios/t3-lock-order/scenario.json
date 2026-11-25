@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "A lock added to fix a race closes a lock-order cycle with distant code",
+ "mechanism": "temporal M3 (lock added, creating a cycle in the global lock order)",
+ "research": "Linux zswap: a race fix added cpus_read_lock() and deadlocked with reclaim and CPU hotplug; reverted",
+ "change": "fix",
+ "spec": "CacheStatsDeadlock",
+ "deadlock": true
+}

@@ -1,0 +1,348 @@
+"""Process-level concurrency, phase 2: process contexts,
+shared-memory objects by start method, and lifecycle facts (``index/process_sharing.py``).
+
+A typical ``cli.main`` waits for its worker processes with ``while any(p.exitcode is None ...)``, a
+check of the children that their exit races. Every case below sits beside its twin (shared / not shared, locked /
+unlocked, ordered / not ordered), so each test fails on an engine without process sharing (no process context, no
+candidate) and
+on one that over-shares, drops or refutes. The tests read only public fields (``process_contexts``, ``process_facts``,
+``candidates``, ``questions``), so on an engine without process sharing each fails on its own assertion.
+
+Every fixture is a small package written to a temporary directory; nothing is imported or run.
+"""
+
+import textwrap
+
+import pytest
+
+import deixon_engine.index.concurrency as conc
+from deixon_engine.index.concurrency import concurrency_facts
+from deixon_engine.index.python import build_index
+
+NA = "n/a (separate processes)"
+
+CASES = '''
+"""Process-sharing shapes (tests/test_process_sharing.py). Never imported or run."""
+import multiprocessing
+import threading
+
+LOCK = threading.Lock()
+SPAWN = multiprocessing.get_context("spawn")
+FORK = multiprocessing.get_context("fork")
+G_SPAWN = SPAWN.Value("i", 0)
+G_FORK = FORK.Value("i", 0)
+G_PLAIN = {}
+
+
+def bump(counter, data):
+    counter.value += 1                              # CHILD-BUMP
+    data.append(1)                                  # CHILD-APPEND
+
+
+def plain_and_value():
+    counter = multiprocessing.Value("i", 0)
+    data = []
+    p = SPAWN.Process(target=bump, args=(counter, data))
+    p.start()
+    counter.value += 1                              # PARENT-BUMP
+    data.append(2)                                  # PARENT-APPEND
+    p.join()
+
+
+def locked_bump(counter):
+    with LOCK:
+        counter.value += 1                          # CHILD-LOCKED
+
+
+def lock_around_value():
+    counter = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=locked_bump, args=(counter,))
+    p.start()
+    with LOCK:
+        counter.value += 1                          # PARENT-LOCKED
+    p.join()
+
+
+def racy_child(v):
+    n = v.value                                     # CHILD-READ
+    v.value = n + 1                                 # CHILD-WRITE
+
+
+def never_refuted():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=racy_child, args=(v,))
+    p.start()
+    v.value = 0                                     # PARENT-WRITE
+    p.join()
+
+
+def work():
+    return 0                                        # WORK-END
+
+
+def idle():
+    return 0
+
+
+def wait_children():
+    procs = []
+    for _ in range(2):
+        p = SPAWN.Process(target=work)
+        p.start()
+        procs.append(p)
+    while any(q.exitcode is None for q in procs):   # EXITCODE-CHECK
+        for q in procs:
+            q.join(timeout=1)                       # JOIN-TIMEOUT
+            if not q.is_alive():                    # IS-ALIVE
+                break
+
+
+def joined_child():
+    p = SPAWN.Process(target=idle)
+    p.start()
+    p.join()
+    return p.exitcode                               # AFTER-JOIN
+
+
+def unknown_method():
+    p = multiprocessing.Process(target=work)
+    p.start()
+    p.join()
+
+
+def use_spawn_global():
+    G_SPAWN.value += 1                              # SPAWN-GLOBAL-CHILD
+    G_PLAIN["k"] = 1                                # PLAIN-GLOBAL-CHILD
+
+
+def spawn_global():
+    p = SPAWN.Process(target=use_spawn_global)
+    p.start()
+    G_SPAWN.value += 1                              # SPAWN-GLOBAL-PARENT
+    G_PLAIN["k"] = 2
+    p.join()
+
+
+def use_fork_global():
+    G_FORK.value += 1                               # FORK-GLOBAL-CHILD
+
+
+def fork_global():
+    p = FORK.Process(target=use_fork_global)
+    p.start()
+    G_FORK.value += 1                               # FORK-GLOBAL-PARENT
+    p.join()
+'''
+
+
+FORK_CASES = '''
+"""Process sharing with fork sites: Process.start() under fork is a fork site; after_in_child runs in the child. Never run."""
+import multiprocessing
+import os
+import threading
+
+FORKCTX = multiprocessing.get_context("fork")
+
+
+def _before():
+    pass
+
+
+def _after_parent():
+    pass
+
+
+def _after_child():
+    pass
+
+
+os.register_at_fork(before=_before, after_in_parent=_after_parent, after_in_child=_after_child)
+
+
+def child_main(v):
+    v.value = 1                                     # FORKED-CHILD-WRITE
+
+
+def poll():
+    pass
+
+
+def fork_with_thread():
+    v = multiprocessing.Value("i", 0)
+    t = threading.Thread(target=poll)
+    t.start()
+    p = FORKCTX.Process(target=child_main, args=(v,))
+    p.start()                                       # START-AFTER-THREAD
+    seen = v.value                                  # FORKED-PARENT-READ
+    p.join()
+    t.join()
+    return seen
+'''
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    r = tmp_path_factory.mktemp("procshare") / "procshare"
+    pkg = r / "procshareapp"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text('"""Process-sharing fixtures."""\n')
+    (pkg / "cases.py").write_text(textwrap.dedent(CASES))
+    (pkg / "forks.py").write_text(textwrap.dedent(FORK_CASES))
+    return r
+
+
+@pytest.fixture(scope="module")
+def facts(root):
+    return concurrency_facts(build_index(root))
+
+
+def line(tag: str) -> int:
+    for i, text in enumerate(textwrap.dedent(CASES).splitlines(), 1):
+        if f"# {tag}" in text:
+            return i
+    raise AssertionError(tag)
+
+
+def pcands(facts, starter: str, suffix: str = ""):
+    """The cross-process candidates (gil "n/a (separate processes)" or a process context) on items of ``starter``."""
+    pre = f"procshareapp.cases.{starter}."
+    return [c for c in facts.candidates if c.state.startswith(pre) and c.state.endswith(suffix)
+            and any(x.startswith(("process:", "fork:")) for x in c.contexts)]
+
+
+def pair_lines(c) -> set[tuple]:
+    return {(a.function.rsplit(".", 1)[-1], a.line, a.rw) for p in c.pairs for a in p}
+
+
+def pctx(facts, target: str):
+    return next((c for c in getattr(facts, "process_contexts", []) if c.id == f"process:procshareapp.cases.{target}"),
+                None)
+
+
+def test_plain_object_passed_to_spawned_process_not_shared(facts):
+    ctx = pctx(facts, "bump")
+    assert ctx is not None and ctx.kind == "process"
+    ns = [x for x in getattr(facts, "process_facts", {}).get("not_shared", []) if x.get("parameter") == "data"]
+    assert ns and "plain object" in ns[0]["why"] and "copy" in ns[0]["why"], ns
+    states = {c.state for c in pcands(facts, "plain_and_value")}
+    assert not any(".data@" in s for s in states), states        # the plain list: not shared
+    assert any(".counter@" in s for s in states), states         # its twin, a Value in the same start: shared
+    # the parent's and the child's appends to the list are never paired as one object
+    for c in facts.candidates:
+        assert ("bump", line("CHILD-APPEND"), "write") not in pair_lines(c)
+
+
+def test_value_used_by_parent_and_child_is_cross_process_candidate(facts):
+    cs = [c for c in pcands(facts, "plain_and_value") if ".counter@" in c.state]
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.kind == "cross-context" and set(c.contexts) == {"caller", "process:procshareapp.cases.bump"}
+    assert c.gil == NA and "separate processes" in c.gil_note
+    lines = pair_lines(c)
+    assert ("bump", line("CHILD-BUMP"), "write") in lines
+    assert ("plain_and_value", line("PARENT-BUMP"), "write") in lines or \
+        ("plain_and_value", line("PARENT-BUMP"), "read") in lines
+    assert getattr(c, "item_kind", "") == "shm" and getattr(c, "start_method", []) == ["spawn"]
+
+
+def test_threading_lock_around_value_never_drops_it(facts):
+    cs = pcands(facts, "lock_around_value")
+    cs = [c for c in cs if ".counter@" in c.state]
+    assert len(cs) == 1, [c.state for c in pcands(facts, "lock_around_value")]
+    c = cs[0]
+    assert ("locked_bump", line("CHILD-LOCKED"), "write") in pair_lines(c)
+    assert any(line("PARENT-LOCKED") == a.line for p in c.pairs for a in p)
+    # every pair holds the lock by name: lowered and asked, never dropped
+    assert all(set(p[0].locks) & set(p[1].locks) for p in c.pairs)
+    assert getattr(c, "lock_question", "") and "one object in both processes" in c.lock_question
+    q = next((q for q in facts.questions if q.id == c.question), None)
+    assert q is not None and c.state in q.states and "Threading locks copy on fork" in q.question
+    twin = [x for x in pcands(facts, "plain_and_value") if ".counter@" in x.state][0]
+    assert c.score < twin.score                                   # lower rank than the unlocked twin
+
+
+def test_process_pair_never_refuted(root, facts, monkeypatch):
+    cs = [c for c in pcands(facts, "never_refuted") if ".v@" in c.state]
+    assert len(cs) == 1
+    c = cs[0]
+    assert {("racy_child", line("CHILD-WRITE"), "write"), ("never_refuted", line("PARENT-WRITE"), "write")} <= \
+        pair_lines(c) or ("racy_child", line("CHILD-READ"), "read") in pair_lines(c)
+    # the thread rules alone find no switch point in the child's read-then-write: across processes that refutes nothing
+    assert any(w.switch is False for w in c.windows)
+    assert c.gil == NA and "unreachable" in c.gil_note
+    assert not any(x.gil == "unreachable" for x in facts.candidates if x.state.startswith("procshareapp.cases.")
+                   and any(k.startswith("process:") for k in x.contexts))
+    # nothing process sharing does removes or changes another candidate
+    monkeypatch.setattr(conc, "PROCESS_SHARING", False)
+    off = concurrency_facts(build_index(root))
+    mine = {x.state for x in facts.candidates if any(k.startswith(("process:", "fork:")) for k in x.contexts)}
+    assert mine and not any(x.state in mine for x in off.candidates)
+    on = [x for x in facts.candidates if x.state not in mine]
+    key = lambda x: (x.state, x.kind, x.gil, x.score, tuple(x.contexts), len(x.pairs), tuple(x.notes))  # noqa: E731
+    assert sorted(map(key, on)) == sorted(map(key, off.candidates))
+
+
+def test_child_exit_vs_parent_exitcode_check_then_act(facts):
+    cs = pcands(facts, "wait_children", ":lifecycle")
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.gil == NA and "process:procshareapp.cases.work" in c.contexts
+    lines = pair_lines(c)
+    assert ("work", line("WORK-END"), "write") in lines            # the child's exit
+    assert ("wait_children", line("EXITCODE-CHECK"), "read") in lines
+    assert ("wait_children", line("IS-ALIVE"), "read") in lines or ("wait_children", line("IS-ALIVE"), "write") in lines
+    assert ("wait_children", line("JOIN-TIMEOUT"), "read") in lines
+    # the twin: exitcode read after a join() with no timeout is ordered after the exit: no candidate
+    assert pcands(facts, "joined_child", ":lifecycle") == []
+
+
+def test_unknown_start_method_is_a_question(facts):
+    starts = {s["function"].rsplit(".", 1)[-1]: s for s in getattr(facts, "process_facts", {}).get("starts", [])}
+    assert starts["unknown_method"]["methods"] == ["default"]
+    qs = [q for q in facts.questions if "Which multiprocessing start method" in q.question]
+    about = {q.about.rsplit(".", 1)[-1] for q in qs}
+    assert "unknown_method" in about, [q.about for q in qs]
+    # one short form; the numbered choices (fork, spawn, forkserver) carry the methods
+    assert "does not set one on every path" in next(q for q in qs if q.about.endswith("unknown_method")).question
+    # the twins: get_context("spawn") and get_context("fork") are read where the code sets them, no question
+    assert starts["plain_and_value"]["methods"] == ["spawn"] and starts["fork_global"]["methods"] == ["fork"]
+    assert not about & {"plain_and_value", "fork_global", "spawn_global"}
+
+
+def test_global_under_explicit_spawn_not_shared(facts):
+    ns = getattr(facts, "process_facts", {}).get("not_shared", [])
+    g = [x for x in ns if x["object"] == "procshareapp.cases.G_SPAWN"]
+    assert g and "spawn" in g[0]["why"] and "re-imports" in g[0]["why"], ns
+    p = [x for x in ns if x["object"] == "procshareapp.cases.G_PLAIN"]
+    assert p and "plain object" in p[0]["why"]
+    assert not any(c.state in ("procshareapp.cases.G_SPAWN", "procshareapp.cases.G_PLAIN") and
+                   "process:procshareapp.cases.use_spawn_global" in c.contexts for c in facts.candidates)
+    # the twin: the same shape under get_context("fork") is inherited, so shared
+    f = [c for c in facts.candidates if c.state == "procshareapp.cases.G_FORK"
+         and "process:procshareapp.cases.use_fork_global" in c.contexts]
+    assert len(f) == 1 and f[0].gil == NA and getattr(f[0], "inherited", False)
+    assert {("use_fork_global", line("FORK-GLOBAL-CHILD"), "write")} <= pair_lines(f[0])
+
+
+def fline(tag: str) -> int:
+    for i, text in enumerate(textwrap.dedent(FORK_CASES).splitlines(), 1):
+        if f"# {tag}" in text:
+            return i
+    raise AssertionError(tag)
+
+
+def test_process_start_under_fork_is_an_r63_fork_site_and_after_in_child_runs_in_the_child(facts):
+    reach = set(facts._engine.closures["caller"][0])
+    # the forking thread runs before and after_in_parent at p.start(); after_in_child runs in the child
+    assert {"procshareapp.forks._before", "procshareapp.forks._after_parent"} <= reach
+    assert "procshareapp.forks._after_child" not in reach
+    ctx = next((c for c in getattr(facts, "process_contexts", []) if c.id == "process:procshareapp.forks.child_main"), None)
+    assert ctx is not None and "procshareapp.forks._after_child" in ctx.entries
+    # a thread started before the fork: a fact and a signal on the start's candidates, never a verdict
+    fw = [x for x in getattr(facts, "process_facts", {}).get("fork_while_threads", [])
+          if x["function"] == "procshareapp.forks.fork_with_thread"]
+    assert fw and fw[0]["fork"].endswith(f":{fline('START-AFTER-THREAD')}") and fw[0]["threads"]
+    c = next(c for c in facts.candidates if c.state.startswith("procshareapp.forks.fork_with_thread.v@"))
+    assert c.gil == NA and getattr(c, "fork_threads", [])
+    assert {("child_main", fline("FORKED-CHILD-WRITE"), "write"),
+            ("fork_with_thread", fline("FORKED-PARENT-READ"), "read")} <= pair_lines(c)

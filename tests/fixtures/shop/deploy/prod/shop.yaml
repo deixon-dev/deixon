@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 3
+  template:
+    spec:
+      containers:
+        - name: shop
+          image: shop:1.4
+          command: ["gunicorn", "--workers", "2", "--threads", "4", "shop.app:app"]
+          env:
+            - name: DATABASE_URL
+              value: postgresql://shop@db.prod/shop
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shop
+spec:
+  scaleTargetRef:
+    kind: Deployment
+    name: shop
+  minReplicas: 2
+  maxReplicas: 12

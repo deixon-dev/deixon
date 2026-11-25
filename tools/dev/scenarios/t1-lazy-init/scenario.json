@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "A new caller from a new thread reaches lazy initialisation",
+ "mechanism": "temporal M1 (new caller from a new thread), M15 (lazy init on a concurrent path)",
+ "research": "Lu et al. ASPLOS 2008: 96% of concurrency bugs need only two threads; Yin et al. FSE 2011",
+ "change": "feature",
+ "spec": "SettingsLoad",
+ "proposal_state": "t1.Settings.cache"
+}

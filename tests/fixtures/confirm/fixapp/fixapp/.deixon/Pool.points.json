@@ -1,0 +1,5 @@
+{
+ "halt": {"file": "fixapp/gates.py", "fragment": "self.running = False", "within": "Pool.stop"},
+ "beat": {"file": "fixapp/gates.py", "fragment": "self.beats += 1", "within": "Pool._beat"},
+ "reap": {"file": "fixapp/gates.py", "fragment": "worker.join()", "within": "Pool.stop"}
+}

@@ -1,0 +1,31 @@
+deixon
+Copyright 2026 Ashit Patel
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by third parties:
+
+The following libraries are shaded into src/deixon_engine/tools/dx-java-extract.jar. Where a library
+offers a choice of licences, it is used here under the Apache License 2.0.
+
+- JavaParser (javaparser-core, javaparser-symbol-solver-core) 3.28.2, https://javaparser.org/.
+  Dual-licensed under the GNU Lesser General Public License 3.0 and the Apache License 2.0; used
+  under the Apache License 2.0.
+- Javassist 3.31.0-GA, https://www.javassist.org/. Licensed under the Mozilla Public License 1.1,
+  the GNU Lesser General Public License 2.1 and the Apache License 2.0; used under the Apache
+  License 2.0.
+- Guava 33.6.0-jre, with failureaccess 1.0.3 and listenablefuture, Google LLC, Apache License 2.0.
+- JSpecify 1.0.0, Apache License 2.0.
+- Error Prone annotations 2.47.0, Google LLC, Apache License 2.0.
+- J2ObjC annotations 3.1, Google LLC, Apache License 2.0.
+- Checker Framework qualifiers (checker-qual) 3.55.1, MIT License; its licence text is included in
+  the jar as META-INF/LICENSE.txt.
+
+The following tools are not distributed with deixon. They are downloaded on first use from their
+upstream releases and verified against pinned SHA-256 hashes (src/deixon_engine/tools/jars.yaml).
+TLC is downloaded first from an unmodified copy of the upstream jar attached to this project's
+solvers-v1 release, because upstream rebuilds its v1.8.0 release under the same tag:
+
+- TLC (tla2tools.jar) v1.8.0, The TLA+ Foundation, MIT License
+- Alloy Analyzer 6.2.0, MIT License
+- Apalache 0.63.0, Apache License 2.0

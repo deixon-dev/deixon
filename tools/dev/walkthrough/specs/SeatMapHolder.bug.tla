@@ -1,0 +1,59 @@
+---- MODULE SeatMapHolder ----
+\* @origin agent
+\* Slice sl-48e0f05a58 (SeatMap.holder). Two booking-pool threads call reserve for the same seat, for two
+\* customers. reserve reads containsKey, then puts, with no lock between. Property: a seat is granted to at most
+\* one customer (mutual exclusion on the seat).
+EXTENDS Integers, FiniteSets
+
+VARIABLES
+    \* @origin agent
+    \* @code com.example.tix.SeatMap.holder
+    \* the seat's holder: 0 free, else the thread whose customer holds it
+    holder,
+    \* @origin agent
+    \* @ghost
+    \* the threads whose reserve returned true
+    granted,
+    \* @origin agent
+    \* @ghost
+    \* whether each thread saw the seat free
+    sawFree,
+    pc
+
+\* @origin agent
+Threads == {1, 2}
+
+vars == <<holder, granted, sawFree, pc>>
+
+\* @origin agent
+TypeOK == holder \in 0..2 /\ granted \subseteq Threads /\ sawFree \in [Threads -> BOOLEAN]
+          /\ pc \in [Threads -> {"check", "put", "done"}]
+
+\* @origin agent
+Init == holder = 0 /\ granted = {} /\ sawFree = [t \in Threads |-> FALSE] /\ pc = [t \in Threads |-> "check"]
+
+\* @origin agent
+\* @code com.example.tix.SeatMap.reserve
+\* @at src/main/java/com/example/tix/SeatMap.java: if (holder.containsKey(seat)) { within SeatMap.reserve
+Check(t) == pc[t] = "check" /\ sawFree' = [sawFree EXCEPT ![t] = (holder = 0)]
+            /\ pc' = [pc EXCEPT ![t] = IF holder = 0 THEN "put" ELSE "done"] /\ UNCHANGED <<holder, granted>>
+
+\* @origin agent
+\* @code com.example.tix.SeatMap.reserve
+\* @at src/main/java/com/example/tix/SeatMap.java: holder.put(seat, customer); within SeatMap.reserve
+Put(t) == pc[t] = "put" /\ holder' = t /\ granted' = granted \cup {t} /\ pc' = [pc EXCEPT ![t] = "done"]
+          /\ UNCHANGED sawFree
+
+\* @origin agent
+Done == (\A t \in Threads : pc[t] = "done") /\ UNCHANGED vars
+
+\* @origin agent
+Next == (\E t \in Threads : Check(t) \/ Put(t)) \/ Done
+
+\* @origin agent
+Spec == Init /\ [][Next]_vars
+
+\* @origin agent
+\* A seat is granted to at most one customer.
+OneHolder == Cardinality(granted) <= 1
+====

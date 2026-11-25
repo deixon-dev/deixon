@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Checker jars download on first use (src/deixon_engine/tools/jars.yaml)
+src/deixon_engine/tools/tla2tools.jar
+src/deixon_engine/tools/alloy.jar
+
+# TLC and Alloy output
+states/
+*.st
+*.fp
+*_TTrace_*
+*-solution-*.md
+
+# Local state and tooling
+receipt.json
+.DS_Store
+agent-*.jsonl
+.claude/settings.local.json
+.scratch/
+extractors/java/target/
+shims/java/target/
+# Test-run cache exhaust under fixtures (node/go/java state folders); never commit
+tests/fixtures/**/.deixon/
+
+# Local, private agent instructions; never committed
+CLAUDE.local.md

@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "ref": "fixture",
+ "limits": {},
+ "slices": {},
+ "properties": [{"id": "Cap", "spec": "CounterI.tla", "cfg": "CounterI.cfg", "lang": "tla",
+                 "verdict_at_approve": "holds", "inputs": "fixture"}]
+}

@@ -1,0 +1,637 @@
+"""Fresh readers: requirements read by agents that never saw the drafting conversation.
+
+Borrowed from Google's Elephant-Goldfish Model (EGM, https://github.com/google/elephant-goldfish-model; the idea is
+Dave Rensin's essay "Elephants, Goldfish and the New Golden Age of Software Engineering", 2026). There, a long-context
+"Elephant" drafts a design and zero-context "Goldfish" reviewers read only the document: when the Goldfish cannot
+follow it, the document is missing something the Elephant knows. Here the agent that ran the conversation is the
+Elephant: it wrote the requirements document *and* the Alloy model from it, so an assumption it holds but never wrote
+down reaches both, and no checker can see it. Credit for the idea is EGM's; the checker-judged form is deixon's.
+
+Three readings, each from a brief the engine writes (``brief``), handed to a fresh subagent:
+
+    formalize   the reader writes Alloy facts for the requirements over the model's vocabulary, from the document
+                alone. ``compare_readings`` has Alloy judge whether the readings and the agent's model allow the
+                same situations; a requirement whose readings differ is an ambiguity, shown with the situation one
+                reading allows and the other forbids (finding ``reading-differs``). The checker judges, not a model.
+    restate     the reader restates each requirement in its own words and marks those it cannot read one way
+                (EGM's comprehension check). Advisory: a flagged requirement becomes an ``unclear`` question; the
+                restatements are for the agent to compare with what was agreed. No check judges a restatement.
+    stories     the reader says what each drafted question or scenario describes, from its text and the requirement
+                sentences alone: a check on the plain-words layer the person reads. Advisory, not gated.
+
+Freshness cannot be proven by the server (a gate cannot see what was never written). Two marks
+catch the usual failures: each brief carries a ``nonce`` the reading must echo (the reading answers *this* brief, on
+*this* version of the document), and the tool result carries a ``canary`` that stays with the agent: the brief asks
+the reader to copy any ``deixon-canary:`` line it can see, so a reader forked from the drafting conversation
+reports it and the reading is refused. A reading without the canary is not proof of a fresh context.
+
+Opt-in: the person chooses fresh readers (``set_integration(name="fresh-readers")``). When chosen, ``done_reasons``
+holds the done-gates until the current document has a comparison and a restatement and every finding they raised was
+put to the person.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from ..alloy.text import AlloyModel, Paragraph, load_model, read_model
+from ..checker.alloy import command_errors, render_instance, run_alloy_text
+from ..errors import Refusal, SpecError
+from ..layout import state_path
+from .requirements import Requirements, load_requirements, read_requirements
+
+KINDS = ("formalize", "restate", "stories")
+CANARY_MARK = "deixon-canary:"
+_READING = re.compile(r"@reading\s+([0-9a-f]{12})\b")
+_FIELD_SPLIT = re.compile(r",")
+
+
+class ReadingRefused(Refusal):
+    """A fresh reading cannot be used: stale, unknown, leaked, malformed, or incomplete."""
+
+
+def doc_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _store(root: str | Path, name: str) -> Path:
+    return state_path(root, "readings", name)
+
+
+def _append(root, name: str, event: dict) -> None:
+    p = _store(root, name)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        f.write(json.dumps(event, sort_keys=True) + "\n")
+
+
+def _events(root, name: str) -> list[dict]:
+    p = _store(root, name)
+    if not p.exists():
+        return []
+    return [json.loads(l) for l in p.read_text().splitlines() if l.strip()]
+
+
+def enabled(root: str | Path) -> bool:
+    from ..integrations.record import load_record
+    return bool(load_record(root)["choices"].get("fresh-readers"))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The vocabulary: the model's signatures with every multiplicity relaxed, so a reader states them as facts.
+# ---------------------------------------------------------------------------------------------------------------
+
+_SIG_HEAD = re.compile(r"^(?P<mods>(?:(?:abstract|one|lone|some|private|var)\s+)*)sig\s+(?P<rest>.+)$", re.S)
+_DECL = re.compile(r"^(?P<names>[^:]+):\s*(?P<mult>(?:one|lone|some|set)\b)?\s*(?P<expr>.+)$", re.S)
+
+
+def _split_top(text: str) -> list[str]:
+    """Split at commas outside brackets."""
+    parts, depth, cur = [], 0, []
+    for ch in text:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur))
+    return parts
+
+
+@dataclass
+class Vocabulary:
+    text: str                                    # what every reading is checked over: opens, enums, relaxed sigs
+    names: set[str]                              # sig and field names
+    derived: list[tuple[list[str], str]]         # (group keys, formula): what the relaxed declarations dropped
+    shared: list[str] = field(default_factory=list)   # declarations kept as written (not compared)
+
+
+def _decls(body: str) -> list[tuple[str, str]]:
+    """``(names, rest)`` per field declaration of a sig body: ``f, g: lone T`` is one declaration of two names."""
+    out, pending = [], []
+    for part in _split_top(body):
+        if ":" not in part:
+            pending.append(part.strip())
+            continue
+        names, rest = part.split(":", 1)
+        out.append((", ".join([*pending, names.strip()]), rest.strip()))
+        pending = []
+    return out
+
+
+def vocabulary(model: AlloyModel) -> Vocabulary:
+    """The model's declarations with multiplicities relaxed to ``set`` and the dropped constraints kept as formulas,
+    grouped by the sig's ``@req`` tags (``declarations`` when untagged). A declaration with an arrow, ``disj``,
+    ``var`` or ``this`` is kept as written and listed in ``shared``: both sides then share that choice unchecked."""
+    if model.of("sigfact"):
+        raise ReadingRefused("the model appends a fact to a signature (sig X { ... } { ... }); move it into a named "
+                             "fact tagged @req, so a reading can be compared with it")
+    spans = sorted((p.start, p.end) for p in model.paragraphs)
+    pre, at = [], 0
+    for s, e in spans:
+        pre.append(model.code[at:s])
+        at = max(at, e)
+    pre.append(model.code[at:])
+    preamble = "\n".join(l for l in "".join(pre).splitlines() if l.strip() and not l.strip().startswith("module "))
+    names: set[str] = set()
+    derived: list[tuple[list[str], str]] = []
+    shared: list[str] = []
+    sigs = []
+    for p in model.of("sig"):
+        brace = model.code.index("{", p.start)
+        head = " ".join(model.code[p.start:brace].split())
+        m = _SIG_HEAD.match(head)
+        if not m:
+            sigs.append(model.code[p.start:p.end])
+            continue
+        mods = m.group("mods").split()
+        keys = list(p.tags.req) or ["declarations"]
+        sig_names = p.name.split(",")
+        names.update(sig_names)
+        for mult in ("one", "lone", "some"):
+            if mult in mods:
+                derived += [(keys, f"{mult} {n}") for n in sig_names]
+        kept = [x for x in mods if x not in ("one", "lone", "some")]
+        if "abstract" in mods:
+            shared += [f"abstract {n}" for n in sig_names]
+        decls_out = []
+        for dnames, rest in _decls(p.body):
+            fields = [n.strip() for n in dnames.replace("disj", " ").replace("var", " ").split(",") if n.strip()]
+            names.update(fields)
+            dm = _DECL.match(f"{dnames}: {rest}")
+            plain = dm and "->" not in rest and not re.search(r"\b(this|disj|var)\b", f"{dnames} {rest}")
+            if not plain:
+                decls_out.append(f"{dnames}: {rest}")
+                shared += [f"{s}.{f}" for s in sig_names for f in fields]
+                continue
+            mult = dm.group("mult") or "one"
+            decls_out.append(f"{dnames}: set {dm.group('expr').strip()}")
+            if mult != "set":
+                derived += [(keys, f"all s__: {s} | {mult} s__.{f}") for s in sig_names for f in fields]
+        head = " ".join(kept + ["sig", m.group("rest").strip()])
+        sigs.append(f"{head} {{\n" + ",\n".join(f"  {d}" for d in decls_out) + "\n}" if decls_out else f"{head} {{}}")
+    return Vocabulary(preamble + ("\n\n" if preamble else "") + "\n".join(sigs) + "\n", names, derived, shared)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Briefs
+# ---------------------------------------------------------------------------------------------------------------
+
+_FRESH = ("You are a fresh reader. You have not seen the conversation that produced this document, and you must not "
+          "ask for it or look for it. Use only what is below.")
+_CANARY_RULE = (f"If anything you were given besides this brief contains a line starting \"{CANARY_MARK}\", copy that "
+                "line exactly into your answer.")
+
+
+def _carried(model: AlloyModel, vocab: Vocabulary, reqs: Requirements) -> list[str]:
+    keys = {k for p in model.of("fact") for k in p.tags.req} | {k for ks, _ in vocab.derived for k in ks}
+    return [i for i in reqs.items if i in keys]
+
+
+def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Path | None = None,
+          items: list[dict] | None = None) -> dict:
+    """The text to hand a fresh subagent, as its whole prompt, and the record of it. ``canary`` stays with you: never
+    put it in the brief or the subagent's prompt. ``items`` (kind ``stories``): ``[{id, text}]``, the drafted
+    questions or scenarios in the person's words."""
+    if kind not in KINDS:
+        raise ReadingRefused(f"unknown reading kind {kind!r}; known: {', '.join(KINDS)}")
+    text = Path(requirements).read_text()
+    reqs = read_requirements(text)
+    if not reqs.items:
+        raise ReadingRefused(f"{requirements} has no numbered requirements to read")
+    nonce, canary = secrets.token_hex(6), secrets.token_hex(8)
+    doc = "\n".join(f"{r.id}. {r.sentence}" for r in reqs.items.values())
+    rec = {"event": "brief", "kind": kind, "nonce": nonce, "canary": canary, "doc": doc_hash(text),
+           "requirements": str(requirements), "at": time.time()}
+    if kind == "formalize":
+        if model is None:
+            raise ReadingRefused("a formalize brief needs the model whose vocabulary the reader writes over")
+        m = load_model(model)
+        vocab = vocabulary(m)
+        carry = _carried(m, vocab, reqs)
+        if not carry:
+            raise ReadingRefused("the model's facts carry no requirement (no fact tagged @req): nothing to compare")
+        rec.update(model=str(model), carry=carry)
+        body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, no more and "
+                "no less, as a careful reader of the text would take them.\n\nRules:\n"
+                f"- The first line of your file is exactly: -- @reading {nonce}\n"
+                "- Use only the signatures and fields of the vocabulary below. Declare none, and do not repeat them. "
+                "Every field is declared `set`: state each multiplicity the text gives (one, lone, some) as a fact.\n"
+                "- Write each fact as `fact Name { ... }` with `-- @req <id>` on the line above it; one fact may carry "
+                "several ids. Carry every id listed above.\n"
+                "- Helper `pred` and `fun` are allowed. Write no `run`, `check` or `assert`.\n"
+                "- Model what the text says. Where it can be read two ways, take the reading you think the writer "
+                "meant, and write `-- unclear <id>: <why>` above that fact.\n"
+                f"- {_CANARY_RULE} Put it as a `--` comment.\n- Return the file's content only.\n\n"
+                f"Vocabulary:\n{vocab.text}\nRequirements:\n{doc}\n")
+    elif kind == "restate":
+        body = (f"{_FRESH}\n\nTask: for each numbered requirement below, say in your own words what it requires, so "
+                "that someone could check it. Mark a requirement unclear when you can read it more than one way, or "
+                "it uses a word it does not define, and say why.\n\nAnswer with JSON only:\n"
+                f'{{"nonce": "{nonce}", "canary": "", "items": [{{"id": "R1", "restatement": "...", '
+                '"unclear": false, "why": ""}]}\n'
+                f"One item per requirement id, every id. {_CANARY_RULE} Put it in \"canary\".\n\n"
+                f"Requirements:\n{doc}\n")
+    else:
+        if not items:
+            raise ReadingRefused("a stories brief needs the drafted questions or scenarios: items=[{id, text}]")
+        ids = [str(i.get("id", "")) for i in items]
+        if any(not i for i in ids) or len(set(ids)) != len(ids):
+            raise ReadingRefused("each story item needs a distinct non-empty id")
+        rec.update(items=ids)
+        listing = "\n".join(f"[{i['id']}] {' '.join(str(i.get('text', '')).split())}" for i in items)
+        body = (f"{_FRESH}\n\nTask: each item below is a question or a scenario that will be shown to the person who "
+                "owns these requirements. For each item, say in one sentence what situation it describes and what it "
+                "asks or shows, and name the requirement ids it concerns. Mark it unclear when you cannot tell.\n\n"
+                "Answer with JSON only:\n"
+                f'{{"nonce": "{nonce}", "canary": "", "items": [{{"id": "<item id>", "says": "...", '
+                '"requirements": ["R1"], "unclear": false, "why": ""}]}\n'
+                f"One entry per item. {_CANARY_RULE} Put it in \"canary\".\n\nItems:\n{listing}\n\n"
+                f"Requirements:\n{doc}\n")
+    _append(root, "briefs.jsonl", rec)
+    return {"kind": kind, "nonce": nonce, "brief": body, "canary": f"{CANARY_MARK} {canary}",
+            "note": ("Hand `brief` to a NEW subagent as its whole prompt (a fresh context, not a fork of this "
+                     "conversation). Keep `canary` here: never pass it on. Freshness is not checked; a leaked canary is.")}
+
+
+def _brief(root, nonce: str, kind: str) -> dict:
+    found = [e for e in _events(root, "briefs.jsonl") if e.get("nonce") == nonce]
+    if not found:
+        raise ReadingRefused(f"no brief with nonce {nonce}: a reading must answer a brief this project issued")
+    b = found[-1]
+    if b["kind"] != kind:
+        raise ReadingRefused(f"brief {nonce} was a {b['kind']} brief, not {kind}")
+    return b
+
+
+def _current(b: dict, requirements: str | Path) -> None:
+    if doc_hash(Path(requirements).read_text()) != b["doc"]:
+        raise ReadingRefused(f"brief {b['nonce']} was written for an earlier version of the requirements document: "
+                             "issue a new brief and read again")
+
+
+def _leaked(b: dict, text: str) -> bool:
+    return b["canary"] in text
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# formalize: Alloy judges the readings
+# ---------------------------------------------------------------------------------------------------------------
+
+@dataclass
+class _Side:
+    label: str
+    defs: list[str]
+    groups: dict[str, list[str]]
+
+
+def _rename(text: str, names: set[str], prefix: str) -> str:
+    for n in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w$']){re.escape(n)}(?![\w$'])", prefix + n, text)
+    return text
+
+
+def _side(model: AlloyModel, label: str, prefix: str, vocab: Vocabulary, primary: bool) -> _Side:
+    if not primary and (model.of("sig") or model.of("sigfact")):
+        raise ReadingRefused(f"{label} declares signatures; a reading uses the given vocabulary and declares none")
+    helpers = {p.name for p in model.paragraphs if p.kind in ("pred", "fun") and p.name}
+    clash = sorted(helpers & vocab.names)
+    if clash:
+        raise ReadingRefused(f"{label} names a pred or fun like a sig or field ({', '.join(clash)}): rename it")
+    defs = [_rename(model.code[p.start:p.end], helpers, prefix) for p in model.paragraphs
+            if p.kind in ("pred", "fun") and p.name]
+    groups: dict[str, list[str]] = {}
+    for p in model.of("fact"):
+        for k in (p.tags.req or ["untagged"]):
+            groups.setdefault(k, []).append(_rename(p.body, helpers, prefix))
+    if primary:
+        for keys, formula in vocab.derived:
+            for k in keys:
+                groups.setdefault(k, []).append(formula)
+    return _Side(label, defs, groups)
+
+
+def _key(k: str) -> str:
+    return re.sub(r"\W", "_", k)
+
+
+def _pair_text(vocab: Vocabulary, x: _Side, y: _Side, xp: str, yp: str, scope: str) -> tuple[str, list[str]]:
+    keys = sorted(set(x.groups) | set(y.groups))
+    out = [vocab.text, *x.defs, *y.defs]
+    for side, p in ((x, xp), (y, yp)):
+        for k in keys:
+            out.append(f"pred {p}g_{_key(k)} {{\n" + "\n".join(f"  {{ {b} }}" for b in side.groups.get(k, [])) + "\n}")
+        out.append(f"pred {p}all {{ " + " and ".join(f"{p}g_{_key(k)}" for k in keys) + " }")
+    out.append(f"run dx__xy {{ {xp}all and not {yp}all }} for {scope}")
+    out.append(f"run dx__yx {{ {yp}all and not {xp}all }} for {scope}")
+    for k in keys:
+        rest = [f"{p}g_{_key(o)}" for o in keys if o != k for p in (xp, yp)]
+        ctx = " and ".join(rest) + " and " if rest else ""
+        out.append(f"run dx__{_key(k)}__xy {{ {ctx}{xp}g_{_key(k)} and not {yp}g_{_key(k)} }} for {scope}")
+        out.append(f"run dx__{_key(k)}__yx {{ {ctx}{yp}g_{_key(k)} and not {xp}g_{_key(k)} }} for {scope}")
+    return "\n\n".join(out) + "\n", keys
+
+
+def _check_alone(vocab: Vocabulary, side: _Side, p: str, label: str, timeout: float) -> None:
+    bodies = [b for bs in side.groups.values() for b in bs]
+    text = vocab.text + "\n" + "\n\n".join(side.defs) + "\n" + "\n".join(
+        f"fact {p}f{i} {{ {b} }}" for i, b in enumerate(bodies)) + "\nrun {} for 1\n"
+    try:
+        errs = [m for _, m in command_errors(run_alloy_text(text, timeout=timeout, name="reading"))]
+    except SpecError as exc:
+        errs = [str(exc)]
+    if errs:
+        raise ReadingRefused(f"{label} does not type-check over the vocabulary: {errs[0][:300]}")
+
+
+def compare_readings(root: str | Path, model: str | Path, requirements: str | Path, readings: list[str],
+                     *, timeout: float = 120, engine: bool = False) -> dict:
+    """Alloy compares the agent's model with each fresh reading, and the readings with each other, requirement by
+    requirement. A requirement differs when, with every other requirement read both ways, one reading allows a
+    situation the other forbids. Findings are ``reading-differs``: ask each one (``ask_user``, that kind)."""
+    from .analysis import ForgeFinding, _probe_scope
+    if not readings:
+        raise ReadingRefused("no readings: hand a formalize brief to at least one fresh subagent (two is better)")
+    text = Path(requirements).read_text()
+    reqs = read_requirements(text)
+    m = load_model(model)
+    vocab = vocabulary(m)
+    scope = _probe_scope(m)
+    sides = [_side(m, "your model", "dxP_", vocab, True)]
+    used, recs = set(), []
+    for i, path in enumerate(readings, 1):
+        body = Path(path).read_text()
+        found = _READING.search(body)
+        if not found:
+            raise ReadingRefused(f"{path} has no `-- @reading <nonce>` line: it does not answer a brief")
+        nonce = found.group(1)
+        if nonce in used:
+            raise ReadingRefused(f"two readings answer brief {nonce}: each fresh reader gets its own brief")
+        used.add(nonce)
+        b = _brief(root, nonce, "formalize")
+        _current(b, requirements)
+        if _leaked(b, body):
+            raise ReadingRefused(f"{path} copied the canary: its reader saw the drafting conversation, so it is not a "
+                                 "fresh reading. Use a new subagent with only the brief as its prompt")
+        rm = read_model(body, Path(path))
+        unknown = sorted({k for p in rm.of("fact") for k in p.tags.req} - reqs.ids)
+        if unknown:
+            raise ReadingRefused(f"{path} tags requirements the document does not have: {', '.join(unknown)}")
+        missing = [k for k in b.get("carry", []) if k not in {k for p in rm.of("fact") for k in p.tags.req}]
+        if missing:
+            raise ReadingRefused(f"{path} carries no fact for {', '.join(missing)}: a reader must carry every listed "
+                                 "requirement (ask it again, or issue a new brief)")
+        side = _side(rm, f"reader {i}", f"dxR{i}_", vocab, False)
+        _check_alone(vocab, side, f"dxR{i}_", f"reader {i} ({path})", timeout)
+        sides.append(side)
+        recs.append({"path": str(path), "nonce": nonce, "hash": doc_hash(body)})
+    findings = []
+    for a in range(len(sides)):
+        for c in range(a + 1, len(sides)):
+            x, y = sides[a], sides[c]
+            pair, keys = _pair_text(vocab, x, y, "dxX_", "dxY_", scope)
+            try:
+                run = run_alloy_text(pair, timeout=timeout, name="readings")
+            except SpecError as exc:
+                raise ReadingRefused(f"Alloy could not compare {x.label} with {y.label}: {str(exc)[:300]}")
+            errs = command_errors(run)
+            if errs:
+                raise ReadingRefused(f"Alloy could not compare {x.label} with {y.label}: {errs[0][1][:300]}")
+            by = {cmd.label: cmd for cmd in run.commands}
+            if not (by["dx__xy"].sat or by["dx__yx"].sat):
+                continue
+            local = False
+            for k in keys:
+                for d, (allow, forbid) in (("xy", (x, y)), ("yx", (y, x))):
+                    cmd = by.get(f"dx__{_key(k)}__{d}")
+                    if cmd is None or not cmd.sat:
+                        continue
+                    local = True
+                    ids = [k] if k in reqs.ids else []
+                    under = k if ids else {"declarations": "the model's untagged declarations",
+                                           "untagged": "facts tagged with no requirement"}.get(k, k)
+                    hint = "" if ids else (" (tag the sig or fact with the @req it carries to see which requirement "
+                                           "this is)")
+                    findings.append(ForgeFinding(
+                        "reading-differs", ids, {i: reqs.items[i].sentence for i in ids},
+                        f"{allow.label} allows this situation under {under} and {forbid.label} forbids it: the text "
+                        f"can be read both ways{hint}", render_instance(cmd.instance or {}),
+                        f"{k}: {x.label} vs {y.label}"))
+            if not local:
+                w = by["dx__xy"] if by["dx__xy"].sat else by["dx__yx"]
+                findings.append(ForgeFinding(
+                    "reading-differs", [], {}, f"{x.label} and {y.label} allow different situations, but no single "
+                    "requirement explains it: compare how they split the requirements across facts",
+                    render_instance(w.instance or {}), f"whole: {x.label} vs {y.label}"))
+    out = [asdict(f) for f in findings]
+    _append(root, "results.jsonl", {"event": "compared", "doc": doc_hash(text), "requirements": str(requirements),
+                                    "model": str(model), "readings": recs, "findings": out,
+                                    "shared": vocab.shared, "engine_run": engine, "at": time.time()})
+    together: dict[str, list[str]] = {}
+    for f in findings:
+        for i in f.requirement_ids or ["(whole)"]:
+            together.setdefault(i, []).append(f.element)
+    return {"agree": not findings, "findings": out, "by_requirement": together, "readings": recs, "scope": scope,
+            "shared_declarations": vocab.shared, "proven_fresh": engine,
+            "origin": "fresh reader, judged by Alloy (after EGM's Goldfish review)"
+                      + ("" if engine else "; recorded, not proven fresh")}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# restate and stories: advisory readings
+# ---------------------------------------------------------------------------------------------------------------
+
+def record_reading(root: str | Path, requirements: str | Path, reading: dict | str, *, engine: bool = False) -> dict:
+    """Record a ``restate`` or ``stories`` reading (the reader's JSON). Refused when it answers no brief, an earlier
+    version of the document, leaks the canary, or skips an id. Returns what to ask: each item the reader marked
+    unclear (``unclear`` questions for a restatement, ``story-unclear`` for a story)."""
+    if isinstance(reading, str):
+        try:
+            reading = json.loads(reading)
+        except json.JSONDecodeError as exc:
+            raise ReadingRefused(f"the reading is not JSON: {exc}")
+    if not isinstance(reading, dict) or not isinstance(reading.get("items"), list):
+        raise ReadingRefused("a reading is {nonce, canary, items: [...]}")
+    nonce = str(reading.get("nonce", ""))
+    kinds = [e["kind"] for e in _events(root, "briefs.jsonl") if e.get("nonce") == nonce]
+    if not kinds:
+        raise ReadingRefused(f"no brief with nonce {nonce!r}: a reading must answer a brief this project issued")
+    if kinds[-1] == "formalize":
+        raise ReadingRefused("a formalize reading is an Alloy file: pass it to compare_readings")
+    b = _brief(root, nonce, kinds[-1])
+    _current(b, requirements)
+    if _leaked(b, json.dumps(reading)):
+        raise ReadingRefused("the reading copied the canary: its reader saw the drafting conversation, so it is not "
+                             "a fresh reading. Use a new subagent with only the brief as its prompt")
+    want = list(read_requirements(Path(requirements).read_text()).items) if b["kind"] == "restate" else b["items"]
+    got = [str(i.get("id", "")) for i in reading["items"] if isinstance(i, dict)]
+    missing, extra = [i for i in want if i not in got], sorted(set(got) - set(want))
+    if missing or extra or len(got) != len(set(got)):
+        raise ReadingRefused(f"the reading must answer each id once: missing {missing or 'none'}, unknown "
+                             f"{extra or 'none'}" + (", repeated ids" if len(got) != len(set(got)) else ""))
+    say = "restatement" if b["kind"] == "restate" else "says"
+    empty = [i["id"] for i in reading["items"] if not str(i.get(say, "")).strip()]
+    if empty:
+        raise ReadingRefused(f"empty {say} for {', '.join(empty)}")
+    unclear = [{"id": i["id"], "why": str(i.get("why", "")), say: i[say],
+                **({"requirements": i.get("requirements", [])} if b["kind"] == "stories" else {})}
+               for i in reading["items"] if i.get("unclear")]
+    _append(root, "results.jsonl", {"event": b["kind"], "doc": b["doc"], "nonce": nonce, "items": reading["items"],
+                                    "unclear": unclear, "engine_run": engine, "at": time.time()})
+    ask_kind = "unclear" if b["kind"] == "restate" else "story-unclear"
+    return {"kind": b["kind"], "unclear": unclear, "ask_kind": ask_kind, "items": reading["items"],
+            "origin": "fresh reader (EGM's Goldfish comprehension check); advisory, no checker judged it"
+                      + ("" if engine else "; recorded, not proven fresh"), "proven_fresh": engine,
+            "next": ("Ask the person about each unclear item (ask_user, kind " + ask_kind + "). Compare every "
+                     + ("restatement with what was agreed; a mismatch is also an unclear question."
+                        if b["kind"] == "restate" else "'says' with what the item was meant to show; reword it."))}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The gate
+# ---------------------------------------------------------------------------------------------------------------
+
+def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
+    """When the person chose fresh readers: the current document needs a comparison and a restatement, and every
+    finding they raised needs a question asked of the person. Nothing owed when fresh readers are off."""
+    if not enabled(root):
+        return []
+    from .questions import QuestionLog
+    h = doc_hash(Path(requirements).read_text())
+    res = [e for e in _events(root, "results.jsonl") if e.get("doc") == h]
+    engine = reader_command() is not None        # the person set a reader command, so only the engine's count
+    if engine:
+        res = [e for e in res if e.get("engine_run")]
+    asked = list(QuestionLog(root).questions().values())
+    reasons = []
+    comp = [e for e in res if e["event"] == "compared"]
+    if not comp and engine:
+        reasons.append(f"fresh reading owed: run_fresh_readers on the current requirements document (the person set "
+                       f"{READER_ENV}, so only readings the engine runs itself count)")
+    elif not comp:
+        reasons.append("fresh reading owed: compare_readings on the current requirements document (fresh readers "
+                       "are on; the document changed since the last comparison, or none ran)")
+    else:
+        for f in comp[-1]["findings"]:
+            if not any(q.kind == "reading-differs" and set(f["requirement_ids"]) <= set(q.requirement_ids)
+                       for q in asked):
+                reasons.append(f"reading-differs not asked: {f['element']} (ask_user, kind reading-differs)")
+    rest = [e for e in res if e["event"] == "restate"]
+    if not rest and engine:
+        reasons.append("fresh restatement owed: run_fresh_readers on the current requirements document")
+    elif not rest:
+        reasons.append("fresh restatement owed: a restate brief read by a fresh subagent, recorded with "
+                       "record_reading, on the current requirements document")
+    else:
+        for u in rest[-1]["unclear"]:
+            if not any(q.kind == "unclear" and u["id"] in q.requirement_ids for q in asked):
+                reasons.append(f"unclear not asked: {u['id']} (ask_user, kind unclear)")
+    return reasons
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# readers the engine runs itself
+# ---------------------------------------------------------------------------------------------------------------
+#
+# A reading the drafting agent hands over cannot be proven fresh: it may be the agent's own model, restated. So: when the person sets a reader command, the engine runs every reader itself,
+# in an empty folder with only the brief as the prompt, and the gate counts only those readings; with none set,
+# agent-supplied readings still count, labelled "recorded, not proven fresh". The command comes from the server's
+# environment, which the person sets (as ``DEIXON_DRIVER_PUBKEY`` pins bot teams), so the agent cannot choose it.
+
+READER_ENV = "DEIXON_READER_COMMAND"
+
+
+def reader_command() -> list[str] | None:
+    """The person's reader command (``claude -p``, ``codex exec``, ``gemini -p`` ...), or None. The brief is passed
+    as its last argument."""
+    import os
+    import shlex
+    v = os.environ.get(READER_ENV, "").strip()
+    return shlex.split(v) if v else None
+
+
+def _extract(kind: str, out: str) -> str:
+    """The reading inside a reader's output: the fenced block holding the ``@reading`` line (formalize), or the
+    first JSON object that parses (restate)."""
+    fences = re.findall(r"```[A-Za-z]*\n(.*?)```", out, re.S)
+    if kind == "formalize":
+        for f in fences:
+            if _READING.search(f):
+                return f
+        return out
+    for f in fences + [out]:
+        for m in re.finditer(r"\{", f):
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(f[m.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and "items" in obj:
+                return json.dumps(obj)
+    return out
+
+
+def run_reader(b: dict, *, timeout: float = 600) -> str:
+    """Run the person's reader command on one brief, in a new empty folder, and return what it printed."""
+    import subprocess
+    import tempfile
+    cmd = reader_command()
+    if not cmd:
+        raise ReadingRefused(f"no reader command: the person sets {READER_ENV} in the server's environment")
+    with tempfile.TemporaryDirectory(prefix="dx-reader-") as d:
+        try:
+            r = subprocess.run([*cmd, b["brief"]], cwd=d, capture_output=True, text=True, timeout=timeout,
+                               stdin=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise ReadingRefused(f"the reader command {cmd[0]!r} was not found")
+        except subprocess.TimeoutExpired:
+            raise ReadingRefused(f"the reader command ran past {timeout:.0f}s")
+    if r.returncode != 0:
+        raise ReadingRefused(f"the reader command exited {r.returncode}: {(r.stderr or r.stdout)[:300]}")
+    return r.stdout
+
+
+def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
+                      timeout: float = 600) -> dict:
+    """Run ``readers`` formalize readers and one restate reader with the person's command, then compare and record
+    them as engine-run: the readings the gate counts when a reader command is set."""
+    if not reader_command():
+        raise ReadingRefused(f"no reader command: the person sets {READER_ENV} in the server's environment (for "
+                             "example `claude -p`); without one, hand the briefs to fresh subagents yourself")
+    if readers < 1:
+        raise ReadingRefused("at least one formalize reader")
+    out_dir = _store(root, "engine").parent / "engine"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for _ in range(readers):
+        b = brief(root, "formalize", requirements, model)
+        p = out_dir / f"{b['nonce']}.als"
+        p.write_text(_extract("formalize", run_reader(b, timeout=timeout)))
+        paths.append(str(p))
+    compared = compare_readings(root, model, requirements, paths, engine=True)
+    s = brief(root, "restate", requirements)
+    restated = record_reading(root, requirements, _extract("restate", run_reader(s, timeout=timeout)), engine=True)
+    return {"compared": compared, "restated": restated, "proven_fresh": True, "readings": paths}
+
+
+def proof(root: str | Path, requirements: str | Path) -> str | None:
+    """What the gates say about the current document's readings: None when fresh readers are off or none ran."""
+    if not enabled(root):
+        return None
+    h = doc_hash(Path(requirements).read_text())
+    res = [e for e in _events(root, "results.jsonl") if e.get("doc") == h and e["event"] in ("compared", "restate")]
+    if not res:
+        return None
+    if all(e.get("engine_run") for e in res):
+        return "proven fresh: run by the engine"
+    return "recorded, not proven fresh"

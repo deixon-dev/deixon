@@ -1,0 +1,8 @@
+services:
+  django_orm:
+    build: .
+    depends_on: [db, cache]
+  db:
+    image: postgres:16
+  cache:
+    image: valkey/valkey:8.1-alpine

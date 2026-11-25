@@ -1,0 +1,10 @@
+{
+ "kind": "structural",
+ "title": "A rename updates the user but not the by-name index",
+ "mechanism": "structural M4 (a second index updated on one write path only)",
+ "research": "Park et al. MSR 2012 / EMSE 2016: supplementary patches repair omitted places",
+ "change": "feature",
+ "model": "UsersStruct",
+ "class": "s3.Users",
+ "pattern": "consistency-coherence"
+}

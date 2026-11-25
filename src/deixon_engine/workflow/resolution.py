@@ -1,0 +1,97 @@
+"""The S4 done-gate : blocking drifts, unanswered drift questions, removed
+requirements.
+
+``workflow_done`` re-runs the drift check on the active specs-R (so a fix clears its
+drift on re-run), disposes splittable candidates a split already recorded harmless
+(matched by action, kind and points: a changed candidate re-blocks), lists the open
+and answered drift-kind questions, and appends the person's requirement-removed reasons.
+Done holds only when every list that blocks is empty. Asking itself stays the agent's
+job through ``ask_user`` with the fixed kinds (``workflow/questions.py``).
+
+Answers never dispose: only a fix (the re-run), a holds split, or a confirmed requirement removal
+clears a candidate. A reworded ask therefore misleads the person but cannot move
+the gate — unlike the from-requirements input questions, where the answer drives the model and the text must bind.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ..errors import Refusal
+from ..layout import state_path
+from .questions import DRIFT_KINDS
+
+
+class WorkflowRefused(Refusal):
+    """The done-gate was refused: no active specs-R, or a missing input."""
+
+
+def _harmless(root: Path) -> list[dict]:
+    p = state_path(root, "workflow", "splits.jsonl")
+    if not p.is_file():
+        return []
+    out = []
+    for line in p.read_text().splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get("verdict") == "holds":
+            out.append(rec)
+    return out
+
+
+def _disposed(candidate: dict, harmless: list[dict]) -> dict | None:
+    """The harmless record disposing this candidate, if any: same action, kind and
+    split points. Anything else about the candidate may have changed; the points
+    decide, since they are what the split checked."""
+    for rec in harmless:
+        c = rec.get("candidate") or {}
+        if (rec.get("action") == candidate.get("action")
+                and c.get("kind") == candidate.get("kind")
+                and c.get("points") == candidate.get("points")):
+            return rec
+    return None
+
+
+def workflow_done(root: str | Path, service: str | None = None,
+                  profile: str | None = None) -> dict:
+    """The S4 done-gate over the active specs-R. Refuses with no active specs-R (E0's
+    property confirmation is a different gate)."""
+    from ..forge.ledger import check as removals
+    from ..forge.questions import QuestionLog
+    from ..forge.requirements import load_requirements
+    from .active import load_active
+    from .drift import drift_check
+    root = Path(root)
+    active = load_active(root)
+    if active is None:
+        raise WorkflowRefused("no active specs-R: hand off (S2) before completing (S4)")
+    req_path = Path(active["requirements"])
+    if not req_path.is_file():
+        raise WorkflowRefused(f"the active requirements are gone: {req_path}")
+    drift = drift_check(root, active["module"], active["cfg"], service, profile)
+    harmless = _harmless(root)
+    blocking, uncertain, recorded, disposed = [], [], [], []
+    for c in drift["candidates"]:
+        if _disposed(c, harmless) is not None:
+            disposed.append(c)
+        elif c.get("uncertain"):
+            uncertain.append(c)
+        elif c.get("blocking"):
+            blocking.append(c)
+        else:
+            recorded.append(c)
+    log = QuestionLog(root)
+    unanswered = [{"id": q.id, "kind": q.kind, "question": q.text,
+                   "requirement_ids": q.requirement_ids}
+                  for q in log.open() if q.kind in DRIFT_KINDS]
+    resolved = [{"id": q.id, "kind": q.kind, "answer": q.answer, "answered_by": q.answered_via}
+                for q in log.questions().values()
+                if q.status == "answered" and q.kind in DRIFT_KINDS]
+    removed = removals(root, active["requirements"], load_requirements(req_path))
+    done = not blocking and not uncertain and not unanswered and not removed
+    return {"blocking": blocking, "uncertain": uncertain, "recorded": recorded,
+            "disposed_harmless": [{"action": c["action"], "kind": c["kind"]} for c in disposed],
+            "unanswered": unanswered, "resolved": resolved, "removed": removed, "done": done}

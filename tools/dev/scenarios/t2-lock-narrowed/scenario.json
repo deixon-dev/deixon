@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "A lock narrowed to fix a deadlock splits a check from its act",
+ "mechanism": "temporal M2 (lock removed or narrowed)",
+ "research": "Lu et al. ASPLOS 2008, Finding 10: 19 of 31 deadlock fixes give up an acquisition, risking atomicity",
+ "change": "fix",
+ "spec": "LedgerWithdraw",
+ "proposal_state": "t2.Ledger.balance"
+}

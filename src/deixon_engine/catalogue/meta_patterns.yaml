@@ -1,0 +1,453 @@
+# The property catalogue: one vocabulary for specs from code (code mode) and from requirements
+# (deixon). DRAFT, 2026-10-06.
+#
+# `number` is the meta-pattern's fixed number, as in "02-Temporal-Safety-Data-Consistency"
+# (18 and 20 are unused).
+# Each entry:
+#   domain       temporal (behaviour over time) | structural (the shape of data and relations)
+#   kind         safety (nothing bad ever happens) | liveness (something good eventually happens)
+#   formalism    tla | alloy: the checker that fits it
+#   summary      one plain sentence
+#   template     the property with <placeholders> the author fills in; a sketch, not checked as is
+#   assumptions  what the property needs to mean anything (fairness, bounds, failure model)
+#   questions    what to ask the person when a requirement or a finding touches it (deixon side)
+#   code_signals what the static tools report that points to it (code mode). Vocabulary:
+#                  pattern:<kind>          index/patterns.py KINDS
+#                  race:<property>         survey/slices.py race properties (lost update,
+#                                          orphaned reference, mutual exclusion)
+#                  census:<site>            index/python.py site kinds the census counts
+#                  context:<kind>          index/concurrency.py execution-context kinds
+#                  datamodel:<finding>     datamodel/model.py finding kinds
+#                  init:<rule>             index/patterns.py INIT_SIGNALS (the init track)
+#                An empty list means no detector exists yet: the pattern is reached only from a
+#                requirement or the agent's own reading.
+#   aliases      names the earlier six-class catalogue used for it
+#   remedies     fix directives for a finding of this pattern: short imperatives, alternatives as
+#                separate items. The proposer gates them on the slice's sharing questions ("if shared,
+#                then ..."); guidance to act on or to check at depth, never a verdict.
+#
+# Every template is instantiated and checked: catalogue/examples/<id>/ holds a good model (the
+# property holds and is shown able to fail) and a bad model with one marked FLAW (it is
+# violated), checked with real TLC or Alloy by tests/test_catalogue_examples_{tla,alloy}.py.
+#   overlaps     neighbouring patterns a finding is often also an instance of
+
+meta_patterns:
+
+  - id: mutual-exclusion
+    number: 1
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: At most one actor holds a resource or is in a critical section at a time.
+    template: |
+      MutualExclusion == \A a, b \in <Actors> : a # b => ~(<InCritical>(a) /\ <InCritical>(b))
+    assumptions:
+      - Model each lock where the code takes it; an in-process lock is per instance (Instances from the deployment profile).
+      - Split actions where the code can be interrupted (GIL switch points, lock releases).
+    questions:
+      - Which resource must only one actor hold at a time?
+      - Across processes or instances, or only within one process?
+      - What happens to a holder that crashes or loses its session?
+    code_signals: [race:mutual exclusion, census:lock, census:check-then-act, pattern:process-global-state,
+                   pattern:thread-local-across-await]
+    aliases: [mutual exclusion]
+    overlaps: [atomicity, data-consistency]
+    remedies:
+      - Guard the critical section with one lock held on every path through it.
+      - Confine the section to a single thread or event loop instead of locking.
+
+  - id: data-consistency
+    number: 2
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: Shared state stays consistent when several actors update it; no update is lost or applied twice.
+    template: |
+      NoLostUpdate == <AllDone> => <Shared> = <ExpectedFromEveryUpdate>
+      AtMostOnce   == \A r \in <Requests> : <TimesApplied>(r) <= 1
+    assumptions:
+      - Reads and writes that the code does in separate statements are separate actions.
+      - Database isolation from the deployment profile (Db_ReadCommitted, ...).
+    questions:
+      - Which state do several actors write, and must every update survive?
+      - May an operation be applied twice (retries, redelivery)? Is there an idempotency key?
+    code_signals: [race:lost update, census:multi-writer, census:check-then-act, census:retry,
+                   pattern:late-binding-closure-in-loop, datamodel:schema-code contradiction,
+                   pattern:db-read-modify-write]
+    aliases: [lost update, exactly-once]
+    overlaps: [atomicity, interleaving, progress]
+    remedies:
+      - Guard every access path to the state with one lock.
+      - "Make the update atomic: one indivisible step, or build privately then publish in one assignment."
+      - Serialize mutations through the owning object.
+      - Make the update idempotent so applying it twice is safe.
+
+  - id: ordering-causality
+    number: 3
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: Effects are observed in an order consistent with their causes.
+    template: |
+      CausalOrder == \A e1, e2 \in <Events> : <CausedBy>(e2, e1) /\ <Applied>(e2) => <Applied>(e1)
+    assumptions:
+      - The channel's ordering guarantee (per key, per partition, none) from the deployment model.
+    questions:
+      - "Which events must be seen in the order they happened: per key, per partition, or globally?"
+      - What should happen to an event that arrives before its cause?
+    code_signals: [census:consumer, context:callback]
+    aliases: []
+    overlaps: [async-ordering]
+    remedies:
+      - Buffer events until their causes have arrived, then apply in order.
+      - "Order the steps explicitly: sequence numbers or a single ordered queue."
+      - "Make application order-independent: idempotent and commutative updates."
+
+  - id: access-control
+    number: 4
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: Every access is allowed by the subject's roles or ownership.
+    template: |
+      assert NoUnauthorizedAccess {
+        all a: <Access> | a.subject in a.resource.<owners> + <SubjectsGranted>[a.action, a.resource]
+      }
+    assumptions:
+      - The permission model is read from the code and schema (roles, ownership columns), not guessed.
+      - "<SubjectsGranted>[act, res] is the set of SUBJECTS whose roles grant act on res, e.g. <roles>.((<grants>.res).act). If it returns roles instead, Alloy accepts the union without a type error and the assert silently becomes owners-only (found when the template was instantiated)."
+    questions:
+      - Who may read, change or delete each kind of record?
+      - Do roles inherit? Does ownership override a role, or the reverse?
+    code_signals: []
+    aliases: []
+    overlaps: [constraint-satisfaction]
+    remedies:
+      - Check the subject's roles or ownership on every access path; deny by default.
+      - Centralize the check in one gate that all paths must use.
+
+  - id: termination
+    number: 5
+    domain: temporal
+    kind: liveness
+    formalism: tla
+    summary: Every operation, retry loop or job eventually finishes.
+    template: |
+      Termination == <>(\A t \in <Actors> : <Finished>(t))
+    assumptions:
+      - Weak fairness on each action (WF_vars), or the check proves nothing.
+      - Retries and timeouts bounded as the code bounds them.
+    questions:
+      - Must this always finish? Within how many attempts or how long?
+      - What should happen when it cannot finish?
+    code_signals: [census:retry, census:timeout]
+    aliases: []
+    overlaps: [progress, livelock]
+    remedies:
+      - Bound retries or attempts with a limit the code enforces.
+      - Add a timeout with a defined action when it expires.
+
+  - id: progress
+    number: 6
+    domain: temporal
+    kind: liveness
+    formalism: tla
+    summary: Every request, waiter or callback is eventually served; nothing is left stranded.
+    template: |
+      Progress == \A x \in <Waiters> : <Waiting>(x) ~> <Served>(x)
+    assumptions:
+      - Weak fairness on the actions that serve (WF_vars); strong fairness where a lock is contended.
+      - A lost wakeup is checked as a deadlock or as Progress, not as an invariant.
+    questions:
+      - Must every request eventually be answered, even when the client stops or the session expires?
+      - Is a request abandoned at shutdown acceptable if the caller is told?
+    code_signals: [pattern:wait-without-predicate-loop, census:worker, census:consumer, context:callback]
+    aliases: [eventual progress]
+    overlaps: [responsiveness, termination, deadlock]
+    remedies:
+      - "Pair every wait with its wakeup: a condition-predicate loop, never a bare wait."
+      - Add a timeout or abandon path that tells the caller the request was dropped.
+      - Ensure every registered callback is eventually invoked or explicitly cancelled.
+
+  - id: constraint-satisfaction
+    number: 7
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: Data always satisfies its declared constraints (cardinality, uniqueness, allowed values).
+    template: |
+      assert <Constraint> { all x: <Sig> | <Holds>[x] }
+    assumptions:
+      - Facts come only from enforced constraints, each citing its schema or code source.
+    questions:
+      - How many of these may exist per owner? Must this value be unique?
+      - Which values are allowed for this field?
+    code_signals: [datamodel:cardinality assumption, datamodel:schema-code contradiction]
+    aliases: []
+    overlaps: [consistency-coherence, sequential-invariant]
+    remedies:
+      - "Enforce the constraint where the data is written: a schema constraint or one validation gate."
+      - Reject violating writes with an error instead of storing them.
+
+  - id: responsiveness
+    number: 8
+    domain: temporal
+    kind: liveness
+    formalism: tla
+    summary: Every request is answered within a bound (steps, attempts, or time).
+    template: |
+      Responsive == \A r \in <Requests> : <Requested>(r) ~> <Answered>(r)
+      Bounded    == \A r \in <Requests> : <Requested>(r) => <StepsSince>(r) <= <Bound>
+    assumptions:
+      - A bound is stated in steps or attempts; real time needs an explicit clock variable.
+      - "TypeOK must allow one value past the bound (age up to <Bound>+1), or TypeOK fails first and Bounded can never be shown able to fail."
+      - Fairness as for progress.
+    questions:
+      - Within what bound must an answer come, and how is it measured?
+      - What should the caller see when the bound is exceeded (timeout, error)?
+    code_signals: [census:timeout, pattern:blocking-under-lock]
+    aliases: []
+    overlaps: [progress]
+    remedies:
+      - "Move blocking work off the serving path: a worker, or release the lock before waiting."
+      - Bound the wait and return a timeout to the caller when it expires.
+
+  - id: consensus
+    number: 9
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: Participants never decide different values (agreement), and a decided value was proposed.
+    template: |
+      Agreement == \A a, b \in <Nodes> : <Decided>(a) /\ <Decided>(b) => <Value>(a) = <Value>(b)
+      Validity  == \A n \in <Nodes> : <Decided>(n) => <Value>(n) \in <Proposed>
+    assumptions:
+      - The failure model (crash, crash-recover, Byzantine) and the quorum size.
+      - "Rarely visible in one service's code: usually a platform guarantee (a coordination service) the code relies on."
+    questions:
+      - Which component decides (leader, lock holder), and what may two nodes never disagree on?
+      - Does the system rely on an external coordination service for this?
+    code_signals: []
+    aliases: []
+    overlaps: [replication, mutual-exclusion]
+    remedies:
+      - "Elect one decider for the value: a leader or a lock, never two writers."
+      - Use the platform coordination service's primitive instead of hand-rolling agreement.
+
+  - id: replication
+    number: 10
+    domain: temporal
+    kind: liveness
+    formalism: tla
+    summary: Replicas or copies converge, and readers see what their consistency model promises.
+    template: |
+      Converges        == <>[](\A r1, r2 \in <Replicas> : <State>[r1] = <State>[r2])
+      ReadYourWrites   == \A c \in <Clients> : <Read>(c) => <Sees>(c, <LastWrite>(c))
+    assumptions:
+      - The number of copies and where reads go, from the deployment model (instances, replica reads).
+      - "ReadYourWrites is a state invariant: <Read>(c) means c read after its last write, and <Sees>(c, v) compares versions (read >= v)."
+    questions:
+      - How many copies hold this state (instances, caches, replicas)?
+      - Must a client see its own writes? How stale may a read be?
+    code_signals: [census:in-process-state]
+    aliases: []
+    overlaps: [consistency-coherence, consensus]
+    remedies:
+      - Route reads to a copy that has the write, or version reads so staleness is detectable.
+      - Collapse to one copy of the state.
+
+  - id: atomicity
+    number: 11
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: A multi-step operation appears to others as one step; no one observes it half done.
+    template: |
+      NoTornState == \A t \in <Actors> : <MidOperation>(t) => ~<ObservedByOthers>(<PartialState>(t))
+    assumptions:
+      - Split the operation where the code can be interrupted; GIL switch points decide what is reachable on CPython.
+      - "<ObservedByOthers> reads a checker-only variable recording what other actors read: a state invariant cannot see a read otherwise. It catches the read while <MidOperation>(t) still holds."
+    questions:
+      - Which operation must look indivisible to other threads, processes or users?
+      - Is a partial result ever acceptable (e.g. during shutdown)?
+    code_signals: [race:lost update, census:check-then-act, pattern:split-critical-section,
+                   pattern:partial-update-on-throw, pattern:argument-reread, pattern:stale-install]
+    aliases: []
+    overlaps: [data-consistency, interleaving]
+    remedies:
+      - Hold one lock across the whole multi-step operation.
+      - "Publish the result in one assignment: build privately, then swap."
+
+  - id: interleaving
+    number: 12
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: An invariant holds whatever order concurrent actors' steps take.
+    template: |
+      <Invariant> == <StatePredicateThatMustAlwaysHold>
+    assumptions:
+      - Every concurrent execution context that touches the state is modelled (writer coverage).
+    questions:
+      - Which condition on this shared state must hold at every moment?
+    code_signals: [race:mutual exclusion, race:lost update, context:thread, context:callback,
+                   pattern:stop-without-join]
+    aliases: []
+    overlaps: [atomicity, data-consistency]
+    remedies:
+      - Hold one lock across the check and the use.
+      - Re-check the condition after acquiring the lock (check-lock-check).
+
+  - id: async-ordering
+    number: 13
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: Callbacks, futures and async tasks run in the promised order and exactly once each.
+    template: |
+      CallbackOnce    == \A c \in <Callbacks> : <TimesRun>(c) <= 1
+      CallbackInOrder == \A c1, c2 \in <Callbacks> : <RegisteredBefore>(c1, c2) /\ <Ran>(c2) => <Ran>(c1)
+    assumptions:
+      - "The executor's model: threads (switch at GIL points), asyncio (switch at awaits), greenlets."
+    questions:
+      - In what order must callbacks run, and may one run twice?
+      - What happens to callbacks registered after the result is ready, or after shutdown?
+    code_signals: [context:callback, context:async-task, pattern:late-binding-closure-in-loop,
+                   pattern:discarded-task]
+    aliases: []
+    overlaps: [ordering-causality, progress]
+    remedies:
+      - "Chain callbacks explicitly: each step schedules the next, in order."
+      - Guard with a done flag so each callback runs at most once.
+      - Drain or shut down before registering more callbacks.
+
+  - id: deadlock
+    number: 14
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: The system never reaches a state where actors wait for each other forever.
+    template: |
+      \* TLC's deadlock check (no CHECK_DEADLOCK FALSE), plus where useful:
+      NoWaitCycle == ~\E a, b \in <Actors> : a # b /\ <WaitsFor>(a, b) /\ <WaitsFor>(b, a)
+    assumptions:
+      - Every lock and blocking wait is modelled where the code takes it; a legitimate end state has a Done step.
+      - "Declare NoWaitCycle in a cfg separate from the one that relies on TLC's deadlock check: TLC checks invariants first, so a wait cycle masks the deadlock report."
+    questions:
+      - Can these components wait on each other? Is there a lock order the code must follow?
+    code_signals: [pattern:lock-order-cycle, pattern:callback-under-lock, pattern:join-own-thread,
+                   pattern:blocking-under-lock, pattern:sync-lock-across-await, pattern:terminate-under-guard,
+                   pattern:blocking-under-guard, pattern:dynamic-lock-order, pattern:wait-cycle,
+                   census:lock]
+    aliases: [deadlock freedom]
+    overlaps: [progress, livelock]
+    remedies:
+      - Take locks in one global order on every path.
+      - "Never block while holding a lock: release it, then wait."
+      - "Move callbacks out from under the lock: snapshot under the lock, call after releasing it."
+
+  - id: livelock
+    number: 15
+    domain: temporal
+    kind: liveness
+    formalism: tla
+    summary: Actors that keep reacting to each other still make progress.
+    template: |
+      NoLivelock == []<>(<SomeoneCompletes>)
+    assumptions:
+      - Strong or weak fairness as the scheduler guarantees; bounded retries model a real limit.
+      - "<SomeoneCompletes> is a state predicate that stays true once reached (a finished actor), or the final stutter after Done violates it."
+    questions:
+      - Can retries or back-offs between components repeat forever? What breaks the tie?
+    code_signals: [census:retry]
+    aliases: []
+    overlaps: [termination, deadlock]
+    remedies:
+      - Add jitter and a capped back-off so retries do not march in lockstep.
+      - "Break ties deterministically: ordered IDs, one winner."
+
+  - id: sequential-invariant
+    number: 16
+    domain: structural
+    kind: safety
+    formalism: tla
+    summary: A state machine or data structure keeps its invariant after every operation, even with one actor.
+    template: |
+      TypeOK  == <EveryVariableInItsType>
+      <Inv>   == <InvariantAfterEveryOperation>
+    assumptions:
+      - Transitions are those the code writes (census state machines); unlisted transitions are bugs or omissions.
+    questions:
+      - Which states can this object be in, and which transitions are allowed?
+    code_signals: [census:state-machine, pattern:conditional-store-unconditional-read, init:variant-entry-gap,
+                   init:zero-default-divisor]
+    aliases: []
+    overlaps: [constraint-satisfaction]
+    remedies:
+      - "Restore the invariant before every return: every exit path leaves it holding."
+      - "Initialize the attribute on every path: no conditional store without a default."
+      - "Set every field the sibling entry sets: a variant entry (connect_file beside connect) re-establishes the whole object."
+      - "Default a divisor to a non-zero value, or guard the division until the real value is set."
+
+  - id: relational-properties
+    number: 17
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: Relations keep their shape (acyclic, functional, injective, transitive).
+    template: |
+      assert <Rel>Acyclic { no x: <Sig> | x in x.^<rel> }
+    assumptions:
+      - The relation is read from the schema or the object model, with sources.
+    questions:
+      - Can this relation form a cycle? Can one item relate to many, or only one?
+    code_signals: []
+    aliases: [cycles]
+    overlaps: [hierarchy-containment]
+    remedies:
+      - "Enforce the shape at write time: reject cycles and non-functional links."
+      - Check the shape periodically and repair with a defined rule.
+
+  - id: hierarchy-containment
+    number: 19
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: Parent-child structure is a proper tree; containment is consistent.
+    template: |
+      assert ProperTree { all n: <Node> | lone n.<parent> and n not in n.^<parent> }
+    assumptions:
+      - Delete and move rules (cascade, reparent) come from the schema or the code.
+      - "When the parent is a single column (a lone field), `lone n.parent` holds by declaration: only the acyclicity half can fail."
+    questions:
+      - What happens to children when a parent is deleted or moved?
+    code_signals: []
+    aliases: []
+    overlaps: [relational-properties, consistency-coherence]
+    remedies:
+      - Cascade or reparent children on delete or move, in the same transaction.
+      - Forbid deleting a parent that still has children.
+
+  - id: consistency-coherence
+    number: 21
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: References resolve, nothing is orphaned, and derived or cached copies agree with their source.
+    template: |
+      assert NoDangling { all c: <Child> | some c.<ref> }
+      assert NoOrphan   { all x: <Owned> | some <Owner> <: <owns>.x }
+    assumptions:
+      - Enforced references and their ON DELETE rules (or delete triggers) from the schema.
+    questions:
+      - When this record is deleted, what happens to the records that point to it?
+      - Must the cached or derived copy always match its source, or may it lag?
+    code_signals: [datamodel:dangling reference, datamodel:delete refused by a reference,
+                   pattern:create-without-cleanup, pattern:restore-skipped-on-error, race:orphaned reference,
+                   init:change-suppressing-cache]
+    aliases: [orphaned reference]
+    overlaps: [constraint-satisfaction, replication]
+    remedies:
+      - "Keep dependents consistent with the referent: update or invalidate them together, under one lock."
+      - Re-validate cached or derived copies against the source before use.
+      - "Reset a change-suppressing cache on restart, or default it to a value no real update equals."

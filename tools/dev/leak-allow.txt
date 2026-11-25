@@ -1,0 +1,8 @@
+# Accepted leak-check hits (rule path[:line]).
+# Fake connection-string addresses in a deployment fixture (no real host, no password).
+email tests/fixtures/shop/config/prod/database.yaml
+email tests/fixtures/shop/deploy/prod/shop.yaml
+# The leak check's own generic patterns and selftest plants (whole file, per rule): they name no real folder.
+home-path tools/dev/leak_check.py
+scratch-path tools/dev/leak_check.py
+email tools/dev/leak_check.py

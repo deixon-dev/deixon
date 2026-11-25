@@ -1,0 +1,41 @@
+# Change-shape bundles: the blessed fallback set (design memo 2026-10-17-change-bundles.md).
+# A bundle fires when a diff shows its trigger; its properties become the change's guardrails.
+#
+# triggers.sites: index sites in the diff's new-side hunk ranges fire the bundle.
+#   kind            a Site kind (index/python.py)
+#   exclude_targets site targets that never fire (names, e.g. asyncio.create_task)
+#   only_notes      when present, only sites with one of these notes fire
+# triggers.line_idioms: regexes over the diff's added lines (without the leading +).
+# properties: meta_patterns.yaml ids, plain or {id, when}; `when` names a condition
+#   survey/bundles.py evaluates (unknown conditions fail validation loudly).
+
+bundles:
+
+  - id: new-thread
+    summary: Diff adds a thread/task creation site (async tasks excluded pending history).
+    triggers:
+      sites:
+        - {kind: worker, exclude_targets: [asyncio.create_task]}
+    properties: [mutual-exclusion, atomicity, deadlock, responsiveness]
+
+  - id: new-callback
+    summary: Diff registers an event-loop handler/callback.
+    triggers:
+      line_idioms:
+        - '\.connect\s*\('
+        - '\.register\s*\('
+        - 'add_(handler|callback|listener)\s*\('
+        - '@\w*(handler|callback|receiver|listener)\b'
+        - '\.on\s*\(\s*[''"]'
+    properties:
+      - ordering-causality
+      - data-consistency
+      - interleaving
+      - {id: async-ordering, when: handler-has-await-or-yield}
+
+  - id: new-lock
+    summary: Diff adds a lock acquisition.
+    triggers:
+      sites:
+        - {kind: lock, only_notes: [in-process]}
+    properties: [deadlock, mutual-exclusion]

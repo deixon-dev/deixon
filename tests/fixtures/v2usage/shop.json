@@ -1,0 +1,72 @@
+{
+ "families": {
+  "inventory.service.InventoryService": {
+   "classes": [
+    "inventory.service.InventoryService"
+   ],
+   "close_methods": [],
+   "entries": [
+    "inventory.service.InventoryService.__init__",
+    "inventory.service.InventoryService.available",
+    "inventory.service.InventoryService.reserve",
+    "inventory.service.InventoryService.restock"
+   ],
+   "exported": true,
+   "file": "inventory/service.py",
+   "modules": [
+    "inventory.service"
+   ]
+  },
+  "orders.service.Order": {
+   "classes": [
+    "orders.service.Order"
+   ],
+   "close_methods": [],
+   "entries": [
+    "orders.service.Order.__init__",
+    "orders.service.Order.mark_paid"
+   ],
+   "exported": false,
+   "file": "orders/service.py",
+   "modules": [
+    "orders.service"
+   ]
+  }
+ },
+ "questions": {
+  "asked": 2,
+  "objects": [
+   {
+    "covers": [
+     "Q1"
+    ],
+    "exported": false,
+    "object": "orders.service.Order",
+    "owners": [
+     "orders.service.Order"
+    ],
+    "questions": [
+     {
+      "kind": "usage",
+      "subject": "usage:orders.service.Order",
+      "text": "Is one `orders.service.Order` used from several threads, from tasks of one event loop, both, or neither? Answer none, loop, threads, both or unknown. It reaches the state of 1 sharing question(s) (Q1)."
+     }
+    ]
+   }
+  ],
+  "residual": [
+   "Q2"
+  ],
+  "sharing_questions": 2
+ },
+ "reach": {
+  "inventory.service.InventoryService": {
+   "inventory.service.InventoryService.available": "inventory.service.InventoryService.available",
+   "inventory.service.InventoryService.reserve": "inventory.service.InventoryService.reserve",
+   "inventory.service.InventoryService.restock": "inventory.service.InventoryService.restock"
+  },
+  "orders.service.Order": {
+   "orders.service.Order.mark_paid": "orders.service.Order.mark_paid"
+  }
+ }
+}

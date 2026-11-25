@@ -1,0 +1,10 @@
+{
+ "kind": "structural",
+ "title": "A new revoke path does not invalidate the permission cache",
+ "mechanism": "structural M10 (a cache without invalidation on one write path)",
+ "research": "Facebook, Sep 2010: cache and source disagreeing, repaired from the wrong side",
+ "change": "feature",
+ "model": "PermsStruct",
+ "class": "s5.Perms",
+ "pattern": "access-control"
+}

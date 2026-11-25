@@ -1,0 +1,60 @@
+"""The agent skills, served by the MCP server itself.
+
+The skills ship in the wheel (``deixon_engine/skills/*.md``), but an agent would see them only if the person
+made that folder visible to it. Now every connected agent gets them three ways, so a client that shows only some
+MCP features still reaches them:
+
+- the server's ``instructions`` (sent at initialize; most clients put them in the agent's context): which skill to
+  read first and the one rule every report keeps;
+- a resource per skill, ``skill://deixon/<name>``, ``text/markdown``;
+- a prompt per skill, ``skill-<name>`` (clients that show prompts list them as commands);
+- the ``read_skill`` tool, for clients that show only tools.
+
+All four read the same files, so none can drift from the wheel's copy.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..errors import Refusal
+
+SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
+URI = "skill://deixon/{name}"
+
+INSTRUCTIONS = (
+    "deixon checks software with TLA+ and Alloy models. It ships agent skills: the rules for using its tools. "
+    "Read a skill before the work it covers: call read_skill (or read the resource skill://deixon/<name>). "
+    "Start with 'start' unless the person names a task: 'first-look' for a codebase, 'model-slice' for one "
+    "property, 'review-diff' for a change, 'change-guard' for a golden store, 'refine-requirements' for prose "
+    "requirements. A MUST in a skill is a must-do. Every report to the person MUST be readable by someone who "
+    "never heard of formal specs: say what behaviour holds or breaks and what a user would see, in their "
+    "domain's words; spec names and syntax are never the substance of a report."
+)
+
+
+class UnknownSkill(Refusal):
+    """A skill name the wheel does not ship."""
+
+
+def skill_names() -> list[str]:
+    return sorted(p.stem for p in SKILLS_DIR.glob("*.md"))
+
+
+def skill_text(name: str) -> str:
+    p = SKILLS_DIR / f"{name}.md"
+    if name not in skill_names():
+        raise UnknownSkill(f"no skill named {name!r}; the skills are: {', '.join(skill_names())}")
+    return p.read_text()
+
+
+def skill_title(name: str) -> str:
+    """The skill's heading, less its ``# Skill:`` prefix."""
+    for line in skill_text(name).splitlines():
+        if line.startswith("# "):
+            return line[2:].removeprefix("Skill:").strip()
+    return name
+
+
+def skill_list() -> list[dict]:
+    return [{"name": n, "title": skill_title(n), "uri": URI.format(name=n)} for n in skill_names()]

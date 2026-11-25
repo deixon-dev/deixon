@@ -1,0 +1,411 @@
+"""Apalache second backend: CInit generation, ITF parsing and attribution,
+fetch/availability, escalation and reconciliation (no network: a fake
+``apalache-mc`` script stands in for the binary everywhere)."""
+
+import json
+import os
+import stat
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from deixon_engine.checker import apalache as ap
+from deixon_engine.checker.process import ProcessResult
+from deixon_engine.checker.tlc import TLCRun
+from deixon_engine.errors import BackendUnavailable, SpecError
+from deixon_engine.tla.cfg import TlcConfig, load_cfg
+from deixon_engine.tla.text import load_module
+
+FIX = Path(__file__).resolve().parent / "fixtures" / "apalache"
+
+ITF_TWO_STATES = {
+    "states": [
+        {"pc": {"#map": [[1, "idle"], [2, "idle"]]}, "x": {"#bigint": "0"}},
+        {"pc": {"#map": [[1, "done"], [2, "idle"]]}, "x": {"#bigint": "1"}},
+    ]
+}
+
+FAKE_APALACHE = """#!/bin/sh
+# Canned Apalache: $APALACHE_FAKE_MODE selects clean|violated|error.
+out=""
+for a in "$@"; do case "$a" in --out-dir=*) out="${a#--out-dir=}";; esac; done
+mode="${APALACHE_FAKE_MODE:-clean}"
+if [ "$mode" = "violated" ]; then
+  mkdir -p "$out/run1"
+  cp "$APALACHE_FAKE_ITF" "$out/run1/violation1.itf.json"
+  echo "State 1: state invariant 0 violated."
+  echo "Checker has found an error"
+  echo "EXITCODE: ERROR (12)"
+  exit 12
+fi
+if [ "$mode" = "error" ]; then
+  echo "Counter.tla:1:1: type input error: Expected a type annotation E@0"
+  echo "EXITCODE: ERROR (120)"
+  exit 120
+fi
+echo "The outcome is: NoError"
+echo "Checker reports no error up to computation length 10"
+echo "EXITCODE: OK"
+exit 0
+"""
+
+
+@pytest.fixture
+def fake_bin(tmp_path, monkeypatch):
+    b = tmp_path / "bin" / "apalache-mc"
+    b.parent.mkdir(parents=True)
+    b.write_text(FAKE_APALACHE)
+    b.chmod(b.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    monkeypatch.setenv("APALACHE_MC", str(b))
+    z = tmp_path / "zbin" / "z3"
+    z.parent.mkdir(parents=True)
+    z.write_text("#!/bin/sh\nexit 0\n")
+    z.chmod(z.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    monkeypatch.setenv("PATH", str(z.parent) + os.pathsep + os.environ.get("PATH", ""))
+    itf = tmp_path / "viol.itf.json"
+    itf.write_text(json.dumps(ITF_TWO_STATES))
+    monkeypatch.setenv("APALACHE_FAKE_ITF", str(itf))
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "clean")
+    return b
+
+
+@pytest.fixture
+def mod():
+    return load_module(FIX / "TwoCounter.tla")
+
+
+def _timeout_run():
+    return TLCRun("timeout", None, 124, None, None, None, (), None, {}, False,
+                  "TLC was stopped by the timeout",
+                  ProcessResult(124, "", "", True, 300.0))
+
+
+def test_cinit_from_cfg_assigns_bound_constants():
+    conf = TlcConfig(constants={"Max": "3", "N": "1..2"})
+    assert ap.cinit_from_cfg(conf) == "CInitAuto == Max = 3 /\\ N = 1..2"
+    assert ap.cinit_from_cfg(conf, name="C") == "C == Max = 3 /\\ N = 1..2"
+    assert ap.cinit_from_cfg(TlcConfig()) is None
+
+
+def test_annotation_tripwire():
+    assert ap.has_apalache_annotations((FIX / "TwoCounter.tla").read_text())
+    assert not ap.has_apalache_annotations((FIX / "TwoCounterPlain.tla").read_text())
+
+
+def test_init_next_of_prefers_cfg_lines(mod):
+    assert ap.init_next_of(mod, TlcConfig(init="I", next="N")) == ("I", "N")
+    assert ap.init_next_of(mod, load_cfg(FIX / "TwoCounter.cfg")) == ("Init", "Next")
+    assert ap.init_next_of(mod, TlcConfig(specification="Nope")) is None
+
+
+def test_render_itf_value_shapes():
+    assert ap.render_itf_value({"#bigint": "3"}) == "3"
+    assert ap.render_itf_value("idle") == '"idle"'
+    assert ap.render_itf_value(True) == "TRUE"
+    assert ap.render_itf_value({"#map": [[{"#bigint": "1"}, "a"], [{"#bigint": "2"}, "b"]]}) == '<<"a", "b">>'
+    assert ap.render_itf_value({"#map": [["k", {"#bigint": "1"}]]}) == '["k" |-> 1]'
+    with pytest.raises(SpecError, match="unknown shape"):
+        ap.render_itf_value({"#set": [1]})
+
+
+def test_itf_to_trace_attributes_thread_and_action(mod, tmp_path):
+    p = tmp_path / "v.itf.json"
+    p.write_text(json.dumps(ITF_TWO_STATES))
+    trace = ap.itf_to_trace(p, mod)
+    assert [(s.action, s.args) for s in trace] == [("Init", ()), ("Inc", ("1",))]
+    assert trace[1].values["x"] == "1"
+
+
+def test_itf_to_trace_refuses_specs_without_pc(mod, tmp_path):
+    p = tmp_path / "v.itf.json"
+    p.write_text(json.dumps(ITF_TWO_STATES))
+    with pytest.raises(SpecError, match="needs a per-thread"):
+        ap.itf_to_trace(p, mod, pc_var="nosuch")
+
+
+def test_itf_to_trace_refuses_multi_movers(mod, tmp_path):
+    both = {"states": [
+        {"pc": {"#map": [[1, "idle"], [2, "idle"]]}, "x": {"#bigint": "0"}},
+        {"pc": {"#map": [[1, "done"], [2, "done"]]}, "x": {"#bigint": "2"}},
+    ]}
+    p = tmp_path / "v.itf.json"
+    p.write_text(json.dumps(both))
+    with pytest.raises(SpecError, match="changed the pc of"):
+        ap.itf_to_trace(p, mod)
+
+
+class _FakeDef:
+    def __init__(self, body):
+        self.body = body
+
+
+class _FakeMod:
+    def __init__(self, bodies):
+        self.definitions = {n: _FakeDef(b) for n, b in bodies.items()}
+
+
+def test_attribute_matches_unique_frame():
+    mod = _FakeMod({"Inc": "x' = x + 1 /\\ pc' = 1", "Done": "UNCHANGED vars"})
+    assert ap._attribute(mod, "1", {"x"}, "pc") == "Inc"
+
+
+def test_attribute_refuses_ambiguity_and_no_match():
+    mod = _FakeMod({"A": "x' = 1", "B": "x' = 2"})
+    with pytest.raises(SpecError, match="matches .*A.*B"):
+        ap._attribute(mod, "1", {"x"}, "pc")
+    with pytest.raises(SpecError, match="matches no action frame"):
+        ap._attribute(mod, "1", {"zzz"}, "pc")
+
+
+def test_stage_for_apalache_copies_neighbours_and_appends_cinit(mod, tmp_path):
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "Ngb.tla").write_text("---- MODULE Ngb ----\n====\n")
+    (lib / "notes.txt").write_text("not a spec")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "TwoCounter.tla").write_text("---- MODULE TwoCounter ----\n====\n")
+    assert ap.stage_for_apalache(stage, mod, load_cfg(FIX / "TwoCounter.cfg"), [lib]) == "CInitAuto"
+    assert (stage / "Ngb.tla").is_file() and not (stage / "notes.txt").exists()
+    assert "CInitAuto == Max = 3" in (stage / "TwoCounter.tla").read_text()
+
+
+def test_stage_for_apalache_refuses_collisions_and_missing_terminator(tmp_path):
+    import types
+    m = types.SimpleNamespace(definitions={"CInitAuto": _FakeDef("TRUE")}, text="---- MODULE M ----\n====\n",
+                              path=tmp_path / "M.tla", name="M")
+    with pytest.raises(SpecError, match="already defines CInitAuto"):
+        ap.stage_for_apalache(tmp_path, m, TlcConfig(constants={"N": "1"}), [])
+    m2 = types.SimpleNamespace(definitions={}, text="no terminator here", path=tmp_path / "M.tla", name="M")
+    with pytest.raises(SpecError, match="no module terminator"):
+        ap.stage_for_apalache(tmp_path, m2, TlcConfig(constants={"N": "1"}), [])
+
+
+def test_z3_probe_prefers_override_then_path(monkeypatch, tmp_path, fake_bin):
+    assert ap.z3().endswith("z3")
+    monkeypatch.setenv("DEIXON_Z3", str(tmp_path / "zbin" / "z3"))
+    assert ap.z3() == str(tmp_path / "zbin" / "z3")
+    monkeypatch.setenv("DEIXON_Z3", str(tmp_path / "missing"))
+    with pytest.raises(BackendUnavailable, match="DEIXON_Z3"):
+        ap.z3()
+
+
+def test_z3_missing_is_backend_unavailable(monkeypatch, tmp_path):
+    monkeypatch.delenv("DEIXON_Z3", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(BackendUnavailable, match="needs the z3"):
+        ap.z3()
+
+
+def _fake_tgz(path: Path, with_binary: bool = True):
+    import io
+    with tarfile.open(path, "w:gz") as tf:
+        if with_binary:
+            data = b"#!/bin/sh\necho fake\n"
+            info = tarfile.TarInfo("apalache-9.9/bin/apalache-mc")
+            info.size, info.mode = len(data), 0o755
+            tf.addfile(info, io.BytesIO(data))
+
+
+def test_resolve_apalache_prefers_override(monkeypatch, tmp_path, fake_bin):
+    from deixon_engine.tools import fetch
+    assert fetch.resolve_apalache() == tmp_path / "bin" / "apalache-mc"
+    monkeypatch.setenv("APALACHE_MC", str(tmp_path / "missing"))
+    with pytest.raises(BackendUnavailable, match="APALACHE_MC"):
+        fetch.resolve_apalache()
+
+
+def test_resolve_apalache_extracts_verified_archive(monkeypatch, tmp_path):
+    import hashlib
+    from deixon_engine.tools import fetch
+    tgz = tmp_path / "up" / "apalache.tgz"
+    tgz.parent.mkdir(parents=True)
+    _fake_tgz(tgz)
+    sha = hashlib.sha256(tgz.read_bytes()).hexdigest()
+    monkeypatch.setattr(fetch, "manifest",
+                        lambda: {"apalache.tgz": {"url": tgz.as_uri(), "sha256": sha, "version": "t"}})
+    monkeypatch.delenv("APALACHE_MC", raising=False)
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(fetch, "cache_dir", lambda: cache)
+    binary = fetch.resolve_apalache()
+    assert binary == cache / "apalache" / "apalache-9.9" / "bin" / "apalache-mc"
+    assert binary.is_file()
+    assert fetch.resolve_apalache() == binary  # cached extraction reused
+
+
+def test_resolve_apalache_refuses_archive_without_binary(monkeypatch, tmp_path):
+    import hashlib
+    from deixon_engine.tools import fetch
+    tgz = tmp_path / "up" / "apalache.tgz"
+    tgz.parent.mkdir(parents=True)
+    _fake_tgz(tgz, with_binary=False)
+    sha = hashlib.sha256(tgz.read_bytes()).hexdigest()
+    monkeypatch.setattr(fetch, "manifest",
+                        lambda: {"apalache.tgz": {"url": tgz.as_uri(), "sha256": sha, "version": "t"}})
+    monkeypatch.delenv("APALACHE_MC", raising=False)
+    monkeypatch.setattr(fetch, "cache_dir", lambda: tmp_path / "cache")
+    with pytest.raises(BackendUnavailable, match="without an executable"):
+        fetch.resolve_apalache()
+
+
+def test_run_apalache_clean_and_violated(mod, tmp_path, fake_bin, monkeypatch):
+    import shutil
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "clean")
+    clean = ap.run_apalache(work / "TwoCounter.tla", mod, init="Init", next="Next", inv="Small",
+                            cinit="CInitAuto", length=10, timeout=60)
+    assert (clean.outcome, clean.violated, clean.trace) == ("clean", None, ())
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "violated")
+    bad = ap.run_apalache(work / "TwoCounter.tla", mod, init="Init", next="Next", inv="Small",
+                          cinit="CInitAuto", length=10, timeout=60)
+    assert (bad.outcome, bad.violated) == ("violated", "Small")
+    assert [(s.action, s.args) for s in bad.trace] == [("Init", ()), ("Inc", ("1",))]
+
+
+def test_run_apalache_maps_tool_errors(monkeypatch, tmp_path, fake_bin, mod):
+    import shutil
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "error")
+    run = ap.run_apalache(work / "TwoCounter.tla", mod, init="Init", next="Next", inv="Small",
+                          cinit="CInitAuto", length=10, timeout=60)
+    assert run.outcome == "error" and "type input error" in run.message
+
+
+def test_run_apalache_missing_backend_is_backend_unavailable(mod, tmp_path, monkeypatch):
+    monkeypatch.setenv("APALACHE_MC", str(tmp_path / "missing"))
+    with pytest.raises(BackendUnavailable):
+        ap.run_apalache(tmp_path / "M.tla", mod, init="I", next="N", inv="V",
+                        cinit=None, length=10, timeout=60)
+
+
+def _patch_tlc_timeout(monkeypatch):
+    import deixon_engine.gates as gates
+    monkeypatch.setattr(gates, "run_tlc", lambda *a, **k: _timeout_run())
+
+
+def test_escalation_adopts_apalache_violation(monkeypatch, tmp_path, fake_bin):
+    import shutil
+    from deixon_engine.gates import check_tla
+    _patch_tlc_timeout(monkeypatch)
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "violated")
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    shutil.copyfile(FIX / "TwoCounter.cfg", work / "TwoCounter.cfg")
+    v, run = check_tla(work / "TwoCounter.tla", work / "TwoCounter.cfg",
+                       profile="none", neighbours={})
+    assert (v.tool, v.outcome, v.violated) == ("apalache", "violated", "TypeOK")
+    assert v.bounds["length"] == "10"
+    assert [(s.action, s.args) for s in run.trace] == [("Init", ()), ("Inc", ("1",))]
+
+
+def test_escalation_keeps_timeout_on_apalache_clean(monkeypatch, tmp_path, fake_bin):
+    import shutil
+    from deixon_engine.gates import check_tla
+    _patch_tlc_timeout(monkeypatch)
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "clean")
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    shutil.copyfile(FIX / "TwoCounter.cfg", work / "TwoCounter.cfg")
+    v, _ = check_tla(work / "TwoCounter.tla", work / "TwoCounter.cfg",
+                     profile="none", neighbours={})
+    assert v.tool == "tlc" and v.outcome == "timeout"
+    assert "no error to depth 10" in v.detail
+    assert any("no error to depth 10" in a for a in v.artefacts)
+
+
+def test_escalation_stays_silent_without_annotations(monkeypatch, tmp_path):
+    import shutil
+    import deixon_engine.checker.apalache as apmod
+    from deixon_engine.gates import check_tla
+
+    def _boom(*a, **k):
+        raise AssertionError("apalache invoked without annotations")
+    _patch_tlc_timeout(monkeypatch)
+    monkeypatch.setattr(apmod, "run_apalache", _boom)
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounterPlain.tla", work / "TwoCounterPlain.tla")
+    shutil.copyfile(FIX / "TwoCounterPlain.cfg", work / "TwoCounterPlain.cfg")
+    v, _ = check_tla(work / "TwoCounterPlain.tla", work / "TwoCounterPlain.cfg",
+                     profile="none", neighbours={})
+    assert (v.tool, v.outcome) == ("tlc", "timeout")
+    assert "apalache" not in v.detail
+
+
+def test_escalation_notes_missing_backend(monkeypatch, tmp_path):
+    import shutil
+    from deixon_engine.gates import check_tla
+    _patch_tlc_timeout(monkeypatch)
+    monkeypatch.setenv("APALACHE_MC", str(tmp_path / "missing"))
+    monkeypatch.delenv("DEIXON_Z3", raising=False)
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    shutil.copyfile(FIX / "TwoCounter.cfg", work / "TwoCounter.cfg")
+    v, _ = check_tla(work / "TwoCounter.tla", work / "TwoCounter.cfg",
+                     profile="none", neighbours={})
+    assert v.outcome == "timeout" and "apalache unavailable" in v.detail
+
+
+def test_explicit_backend_refuses_unannotated_specs(tmp_path):
+    import shutil
+    from deixon_engine.gates import check_tla
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounterPlain.tla", work / "TwoCounterPlain.tla")
+    shutil.copyfile(FIX / "TwoCounterPlain.cfg", work / "TwoCounterPlain.cfg")
+    with pytest.raises(SpecError, match="no Snowcat type annotations"):
+        check_tla(work / "TwoCounterPlain.tla", work / "TwoCounterPlain.cfg",
+                  profile="none", neighbours={}, backend="apalache")
+
+
+def test_explicit_backend_marks_bounded_holds_unrefuted(monkeypatch, tmp_path, fake_bin):
+    import shutil
+    from deixon_engine.gates import check_tla
+    monkeypatch.setenv("APALACHE_FAKE_MODE", "clean")
+    work = tmp_path / "w"
+    work.mkdir()
+    shutil.copyfile(FIX / "TwoCounter.tla", work / "TwoCounter.tla")
+    shutil.copyfile(FIX / "TwoCounter.cfg", work / "TwoCounter.cfg")
+    v, _ = check_tla(work / "TwoCounter.tla", work / "TwoCounter.cfg",
+                     profile="none", neighbours={}, backend="apalache")
+    assert (v.tool, v.outcome) == ("apalache", "clean")
+    assert v.bounds["length"] == "10" and "bounded, not exhaustive" in v.detail
+    assert tuple(v.unrefuted) == ("TypeOK", "Small")
+
+
+def test_check_tla_rejects_unknown_backend():
+    from deixon_engine.gates import check_tla
+    with pytest.raises(ValueError, match="backend must be"):
+        check_tla("M.tla", "M.cfg", profile="none", neighbours={}, backend="bogus")
+
+
+def test_itf_to_trace_expands_instance_frames(tmp_path):
+    (tmp_path / "MiniDb.tla").write_text(
+        "---- MODULE MiniDb ----\nEXTENDS Naturals\nVARIABLES v\nPut(n) == v' = n\n====\n")
+    (tmp_path / "Main.tla").write_text(
+        "---- MODULE Main ----\nEXTENDS Naturals\nVARIABLES pc, v\n"
+        "D == INSTANCE MiniDb\n"
+        "Step(t) == /\\ pc[t] = \"a\"\n /\\ D!Put(1)\n /\\ pc' = [pc EXCEPT ![t] = \"b\"]\n====\n")
+    itf = {"states": [
+        {"pc": {"#map": [[1, "a"]]}, "v": {"#bigint": "0"}},
+        {"pc": {"#map": [[1, "b"]]}, "v": {"#bigint": "1"}},
+    ]}
+    p = tmp_path / "v.itf.json"
+    p.write_text(json.dumps(itf))
+    trace = ap.itf_to_trace(p, load_module(tmp_path / "Main.tla"), libdirs=[tmp_path])
+    assert [(s.action, s.args) for s in trace] == [("Init", ()), ("Step", ("1",))]
+
+
+def test_module_check_refuses_unknown_backend(tmp_path):
+    from deixon_engine.mcp.server import build_server
+    fn = build_server(prerequisite_problems=[])._tool_manager._tools["module_check"].fn
+    out = fn(root=str(tmp_path), bundle="b", module="M", cfg="C", backend="bogus")
+    assert out["refused"] == "Refusal" and "backend must be" in out["reason"]

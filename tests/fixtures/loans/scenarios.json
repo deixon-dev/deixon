@@ -1,0 +1,120 @@
+[
+ {
+  "id": "S1",
+  "action": "Approve",
+  "requirement_ids": [
+   "R2",
+   "R3",
+   "R4",
+   "R5",
+   "R9",
+   "R1"
+  ],
+  "given": {
+   "approvals": "[t1 |-> {}, t2 |-> {}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"draft\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> FALSE]"
+  },
+  "when": [
+   "Submit(\"t2\")",
+   "Approve(\"t2\",\"h\")"
+  ],
+  "then": {
+   "approvals": "[t1 |-> {}, t2 |-> {\"h\"}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"submitted\"]"
+  },
+  "digest": "e7dbd427ecf0"
+ },
+ {
+  "id": "S2",
+  "action": "Issue",
+  "requirement_ids": [
+   "R7",
+   "R1",
+   "R2",
+   "R3",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "given": {
+   "approvals": "[t1 |-> {}, t2 |-> {}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"draft\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> FALSE]"
+  },
+  "when": [
+   "Submit(\"t1\")",
+   "Approve(\"t1\",\"s1\")",
+   "Issue(\"t1\")"
+  ],
+  "then": {
+   "approvals": "[t1 |-> {\"s1\"}, t2 |-> {}]",
+   "status": "[t1 |-> \"issued\", t2 |-> \"draft\"]"
+  },
+  "digest": "e47426fd63fe"
+ },
+ {
+  "id": "S3",
+  "action": "Reject",
+  "requirement_ids": [
+   "R6",
+   "R1"
+  ],
+  "given": {
+   "approvals": "[t1 |-> {}, t2 |-> {}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"draft\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> FALSE]"
+  },
+  "when": [
+   "Submit(\"t2\")",
+   "Reject(\"t2\",\"h\")"
+  ],
+  "then": {
+   "status": "[t1 |-> \"draft\", t2 |-> \"rejected\"]"
+  },
+  "digest": "e51bc8f898b6"
+ },
+ {
+  "id": "S4",
+  "action": "Resubmit",
+  "requirement_ids": [
+   "R8",
+   "R1",
+   "R6"
+  ],
+  "given": {
+   "approvals": "[t1 |-> {}, t2 |-> {}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"draft\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> FALSE]"
+  },
+  "when": [
+   "Submit(\"t2\")",
+   "Reject(\"t2\",\"h\")",
+   "Resubmit(\"t2\")"
+  ],
+  "then": {
+   "status": "[t1 |-> \"draft\", t2 |-> \"submitted\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> TRUE]"
+  },
+  "digest": "66074cc7f0f6"
+ },
+ {
+  "id": "S5",
+  "action": "Submit",
+  "requirement_ids": [
+   "R1"
+  ],
+  "given": {
+   "approvals": "[t1 |-> {}, t2 |-> {}]",
+   "status": "[t1 |-> \"draft\", t2 |-> \"draft\"]",
+   "resubmitted": "[t1 |-> FALSE, t2 |-> FALSE]"
+  },
+  "when": [
+   "Submit(\"t1\")"
+  ],
+  "then": {
+   "status": "[t1 |-> \"submitted\", t2 |-> \"draft\"]"
+  },
+  "digest": "fefd710fbee4"
+ }
+]

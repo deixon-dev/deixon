@@ -1,0 +1,119 @@
+{
+ "_how": "Counted by reading the code in shop/ before the census was first run (2026-10-04), using the counting rules in deixon_engine/index/python.py's docstring. Profiles: dev = deploy/dev + config/dev; prod = deploy/prod + config/prod. Re-counted 2026-10-04 by hand after the M3b additions (refunds table, admin.purge_payment, payments.refund_order), before the census ran on them: a DELETE writes every column of its table, so payments.amount and payments.order_id gain admin as a writer (2 -> 4 multi-writer states); nothing else changes.",
+ "modules": 6,
+ "import_cycles": 1,
+ "multi_writer_states": 4,
+ "state_machines": 2,
+ "retries": 2,
+ "retries_unkeyed": 1,
+ "lock_sites": 3,
+ "lock_sites_in_process": 2,
+ "lock_sites_database": 1,
+ "timeouts": 3,
+ "workers": 1,
+ "consumers": 1,
+ "check_then_act": 2,
+ "in_process_state": 2,
+ "missing_imports": 1,
+ "mismatches": {
+  "dev": 0,
+  "prod": 4
+ },
+ "open_mismatches": {
+  "dev": 1,
+  "prod": 1
+ },
+ "_items": {
+  "modules": [
+   "shop",
+   "shop.admin",
+   "shop.inventory",
+   "shop.notify",
+   "shop.orders",
+   "shop.payments"
+  ],
+  "import_cycles": [
+   [
+    "shop.notify",
+    "shop.orders"
+   ]
+  ],
+  "multi_writer_states": {
+   "orders.status": [
+    "shop.orders",
+    "shop.payments"
+   ],
+   "payments.amount": [
+    "shop.admin",
+    "shop.payments"
+   ],
+   "payments.order_id": [
+    "shop.admin",
+    "shop.payments"
+   ],
+   "stock.qty": [
+    "shop.admin",
+    "shop.inventory"
+   ]
+  },
+  "state_machines": [
+   "orders.status",
+   "shop.orders.service.Order.status"
+  ],
+  "retries": [
+   "notify.sender._send (keyed: Idempotency-Key)",
+   "payments.service.charge (unkeyed)"
+  ],
+  "lock_sites": [
+   "inventory: threading.Lock()",
+   "inventory: with self._lock",
+   "payments: SELECT ... FOR UPDATE"
+  ],
+  "timeouts": [
+   "notify._send urlopen timeout=2",
+   "payments.exchange_rate urlopen timeout=5",
+   "payments.charge urlopen timeout=10"
+  ],
+  "workers": [
+   "notify.start: threading.Thread"
+  ],
+  "consumers": [
+   "notify.subscribe -> on_order_paid (no idempotency key, acks)"
+  ],
+  "check_then_act": [
+   "inventory.reserve: stock (in-process lock)",
+   "orders.cancel_order: orders (no lock)"
+  ],
+  "in_process_state": [
+   "payments._rate_cache (cache)",
+   "notify._outbox (queue)"
+  ],
+  "missing_imports": [
+   "shop.billing"
+  ],
+  "prod_mismatches": [
+   "inventory.reserve: in-process lock guards stock.qty",
+   "inventory.reserve: check-then-act under read committed",
+   "orders.cancel_order: check-then-act under read committed",
+   "payments._rate_cache: in-memory cache with several copies"
+  ],
+  "open_mismatches": [
+   "notify.on_order_paid: unkeyed consumer; queue delivery semantics unanswered"
+  ]
+ },
+ "_data_model": {
+  "_how": "Hand count of the data-model layer's planted defects (M3b).",
+  "dangling_reference_candidates": [
+   "refunds.payment_id -> payments (no REFERENCES; shop.admin.tools.purge_payment deletes payments)"
+  ],
+  "unenforced_lone_assumptions": [
+   "shop.payments.service.refund_order: fetchone on payments WHERE order_id (order_id not unique)"
+  ],
+  "schema_code_contradictions": [
+   "orders.status: code writes 'cancelled' (shop.orders.service.cancel_order); CHECK allows new, reserved, rejected, paid"
+  ],
+  "generated_facts": [
+   "refunds UNIQUE (payment_id)"
+  ]
+ }
+}

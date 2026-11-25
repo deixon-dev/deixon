@@ -1,0 +1,49 @@
+# deixon
+
+One tool with two modes: **from requirements** (prose requirements → Alloy and TLA+ specs → gaps and
+contradictions resolved with the user) and **from code** (existing code → Alloy and TLA+ specs → temporal and
+structural bugs, and review of changes).
+
+## Read at the start of every session
+
+1. `GOVERNANCE.md` — the rules. Rule 1: a MUST is a must-do, and it is also checked.
+2. `README.md` and `docs/developer/engine-design.md` — what the engine is and how it is built.
+
+## What this repository is
+
+This is the **public product repository**: engine, MCP server, skills, shims, extractors, tests and user docs.
+
+### What must never be committed here
+
+This repository is public. Before committing, ask whether the content could be published as it stands.
+
+1. **Material that is not this repository's to publish:** private notes and records, evaluation data, and code or
+   text copied from other projects. A regression test uses a **small constructed fixture** (your own code, your own
+   names) that reproduces the shape.
+2. **Personal data:** home-directory or machine paths, private email addresses, names of people other than in
+   licence and attribution notices. Use `/path/to/...`, `example.com` and `~/your-folder` in instructions.
+3. **Secrets and keys:** tokens, private keys (including driver signing keys), credentials, `.env` files.
+
+A leak check runs on every commit and in CI (`tools/dev/leak_check.py`, tested by `tests/test_leak_check.py`;
+`.github/workflows/ci.yml`) and refuses machine paths and private email addresses. It cannot recognise most of the
+above, so the rules bind as written (GOVERNANCE.md Rule 1). When in doubt, leave it out and ask.
+
+## Principles, in one breath
+
+Mechanism where translation is deterministic, the user's agent where judgement is needed, and real checkers judge.
+No claim survives without falsification. A model-level finding is not a bug until it is confirmed against the
+real code: statically by default, or by replay where running code is in scope. Every fact has one home, joined by
+`@req` and `@code` tags. Small module specs, composed through interfaces.
+
+## Where things go
+
+The engine is `src/deixon_engine/`, the MCP server is `python -m deixon_engine.mcp`, skills are in
+`src/deixon_engine/skills/` (shipped in the wheel), the Python scheduler shim in `shims/python/`. Run the tests
+with `python3 -m pytest` (Python 3.12+, Java 17+). CI (`.github/workflows/ci.yml`) runs a fast tier on every push and
+pull request, and the full suite plus the release gate weekly, on `v*` tags and by hand. `.mcp.json` registers the deixon server for sessions opened
+in this repository; `docs/user-manual/getting-started.md` walks through a first run.
+
+## Contributions
+
+Pull requests from outside are not accepted yet (CONTRIBUTING.md). A commit an AI agent helped write ends with
+`Co-Authored-By: AI coding agent`, whichever agent it was: it discloses the help without naming a vendor. Never leave it off and never name a specific agent or model.

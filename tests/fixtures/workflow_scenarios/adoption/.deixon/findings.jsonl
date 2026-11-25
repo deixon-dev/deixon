@@ -1,0 +1,2 @@
+{"title": "Lost update in ledger.transfer", "status": "bug", "subject": "ledger.transfer", "property": "NoLostUpdate", "catalogue": "atomicity", "reproduction": null, "profile": "none", "evidence": "statically confirmed", "at": 1795190400.0, "kind": "race", "kind_label": "race: confirmed statically"}
+{"title": "Settle reads without a lock", "status": "model-level finding", "subject": "ledger.settle", "property": "SettleSeesConsistent", "catalogue": "atomicity", "reproduction": null, "profile": "none", "evidence": "model-level", "at": 1795190401.0, "kind": null}

@@ -1,0 +1,2 @@
+{"name": "fx-lib", "version": "1.0.0", "type": "module", "main": "src/index.js",
+ "engines": {"node": ">=20"}, "exports": {".": "./src/index.js"}}

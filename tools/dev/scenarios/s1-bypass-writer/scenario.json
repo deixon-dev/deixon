@@ -1,0 +1,10 @@
+{
+ "kind": "structural",
+ "title": "A new import path bypasses the method that keeps the total",
+ "mechanism": "structural M1 (a new writer bypasses the invariant-maintaining method)",
+ "research": "Bailis et al. SIGMOD 2015 (feral concurrency control); Rails counter_cache drift",
+ "change": "feature",
+ "model": "OrderStruct",
+ "class": "s1.Order",
+ "pattern": "consistency-coherence"
+}

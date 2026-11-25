@@ -1,0 +1,4 @@
+# test fixture: the evidence choice a person would make through choose_evidence_policy
+evidence:
+  modes: [static, run_local]
+  decided_by: {action: accept, request_id: test-fixture, client: tests, at: 0}

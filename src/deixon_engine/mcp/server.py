@@ -1,0 +1,4232 @@
+"""The MCP server: the engine's tools for the user's agent.
+
+Thin by design: every tool calls the engine and returns plain data. The gates live in the
+engine; this layer adds the one gate only a server can hold — answers and approvals are
+taken from the person by MCP elicitation, and no tool accepts an answer from the agent.
+
+Run with ``python -m deixon_engine.mcp`` (stdio).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from mcp.server.mcpserver import Context, MCPServer
+
+from ..confirm import BRANCHES as BRANCHES_NOTE
+from .skills import INSTRUCTIONS as SKILL_INSTRUCTIONS, URI as SKILL_URI, skill_list, skill_names, skill_text, skill_title
+
+from ..compose.check import check_module_spec, module_complete_schedule
+from ..compose.interfaces import (
+    bind_client,
+    check_refinement,
+    dependants as _dependants,
+    library,
+    promote as _promote,
+    publish_interface,
+    recheck_plan as _recheck_plan,
+    stale_dependants,
+)
+from ..deploy.infer import SERVER_PROFILE, no_deployment, propose, server_reading
+from ..deploy.model import (DIMENSIONS, LIBRARY_DIMENSIONS, LIBRARY_PROFILE, LIBRARY_PROFILES, QUESTIONS,
+                            library_dimensions, question as question_text, tree_language,
+                            DeploymentModel, canonical_profile)
+from ..deploy.answers import (AnswersFileError, QuestionAnswers, answered_by, answers_path, load_answers_file,
+                               provenance, resolve_typed, yes_no, yes_no_unknown)
+from ..deploy.store import DeploymentStore, apply_answers_file, file_profile
+from ..elicitations import open_questions as _open_elicitations, record_asked, has_open_library_questions
+from ..errors import Refusal
+from .. import progress
+from ..progress import ProgressMiddleware
+from ..forge.analysis import QUESTION_KINDS, analyse_alloy, done
+from ..forge.begin import entry_prompt, has_code, route_for, run_state
+from ..forge.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
+                               question_form)
+from .text_forms import elicit_text, send_form
+from ..gates import OverconstrainedModel, check_alloy, check_tla
+from ..index.concurrency import concurrency_facts as static_concurrency_facts
+from ..index.python import build_index
+
+
+JAVA_SWITCH = "Java: no interpreter lock; any two statements of different threads may interleave"
+
+
+def _java_census(root: str):
+    """A Java tree's census from the extractor's facts, as ``census_report`` gives it."""
+    from ..facts.raw import java_census
+    from ..index.java import extract
+    return java_census(extract(root), root)
+
+
+def _java_inputs(root: str):
+    """The dxfacts inputs (index, facts, patterns, census) of a Java tree, or None for any other tree."""
+    from ..index.java import is_java_tree, java_inputs
+    return java_inputs(root) if is_java_tree(root) else None
+
+
+def _go_inputs(root: str):
+    """The dxfacts inputs of a Go tree, or None for any other tree (never a Java tree: callers check Java first)."""
+    from ..index.go import go_inputs, is_go_tree
+    return go_inputs(root) if is_go_tree(root) else None
+
+
+def _go_census(root: str):
+    """A Go tree's census from the extractor's facts, as ``census_report`` gives it."""
+    from ..facts.raw import go_census
+    from ..index.go import extract
+    return go_census(extract(root), root)
+
+
+def _node_inputs(root: str):
+    """The dxfacts inputs of a Node tree, or None for any other tree (callers check Java/Go first)."""
+    from ..index.node import is_node_tree, node_inputs
+    return node_inputs(root) if is_node_tree(root) else None
+
+
+def _node_census(root: str):
+    """A Node tree's census from the extractor's facts, as ``census_report`` gives it."""
+    from ..facts.raw import node_census
+    from ..index.node import extract
+    return node_census(extract(root), root)
+
+
+def _inputs_for(root: str):
+    """The dxfacts inputs of a Java or Go tree with its language ("java"/"go"), or Node.
+    Java first, then Go. A tree that is none of these is routed through raw v2 rows
+    by default (the Python emitter; byte-identical to the direct pipeline by the differential gate), unless
+    DEIXON_NATIVE_PYTHON is set (escape hatch: the legacy direct pipeline)."""
+    java = _java_inputs(root)
+    if java is not None:
+        return java, "java"
+    go = _go_inputs(root)
+    if go is not None:
+        return go, "go"
+    node = _node_inputs(root)
+    if node is not None:
+        return node, "node"
+    if os.environ.get("DEIXON_NATIVE_PYTHON"):
+        return None, None
+    from ..facts.pyemit import inputs as _py_inputs
+    return _py_inputs(root), "python"
+from ..layout import STATE, module_spec_dir, registry_for, state_dir, state_path, state_rel
+from ..layout import state_inventory as _layout_state_inventory
+from ..prereqs import check_prerequisites
+from ..repro import (DETERMINISTIC, GIL_UNREACHABLE, FindingLog, complete_schedule, failing_test, reproduce,
+                     require_thread_steps)
+from ..skeleton.tla import generate, merge, slice_coverage
+from ..survey.bundles import BundleError
+from ..survey.census import census, clone_boundary, load_shared
+from ..survey.coverage import coverage_map, parse_summary
+from ..survey.gate import GateError, gate, hook_text
+from ..survey.hunt import hunt
+from ..survey.miner import mine
+from ..survey.policy import load_policy, require_running_allowed, write_evidence
+from ..survey.store import SpecStore
+
+
+class Answer(BaseModel):
+    answer: str = Field(description="Your answer, in your own words")
+
+
+_NUMBER = re.compile(r"^[#(]?\s*(\d+)\s*[.)]?$")
+
+
+def _plain(text: str) -> str:
+    return text.strip().strip("\"'`\u201c\u201d\u2018\u2019").strip().rstrip(".").strip().casefold()
+
+
+def match_choice(typed: str, choices: list[str]) -> str | None:
+    """The offered choice a typed answer names: its full text (case, surrounding spaces and quotes, and a
+    trailing '.' ignored) or its number (``2``, ``2.``, ``#2``, ``(2)``). Anything else -- part of a choice, a
+    qualified choice, two numbers, free text -- names none, and None is returned."""
+    m = _NUMBER.match(typed.strip())
+    if m:
+        n = int(m.group(1))
+        return choices[n - 1] if 1 <= n <= len(choices) else None
+    plain = _plain(typed)
+    hits = [c for c in choices if _plain(c) == plain]
+    return hits[0] if len(hits) == 1 else None
+
+
+class ScenarioAnswer(BaseModel):
+    answer: str = Field(description="Type yes to accept it, or say what should happen instead")
+
+
+ACCEPT_WORDS = {"yes", "y", "accept", "accepted", "ok"}
+
+
+class Accept(BaseModel):
+    accepted: bool = Field(description="Is this the behaviour you want?")
+    comment: str = Field(default="", description="If not, what should happen instead")
+
+
+class EvidenceChoice(BaseModel):
+    # asked as five short forms, each within FORM_LIMIT; the first carries EVIDENCE_QUESTION
+    run_local: bool = Field(default=False, description="May it replay counterexamples by running your code on this "
+                            "machine, with stand-ins for outside services?")
+    run_test_env: bool = Field(default=False, description="May it replay against real services in a test "
+                               "environment you name next? Never production.")
+    # asked only after a Yes to run_test_env (an answer after a No is refused)
+    test_environment: str = Field(default="", description="Which test environment should it use?",
+                                  json_schema_extra={"only_if": "run_test_env", "words": True})
+    observations: str = Field(default="", description="Logs or traces it may read instead of running anything: "
+                              "paths, comma-separated", json_schema_extra={"words": True})
+    # a numbered pick-one like the others (a quoted list invites "1")
+    bug_requires: Literal["default", "statically confirmed", "reproduced on the code", "reproduced against real services",
+                          "observed in the system"] = Field(
+        default="default", description="What must a finding reach to be reported as a bug?")
+
+
+class SharingAnswer(BaseModel):
+    shared: Literal["yes", "no", "unknown"] = Field(
+        description="No means each thread has its own, or only one thread uses it")
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class Confirm(BaseModel):
+    confirmed: bool = Field(description="Right? If not: No, then the fixes (No, threads: 8)")
+    corrections: str = Field(default="", description="If not, what is wrong: one correction per line or separated by "
+                             "';', as '<dimension>: <value>' (threads: 8) or 'profile: <profile>' (profile: library)")
+
+
+# the two deployment questions (free text let "why do you care?" be stored as the Python runtime)
+# with fixed answer words are numbered choices, asked again when unclear, each with a form text of its own
+class RuntimeAnswer(BaseModel):
+    runtime: Literal["cpython-gil", "cpython-free-threaded", "pypy", "cpython2-gil", "unknown"] = Field()
+
+
+class SpecialisationAnswer(BaseModel):
+    specialisation: Literal["warmed", "unwarmed", "unknown"] = Field()
+
+
+CHOICE_DIMENSIONS = {
+    "python_runtime": (RuntimeAnswer, "runtime", "Which Python runs this code? cpython-gil: the usual build; "
+                       "cpython-free-threaded: 3.13t/3.14t or PYTHON_GIL=0."),
+    "gil_specialisation": (SpecialisationAnswer, "specialisation", "Does this code run long enough for CPython to "
+                           "specialise calls such as len()? warmed: yes, long-running; unwarmed: no, short-lived "
+                           "or cold."),
+}
+
+
+# typed answers (deployment questions, step 1): one schema per kind of question (``deploy/answers.py``)
+class StartMethodAnswer(BaseModel):
+    method: Literal["fork", "spawn", "forkserver", "unknown"] = Field()   # the question and choices say it
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class TargetAnswer(BaseModel):
+    function: str = Field(description="The dotted name of the function the process runs (pkg.mod.worker)")
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class YesNoAnswer(BaseModel):
+    yes: bool = Field()                                                # the question and choices say it
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class YesNoUnknownAnswer(BaseModel):
+    """Yes/no for typed code-mode questions: unknown closes the question with the worst case assumed.
+    Governance tools (withdraw, scan policy, golden drops, intent) keep `YesNoAnswer`: unsure must block there."""
+    yes: Literal["yes", "no", "unknown"] = Field()
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class UsageAnswer(BaseModel):
+    use: Literal["none", "loop", "threads", "both", "unknown"] = Field()   # bare, like StartMethod: the message
+    comment: str = Field(default="", description="Anything that qualifies the answer")   # explains; a description
+                                                                                         # line would breach FORM_LIMIT
+
+
+class OptionAnswer(BaseModel):
+    value: str = Field(description="The value you set, or 'default' for the code default")
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class ProgressAnswer(BaseModel):
+    expects_return: Literal["yes", "no", "unknown"] = Field()      # bare: the message asks it already
+    within_s: float = Field(default=0, ge=0, description="Within how many seconds, if a bound matters (0: no bound)",
+                            json_schema_extra={"only_if": "expects_return=yes"})
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class SigtermAnswer(BaseModel):
+    on_sigterm: Literal["drain", "kill", "no", "unknown"] = Field(
+        description="drain: finish in-flight work, then exit; kill: stop at any point; no: not a concern")
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class ScopeAnswer(BaseModel):
+    status: Literal["used", "unused", "unknown"] = Field()         # bare: the message explains
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+class LoopThreadAnswer(BaseModel):
+    who: Literal["library_thread", "own_thread", "caller_thread", "unknown"] = Field()   # bare (FORM_LIMIT)
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
+TYPED_SCHEMA = {"loop_thread": (LoopThreadAnswer, "who"),
+                "scope": (ScopeAnswer, "status"), "start_method": (StartMethodAnswer, "method"), "process_target": (TargetAnswer, "function"),
+                "process_lock": (YesNoUnknownAnswer, "yes"), "loop": (YesNoUnknownAnswer, "yes"),
+                "lifecycle": (YesNoUnknownAnswer, "yes"),
+                "usage": (UsageAnswer, "use"), "option": (OptionAnswer, "value"),
+                "progress": (ProgressAnswer, None), "failure": (YesNoUnknownAnswer, "yes")}
+
+
+def _typed_schema(kind: str, subject: str):
+    """(schema, the answer from the elicited data) for a typed question (F4's answer has two fields; F5's sigterm
+    is drain / kill / no)."""
+    if kind == "progress":
+        return ProgressAnswer, lambda d: {"expects_return": d.expects_return, "within_s": d.within_s or None}
+    if subject == "failure:sigterm":
+        return SigtermAnswer, lambda d: d.on_sigterm
+    schema, field_name = TYPED_SCHEMA[kind]
+    return schema, lambda d: getattr(d, field_name)
+
+
+def _temporal_answers(root: str) -> tuple[dict, str | None]:
+    """The person's F4/F5 answers by subject (``progress:``/``failure:``) for the skeleton, and the reason the answers
+    file was refused (malformed: none of it is read), or None. A bad driver envelope raises instead of degrading."""
+    from ..driver import DriverRefused
+    try:
+        load_answers_file(root)
+        refused = None
+    except AnswersFileError as exc:
+        refused = str(exc)
+    try:
+        qa = QuestionAnswers(root).all()
+    except DriverRefused:
+        raise                                   # a bad envelope refuses; it never degrades to unread
+    except Refusal:
+        qa = {}
+    return {k: v for k, v in qa.items() if k.startswith(("progress:", "failure:"))}, refused
+
+
+def _confirmation_group(v) -> str:
+    """Where a dimension's value came from, as a page shows it: the file it was read from, answered, or not
+    applicable (its long reason stays in the stored model)."""
+    if v.status == "inferred":
+        src = v.source.split("#")[0]
+        return f"read from {src}" if "/" in src or "." in src else f"inferred ({src})"
+    return v.status.replace("-", " ")
+
+
+def missing_observation(root: str, text: str) -> str | None:
+    """The note to ask again with when an observations answer names a path that is not a file or folder under
+    the project root (so an "answer" is not taken as a log path), or None. Paths are comma-
+    separated and relative to the root; an absolute one must also lie under it. 'none' or nothing names none."""
+    if text.strip().casefold() in {"", "none", "-", "n/a"}:
+        return None
+    top = Path(root).resolve()
+    for item in (x.strip() for x in text.split(",")):
+        if not item:
+            continue
+        p = (top / item).resolve()                        # an absolute item replaces the root
+        if not p.is_relative_to(top) or not p.exists():
+            shown = item if len(item) <= 30 else "..." + item[-30:]       # a path's end names it
+            return f"{shown!r} is no file or folder under the project."
+    return None
+
+
+def confirmation_pages(m) -> list[str]:
+    """The deployment model to confirm laid out as short forms, each within ``FORM_LIMIT`` with the Yes/No
+    question: a header (``shop (prod), part 1 of 3:``), then the dimensions grouped by where their value came from
+    (``read from deploy/prod/shop.yaml: instances = 2-12; processes = 2``; ``not applicable: cache; sessions``).
+    Every dimension of ``text_for_confirmation()`` is on exactly one page, so all pages together show what is
+    confirmed; the full sources stay in the stored model, and the pages shown go in the evidence."""
+    from .text_forms import _form, _plan
+    from ..forge.questions import FORM_LIMIT
+    item = _plan(Confirm)[0]
+    kind = ", a library" if m.kind == "library" else ""
+    rows = [(_confirmation_group(m.values[d]), d, m.values[d].value) for d in m.dimensions()]
+    order = list(dict.fromkeys(g for g, _, _ in rows))
+    rows.sort(key=lambda r: order.index(r[0]))            # one group's dimensions together, in dimension order
+
+    def render(page, i, n):
+        groups: dict[str, list[str]] = {}
+        for g, d, v in page:
+            groups.setdefault(g, []).append(f"{d} = {v}" if v else d)
+        return "\n".join([f"{m.service} ({m.profile}{kind})" + (f", part {i} of {n}:" if n > 1 else ":")]
+                         + [f"{g}: " + "; ".join(ds) for g, ds in groups.items()])
+
+    pages: list[list] = [[]]
+    for row in rows:
+        trial = pages[-1] + [row]
+        if pages[-1] and len(_form(render(trial, 99, 99), item, True, 1, 1)) > FORM_LIMIT:
+            pages.append([row])
+        else:
+            pages[-1] = trial
+    return [render(p, i, len(pages)) for i, p in enumerate(pages, 1)]
+
+
+EVIDENCE_QUESTION = ("How may deixon gather evidence? It may always read your code, and it never runs "
+                     "against production.")      # the detail is in the five short forms
+
+
+def _elicitation_ready(ctx) -> str | None:
+    from ..driver.backing import pinned
+    if pinned() is not None:
+        return ("pinned driver mode (DEIXON_DRIVER_PUBKEY is set): no person is asked; the question goes to the "
+                "driver through open_questions and comes back in a signed driver.json")
+    caps = ctx.session.client_capabilities
+    if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
+        return ("this client does not support MCP elicitation, so the question cannot reach the person; nothing "
+                "is approved (no fallback)")
+    return None
+
+
+def _evidence(ctx, action: str) -> dict:
+    info = getattr(ctx.session.client_params, "client_info", None)
+    return {"action": action, "request_id": str(ctx.request_id), "client": getattr(info, "name", None),
+            "client_version": getattr(info, "version", None), "at": time.time()}
+
+
+def _bundle(index, name: str) -> tuple[str, ...]:
+    b = next((b for b in index.bundles if "+".join(b) == name or name in b), None)
+    if b is None:
+        raise Refusal(f"no module or bundle named {name!r} in this clone")
+    return b
+
+
+def _slice_record(root: str, slice_id: str) -> dict:
+    """A slice's record: ``.deixon/slices/<id>.yaml`` (written by choose_slices), else the proposal of that
+    id in ``proposals.json``; refused when neither has it."""
+    import json
+    import yaml
+    from ..survey.slices import slices_dir
+    d = slices_dir(root)
+    y = d / f"{slice_id}.yaml"
+    if y.is_file():
+        rec = yaml.safe_load(y.read_text()) or {}
+        if isinstance(rec, dict):
+            return rec
+    p = d / "proposals.json"
+    if p.is_file():
+        data = json.loads(p.read_text())
+        from ..survey.slices import scored_of
+        for rec in scored_of(data) + (data.get("pattern_proposals") or []) if isinstance(data, dict) else data:
+            if rec.get("id") == slice_id:
+                return rec
+    raise Refusal(f"no slice {slice_id!r}: neither {y} nor a proposal of that id in {p}; give functions= instead")
+
+
+def _structural_lazy(base_root: str, head_root: str, f: dict) -> dict:
+    """A structural proposal's lazy check: the Alloy skeleton of its class under its pattern, on each tree, written
+    to ``<tree>/<state folder>/lazy/<id>/<Model>.als``. A side whose tree lacks the class says so."""
+    from ..skeleton.alloy import generate
+    cls, pattern = f["state"][0].rsplit(".", 1)[0], f["meta_patterns"][0]
+    out = {"kind": "alloy", "class": cls, "pattern": pattern}
+    for side, root in (("head", head_root), ("base", base_root)):
+        java = _java_inputs(root)
+        index = java.index if java is not None else build_index(root)
+        try:
+            sk = generate(index, cls, pattern=pattern)
+        except Refusal as exc:
+            out[f"{side}_refused"] = str(exc)
+            continue
+        d = state_path(root, "lazy", f["id"])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{sk.name}.als").write_text(sk.text)
+        out[f"{side}_path"] = str(d / f"{sk.name}.als")
+        if side == "head":
+            out.update(module=sk.name, path=out["head_path"], text=sk.text)
+    if "head_path" not in out:
+        out["refused"] = out.get("head_refused", "no skeleton for the head tree")
+    return out
+
+
+def _slice_module_name(rec: dict) -> str:
+    """A TLA+ module name for a slice: its first state item's class and attribute (``IOLoop._callbacks`` ->
+    ``IOLoopCallbacks``), else its first function's, else its id."""
+    from ..skeleton.tla import camel
+    ref = (rec.get("state") or [None])[0] or (rec.get("functions") or [None])[0]
+    if ref:
+        parts = [p for p in str(ref).split("#")[0].split(".") if p]
+        name = "".join(camel(p) for p in parts[-2:])
+        if re.fullmatch(r"[A-Za-z_]\w*", name or ""):
+            return name
+    return "Slice" + re.sub(r"\W", "", camel(str(rec.get("id", "x"))))
+
+
+def _bundle_of_spec(index, module: str) -> tuple[str, ...] | None:
+    """The bundle whose spec directory holds ``module`` (the deepest, for nested packages)."""
+    path = Path(module).resolve()
+    owners = [b for b in index.bundles if module_spec_dir(index, b).resolve() in path.parents]
+    return max(owners, key=lambda b: len(module_spec_dir(index, b).parts), default=None)
+
+
+def _control(control: list | None) -> list | None:
+    """A control from JSON: thread names (a serial order) or [thread, step] pairs (a schedule)."""
+    if control is None or all(isinstance(c, str) for c in control):
+        return control
+    return [(str(t), str(s)) for t, s in control]
+
+
+def _reproduction(rep, v, harness: str, root: str) -> dict:
+    out = {"reproduction": asdict(rep), "verdict": _verdict(v),
+           "failing_test": failing_test(rep, harness, root) if rep.reproduced or rep.deterministic else None}
+    if rep.deterministic:
+        out["finding_kind"] = DETERMINISTIC
+    # can CPython with the GIL produce this interleaving? per forced pause, and overall
+    out["gil"], out["gil_reachable"] = rep.gil, rep.gil_reachable
+    if rep.gil_reachable is False:
+        out["gil_note"] = GIL_UNREACHABLE
+    elif rep.gil_reachable is None and (rep.gil or {}).get("note"):
+        # this trace needs a switch GIL CPython cannot make, but another schedule of the same failure may not:
+        # the finding is uncertain (GIL), never "free-threaded only"
+        out["gil_note"] = rep.gil["note"]
+    return out
+
+
+def _model(root: str, service: str | None, profile: str | None, index=None):
+    """The deployment model a verdict is bound to (``_model_basis``, without the basis)."""
+    return _model_basis(root, service, profile, index)[0]
+
+
+def _model_basis(root: str, service: str | None, profile: str | None, index=None) -> tuple[object, dict | None]:
+    """(the deployment model a verdict is bound to, how it was chosen or None).
+
+    With ``service`` and ``profile`` passed: that profile's model (``_passed_model``); basis ``{"how": "passed"}``
+    when there is a model. With either missing (otherwise the answers file's runtime would reach confirm only through
+    ``service``/``profile``):
+
+    - the answers file's ``deployment.profile`` (and ``service``, when it names one) chooses: its stored model, or,
+      when none is stored, the model ``propose`` infers for that profile (a library's: ``DeploymentModel.library``)
+      with the file applied, never written; basis ``how: "answers-file"`` (a verified driver envelope's profile
+      chooses the same way; basis ``how: "driver-envelope"``);
+    - otherwise the one *confirmed* stored model (by a person or the file); basis ``how: "only confirmed model"``;
+    - several candidates: no model, basis ``how: "several"`` listing them (pass service and profile);
+    - nothing to choose from: no model; basis None when there is neither an answers file nor a stored model (every
+      output as before), else ``how: "none"`` with the reason.
+    A ``service`` or ``profile`` passed alone narrows the candidates."""
+    if service and profile:
+        m = _passed_model(root, service, profile)
+        return m, ({"how": "passed", "service": service, "profile": canonical_profile(profile)}
+                   if m is not None else None)
+    store = DeploymentStore(root)
+    merged, sources, fprov = _union(root)
+    dprov = sources.get("profile")
+    services = sorted(d.name for d in store.dir.iterdir() if d.is_dir()) if store.dir.is_dir() else []
+    stored = [(s, p) for s in services for p in store.profiles(s)
+              if (not service or s == service) and (not profile or canonical_profile(p) == canonical_profile(profile))]
+    if not merged and not stored:
+        return None, None
+    dep = (merged or {}).get("deployment") or {}
+    fp = canonical_profile(str(dep.get("profile") or "").strip()) if str(dep.get("profile") or "").strip() else ""
+    dsvc = str(dep["service"]) if dep.get("service") else None
+    use_file = bool(fp) and (not profile or canonical_profile(profile) == fp) and (not service or not dsvc or
+                                                                                    dsvc == service)
+    if use_file:
+        client = (dprov or fprov)["client"]
+        voice = "the driver envelope" if dprov else "the answers file"
+        whose = "the driver envelope's" if dprov else "the file's"
+        how = "driver-envelope" if dprov else "answers-file"
+        cands = [(s, p) for s, p in stored if canonical_profile(p) == fp and (not dsvc or s == dsvc)]
+        if len(cands) > 1:
+            return None, {"how": "several", "candidates": [f"{s}/{p}" for s, p in cands],
+                          "note": f"{voice} ({client}) names profile {fp!r} and {len(cands)} services store "
+                                  f"it: pass service and profile"}
+        where = Path((dprov or fprov)["file"]).relative_to(root).as_posix() if dprov else \
+            state_rel(root, "answers.yaml")
+        if cands:
+            s, p = cands[0]
+            return store.load(s, p), {"how": how, "service": s, "profile": p, "stored": True,
+                                      "note": f"profile {fp!r} from {where} (decided by {client}); its stored model"}
+        svc = dsvc or service or (services[0] if len(services) == 1 else Path(root).resolve().name)
+        m = None
+        if fp == LIBRARY_PROFILE:
+            m = DeploymentModel.library(svc, root)
+        else:
+            try:
+                m = propose(root, svc, index=index if index is not None else build_index(root)).get(fp)
+            except Refusal:
+                m = None
+            if m is None:
+                m = DeploymentModel(svc, fp, language=tree_language(root))
+        m = apply_answers_file(m, root)
+        return m, {"how": how, "service": svc, "profile": fp, "stored": False,
+                   "note": f"profile {fp!r} from {where} (decided by {client}); no model stored for it, so the "
+                           f"model inferred for it with {whose} answers applied (not written)"}
+    confirmed = [(s, p) for s, p in stored if store.load(s, p).confirmed]
+    if len(confirmed) == 1:
+        s, p = confirmed[0]
+        return store.load(s, p), {"how": "only confirmed model", "service": s, "profile": p, "stored": True,
+                                  "note": f"{s}/{p} is the only confirmed deployment model stored"}
+    if len(confirmed) > 1:
+        return None, {"how": "several", "candidates": [f"{s}/{p}" for s, p in confirmed],
+                      "note": f"{len(confirmed)} confirmed deployment models are stored: pass service and profile"}
+    why = ("stored deployment models are unconfirmed (" + ", ".join(f"{s}/{p}" for s, p in stored) + ")") if stored \
+        else "the answers file states no deployment profile"
+    return None, {"how": "none", "note": f"no model chosen: {why}; pass service and profile"}
+
+
+def _passed_model(root: str, service: str, profile: str):
+    """The deployment model of a passed service and profile. A library (profile ``library``, or ``none`` once a
+    library question has been asked) with no answers stored yet is checked as an unstored, unconfirmed library
+    model, so its verdicts say "library (UNCONFIRMED)" rather than "none"; ``none`` with no library question
+    asked is checked as a single process with no model."""
+    store = DeploymentStore(root)
+    if profile in LIBRARY_PROFILES and not store.path(service, profile).exists():
+        if canonical_profile(profile) == profile or has_open_library_questions(root, service):
+            return apply_answers_file(DeploymentModel.library(service, root), root)
+        return None            # no library answers stored yet: checked as a single process, as with no model
+    return store.load(service, profile)
+
+
+def _cfg_bound(model, cfg) -> tuple[object, str | None]:
+    """The model a check of ``cfg`` runs under: when the cfg declares ``Instances = N`` and the profile would check
+    another count, the cfg's N is checked and the difference is returned to report (otherwise a cfg's ``Instances = 1``
+    would be replaced by an unconfirmed profile's 2, said only inside the profile line)."""
+    if model is None:
+        return model, None
+    from ..tla.cfg import load_cfg
+    try:
+        declared = str(load_cfg(cfg).constants.get("Instances", "")).strip()
+    except Exception:                    # noqa: BLE001 - an unreadable cfg is the check's own error to report
+        return model, None
+    if not declared.isdigit():
+        return model, None
+    return model.bound_to_cfg(int(declared))
+
+
+# -- spec and cfg paths ----------------------------------------------------------------------
+
+class PathRefused(Refusal):
+    """A spec or cfg argument names no file, or more than one."""
+
+
+def _spec_dirs(index, bundle: tuple[str, ...] | None) -> list[Path]:
+    """Where bare spec and cfg names are looked up: the bundle's spec directories (each member's), or
+    every bundle's when no bundle is given."""
+    bundles = [bundle] if bundle else list(index.bundles)
+    out = []
+    for b in bundles:
+        for m in b:
+            d = module_spec_dir(index, (m,))
+            if d.is_dir() and d not in out:
+                out.append(d)
+    return out
+
+
+def resolve_spec_path(name: str, suffix: str, *, root: str | Path | None = None, index=None,
+                      bundle: tuple[str, ...] | None = None, beside: Path | None = None,
+                      extra: list[Path] | None = None) -> str:
+    """The file a spec or cfg argument names. A path that exists (absolute, or relative to the working
+    directory or to ``root``) is used as given. A bare name (``TsCancel``, ``TsCancel.cfg``) is looked up,
+    with ``suffix`` added when missing, beside ``beside`` (the spec, for its cfg) and in the bundle's spec
+    directories (every bundle's when none is given). Refused, listing the candidates, when it names no
+    file or more than one."""
+    p = Path(name)
+    tries = [p] + ([Path(root) / p] if root is not None and not p.is_absolute() else [])
+    for t in tries:
+        if t.is_file():
+            return str(t.resolve())
+    dirs: list[Path] = []
+    if beside is not None:
+        dirs.append(beside)
+    if index is not None:
+        dirs += [d for d in _spec_dirs(index, bundle) if d not in dirs]
+    dirs += [d for d in (extra or []) if d.is_dir() and d not in dirs]
+    fname = p.name if p.name.endswith(suffix) else p.name + suffix
+    bare = len(p.parts) == 1
+    hits = []
+    if bare:
+        hits = sorted({(d / fname).resolve() for d in dirs if (d / fname).is_file()})
+        if beside is not None and (beside / fname).is_file():
+            return str((beside / fname).resolve())
+        if len(hits) == 1:
+            return str(hits[0])
+    where = ", ".join(str(d) for d in dirs) or "(no spec directory)"
+    if len(hits) > 1:
+        raise PathRefused(f"{name!r} is ambiguous: it names {len(hits)} files ({', '.join(map(str, hits))}); "
+                          "pass the path")
+    candidates = sorted({f.name for d in dirs for f in d.glob(f"*{suffix}")})
+    raise PathRefused(f"no {suffix} file {name!r}: not a path that exists" + (f", and not in {where}" if bare and dirs
+                      else "") + (f". Candidates: {', '.join(candidates)}" if candidates else ""))
+
+
+def _paths(root, index, bundle, module: str, cfg: str | None, suffix: str = ".tla") -> tuple[str, str | None]:
+    """A spec argument and its cfg as files (``resolve_spec_path``): the cfg is looked up beside the spec
+    first. ``root`` without an index looks in ``<root>/.deixon`` (composition specs)."""
+    extra = [state_dir(root)] if root is not None and index is None else None
+    m = resolve_spec_path(module, suffix, root=root, index=index, bundle=bundle, extra=extra)
+    c = resolve_spec_path(cfg, ".cfg", root=root, index=index, bundle=bundle, beside=Path(m).parent,
+                          extra=extra) if cfg is not None else None
+    return m, c
+
+
+# -- questions asked by elicitation ------------------------------------------------------------
+
+def _deployment_kind(profile: str) -> str:
+    return "library" if profile in LIBRARY_PROFILES else "deployment"
+
+
+def _ask_record(root: str, kind: str, about: dict, question: str, outcome: str = "asked",
+                reason: str | None = None) -> None:
+    """Record a question asked by elicitation (``elicitations.record_asked``); never fails the tool."""
+    try:
+        record_asked(root, kind, about, question, outcome=outcome, reason=reason)
+    except (OSError, ValueError):
+        pass
+
+
+def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]:
+    """Record the questions a refused elicitation tool would have asked, as open questions, at the time of
+    the refusal (the shell CLI refuses every tool that asks the person). Returns what was recorded."""
+    from ..deploy.model import QUESTIONS, question as question_text
+    root = args.get("root")
+    if not root:
+        return []
+    out = []
+    try:
+        if tool == "ask_deployment_question" and args.get("dimension") in QUESTIONS:
+            prof = canonical_profile(args.get("profile", "none"))
+            about = {"service": args.get("service"), "profile": prof, "dimension": args["dimension"]}
+            out.append((_deployment_kind(args.get("profile", "none")), about, question_text(args["dimension"], root)))
+        elif tool == "confirm_deployment_model":
+            prof = canonical_profile(args.get("profile", "none"))
+            store = DeploymentStore(root)
+            m = store.load(args.get("service"), prof) if store.path(args.get("service"), prof).exists() else None
+            if m is not None and m.unknown():
+                # a model with unknown dimensions cannot be confirmed: what is owed is each dimension's question,
+                # never a confirmation (the tool itself returns "unconfirmed" without asking)
+                for d in m.unknown():
+                    out.append((_deployment_kind(prof), {"service": args.get("service"), "profile": prof,
+                                                         "dimension": d}, question_text(d, root)))
+            elif m is not None:
+                out.append(("confirm-deployment", {"service": args.get("service"), "profile": prof},
+                            f"Is the {prof} deployment model of {args.get('service')} right?"))
+        elif tool == "answer_sharing_question" and str(args.get("question_id", "")).startswith("loop:"):
+            subject, _, text = resolve_typed_fast(root, args["question_id"])
+            out.append(("question", {"subject": subject}, text))
+        elif tool == "answer_sharing_question" and args.get("question_id"):
+            owner, text = resolve_question_fast(root, args["question_id"])
+            out.append(("sharing", {"owner": owner}, text))
+        elif tool == "answer_question" and args.get("question_id"):
+            subject, _, text = resolve_typed_fast(root, args["question_id"])
+            out.append(("question", {"subject": subject}, text))
+        elif tool == "choose_evidence_policy":
+            out.append(("evidence-policy", {}, EVIDENCE_QUESTION))
+        elif tool == "ask_user" and args.get("question"):
+            # a question the person could not read is not recorded either (QuestionRefused is a Refusal)
+            check_question_text(args["question"], args.get("details") or "", args.get("scenario"), args.get("choices"))
+            QuestionLog(root).ask(args.get("kind", "custom"), args["question"], args.get("requirement_ids") or [],
+                                  args.get("scenario"), args.get("details") or "", args.get("choices"))
+            return [{"kind": args.get("kind", "custom"), "question": args["question"]}]
+    except Refusal:
+        return []
+    for kind, about, text in out:
+        _ask_record(root, kind, about, text, outcome="refused", reason=reason)
+    return [{"kind": k, "about": a, "question": t} for k, a, t in out]
+
+
+# -- question resolution without re-indexing -----------------------------------------------------------------
+#
+# Headless answer_question took 10-90 s per call: every call (and its refusal record) rebuilt the index and the
+# concurrency facts, twice on a refusal, although only a facts question id (QP<n>, QL<n>, Q<n>) or a project loop
+# needs them; a subject (option:<name>, usage:<object>, progress:<op> ...) resolves without facts. Facts are cached
+# per root and fingerprint in the process, and the ids' resolutions in ``.deixon/cache/questions.json`` for the
+# shell CLI (a new process per call). The fingerprint covers every non-hidden file under the root (path, size,
+# mtime), the answers files' bytes (the facts read them) and the engine's own sources.
+
+_FACTS_CACHE: dict[str, tuple[str, object, object]] = {}   # resolved root -> (fingerprint, index, facts)
+_TABLES: dict[str, dict] = {}                               # resolved root -> question table
+_ENGINE_STAMP: list[bytes] = []
+_TABLE_VERSION = 4          # a Java tree's table comes from the extractor's facts
+
+
+def _engine_stamp() -> bytes:
+    if not _ENGINE_STAMP:
+        h = hashlib.sha256()
+        pkg = Path(__file__).resolve().parent.parent
+        for f in sorted(pkg.rglob("*.py")):
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            h.update(f"{f.relative_to(pkg)}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+        _ENGINE_STAMP.append(h.digest())
+    return _ENGINE_STAMP[0]
+
+
+def _fingerprint(root: str | Path) -> str:
+    r = Path(root).resolve()
+    h = hashlib.sha256(_engine_stamp())
+    for dirpath, dirnames, filenames in os.walk(r):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d != "__pycache__")
+        for f in sorted(filenames):
+            p = os.path.join(dirpath, f)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            h.update(f"{os.path.relpath(p, r)}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    for name in ("answers.json", "answers.yaml"):
+        p = state_path(r, name)
+        try:
+            h.update(name.encode() + b"\0" + (p.read_bytes() if p.is_file() else b"-"))
+        except OSError:
+            h.update(name.encode() + b"\0?")
+    return h.hexdigest()
+
+
+def _cached_facts(root: str, fp: str | None = None):
+    """The concurrency facts of ``root``, computed once per fingerprint in this process. Readers only: the question
+    paths resolve ids and derive sharing from them, and never change them."""
+    key = str(Path(root).resolve())
+    fp = fp or _fingerprint(root)
+    hit = _FACTS_CACHE.get(key)
+    if hit is not None and hit[0] == fp:
+        return hit[2]
+    inputs, lang = _inputs_for(root)
+    if inputs is not None:
+        # a Java or Go tree's questions are the extractor's facts' (the ids propose_slices lists), and its
+        # classes and packages are the ones ``sharing:<class>`` may name
+        index, facts = inputs.index, inputs.facts
+    else:
+        index = build_index(root)
+        facts = static_concurrency_facts(index)
+    if inputs is None or lang == "python":
+        # Python names owners the same way (parseable modules only,
+        # like the engine table it replaces); resolve_question prefers it.
+        # the raw-facts form: the proven form on both branches (the java/go index.keys form differs).
+        from ..survey.census import _module_dotted
+        facts._owners = ({s.name for s in index.symbols.values() if s.kind == "class"},
+                         set(_module_dotted(index).values()))
+    else:
+        facts._owners = ({s.name for s in index.symbols.values() if s.kind == "class"}, set(index.modules))
+    if len(_FACTS_CACHE) >= 4:
+        _FACTS_CACHE.pop(next(iter(_FACTS_CACHE)))
+    _FACTS_CACHE[key] = (fp, index, facts)
+    return facts
+
+
+def _question_table(root: str) -> dict:
+    """{"typed": {id: [subject, kind, text]}, "sharing": {id: [owner, text]}} for every facts question id and project
+    loop (and its aliases) of ``root`` at its current fingerprint: from this process, else from
+    ``.deixon/cache/questions.json``, else computed from the facts and written there (best effort)."""
+    from ..sharing import resolve_question
+    key = str(Path(root).resolve())
+    fp = _fingerprint(root)
+    t = _TABLES.get(key)
+    if t is not None and t.get("fingerprint") == fp:
+        return t
+    path = state_path(root, "cache", "questions.json")
+    try:
+        t = json.loads(path.read_text())
+        if t.get("fingerprint") == fp and t.get("version") == _TABLE_VERSION:
+            _TABLES[key] = t
+            return t
+    except (OSError, ValueError, AttributeError):
+        pass
+    facts = _cached_facts(root, fp)
+    typed, sharing = {}, {}
+    ids = list(getattr(facts, "_question_subjects", {}) or {})
+    project_loops = {k: v for k, v in (getattr(facts, "project_loops", None) or {}).items()
+                     if k.startswith("loop:") and isinstance(v, dict)}       # not ambiguous_receivers (a list)
+    for cid, v in sorted(project_loops.items()):
+        ids += [cid] + [a for a in (v.get("aliases") or ()) if isinstance(a, str)]
+    for qid in ids:
+        try:
+            typed[qid] = list(resolve_typed(facts, qid))
+        except Refusal:
+            pass
+    for q in facts.questions:
+        try:
+            sharing[q.id] = list(resolve_question(facts, q.id))
+        except Refusal:
+            pass
+    for qid in ids:
+        if qid.startswith("loop:"):
+            try:
+                sharing[qid] = list(resolve_question(facts, qid))
+            except Refusal:
+                pass
+    loops = {cid: {"aliases": [a for a in (v.get("aliases") or ()) if isinstance(a, str)]}
+             for cid, v in sorted(project_loops.items())}
+    t = {"version": _TABLE_VERSION, "fingerprint": fp, "typed": typed, "sharing": sharing, "loops": loops}
+    _TABLES[key] = t
+    try:
+        if not path.parent.parent.is_dir():
+            raise OSError("no state folder yet: nothing is created for a cache")
+        path.parent.mkdir(exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(t, sort_keys=True))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return t
+
+
+class _TableFacts:
+    """What a refusal for an id the question table lacks reads of the facts: no questions, no subjects, the detected
+    loops (the refusal names them). The table holds every id the facts resolve, so a miss is a refusal."""
+
+    def __init__(self, t: dict):
+        self.questions, self._question_subjects, self.project_loops = [], {}, t.get("loops") or {}
+
+
+def _typed_needs_facts(question_id: str) -> bool:
+    return bool(re.fullmatch(r"Q[PL]\d+", question_id)) or question_id.startswith("loop:")
+
+
+def resolve_typed_fast(root: str, question_id: str) -> tuple[str, str, str]:
+    """``answers.resolve_typed`` without the facts when the id does not need them (a subject), and from the cached
+    question table when it does; the facts' own resolution (and its refusal) for an id the table lacks."""
+    if not _typed_needs_facts(question_id):
+        return resolve_typed(None, question_id)
+    t = _question_table(root)
+    hit = t["typed"].get(question_id)
+    if hit is not None:
+        return tuple(hit)
+    return resolve_typed(_TableFacts(t), question_id)            # not an id of these facts: their refusal
+
+
+def resolve_question_fast(root: str, question_id: str) -> tuple[str, str]:
+    """``sharing.resolve_question`` from the cached question table, else from the cached facts."""
+    from ..sharing import resolve_question
+    t = _question_table(root)
+    hit = t["sharing"].get(question_id)
+    if hit is not None:
+        return tuple(hit)
+    if question_id.startswith("sharing:"):
+        return resolve_question(_cached_facts(root), question_id)   # any class or module of the code
+    return resolve_question(_TableFacts(t), question_id)            # not an id of these facts: their refusal
+
+
+# -- answers without elicitation: the person's headless answers file, and answers already stored -------------------
+
+def _file(root: str) -> dict | None:
+    """The person's headless answers file (``deploy/answers.py``), or None (none, or malformed: never read)."""
+    try:
+        return load_answers_file(root)
+    except AnswersFileError:
+        return None
+
+
+def _union(root: str) -> tuple[dict, dict, dict | None]:
+    """(the answers file merged with the verified driver envelope, per-key driver sources, the file's
+    provenance or None). A present-but-bad envelope raises ``DriverRefused`` — never silently ignored."""
+    from ..driver.envelope import union_answers
+    af = _file(root)
+    merged, sources = union_answers(root, af)
+    return merged, sources, (provenance(af) if af else None)
+
+
+def _record_driver_free_answer(root: str, log, q):
+    """Record the driver's free-text answer for the open forge question ``q`` (``ask_user``, ``begin_run``):
+    the answered question, or None (no envelope, or none for it). A present-but-bad envelope raises."""
+    from ..driver.envelope import driver_provenance, load_envelope
+    env = load_envelope(root)
+    if env is None or q.id not in (env["payload"].get("free") or {}):
+        return None
+    typed = env["payload"]["free"][q.id]
+    picked = match_choice(typed, q.choices) if q.choices else None
+    return log.record_answer(q.id, picked or typed, via="driver-envelope",
+                             elicitation=driver_provenance(root))
+
+
+def headless_answer(tool: str, args: dict, *, elicitable: bool) -> dict | None:
+    """The result of an elicitation tool without asking: the answer the person's answers file gives (recorded in
+    the store it belongs to, labelled with the file's client), or, when the person cannot be asked (``elicitable``
+    False: a client without elicitation, the shell CLI), the answer already stored. An evidence policy the person
+    already chose (``policy.yaml`` with ``decided_by``) is never asked again. None when the person must be asked."""
+    root = args.get("root")
+    if not root:
+        return None
+    try:
+        if tool == "choose_evidence_policy":
+            return _headless_policy(root)
+        if tool == "ask_deployment_question":
+            return _headless_dimension(root, args.get("service"), args.get("profile", "none"), args.get("dimension"),
+                                       elicitable)
+        if tool == "confirm_deployment_model":
+            return _headless_confirm(root, args.get("service"), args.get("profile", "none"), elicitable)
+        if tool == "answer_sharing_question" and str(args.get("question_id", "")).startswith("loop:"):
+            return _headless_typed(root, args["question_id"], elicitable)
+        if tool == "answer_sharing_question" and args.get("question_id"):
+            return _headless_sharing(root, args["question_id"], elicitable)
+        if tool == "answer_question" and args.get("question_id"):
+            return _headless_typed(root, args["question_id"], elicitable)
+        if tool == "ask_user" and args.get("kind") and args.get("question") is not None:
+            return _headless_questions(root, args["kind"], args["question"], args.get("requirement_ids") or [],
+                                       args.get("scenario"), args.get("details"), args.get("choices"))
+    except Refusal as exc:
+        return _refusal(exc)
+    return None
+
+
+def _headless_policy(root: str) -> dict | None:
+    ev = load_policy(root).evidence
+    if ev.chosen:
+        by = ev.decided_by or {}
+        return {"status": "chosen", "evidence": asdict(ev), "already_chosen": True,
+                "note": "the person already chose (policy.yaml records decided_by); not asked again"
+                        + (f"; answered by {by['client']}" if by.get("via") in ("answers-file", "driver-envelope")
+                           else "")}
+    merged, sources, fprov = _union(root)
+    dprov = sources.get("evidence")
+    mev = merged.get("evidence")
+    if not isinstance(mev, dict) or (dprov is None and fprov is None):
+        return None
+    prov = dprov or fprov
+    items = {k: v for k, v in mev.items() if k != "decided_by"}
+    items.setdefault("modes", ["static"])
+    ev = write_evidence(root, {**items, "decided_by": prov})
+    _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "answered", f"answered by {prov['client']}")
+    return {"status": "chosen", "evidence": asdict(ev), "answered_by": prov["client"]}
+
+
+def _headless_dimension(root, service, profile, dimension, elicitable) -> dict | None:
+    store = DeploymentStore(root)
+    stored = store.load(service, profile) if store.path(service, profile).exists() else None
+    _, sources, fprov = _union(root)
+    m = stored if stored is not None else (apply_answers_file(DeploymentModel.library(service, root), root)
+                                           if profile in LIBRARY_PROFILES else None)
+    if m is None or dimension not in m.values:
+        return None
+    v = m.values[dimension]
+    from_file = v.status == "answered" and v.source.endswith(("(answers.yaml)", "(driver.json)"))
+    dprov = sources.get(f"dimension:{dimension}")
+    if from_file and (fprov or dprov):
+        prov, via = ((dprov, "driver-envelope") if dprov else (fprov, "answers-file"))
+        raw = store.load_stored(service, profile) if stored is not None else None
+        if raw is None or raw.values[dimension].status != "answered":
+            m = store.record_answer(service, profile, dimension, v.value, via=via, elicitation=prov)
+        return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(),
+                "answered_by": prov["client"]}
+    if not elicitable and v.status == "answered":
+        return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(), "already_answered": True}
+    return None
+
+
+def _headless_confirm(root, service, profile, elicitable) -> dict | None:
+    fix = file_profile(root, service, profile)
+    if fix is not None:
+        # the answers file's deployment.profile corrects the proposed one (a person's elicited answer or
+        # confirmation of the proposed profile would win: file_profile is None then). The file's profile is confirmed
+        # as it would be when passed, and the result says the profile changed and who changed it.
+        res = _headless_confirm(root, service, fix["profile"], elicitable)
+        out = dict(res) if res is not None else {
+            "status": "unconfirmed", "reason": f"the answers file's profile {fix['profile']!r} has no model the file "
+                                               f"can confirm: propose_deployment_model, then confirm that profile"}
+        out["label"] = (out["label"] + "; " if out.get("label") else "") + fix["label"]
+        out.update(profile_correction=fix["profile"], corrected_by=fix["client"],
+                   note=f"the answers file ({fix['client']}) says the profile is {fix['profile']!r}, not "
+                        f"{fix['was']!r}: pass profile={fix['profile']!r} to later tools")
+        return out
+    store = DeploymentStore(root)
+    merged, sources, fprov = _union(root)
+    dprov = sources.get("confirm")
+    if not store.path(service, profile).exists():
+        if not (merged and profile in LIBRARY_PROFILES):
+            return None
+        lib = apply_answers_file(DeploymentModel.library(service, root), root)
+        for d in lib.dimensions():                # the library's model is created by its first answer
+            if lib.values[d].status == "answered":
+                _headless_dimension(root, service, profile, d, elicitable)
+        if not store.path(service, profile).exists():
+            return None
+    m = store.load(service, profile)
+    raw = store.load_stored(service, profile)
+    if raw.confirmed and not elicitable:
+        return {"status": "confirmed", "label": m.label(), "already_confirmed": True}
+    if (fprov or dprov) and m.confirmed and not raw.confirmed:
+        prov, via = ((dprov, "driver-envelope") if dprov else (fprov, "answers-file"))
+        for d in m.dimensions():                  # each voice's answers (and corrections) are stored first
+            if raw.values[d].status != "answered" and m.values[d].status == "answered":
+                dp = sources.get(f"dimension:{d}", fprov)
+                store.record_answer(service, profile, d, m.values[d].value, via=dp["via"], elicitation=dp)
+        shown = store.load_stored(service, profile).text_for_confirmation()
+        m = store.confirm(service, profile, shown=shown, via=via, elicitation=prov)
+        return {"status": "confirmed", "label": m.label(), "answered_by": prov["client"]}
+    return None
+
+
+def _headless_questions(root, kind, question, requirement_ids, scenario, details, choices) -> dict | None:
+    """The answers file's ``questions:`` entry for an ``ask_user`` question (recorded, labelled with the
+    file's client), or a stored answer. None when neither has it: the person is asked."""
+    from ..forge.questions import QuestionLog
+    from ..deploy.answers import question_answer
+    log = QuestionLog(root)
+    q = log.ask(kind, question, requirement_ids, scenario, details or "", choices)
+    if q.status == "answered":
+        return {"id": q.id, "status": "answered", "answer": q.answer}
+    rec = question_answer(root, q.id)
+    if rec is None:
+        return None
+    dq = log.record_answer(q.id, rec["answer"], via="answers-file", elicitation=rec["elicitation"])
+    out = {"id": dq.id, "status": "answered", "answer": dq.answer, "via": "answers-file"}
+    if dq.choices and dq.answer not in dq.choices:
+        out["needs_follow_up"] = ("the answer does not name exactly one of the offered choices: confirm "
+                                  "what it means with a follow-up question that shows the exact edit, "
+                                  "before editing anything")
+    return out
+
+
+def _headless_sharing(root, question_id, elicitable) -> dict | None:
+    from ..sharing import SharingAnswers, resolve_question
+    from ..deploy.usage import derived_sharing
+    merged, sources, fprov = _union(root)
+    if not merged and elicitable:
+        return None                               # the person is asked
+    owner, text = resolve_question_fast(root, question_id)
+    sa = SharingAnswers(root)
+    have = sa.get(owner)
+    if merged:
+        dprov = sources.get(f"sharing:{owner}")
+        v = (merged.get("sharing") or {}).get(owner)
+        rec = None
+        if v is not None and yes_no_unknown(v) is not None:
+            prov, via = ((dprov, "driver-envelope") if dprov else (fprov, "answers-file"))
+            rec = sa.record(owner, text, yes_no_unknown(v), "", via=via, elicitation=prov)
+        elif have is None:
+            facts = _cached_facts(root)
+            fams = None
+            # _owners now exists for Python too, so the Java/Go check is the runtime, not its presence.
+            if getattr(facts, "_owners", None) is not None and getattr(facts, "runtime", "") in ("java", "go", "node"):
+                if getattr(facts, "runtime", "") == "go":
+                    from ..deploy.go_usage import go_families
+                    fams = go_families(root, facts=facts)
+                elif getattr(facts, "runtime", "") == "node":
+                    from ..deploy.node_usage import node_families
+                    fams = node_families(root, facts=facts)
+                else:
+                    from ..deploy.java_usage import java_families
+                    fams = java_families(root, facts=facts)
+            d = derived_sharing(facts, QuestionAnswers(root).all(), fams).get(owner)
+            if d is not None and "shared" in d and d.get("elicitation", {}).get("via") in ("answers-file",
+                                                                                           "driver-envelope"):
+                dv = d["elicitation"]
+                rec = sa.record(owner, text, d["shared"], d["comment"], via=dv["via"], elicitation=dv)
+        if rec is not None:
+            return {"status": "answered", "about": owner, "question": text, "shared": rec["shared"],
+                    "answered_by": rec["elicitation"]["client"],
+                    **({"comment": rec["comment"]} if rec.get("comment") else {})}
+    if have is not None and not elicitable:
+        return {"status": "answered", "about": owner, "question": text, "shared": have["shared"],
+                "already_answered": True}
+    return None
+
+
+def _headless_typed(root, question_id, elicitable) -> dict | None:
+    if elicitable and _file(root) is None:
+        from ..driver.envelope import load_envelope
+        if load_envelope(root) is None:
+            return None                           # the person is asked
+    subject, kind, text = resolve_typed_fast(root, question_id)
+    qa = QuestionAnswers(root)
+    stored = qa.stored().get(subject)
+    rec = qa.all().get(subject)
+    if rec is not None and stored is None and (rec.get("elicitation") or {}).get("via") in ("answers-file",
+                                                                                            "driver-envelope"):
+        via = rec["elicitation"]["via"]
+        stored = qa.record(subject, text, rec["answer"], "", via=via, elicitation=rec["elicitation"])
+        return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": stored["answer"],
+                "answered_by": rec["elicitation"]["client"]}
+    if stored is not None and not elicitable:
+        return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": stored["answer"],
+                "already_answered": True, "by": answered_by(stored)}
+    if kind == "option" and rec is None and stored is None:
+        from ..deploy.answers import unlisted_by, unlisted_default
+        un = unlisted_default(root)
+        if un is not None:
+            # the file says every option it does not list is at its code default. Not recorded as an explicit
+            # answer: the effects module reads the default only where it is unambiguous (deploy/effects.py)
+            voice = "the driver envelope" if un["elicitation"].get("via") == "driver-envelope" else "the answers file"
+            return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": "default",
+                    "answered_by": un["elicitation"]["client"], "by": unlisted_by(un), "unlisted": True,
+                    "note": f"{voice} says options it does not list are at their code defaults "
+                            "(options._unlisted: default): read this option as 'default (answered)', not "
+                            "'not stated'; option_checklist gives its code default"}
+    return None
+
+
+def _sharing_answers(root: str, index):
+    """The sharing answers a static confirmation reads, and the facts computed for them (None when not computed):
+    the per-class answers (``SharingAnswers``) as before when no answers file and no F2 answer exist (so a
+    verdict reads exactly what it read before); otherwise those merged over the answers file's ``sharing`` section
+    and the answers F2 derives for the classes reached from an answered public object (``deploy/usage.py``)."""
+    from ..driver import DriverRefused
+    from ..sharing import SharingAnswers, sharing_text
+    from ..deploy.usage import derived_sharing
+    sa = SharingAnswers(root)
+    merged_af, sources, fprov = _union(root)
+    try:
+        qa = QuestionAnswers(root).all()
+    except DriverRefused:
+        raise                                   # a bad envelope refuses; it never degrades to unread
+    except Refusal:
+        qa = {}
+    # F2 (a) or (b): a lifecycle-only answer is derived too, not only a usage answer
+    usage = any(k.startswith(("usage:", "lifecycle:")) for k in qa)
+    file_sharing = (merged_af or {}).get("sharing") or {}
+    if not usage and not file_sharing:
+        return sa, None
+    fams = None
+    java = _java_inputs(root) if usage else None
+    if java is not None:            # a Java tree's facts and public objects come from the extractor
+        from ..deploy.java_usage import java_families
+        facts = java.facts
+        fams = java_families(root, facts=facts)
+    elif usage and (node := _node_inputs(root)) is not None:  # Node's, the same way
+        facts = node.facts
+        from ..deploy.node_usage import node_families
+        fams = node_families(root, facts=facts)
+    else:
+        facts = static_concurrency_facts(index) if usage else None
+    merged = dict(derived_sharing(facts, qa, fams)) if usage else {}
+    if file_sharing:
+        for owner, v in file_sharing.items():
+            if yes_no_unknown(v) is not None:
+                prov = sources.get(f"sharing:{owner}", fprov)
+                voice = "driver envelope" if prov["via"] == "driver-envelope" else "answers file"
+                merged[owner] = {"question": sharing_text(owner), "shared": yes_no_unknown(v), "comment": voice,
+                                 "elicitation": prov}
+    merged.update(sa.all())                       # the person's elicited per-class answers win
+    return merged, facts
+
+
+def _check_view(view: str) -> str:
+    """The ``propose_slices`` view, refused unless one of the three orderings."""
+    if view not in ("evidence", "fix", "eval"):
+        raise Refusal(f"unknown view {view!r}: evidence, fix, or eval")
+    return view
+
+
+def _mark_answered(root: str, index, out: dict, sharing=None) -> None:
+    """Mark each proposal's sharing questions answered by the person (``_sharing_answers``): {"shared", "by"}.
+    Nothing is added when no answer exists, so the proposals keep their bytes."""
+    from ..sharing import SharingAnswers
+    answers, facts = sharing if sharing is not None else _sharing_answers(root, index)
+    if isinstance(answers, SharingAnswers) or not answers:
+        return                                    # no answers file and no F2 answer: the proposals as before
+    facts = facts or static_concurrency_facts(index)
+    owner = {q.id: q.about for q in facts.questions}
+    for key in ("scored_proposals", "pattern_proposals"):
+        for p in out.get(key) or []:
+            for q in p.get("sharing_questions") or []:
+                a = answers.get(owner.get(q.get("id"), ""))
+                if a is not None and "shared" in a:       # a lifecycle-only record answers no sharing question
+                    by = (a.get("derived_from") or [None])[0]
+                    q["answered"] = {"shared": a.get("shared"), "by": answered_by(a) + (f" via {by}" if by else "")}
+
+
+def _verdict(v) -> dict:
+    d = asdict(v)
+    d["strength"] = v.strength()
+    return d
+
+
+def _with_trace(out: dict, v, run, module) -> dict:
+    """A violated or deadlocked verdict with TLC's counterexample, one line per state (``render.render_trace``:
+    each step's action, the @code symbols it models, and the variables that changed)."""
+    if v.outcome in ("violated", "deadlock") and run is not None and getattr(run, "trace", None):
+        from ..render import render_trace
+        from ..tla.text import load_module
+        try:
+            mod = load_module(module)
+        except (OSError, UnicodeDecodeError):
+            mod = None
+        out["trace"] = render_trace(run, mod)
+    return out
+
+
+def _with_warnings(out: dict, run, module, cfg) -> dict:
+    """Add what a lint downgraded to a warning (``lints.tla.run_warnings``), when anything was."""
+    from ..lints.tla import run_warnings
+    from ..tla.cfg import load_cfg
+    from ..tla.text import load_module
+    try:
+        warnings = run_warnings(run, load_module(module), load_cfg(cfg)) if run is not None else []
+    except (OSError, UnicodeDecodeError):
+        warnings = []
+    if warnings:
+        out["warnings"] = [str(w) for w in warnings]
+    return out
+
+
+def _refusal(exc: Refusal) -> dict:
+    out = {"refused": type(exc).__name__, "reason": str(exc)}
+    if isinstance(exc, OverconstrainedModel):
+        out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
+    return out
+
+
+# tools that only read or write the finding/question records, never running a checker: they are
+# registered even when the prerequisites fail, so a finding can still be recorded without Java
+ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "withdraw_finding", "open_questions", "hunt_symptoms",
+                                           "gate_change", "mine_history", "gate_hook", "collect_issue_bundle",
+                                           "redact_issue_bundle", "review_issue_bundle", "file_issue",
+                                           "driver_envelope_info", "accept_intent_item",   # the gate's companion
+                                           "read_skill"})   # the skills need no checker
+
+
+def _has_usage_answers(root: str) -> bool:
+    """Whether usage/lifecycle answers exist for ``root`` (the raw-facts carve-out peek). Never raises: a
+    read failure answers False and the tool proceeds (its own answers read then behaves as before)."""
+    try:
+        qa = QuestionAnswers(root).all()
+    except Exception:                             # noqa: BLE001 - see docstring
+        return False
+    return any(k.startswith(("usage:", "lifecycle:")) for k in qa)
+
+
+def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer:
+    problems = check_prerequisites() if prerequisite_problems is None else prerequisite_problems
+    server = MCPServer("deixon", instructions=SKILL_INSTRUCTIONS, middleware=[ProgressMiddleware()])
+
+    # the agent skills, served three more ways than the wheel's folder (mcp/skills.py)
+    @server.tool()
+    def read_skill(name: str | None = None) -> dict:
+        """Read one of deixon's agent skills: the rules for using its tools, which a MUST in it binds. Without
+        ``name``, lists the skills (name, title, resource uri). Read 'start' first unless the person names a task."""
+        if name is None:
+            return {"skills": skill_list()}
+        try:
+            return {"name": name, "title": skill_title(name), "uri": SKILL_URI.format(name=name),
+                    "text": skill_text(name)}
+        except Refusal as exc:
+            return _refusal(exc)
+
+    def _served_by(n: str):
+        def _served() -> str:
+            return skill_text(n)
+        return _served
+
+    for _name in skill_names():
+        _served = _served_by(_name)
+        server.resource(SKILL_URI.format(name=_name), name=f"skill-{_name}", title=skill_title(_name),
+                        description=f"deixon agent skill: {skill_title(_name)}",
+                        mime_type="text/markdown")(_served)
+        server.prompt(name=f"skill-{_name}", title=skill_title(_name),
+                      description=f"Load the deixon skill: {skill_title(_name)}")(_served)
+
+    @server.tool()
+    def prerequisites() -> dict:
+        """Report whether Java and Python meet the minimum versions. Checking tools exist only if they do;
+        the always-available tools (findings, questions, hunt, gate, miner, issue reporting) need no checkers."""
+        return {"ok": not problems, "problems": problems}
+
+    @server.tool()
+    def report_finding(root: str, title: str, status: str, subject: str, property: str, catalogue: str,
+                       reproduction_id: str | None = None, profile: str = "none",
+                       confirmation_id: str | None = None, supersedes: str | None = None) -> dict:
+        """Record a finding. status is 'bug' (cites a reproduction that failed in counterexample order while its
+        control held, or a static confirmation whose verdict is confirmed and whose kind is not deterministic),
+        'deterministic defect' (cites a one-thread reproduction that failed on every run, a self-deadlock, or a
+        confirmed static confirmation shown single-threaded: no second thread needed), 'structural defect' (cites a
+        confirmed structural confirmation: an Alloy instance checked against the code), or 'model-level finding'.
+        A bug covers the race kind (two threads, whether by a switch inside a call or by their schedule) and, for
+        tasks of one event loop, the ordering kind; the kind is recorded. A static confirmation's kind comes from
+        TLC re-checking the model with whole calls and then with one thread alone (race, deterministic, or
+        undetermined with ``kind_reason``; never a default race). ``catalogue``
+        must be a property-catalogue meta-pattern id or alias (refused otherwise, with the list). A bug must
+        reach the evidence level the person's policy requires. Each claim is checked against the
+        reproduction or confirmation record and refused if it does not match.
+        ``supersedes`` names an earlier finding this one replaces (its index, or its title when one finding in
+        force has it): the earlier one is withdrawn, its reason naming the new finding, and moves to the first-look
+        report's ``withdrawn_findings``. Refused when it names no finding in force, and when the earlier one is
+        a bug, a deterministic defect or statically confirmed and the new one is weaker (a lower status or
+        evidence): withdraw it first with ``withdraw_finding``, which asks the person. To retract a finding without a
+        replacement, use ``withdraw_finding``."""
+        log = FindingLog(root)
+        kwargs = dict(title=title, status=status, subject=subject, property=property, catalogue=catalogue,
+                      reproduction_id=reproduction_id, profile=profile, confirmation_id=confirmation_id)
+        if supersedes is not None and str(supersedes).strip():
+            kwargs["supersedes"] = supersedes
+        try:
+            return log.report(**kwargs)
+        except TypeError as exc:
+            if "supersedes" in kwargs and "supersedes" in str(exc):
+                return {"refused": "Unsupported", "reason": "this engine's finding log cannot supersede a finding "
+                                                            "yet; record the new finding without supersedes"}
+            raise
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def withdraw_finding(root: str, finding: str, reason: str, ctx: Context = None) -> dict:
+        """Withdraw a recorded finding that no longer stands (a spec corrected after the finding, a claim refuted
+        on reading). ``finding`` is its index (0-based, as listed with the findings) or its title when one
+        finding in force has it; ``reason`` (required, non-empty) says why. The log is append-only: a withdrawal
+        record is added, the finding is kept as it was, and the first-look report lists it under
+        ``withdrawn_findings`` instead. A bug, a deterministic defect, or any statically confirmed finding is
+        withdrawn only with the person's yes: this tool asks them by elicitation, quoting the finding and
+        your reason. Until they say yes (no elicitation possible, declined, or no), the finding stays in force,
+        marked ``withdrawal_proposed``, and the question stays open. Refused for an unknown or already withdrawn
+        finding, an ambiguous title, or an empty reason. To replace a finding with a corrected one at evidence
+        at least as strong, pass ``supersedes`` to ``report_finding`` instead."""
+        from ..repro import PERSON_KEPT, protected
+        log = FindingLog(root)
+        try:
+            if not str(reason or "").strip():
+                return {"withdrawn": log.withdraw(finding, reason)}        # refused: needs a reason
+            i = log._resolve(finding)
+            f = log._indexed()[i]
+            if not protected(f):
+                return {"withdrawn": log.withdraw(i, reason)}
+        except Refusal as exc:
+            return _refusal(exc)
+        about = {"finding": i}
+        question = (f"Withdraw finding {i}, the {f.get('status')} \"{f.get('title')}\" (evidence: "
+                    f"{f.get('evidence')})? The agent's reason: {str(reason).strip()}")
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "withdraw-finding", about, question, "refused", why)
+            rec = log.propose_withdrawal(i, reason, "refused", why)
+            return {"status": "kept", "reason": why, "withdrawal_proposed": rec, "recorded_as_open": True}
+        _ask_record(root, "withdraw-finding", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action != "accept":
+            _ask_record(root, "withdraw-finding", about, question, "declined", result.reason)
+            rec = log.propose_withdrawal(i, reason, "declined", result.reason)
+            return {"status": "kept", "reason": result.reason, "withdrawal_proposed": rec}
+        if not result.data.yes:
+            rec = log.propose_withdrawal(i, reason, PERSON_KEPT, result.data.comment or None)
+            return {"status": "kept", "reason": "the person said no", "withdrawal_proposed": rec}
+        try:
+            return {"withdrawn": log.withdraw(i, reason, decided_by={**_evidence(ctx, "accept"),
+                                                                     "typed": result.typed,
+                                                                     "comment": result.data.comment})}
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def open_questions(root: str) -> dict:
+        """Every question asked of the person that has no answer yet: requirements questions (ask_user), and
+        every question code mode asked by elicitation — deployment and library questions, deployment
+        confirmations, sharing questions and the evidence policy — including those refused because no
+        elicitation was possible (a client without elicitation, or the shell CLI), recorded at the refusal.
+        Each code-mode entry names the tool that asks it and why it is still open."""
+        from ..forge.analysis import origin_of
+        forge = [{**asdict(q), "tool": "ask_user", "origin": origin_of(q.kind)} for q in QuestionLog(root).open()]
+        # as EGM's synthesizer does, without merging: open questions from different origins about one requirement,
+        # to put to the person together; each keeps its own origin, so a checker's verdict is never read as a
+        # reader's opinion or the other way round
+        by_req: dict[str, list[str]] = {}
+        for q in forge:
+            for r in q["requirement_ids"]:
+                by_req.setdefault(r, []).append(q["id"])
+        together = {r: ids for r, ids in by_req.items() if len(ids) > 1}
+        return {"open": forge + _open_elicitations(root), **({"ask_together": together} if together else {})}
+
+    @server.tool()
+    def driver_envelope_info(root: str) -> dict:
+        """The bot-team driver envelope's state (``driver.json``): whether one is present, whether its
+        signature verifies against the configured public key, and which sections it covers. The framework
+        loop reads this before re-presenting open questions to the driver. Never refuses. Needs no checkers."""
+        from ..driver.envelope import envelope_info
+        return envelope_info(root)
+
+    @server.tool()
+    def hunt_symptoms(root: str, store: str, top: int = 10) -> dict:
+        """Survey a tree for temporal/structural symptoms, freeze the ranked slices as a baseline
+        snapshot, and report counts plus the top slices. The offered initial run: no diff or
+        intent needed, never blocks. Needs no checkers. Infrastructure, not a workflow
+        entry: it freezes baselines for gate_change; triage runs through propose_slices."""
+        if not Path(root).is_dir():
+            return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
+        return hunt(root, SpecStore(store), top=top)
+
+    @server.tool()
+    async def accept_intent_item(intent_path: str, item: str, root: str | None = None,
+                                 ctx: Context = None) -> dict:
+        """Ask the person to accept one intent item without grounding, and record their answer in the intent file.
+        The merge gate (``gate_change``) counts an ``accepted-ungrounded`` item only with the person's
+        record this tool writes (``acceptance.decided_by``); one the agent marked itself BLOCKs. Their yes sets the
+        item ``accepted-ungrounded`` with the record; their no sets it ``blocked``, saying so; with no elicitation
+        possible, or a decline, nothing is written and the question stays open (``root``, default the intent
+        file's folder, holds the question log)."""
+        from datetime import date as _date
+        p = Path(intent_path)
+        if not p.is_file():
+            return {"refused": "InvalidPath", "reason": f"intent is not a file: {intent_path}"}
+        try:
+            rec = json.loads(p.read_text())
+        except json.JSONDecodeError as exc:
+            return {"refused": "InvalidIntent", "reason": f"cannot read intent {intent_path}: {exc}"}
+        it = next((x for x in (rec.get("items") or []) if isinstance(x, dict) and x.get("id") == item), None)
+        if it is None:
+            return {"refused": "UnknownItem", "reason": f"no item {item!r} in {intent_path}"}
+        where = root or str(p.parent)
+        about = {"intent": str(p.resolve()), "item": item}
+        props = ", ".join(it.get("properties") or []) or "none"
+        question = (f"Accept intent item '{item}' with nothing grounding it? Its text: {it.get('text')} "
+                    f"(asserted properties: {props})")
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(where, "intent-accept", about, question, "refused", why)
+            return {"refused": "AcceptNeedsThePerson", "reason": f"accepting an item ungrounded needs the person's "
+                    f"yes, and they cannot be asked: {why}", "recorded_as_open": True}
+        _ask_record(where, "intent-accept", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action != "accept":
+            _ask_record(where, "intent-accept", about, question, "declined", result.reason)
+            return {"status": "not accepted", "reason": result.reason}
+        if not result.data.yes:
+            it["status"] = "blocked"
+            it["reason"] = "the person did not accept it without grounding"
+            it.pop("acceptance", None)
+            p.write_text(json.dumps(rec, indent=1) + "\n")
+            return {"status": "blocked", "item": it}
+        ev = {**_evidence(ctx, "accept"), "typed": result.typed}
+        it["status"] = "accepted-ungrounded"
+        it["acceptance"] = {"by": ev.get("client") or "the person", "date": _date.today().isoformat(),
+                            "decided_by": ev}
+        p.write_text(json.dumps(rec, indent=1) + "\n")
+        return {"status": "accepted", "item": it}
+
+    @server.tool()
+    def gate_change(store: str, baseline: str, root: str, diff_path: str, intent_path: str | None = None,
+                    overlay: str | None = None) -> dict:
+        """Gate a change against a frozen baseline: resolves the diff to affected slices, fired
+        change-shape bundles, and intent grounding, and renders PASS/BLOCK with the guardrail
+        set to discharge. Returns the full report; the caller decides. Needs no checkers."""
+        if not Path(root).is_dir():
+            return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
+        for label, path in (("diff", diff_path), ("intent", intent_path), ("overlay", overlay)):
+            if path is not None and not Path(path).is_file():
+                return {"refused": "InvalidPath", "reason": f"{label} is not a file: {path}"}
+        try:
+            return gate(store=SpecStore(store), baseline=baseline, root=root,
+                        diff=Path(diff_path).read_text(), intent_path=intent_path, overlay=overlay)
+        except (GateError, BundleError) as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def mine_history(root: str, store: str | None = None, max_commits: int | None = None,
+                     top_idioms: int = 25) -> dict:
+        """Mine a repo's fix history into bundle co-occurrence, trigger-idiom candidates,
+        calibration inputs, and (with a store) a frozen baseline. Candidates only, never
+        adoptions. Needs no checkers."""
+        if not Path(root).is_dir():
+            return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
+        return mine(root, SpecStore(store) if store else None, top_idioms=top_idioms,
+                    max_commits=max_commits)
+
+    @server.tool()
+    def gate_hook(store: str, baseline: str, root: str, intent: str, base_commit: str | None = None,
+                  overlay: str | None = None, golden_store: str | None = None,
+                  golden_pkg: str | None = None, service: str | None = None,
+                  profile: str | None = None) -> dict:
+        """Print a pre-push hook script (warn mode) with the project's gate args baked in.
+        The hook also runs the workflow drift check on the active specs-R and the golden check
+        (both warn-only; each skips quietly when it has nothing to check). Needs no checkers."""
+        try:
+            return {"hook": hook_text(store=SpecStore(store), baseline=baseline, root=root,
+                                      intent=intent, base_commit=base_commit, overlay=overlay,
+                                      golden_store=golden_store, golden_pkg=golden_pkg,
+                                      service=service, profile=profile)}
+        except (GateError, BundleError) as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def collect_issue_bundle(root: str, tool: str, error: str, spec_paths: list[str] | None = None,
+                             extra_files: list[str] | None = None, args: dict | None = None,
+                             note: str = "") -> dict:
+        """Start an issue report: copy the failing tool's context into a local bundle under
+        <root>/.deixon/issues/. Nothing leaves the machine; raw files stay local-only and
+        are never zipped. Needs no checkers."""
+        from ..diagnostics.bundle import collect_bundle
+        try:
+            return collect_bundle(root, tool, error, spec_paths, extra_files, args, note)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def redact_issue_bundle(bundle: str, rename_map: dict[str, str] | None = None,
+                            allowlist: dict[str, str] | None = None) -> dict:
+        """Rename every project token in the bundle to neutral names, rewrite redacted/,
+        and scan for leaks plus unmapped identifiers. ``rename_map`` pins replacements;
+        ``allowlist`` keeps tokens verbatim, each with a recorded reason. Re-run after
+        the person adds tokens or reasons. Needs no checkers."""
+        from ..diagnostics.redact import redact_bundle
+        try:
+            return redact_bundle(bundle, rename_map, allowlist)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def review_issue_bundle(bundle: str, decision: str | None = None) -> dict:
+        """Present the bundle for the person's review (files, map, scan, repro, approvals).
+        Omit ``decision`` to present only. ``decision`` approve records the approval over
+        the current digest (any later change voids it); reject records nothing shippable.
+        Pass the person's own word. Bot teams: ``decision`` driver applies the verified driver
+        envelope's approval (a relayed approve is refused then). Needs no checkers."""
+        from ..diagnostics.bundle import record_review, review_sheet
+        try:
+            if decision is None:
+                return review_sheet(bundle)
+            if decision in ("driver", "approve"):
+                from ..driver.decisions import resolve_issue_approve
+                decision = resolve_issue_approve(bundle, decision)
+            return record_review(bundle, decision)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    from ..diagnostics.github import DEFAULT_REPO as _ISSUE_REPO
+
+    @server.tool()
+    def file_issue(bundle: str, title: str = "", body_extra: str = "",
+                   repo: str = _ISSUE_REPO, decision: str | None = None) -> dict:
+        """File the issue on GitHub. Omit ``decision`` to preview (title, body, zip listing,
+        gh status). ``decision`` file requires a matching approval, a clean re-scan, and a
+        verified repro (or a recorded no-repro reason); then creates the issue and uploads
+        the context zip via the person's own gh CLI. Without gh or auth, returns
+        paste-ready text instead. Pass the person's own word. Bot teams: ``decision`` driver files
+        with the verified driver envelope's repo/title/body (a relayed file is refused then).
+        Needs no checkers."""
+        from ..diagnostics.github import file_issue as _file
+        try:
+            if decision in ("driver", "file"):
+                from ..driver.decisions import resolve_filing
+                repo, title, body_extra, decision = resolve_filing(bundle, repo, title, body_extra, decision)
+            return _file(bundle, repo, title, body_extra, decision)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    if problems:
+        return server
+
+    @server.tool()
+    def verify_issue_repro(bundle: str, entry: str, raw_spec: str = "", redacted_spec: str = "",
+                           raw_cfg: str = "", redacted_cfg: str = "", reason: str = "",
+                           timeout: float = 120) -> dict:
+        """Prove the redacted repro fails exactly like the raw one: runs ``entry``
+        (check_tla, check_alloy, lint_tla, lint_alloy) on both specs in an isolated
+        context and compares outcome signatures. ``entry`` none records why no
+        isolated repro exists. A mismatch refuses filing until fixed."""
+        from ..diagnostics.verify import verify_repro
+        try:
+            return verify_repro(bundle, entry, raw_spec, redacted_spec, raw_cfg, redacted_cfg,
+                                reason, timeout)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def golden_review(repo: str, pkg: str, store: str, properties: list[str] | None = None,
+                      alloy_properties: list[str] | None = None, decision: str | None = None,
+                      ref: str = "HEAD") -> dict:
+        """Present candidate golden properties for human review (the step between an agent
+        authoring a property and it becoming a blocking baseline): each candidate's English
+        claim, its current verdict and its counterexample. ``properties`` are TLA candidates
+        as "Spec.tla:Spec.cfg", ``alloy_properties`` structural ones as "Model.als:Check",
+        both in <pkg>/.deixon/. ``decision`` accept records the baselines (refused when a
+        property lacks an English claim comment, or a per-domain limit would be crossed);
+        revise/reject record nothing; omit to present only. Bot teams: ``decision`` driver applies
+        the verified driver envelope's golden acceptances (a relayed accept is refused then)."""
+        from ..guard.jit import review as _review
+        props = [tuple(x.split(":", 1)) for x in (properties or [])]
+        alloy = [tuple(x.split(":", 1)) for x in (alloy_properties or [])]
+        if decision in ("driver", "accept"):
+            from ..driver.decisions import resolve_golden
+            presented = [(p[0], p[1] if len(p) > 1 else "", "tla") for p in props]
+            presented += [(p[0], p[1] if len(p) > 1 else "", "als") for p in alloy]
+            try:
+                decision = resolve_golden(repo, presented, decision)
+            except Refusal as exc:
+                return {"refused": "DriverRefused", "reason": str(exc)}
+        try:
+            sheet, records = _review(repo, ref, pkg, Path(store), props, decision, alloy)
+        except ValueError as e:
+            return {"refused": "ReviewRefused", "reason": str(e)}
+        return {"sheet": sheet, "records": records}
+
+    @server.tool()
+    async def golden_approve(repo: str, pkg: str, store: str, ref: str = "HEAD",
+                             properties: list[str] | None = None, alloy_properties: list[str] | None = None,
+                             temporal_limit: int | None = None, structural_limit: int | None = None,
+                             drop_properties: list[str] | None = None,
+                             drop_alloy_properties: list[str] | None = None, sign: bool = False,
+                             ctx: Context = None) -> dict:
+        """Snapshot a repo revision into the golden store: every modelled slice's canonical
+        hash plus every property accepted in the store (TLA "Spec.tla:Spec.cfg", Alloy
+        "Model.als:Check"), each re-checked at ``ref`` -- the baselines later runs are judged
+        against. Accepted properties are kept whether or not they are passed; one passed must
+        already be accepted through golden_review, or nothing is written. A property leaves the
+        store only when named in ``drop_properties`` / ``drop_alloy_properties``; one whose files
+        are gone at ``ref`` is refused until dropped. A drop needs the person's yes: this tool
+        asks them by elicitation, quoting each property's English claim; until they say yes nothing
+        is written and the property keeps guarding (no elicitation possible: refused, the question
+        stays open; their no: kept, recorded). Every drop is logged in the store's ``dropped``. Per-domain
+        limits (temporal/structural) cap how many accepted properties each domain may hold.
+        With a registry, the approval line names who decided (driver key, else git email);
+        ``sign`` additionally signs it (DEIXON_DRIVER_KEY names the driver.key file)."""
+        from ..guard.jit import alloy_claims, approve as _approve, property_claims
+
+        def pairs(xs):
+            return [tuple(x.split(":", 1)) for x in (xs or [])]
+        from ..driver.decisions import require_golden_backed
+        try:
+            require_golden_backed(repo, store)
+        except Refusal as exc:
+            return {"refused": "DriverRefused", "reason": str(exc)}
+        drops = [(s, c, "tla") for s, c in pairs(drop_properties)] + \
+                [(s, c, "alloy") for s, c in pairs(drop_alloy_properties)]
+        decided = None
+        if drops:
+            sd = state_dir(Path(repo) / pkg)
+            shown = []
+            for s, c, lang in drops:
+                try:
+                    claims = (property_claims(sd / s, sd / c) if lang == "tla" else alloy_claims(sd / s, c))
+                    text = "; ".join(cl["claim"] or cl["name"] for cl in claims) or "(no claim found)"
+                except (OSError, ValueError):
+                    text = "(its files are gone)"
+                shown.append(f"{s}:{c}: {text}")
+            about = {"store": str(store), "drops": [f"{s}:{c}:{lang}" for s, c, lang in drops]}
+            question = ("Stop the commit guard checking these accepted properties? " + " | ".join(shown))
+            why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+            if why:
+                _ask_record(repo, "golden-drop", about, question, "refused", why)
+                return {"refused": "DropNeedsThePerson", "reason": f"dropping a guard property needs the person's "
+                        f"yes, and they cannot be asked: {why}", "recorded_as_open": True}
+            _ask_record(repo, "golden-drop", about, question)
+            result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action != "accept":
+                _ask_record(repo, "golden-drop", about, question, "declined", result.reason)
+                return {"status": "kept", "reason": result.reason}
+            if not result.data.yes:
+                sp = Path(store)
+                data = json.loads(sp.read_text()) if sp.exists() else {}
+                data["kept_by_person"] = list(data.get("kept_by_person") or []) + about["drops"]
+                sp.write_text(json.dumps(data, indent=1) + "\n")
+                return {"status": "kept", "reason": "the person said no"}
+            decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        signer = None
+        if sign:
+            from ..driver.identity import load_signing_key
+            try:
+                signer = load_signing_key()
+            except Refusal as exc:
+                return _refusal(exc)
+        try:
+            d = _approve(repo, ref, pkg, Path(store), pairs(properties), pairs(alloy_properties),
+                         temporal_limit, structural_limit, pairs(drop_properties),
+                         pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer)
+        except ValueError as e:
+            return {"refused": "ApproveRefused", "reason": str(e)}
+        return {"slices": len(d["slices"]), "ref": d["ref"],
+                "properties": d["properties"], "limits": d.get("limits", {}),
+                **({"dropped": d["dropped"]} if d.get("dropped") else {})}
+
+    @server.tool()
+    def golden_run(repo: str, pkg: str, store: str, base: str, head: str = "HEAD",
+                   gate: bool = False) -> dict:
+        """The just-in-time change guard over base..head: regenerates modelled slices on both
+        revisions, diffs them canonically, re-checks every golden property, and renders the
+        ranked report (BLOCKING/WARN/FYI; silent when nothing modelled changed). With
+        ``gate``, a property that held at approval and confirms a defect now blocks.
+        Unchanged work is skipped: when nothing under ``pkg`` changed, no slice is re-derived
+        (``stats.rederived`` false); a property whose inputs are those it was approved on reuses
+        its approval verdict (``stats.properties_reused``). A TLA property's inputs include every
+        Python file in the repository, because its confirmation indexes the whole tree."""
+        from ..guard.jit import run as _run
+        from ..driver.decisions import require_golden_backed
+        try:
+            require_golden_backed(repo, store)
+        except Refusal as exc:
+            return {"refused": "DriverRefused", "reason": str(exc)}
+        code, report, stats = _run(repo, base, head, pkg, Path(store), gate=gate)
+        return {"exit": code, "report": report, "stats": stats}
+
+    @server.tool()
+    def tla_check(module: str, cfg: str, profile: str = "none", neighbours: dict | None = None) -> dict:
+        """Lint, model-check and falsify a TLA+ module. Returns a verdict that names its bounds (with TLC's
+        counterexample under ``trace`` when a property is violated or the model deadlocks), or a refusal.
+        ``warnings`` lists what a lint downgraded (a dead action in a cfg marked ``\\* @control <reason>``).
+        Each action's ``\\* @at <file>: <fragment> [within <Class.method>] [occurrence <N>]`` names the one line
+        its step happens at: the line of ``file`` (relative to the repository root) containing ``fragment``. Quote
+        the fragment ("...") to keep leading spaces. ``within`` limits the search to one function, method or
+        class, written as a dotted name (``Transport.run``, ``Channel._send_eof``; a module prefix such as
+        ``paramiko.transport.Transport.run`` is accepted and dropped); it needs the file to parse, directly or through the Python 2 rewrite. ``occurrence N``
+        picks the N-th matching line (1-based) when the fragment occurs more than once (``self._send_kex_init()
+        within Transport.run occurrence 2``); both may be given, in either order. The lint refuses an ``@at`` that
+        does not name exactly one line (TAG-AT-UNRESOLVED / TLA-AT-UNRESOLVED, with the candidate lines). On Go
+        code use plain fragments: ``within`` needs a Python parse and refuses on Go files."""
+        try:
+            module, cfg = _paths(None, None, None, module, cfg)
+            v, run = check_tla(module, cfg, profile=profile, neighbours=neighbours or {})
+        except Refusal as exc:
+            return _refusal(exc)
+        return _with_warnings(_with_trace(_verdict(v), v, run, module), run, module, cfg)
+
+    @server.tool()
+    def alloy_check(model: str, mode: str = "requirements", profile: str = "none",
+                    neighbours: dict | None = None) -> dict:
+        """Lint, solve and falsify an Alloy model. ``mode`` is "requirements" (a model from a requirements document) or
+        "code" (a model of code: every fact must cite its enforcing source with @code). An unsatisfiable witness comes back with its core. A violated check
+        comes back with its counterexample (``counterexample[<check>]``: ``lines`` to read, and the raw ``instance``)."""
+        try:
+            model, _ = _paths(None, None, None, model, None, ".als")
+            v, cmds = check_alloy(model, profile=profile, neighbours=neighbours or {}, mode=mode)
+            out = _verdict(v)
+            from ..checker.alloy import render_instance
+            cex = {c.label: {"lines": render_instance(c.instance), "instance": c.instance}
+                   for c in cmds if c.counterexample}        # what broke each violated check
+            if cex:
+                out["counterexample"] = cex
+            return out
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def analyse_requirements(model: str, requirements: str) -> dict:
+        """Requirements-mode analysis of an Alloy model against its requirements document: contradictions,
+        'is this allowed?' situations, rules that can never apply, uncovered and vacuous requirements."""
+        try:
+            model, _ = _paths(None, None, None, model, None, ".als")
+        except Refusal as exc:
+            return _refusal(exc)
+        report = analyse_alloy(model, requirements)
+        return {"findings": [asdict(f) for f in report.findings], "coverage": report.coverage,
+                "falsified": sorted(report.alloy_falsified)}
+
+    @server.tool()
+    async def ask_user(root: str, kind: str, question: str, requirement_ids: list[str],
+                       scenario: list[str] | None = None, details: str | None = None,
+                       choices: list[str] | None = None, ctx: Context = None) -> dict:
+        """Ask the person a question and record their answer. The answer is collected by MCP
+        elicitation from the person directly, or from a verified driver envelope's free answers (bot teams);
+        this tool takes no answer from the agent.
+        ``question`` is the one question, shown first; ``details`` the background under it; ``choices`` the
+        possible answers when there is a small set, listed numbered in the form's text, to be typed or copied
+        (a plain text field, which every client that shows forms shows). A typed choice or its number is
+        recorded as that choice; any other answer comes back with ``needs_follow_up``: confirm what it means,
+        showing the exact edit, before editing anything."""
+        if kind not in QUESTION_KINDS + ("custom",):
+            return {"refused": "AnswerRefused", "reason": f"unknown question kind {kind!r}"}
+        try:
+            check_question_text(question, details or "", scenario, choices)    # the person's words only
+        except QuestionRefused as exc:
+            return {"refused": "QuestionRefused", "reason": str(exc)}
+        log = QuestionLog(root)
+        q = log.ask(kind, question, requirement_ids, scenario, details or "", choices)
+        if q.status == "answered":
+            return {"id": q.id, "status": "answered", "answer": q.answer}
+        from ..driver import DriverRefused
+        try:
+            dq = _record_driver_free_answer(root, log, q)
+        except DriverRefused as exc:
+            return {"refused": "DriverRefused", "reason": str(exc)}
+        if dq is not None:
+            out = {"id": dq.id, "status": "answered", "answer": dq.answer, "via": "driver-envelope"}
+            if dq.choices and dq.answer not in dq.choices:
+                out["needs_follow_up"] = ("the answer does not name exactly one of the offered choices: confirm "
+                                          "what it means with a follow-up question that shows the exact edit, "
+                                          "before editing anything")
+            return out
+        fq = headless_answer("ask_user", {"root": root, "kind": kind, "question": question,
+                                         "requirement_ids": requirement_ids, "scenario": scenario,
+                                         "details": details or "", "choices": choices},
+                             elicitable=_elicitation_ready(ctx) is None)
+        if fq is not None:
+            return fq
+        from ..driver.backing import pinned
+        if pinned() is not None:
+            return {"id": q.id, "status": "open", "reason": _elicitation_ready(ctx)}
+        caps = ctx.session.client_capabilities
+        if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
+            return {"id": q.id, "status": "open",
+                    "reason": "this client does not support MCP elicitation, so the question cannot reach the "
+                              "person; it stays open (no fallback)"}
+        message = question_form(q.text, q.details, q.scenario, q.choices)
+        try:
+            result = await send_form(ctx, message, Answer)              # checked by check_question_text
+        except QuestionRefused as exc:
+            return {"refused": "QuestionRefused", "reason": str(exc)}
+        if result.action != "accept":
+            return {"id": q.id, "status": "open", "reason": f"the person chose to {result.action}"}
+        info = getattr(ctx.session.client_params, "client_info", None)
+        typed = result.data.answer
+        picked = match_choice(typed, q.choices) if q.choices else None
+        follow_up = bool(q.choices) and picked is None
+        q = log.record_answer(q.id, picked or typed, via="elicitation",
+                              elicitation={"action": result.action, "request_id": str(ctx.request_id),
+                                           **({"typed": typed} if q.choices else {}),
+                                           "client": getattr(info, "name", None),
+                                           "client_version": getattr(info, "version", None), "at": time.time()})
+        out = {"id": q.id, "status": "answered", "answer": q.answer}
+        if follow_up:
+            out["needs_follow_up"] = ("the answer does not name exactly one of the offered choices: confirm what it "
+                                      "means with a follow-up question that shows the exact edit, before editing "
+                                      "anything")
+        return out
+
+    @server.tool()
+    def integration_status(root: str, peer_tools: list[str] | None = None) -> dict:
+        """Detect optional complementary integrations: SDD spec directories in the repo (Spec Kit,
+        Kiro, OpenSpec), Petra's solver tools in the calling agent's tool list, and the Elephant-Goldfish Model
+        (its files, or egm-* skills among the names you pass in ``peer_tools``). Reports what is
+        found, the recorded choices, and what is owed an offer (each offered once, recorded in
+        .deixon/integrations.yaml). Detection runs every session; offers never repeat."""
+        from ..integrations.record import detect
+        try:
+            return detect(root, peer_tools)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def set_integration(root: str, name: str, enabled: bool, options: dict | None = None) -> dict:
+        """Record the person's choice for an optional integration (``sdd``, ``petra``, ``egm``,
+        ``fresh-readers``), and that the offer was made. ``egm`` takes ``options`` ``{"upstream": bool,
+        "downstream": bool}``, the person's answer to each. Refused for unknown integrations or options."""
+        from ..integrations.record import set_choice
+        try:
+            return set_choice(root, name, enabled, options)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def read_egm_source(root: str, path: str | None = None) -> dict:
+        """EGM upstream: read the Elephant-Goldfish Model's design docs (or one, ``path``) as requirements input,
+        each section labelled what / how / unsure. Number only the 'what'. Records the files' hashes, so
+        ``integration_status`` reports drift. Refused unless the person chose EGM upstream."""
+        from ..integrations.egm import read_egm_source as read
+        try:
+            return read(root, path)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def export_for_egm(root: str, requirements: str, model: str | None = None, scenarios: str | None = None,
+                       out_dir: str | None = None) -> dict:
+        """EGM downstream: write deixon-constraints.md into EGM's artifact directory for its reviewers: per
+        requirement id, the spec elements carrying it and its accepted scenarios, the open questions and the bounds,
+        naming (never copying) the requirements document. Refused unless the person chose EGM downstream."""
+        from ..integrations.egm import export_for_egm as export
+        try:
+            return export(root, requirements, model, scenarios, out_dir)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def reader_brief(root: str, kind: str, requirements: str, model: str | None = None,
+                     items: list[dict] | None = None) -> dict:
+        """After EGM's Goldfish: the whole prompt for a NEW subagent that never saw this conversation.
+        ``formalize`` (needs ``model``): the reader writes Alloy facts over the model's vocabulary, for
+        ``compare_readings``. ``restate``: it restates each requirement, for ``record_reading``. ``stories``
+        (needs ``items`` [{id, text}]): it says what each drafted question or scenario describes. Keep the returned
+        ``canary`` to yourself: a reading that copies it came from a forked context and is refused."""
+        from ..forge.readings import brief
+        try:
+            return brief(root, kind, requirements, model, items)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def compare_readings(root: str, model: str, requirements: str, readings: list[str]) -> dict:
+        """Alloy compares your model with each fresh reader's facts (and the readers with each other),
+        requirement by requirement. A requirement whose readings allow different situations is ambiguous: each
+        ``reading-differs`` finding carries the situation; ask it (ask_user, kind reading-differs)."""
+        from ..forge.readings import compare_readings as compare
+        try:
+            model, _ = _paths(root, None, None, model, None, ".als")
+            return compare(root, model, requirements, readings)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def record_reading(root: str, requirements: str, reading: dict | str) -> dict:
+        """Record a fresh reader's ``restate`` or ``stories`` answer (its JSON). Returns the items it marked
+        unclear, to ask (kind ``unclear`` or ``story-unclear``). Refused when it answers no brief, an earlier
+        version of the document, copies the canary, or skips an id."""
+        from ..forge.readings import record_reading as record
+        try:
+            return record(root, requirements, reading)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2) -> dict:
+        """The engine runs the fresh readers. With the person's reader command
+        set (``DEIXON_READER_COMMAND`` in the server's environment, e.g. ``claude -p``), the engine starts each
+        reader in an empty folder with only its brief, compares the formalize readings with your model, and records
+        the restatement. Then only these readings count for the done-gates. Ask each finding as usual. Refused when
+        no reader command is set: then hand the briefs to fresh subagents (``reader_brief``)."""
+        from ..forge.readings import run_fresh_readers as run
+        try:
+            model, _ = _paths(root, None, None, model, None, ".als")
+            return run(root, model, requirements, readers=readers)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def read_sdd_source(root: str, kind: str) -> dict:
+        """Read one SDD source (``spec-kit``, ``kiro``, ``openspec``) into labeled markdown text for
+        numbering into requirements. Refused when the marker directory holds no specs."""
+        from ..integrations.sdd import read_kind
+        try:
+            return read_kind(root, kind).asdict()
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def begin_run(root: str, fresh: bool = False, ctx: Context = None) -> dict:
+        """Start a run by asking the person what they are doing here. Asked once per project: with a
+        run already active the state is reported instead (``fresh`` starts over). A folder with code
+        offers a new capability, specifying a new feature, a bug fix, a first use on existing code,
+        or reviewing a change; only an empty folder offers a new system. The answer
+        routes to the skill and flow that carry it; specs stay behind the scenes throughout, with the
+        English acceptance scenarios as the contract the person reads."""
+        from ..forge.frozen import freeze
+        # the answers file the run begins with (recorded once). Before the returning check: a person's file
+        # placed before the run makes run_state non-empty, which would skip the freeze
+        freeze(root)
+        if not fresh:
+            state = run_state(root)
+            if state is not None:
+                return {"status": "returning", **state,
+                        "hint": "a run is already active here; call begin_run with fresh=true to start over"}
+        code = has_code(root)
+        question, details, choices, goals = entry_prompt(code)
+        try:
+            check_question_text(question, details, None, list(choices))
+        except QuestionRefused as exc:
+            return {"refused": "QuestionRefused", "reason": str(exc)}
+        log = QuestionLog(root)
+        q = log.ask("begin", question, [], None, details, list(choices))
+        if q.status == "open":
+            from ..driver import DriverRefused
+            try:
+                dq = _record_driver_free_answer(root, log, q)
+            except DriverRefused as exc:
+                return {"refused": "DriverRefused", "reason": str(exc)}
+            if dq is not None:
+                q = dq
+        if q.status == "answered":
+            picked = match_choice(q.answer, list(choices))
+            if picked is None:
+                return {"id": q.id, "status": "answered", "answer": q.answer,
+                        "needs_follow_up": "the recorded answer names no offered choice: confirm what it means "
+                                           "before routing anywhere"}
+            return {"id": q.id, "status": "started", **route_for(goals[list(choices).index(picked)])}
+        from ..driver.backing import pinned
+        if pinned() is not None:                # the driver answers; the agent must not pick for it
+            return {"id": q.id, "status": "open", "question": question, "details": details,
+                    "choices": list(choices), "reason": _elicitation_ready(ctx) + "; do not pick a goal yourself"}
+        caps = ctx.session.client_capabilities
+        if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
+            return {"id": q.id, "status": "open", "question": question, "details": details,
+                    "choices": list(choices),
+                    "reason": "this client does not support MCP elicitation: ask the question yourself, in these "
+                              "words, and carry on down the goal the person picks (it stays open)"}
+        message = question_form(q.text, q.details, q.scenario, q.choices)
+        try:
+            result = await send_form(ctx, message, Answer)
+        except QuestionRefused as exc:
+            return {"refused": "QuestionRefused", "reason": str(exc)}
+        if result.action != "accept":
+            return {"id": q.id, "status": "open", "reason": f"the person chose to {result.action}"}
+        info = getattr(ctx.session.client_params, "client_info", None)
+        typed = result.data.answer
+        picked = match_choice(typed, q.choices) if q.choices else None
+        q = log.record_answer(q.id, picked or typed, via="elicitation",
+                              elicitation={"action": result.action, "request_id": str(ctx.request_id),
+                                           "typed": typed, "client": getattr(info, "name", None),
+                                           "client_version": getattr(info, "version", None), "at": time.time()})
+        if picked is None:
+            return {"id": q.id, "status": "answered", "answer": q.answer,
+                    "needs_follow_up": "the answer names no offered choice: confirm what it means with a "
+                                       "follow-up, before routing anywhere"}
+        return {"id": q.id, "status": "started", **route_for(goals[q.choices.index(picked)])}
+
+    @server.tool()
+    def tutorial_spec(root: str, module: str | None = None, cfg: str | None = None,
+                      model: str | None = None, slice: str | None = None,
+                      requirements: str | None = None, side_by_side: bool = False) -> dict:
+        """Walk a person through a spec they never learned to read: why its slice was chosen, the
+        goal in the properties' claim words, a tour of the blocks, and how each variable and step
+        maps to code. Name either ``module`` (+``cfg``) for TLA+ or ``model`` for Alloy. ``slice``
+        names a brief to explain (else the matching brief is found); ``requirements`` names the
+        doc whose lines the spec's @req tags quote. ``side_by_side`` pairs spec/code excerpts;
+        without it the walkthrough ends in that offer."""
+        from ..tutorial import tutorial_alloy, tutorial_tla
+        if bool(module) == bool(model):
+            return _refusal(Refusal("name either module (+cfg) for a TLA+ walkthrough or model for an "
+                                    "Alloy one, not both and not neither"))
+        try:
+            if model is not None:
+                return tutorial_alloy(root, model, slice=slice, requirements=requirements,
+                                      side_by_side=side_by_side)
+            from ..tla.cfg import load_cfg
+            c = None
+            if cfg is not None:
+                cp = Path(cfg)
+                c = load_cfg(cp if cp.is_absolute() else Path(root) / cp)
+            return tutorial_tla(root, module, c, slice=slice, requirements=requirements,
+                                side_by_side=side_by_side)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    # ---------------------------------------------------------------- deixon TLA+
+
+    @server.tool()
+    def analyse_behaviour(module: str, cfg: str, requirements: str, root: str | None = None) -> dict:
+        """deixon on the TLA+ spec of a requirements document: states that can get stuck, requests
+        that may never be served, requirements that interact badly — each with its story — and which
+        requirements are carried by a property shown able to fail.
+        ``unknown-input``: a step tagged ``@input name: words`` depends on an outside outcome; the finding
+        gives the exact question, choices and requirement ids to pass to ``ask_user`` (kind ``unknown-input``),
+        unchanged: the answer is found by that text. ``root`` is where the answers are (without it, every input is
+        asked). An answer of Stop or Wait needs a Next step tagged ``@unknown name`` (with ``@req``) that fires.
+        ``inputs-undeclared`` (step 3): no step is tagged ``@input`` and Next does not say ``@inputs none:
+        <why>``; tag each step that depends on something outside the system, or declare none. ``inputs-confirm``
+        (step 4): the person has not confirmed that claim; ask the exact ``ask_user`` call it gives, unchanged, or
+        act on their answer. ``inputs`` reports what the spec says (each input and its question, or the "none" and
+        its why) and ``confirmed``, the person's answer to the claim."""
+        from ..forge.behaviour import analyse_tla
+        from ..forge.requirements import load_requirements
+        try:
+            module, cfg = _paths(None, None, None, module, cfg)
+            reqs = load_requirements(requirements)
+            r = analyse_tla(module, cfg, reqs, root=root)
+        except Refusal as exc:
+            return _refusal(exc)
+        if root:                                  # the requirements the person may be asked about are seen
+            from ..forge.ledger import seen
+            seen(root, requirements, reqs)
+        return {"findings": [asdict(f) for f in r.findings], "coverage": r.coverage,
+                "falsifiable": r.falsifiable, "unrefuted": r.unrefuted, "inputs": r.inputs}
+
+    @server.tool()
+    def export_acceptance_scenarios(module: str, cfg: str, out_dir: str) -> dict:
+        """Write scenarios.feature and scenarios.json: one given/when/then scenario per
+        requirement-carrying action, labelled with its requirement IDs."""
+        from ..forge.scenarios import export_scenarios, feature_text, scenarios_json
+        try:
+            module, cfg = _paths(None, None, None, module, cfg)
+            sc = export_scenarios(module, cfg)
+        except Refusal as exc:
+            return _refusal(exc)
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        name = Path(module).stem
+        (out / "scenarios.feature").write_text(feature_text(name, sc))
+        (out / "scenarios.json").write_text(scenarios_json(sc))
+        return {"scenarios": [s.id for s in sc], "feature": str(out / "scenarios.feature")}
+
+    @server.tool()
+    def export_handoff(root: str, requirements: str, module: str, cfg: str,
+                       out_dir: str | None = None, alloy_model: str | None = None) -> dict:
+        """Write the hand-off package for a coding agent: the refined requirements,
+        the acceptance scenarios and an engine-written prompt, under .deixon/handoff/<name>/
+        (or out_dir). Specs-R itself is left out on purpose. Refused while the requirements
+        are not done. Marks specs-R active for the drift check. ``alloy_model`` credits
+        requirements its Alloy asserts show able to fail, and is recorded for the carry into specs-I."""
+        from ..workflow.handoff import export_handoff as _export
+        try:
+            module_p, cfg_p = _paths(root, None, None, module, cfg)
+            req = Path(requirements)
+            if not req.is_absolute():
+                req = Path(root) / req
+            am = None
+            if alloy_model:
+                am = Path(alloy_model)
+                if not am.is_absolute():
+                    am = Path(root) / am
+            return _export(root, req, module_p, cfg_p, out_dir, am)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def check_binding(root: str, module: str, cfg: str, alloy_model: str | None = None) -> dict:
+        """Check specs-R's @code/@at binding against the code: bound and unbound
+        actions, per-action coverage and unbound code. Refuses on any tag that does not
+        resolve. Several @at tags per action are allowed (a read step and a write step
+        located apart)."""
+        from ..workflow.binding import check_binding as _check
+        try:
+            module_p, cfg_p = _paths(root, None, None, module, cfg)
+            am = None
+            if alloy_model is not None:
+                am, _ = _paths(root, None, None, alloy_model, None, ".als")
+            return _check(root, module_p, cfg_p, am)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def drift_check(root: str, module: str, cfg: str, service: str | None = None,
+                    profile: str | None = None, alloy_model: str | None = None) -> dict:
+        """Check the code against a bound specs-R for drift: guard, write
+        and atomicity candidates per bound action, not-implemented candidates for unbound
+        actions, and the unbound code, which goes through code mode. Refuses on an unresolvable binding.
+        Checks are per action; cross-action interleavings belong to the carry check and code mode.
+        ``alloy_model`` (or the hand-off record's when omitted) resolves Alloy @code and
+        surfaces unbound Alloy elements; structural satisfaction is not checked."""
+        from ..workflow.drift import drift_check as _drift
+        try:
+            module_p, cfg_p = _paths(root, None, None, module, cfg)
+            am = _paths(root, None, None, alloy_model, None, ".als")[0] if alloy_model else None
+            return _drift(root, module_p, cfg_p, service, profile, am)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def split_skeleton(root: str, module: str, cfg: str, action: str) -> dict:
+        """Write the mechanical split of one splittable specs-R action: its
+        read and write steps over two threads with a per-thread pc and read temps. The
+        agent completes it as in model-slice. Refuses without an atomicity candidate from drift_check."""
+        from ..workflow.split import split_skeleton as _split
+        try:
+            module_p, cfg_p = _paths(root, None, None, module, cfg)
+            return _split(root, module_p, cfg_p, action)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def check_split(root: str, module: str, cfg: str, split_module: str,
+                    service: str | None = None, profile: str | None = None) -> dict:
+        """Run specs-R's safety properties against a split (split_skeleton's). A violation
+        is statically confirmed against the code and returns a drift with a NOT EXECUTED
+        test outline; a split no property observes is recorded harmless with its bounds.
+        Liveness properties are reported not checked, never judged."""
+        from ..workflow.split import check_split as _check
+        try:
+            module_p, cfg_p = _paths(root, None, None, module, cfg)
+            sm, _ = _paths(root, None, None, split_module, None)
+            return _check(root, module_p, cfg_p, sm, service=service, profile=profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def check_grounding(root: str, feature: str, module: str, cfg: str,
+                        store: str | None = None, requirements: str | None = None) -> dict:
+        """Verify a feature's grounding: every ``@grounded`` target
+        names a published interface operation or an accepted golden property, the
+        feature instances its interfaces instead of re-stating them, and named
+        golden properties are re-checked with the feature composed. Requirements
+        prose may carry ``@grounded`` markers too (``requirements``); interfaces
+        resolve published-first with the feature home as fallback; unlisted
+        goldens are additionally verified automatically; partial coverage is
+        disclosed per target."""
+        from ..workflow.grounding import check_grounding as _ground
+        try:
+            return _ground(root, feature, module, cfg, store=store, requirements=requirements)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def property_fails_on_golden(root: str, bundle: str, module: str, cfg: str,
+                                 service: str | None = None,
+                                 profile: str | None = None) -> dict:
+        """The bug-fix gate (a change with stated intent): run the property on the golden specs-I;
+        when it fails, statically confirm the counterexample against the code.
+        Fails-before/holds-after across the fix."""
+        from ..workflow.bugfix import property_fails as _gate
+        return _gate(check=lambda: module_check(root, bundle, module, cfg, service, profile),
+                     confirm=lambda: confirm_counterexample(root, bundle, module, cfg, service,
+                                                            profile))
+
+    @server.tool()
+    def recover_requirements(root: str) -> dict:
+        """Draft numbered requirement stubs from confirmed code-mode properties
+        (adopting an existing system): each ``bug`` / ``deterministic defect`` finding
+        becomes an R-numbered stub for the person to accept and word. Persists
+        the record (stable ids, dispositions) under workflow/recovered.json."""
+        from ..workflow.recover import recover_requirements as _recover
+        try:
+            return _recover(root)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def accept_recovered(root: str, stub: str, wording: str, ctx: Context = None) -> dict:
+        """Accept one recovered requirement stub, worded in the person's words:
+        elicitation only. Without their yes nothing is written, and the question stays open."""
+        from ..workflow.recover import StubRefused, accept_recovered as _accept, stub_info
+        try:
+            info = stub_info(root, stub)
+        except StubRefused as exc:
+            return _refusal(exc)
+        if not str(wording).strip():
+            return {"refused": "StubRefused",
+                    "reason": "accepting a stub needs its wording: the requirement in the person's words"}
+        question = (f"Accept {info['id']} as a requirement, worded: {wording} "
+                    f"(recovered: {info['sentence']})?")
+        about = {"stub": info["id"], "wording": wording}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "accept-stub", about, question, "refused", why)
+            return {"refused": "StubNeedsThePerson",
+                    "reason": f"accepting a stub needs the person's yes, and they cannot be asked: {why}",
+                    "recorded_as_open": True}
+        _ask_record(root, "accept-stub", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action != "accept":
+            _ask_record(root, "accept-stub", about, question, "declined", result.reason)
+            return {"status": "not-accepted", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "not-accepted", "reason": "the person said no"}
+        decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        try:
+            rec = _accept(root, stub, wording, decided)
+        except StubRefused as exc:
+            return _refusal(exc)
+        return {"status": "accepted", "stub": rec}
+
+    @server.tool()
+    async def drop_recovered(root: str, stub: str, reason: str, ctx: Context = None) -> dict:
+        """Drop one recovered requirement stub with its reason: elicitation only.
+        A dropped stub needs no guarding property. Without their yes nothing is
+        written, and the question stays open."""
+        from ..workflow.recover import StubRefused, drop_recovered as _drop, stub_info
+        try:
+            info = stub_info(root, stub)
+        except StubRefused as exc:
+            return _refusal(exc)
+        if not str(reason).strip():
+            return {"refused": "StubRefused",
+                    "reason": "dropping a stub needs a reason: why this requirement stays out"}
+        question = f"Drop {info['id']} ({info['sentence']})? {reason}"
+        about = {"stub": info["id"], "reason": reason}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "drop-stub", about, question, "refused", why)
+            return {"refused": "StubNeedsThePerson",
+                    "reason": f"dropping a stub needs the person's yes, and they cannot be asked: {why}",
+                    "recorded_as_open": True}
+        _ask_record(root, "drop-stub", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action != "accept":
+            _ask_record(root, "drop-stub", about, question, "declined", result.reason)
+            return {"status": "not-dropped", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "not-dropped", "reason": "the person said no"}
+        decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        try:
+            rec = _drop(root, stub, reason, decided)
+        except StubRefused as exc:
+            return _refusal(exc)
+        return {"status": "dropped", "stub": rec}
+
+    @server.tool()
+    def workflow_done(root: str, service: str | None = None,
+                      profile: str | None = None) -> dict:
+        """The done-gate over the active specs-R: blocking drifts,
+        uncertain candidates, unanswered drift questions and removed requirements.
+        Re-runs the drift check, so a fix clears its drift on re-run."""
+        from ..workflow.resolution import workflow_done as _done
+        try:
+            return _done(root, service, profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def carry_properties(root: str, specs_r_module: str, specs_r_cfg: str, specs_i_root: str,
+                         alloy_model: str | None = None) -> dict:
+        """List every @req property of specs-R with its carry status into specs-I:
+        carried (holds and falsifiable), waived, failing, unrefuted (counts as not
+        carried) or missing. Unknown @carried-from names are listed invalid."""
+        from ..workflow.carry import carry_properties as _carry
+        try:
+            return _carry(root, specs_r_module, specs_r_cfg, specs_i_root, alloy_model)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def waive_property(root: str, property: str, reason: str, ctx: Context = None) -> dict:
+        """Waive one @req property from carry-over: elicitation only. The
+        person's yes records the waiver with its reason; without it nothing is written,
+        and the question stays open."""
+        from ..workflow.waivers import WaiverRefused, record_waiver, waivable
+        try:
+            info = waivable(root, property)
+        except WaiverRefused as exc:
+            return _refusal(exc)
+        if not str(reason).strip():
+            return {"refused": "WaiverRefused",
+                    "reason": "a waiver needs a reason: why this property stays out"}
+        question = (f"Leave {info['name']} ({', '.join(info['req'])}) out of the golden "
+                    f"copy? {reason}")
+        about = {"property": info["name"], "reason": reason}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "waive-property", about, question, "refused", why)
+            return {"refused": "WaiverNeedsThePerson",
+                    "reason": f"a waiver needs the person's yes, and they cannot be asked: {why}",
+                    "recorded_as_open": True}
+        _ask_record(root, "waive-property", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action != "accept":
+            _ask_record(root, "waive-property", about, question, "declined", result.reason)
+            return {"status": "not-waived", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "not-waived", "reason": "the person said no"}
+        decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        try:
+            rec = record_waiver(root, property, reason, decided)
+        except WaiverRefused as exc:
+            return _refusal(exc)
+        return {"status": "waived", "waiver": rec}
+
+    @server.tool()
+    def archive_specs_r(root: str, entry: str) -> dict:
+        """Archive specs-R after the golden approval: move the model files under
+        .deixon/archive/<date>-<entry>/ and consume the active and approval records.
+        The requirements document stays. Refused without a matching approval."""
+        from ..workflow.archive import archive_specs_r as _archive
+        try:
+            return _archive(root, entry)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def accept_scenarios(root: str, module: str, cfg: str, ctx: Context = None) -> dict:
+        """Show each scenario not yet accepted to the person and record their answer: by MCP
+        elicitation, from the headless answers file's accepted scenario digests (owner
+        decision 2026-11-09, for sessions whose client has no elicitation channel), or from a
+        verified driver envelope's (bot teams)."""
+        from ..driver.envelope import driver_provenance, load_envelope
+        from ..forge.scenarios import ScenarioLog, export_scenarios
+        log = ScenarioLog(root)
+        try:
+            module, cfg = _paths(root, None, None, module, cfg)
+            af = load_answers_file(root, frozen=False)     # scenario acceptance is audited, not frozen
+            env = load_envelope(root)
+        except Refusal as exc:
+            return _refusal(exc)
+        pending = log.unaccepted(export_scenarios(module, cfg))
+        via_file, via_driver = [], []
+        dfiled = {(d or "").strip() for d in ((env["payload"].get("scenarios") or {}).get("accepted", [])
+                                              if env else [])}
+        if af is not None or dfiled:
+            filed = {d.strip() for d in (af.get("scenarios") or {}).get("accepted", [])} if af is not None else set()
+            dprov = driver_provenance(root) if dfiled else None
+            for s in pending:
+                if s.digest() in dfiled:
+                    log.accept(s, via="driver-envelope", elicitation=dprov)
+                    via_driver.append(s.id)
+                elif s.digest() in filed:
+                    log.accept(s, via="answers-file", elicitation=provenance(af))
+                    via_file.append(s.id)
+            pending = log.unaccepted(export_scenarios(module, cfg))
+        if not pending:
+            return {"unaccepted": [], "accepted_via_file": via_file, "accepted_via_driver": via_driver}
+        if (why := _elicitation_ready(ctx)):
+            return {"unaccepted": [s.id for s in pending], "accepted_via_file": via_file,
+                    "accepted_via_driver": via_driver, "reason": why}
+        from ..forge.questions import QuestionRefused
+        from ..forge.scenarios import check_scenario_text
+        rejected, still, not_shown = [], [], []
+        for s in pending:
+            # the person reads plain Given/When/Then, never the TLA+ text; answered in a text field
+            # (some clients handle only text fields)
+            shown = s.plain()
+            try:
+                check_scenario_text(shown)
+            except QuestionRefused as exc:
+                not_shown.append({"id": s.id, "reason": str(exc)})
+                continue
+            result = await send_form(ctx, shown, ScenarioAnswer)        # checked above
+            if result.action != "accept":
+                still.append(s.id)
+                continue
+            typed = result.data.answer
+            if typed.strip().rstrip(".").strip().casefold() in ACCEPT_WORDS:
+                log.accept(s, via="elicitation", elicitation={**_evidence(ctx, "accept"), "typed": typed}, shown=shown)
+            else:
+                rejected.append({"id": s.id, "comment": typed})
+        out = {"unaccepted": still + [r["id"] for r in rejected] + [n["id"] for n in not_shown],
+               "accepted_via_file": via_file, "accepted_via_driver": via_driver, "rejected": rejected}
+        if not_shown:
+            out["not_shown"] = not_shown
+        return out
+
+    @server.tool()
+    def design_slice_status(root: str, requirements: str, models: list[str] | None = None) -> dict:
+        """Monitor design-slice creation on a greenfield run: the ``## Feature`` slices, functional
+        requirements in no slice, per-slice @req coverage from the given model files, and whether the
+        requirement count warrants slicing. Static only; the agent proposes slices, this enforces the bar."""
+        from ..forge.slices import monitor_files
+        try:
+            req = Path(requirements)
+            if not req.is_absolute():
+                req = Path(root) / req
+            mps = []
+            for m in models or []:
+                mp = Path(m)
+                mps.append(mp if mp.is_absolute() else Path(root) / mp)
+            return monitor_files(req, mps or None).asdict()
+        except (OSError, ValueError) as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def forge_done(root: str, module: str, cfg: str, requirements: str,
+                   alloy_model: str | None = None) -> dict:
+        """Is the requirements refinement done on the TLA+ side? Lists every reason it is not. ``inputs`` is what
+        the spec says about outside inputs and ``confirmed``, the person's answer to it (``inputs-confirm``).
+        ``assumed`` lists context requirements, stated by the person, not checked against the code.
+        ``alloy_model`` credits requirements its Alloy asserts show able to fail."""
+        from ..falsify import alloy_falsified_reqs
+        from ..forge.behaviour import analyse_tla, requirements_done
+        from ..forge.requirements import load_requirements
+        from ..forge.scenarios import ScenarioLog, export_scenarios
+        try:
+            module, cfg = _paths(root, None, None, module, cfg)
+            am = _paths(root, None, None, alloy_model, None, ".als")[0] if alloy_model else None
+        except Refusal as exc:
+            return _refusal(exc)
+        reqs = load_requirements(requirements)
+        r = analyse_tla(module, cfg, reqs, root=root)
+        pending = ScenarioLog(root).unaccepted(export_scenarios(module, cfg))
+        alloy = alloy_falsified_reqs(am) if am else frozenset()
+        ok, reasons = requirements_done(reqs, r, open_questions=len(QuestionLog(root).open()),
+                                        unaccepted_scenarios=len(pending), alloy_falsifiable=alloy)
+        from ..forge.ledger import check as removals
+        from ..forge.nfr import done_reasons
+        from ..forge.readings import done_reasons as readers_owed
+        reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs)
+        from ..forge.frozen import late
+        via_file = [{"scenario": e["id"], "client": e.get("client"), "file": e.get("file"),
+                     "after_run_began": late(root, e)}
+                    for e in ScenarioLog(root)._events() if e.get("via") == "answers-file"]
+        out = {"done": ok and not reasons, "reasons": reasons, "inputs": r.inputs}
+        from ..forge.requirements import assumed as _assumed
+        if (listed := _assumed(reqs)):        # shown, never a reason to block
+            out["assumed"] = listed
+        if via_file:                          # shown to the person in the final report (skill step 8)
+            out["accepted_via_answers_file"] = via_file
+        from ..forge.readings import proof
+        if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
+            out["fresh_readings"] = fresh
+        return out
+
+    @server.tool()
+    def model_derived_tests(module: str, cfg: str, adapter: str, root: str | None = None) -> dict:
+        """Run the spec's behaviours against the code through the adapter: every transition (positive) and
+        every forbidden step in reachable states (negative), plus the acceptance scenarios."""
+        from ..forge.scenarios import export_scenarios
+        from ..testgen.model_tests import run_model_tests
+        try:
+            module, cfg = _paths(root, None, None, module, cfg)
+            sc = export_scenarios(module, cfg)
+            r = run_model_tests(module, cfg, adapter, root=root, scenarios=sc)
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"positive": r.positive, "negative": r.negative, "scenarios": r.scenarios,
+                "failures": [asdict(f) for f in r.failures[:50]], "failed": len(r.failures)}
+
+    # ---------------------------------------------------------------- code mode
+
+    def _first_look_questions(root: str, index) -> dict:
+        """F1 (options checklist) and F2 (usage and lifecycle per public object) for the first look; each says why
+        when it cannot be built."""
+        from ..deploy.options import f1_question, option_checklist as _options
+        from ..deploy.usage import usage_questions as _usage
+        from ..index.go import is_go_tree
+        from ..index.java import is_java_tree
+        from ..index.node import is_node_tree
+        raw = fams = None
+        try:
+            if is_java_tree(root):                # the Java inputs, as option_checklist and usage_questions read
+                from ..facts.raw import inputs_from_raw
+                from ..index.java import extract
+                raw = extract(root)
+                java = inputs_from_raw(raw, root)
+                facts, index = java.facts, java.index
+            else:
+                facts = static_concurrency_facts(index)
+        except Exception as exc:                  # noqa: BLE001 - the deployment model never fails on the facts
+            return {"unavailable": f"the concurrency facts could not be built ({type(exc).__name__}: {exc})"}
+        out = {}
+        try:
+            if not is_java_tree(root) and is_go_tree(root):    # the F1 verdict, not an empty checklist
+                from ..deploy.options import go_option_checklist
+                out["F1"] = go_option_checklist()["question"]
+            elif raw is not None:
+                from ..deploy.java_options import java_option_checklist
+                out["F1"] = f1_question(java_option_checklist(raw, facts))
+            else:
+                out["F1"] = f1_question(_options(facts))
+        except Exception as exc:                  # noqa: BLE001
+            out["F1"] = {"unavailable": f"{type(exc).__name__}: {exc}"}
+        try:
+            if raw is not None:
+                from ..deploy.java_usage import java_families
+                fams = java_families(root, facts=facts)
+            elif not is_java_tree(root) and is_go_tree(root):   # Go families from the extractor's facts
+                from ..deploy.go_usage import go_families
+                from ..facts.raw import inputs_from_raw
+                from ..index.go import extract as go_extract
+                go_raw = go_extract(root)
+                facts = inputs_from_raw(go_raw, root).facts
+                fams = go_families(root, facts=facts)
+            elif not is_java_tree(root) and not is_go_tree(root) and is_node_tree(root):
+                from ..deploy.node_usage import node_families
+                from ..facts.raw import inputs_from_raw
+                from ..index.node import extract as node_extract
+                node_raw = node_extract(root)
+                facts = inputs_from_raw(node_raw, root).facts
+                fams = node_families(root, facts=facts)
+            u = _usage(facts, fams)
+            out["F2"] = {"id": "F2", "objects": [{"object": o["object"], "covers": o["covers"],
+                                                  "questions": o["questions"]} for o in u["objects"]],
+                         "residual_sharing_questions": u["residual"],
+                         "default": "yes to both (several threads and loop tasks; close concurrent with use): "
+                                    "today's worst case",
+                         "answer_with": "answer_question(root, 'usage:<object>' / 'lifecycle:<object>'), or usage: in "
+                                        f"{STATE}/answers.yaml"}
+        except Exception as exc:                  # noqa: BLE001
+            out["F2"] = {"unavailable": f"{type(exc).__name__}: {exc}"}
+        try:
+            out.update(_temporal_questions(root, index))
+        except Exception as exc:                  # noqa: BLE001
+            out["F4"] = out["F5"] = {"unavailable": f"{type(exc).__name__}: {exc}"}
+        return out
+
+    def _temporal_questions(root: str, index) -> dict:
+        """F4 (progress and timeouts, per operation) and F5 (failure model), with the answers stored."""
+        from ..deploy.temporal import f4_question, f5_question, failure_guesses, progress_candidates
+        from ..driver import DriverRefused
+        inputs, lang = _inputs_for(root)
+        if lang == "go":                # Go names over the Go index (a Python index of it is empty)
+            index = inputs.index
+        if lang == "node":              # Node names over the Node index (a Python index of it is empty)
+            index = inputs.index
+        try:
+            qa = QuestionAnswers(root).all()
+        except DriverRefused:
+            raise                                   # a bad envelope refuses; it never degrades to unread
+        except Refusal:
+            qa = {}
+        done = lambda pre: {k[len(pre):]: {"answer": v["answer"], "by": answered_by(v)}   # noqa: E731
+                            for k, v in sorted(qa.items()) if k.startswith(pre)}
+        return {"F4": f4_question(progress_candidates(index), done("progress:")),
+                "F5": f5_question(failure_guesses(index), done("failure:"))}
+
+    @server.tool()
+    def propose_deployment_model(root: str, service: str, questions: bool = True) -> dict:
+        """Infer a deployment model per profile from manifests and configuration, store it UNCONFIRMED,
+        and list the questions a person must answer. Answers and confirmation come only by elicitation.
+        A server with a command-line entry point (a console script or ``__main__.py`` reaching a listening socket
+        and a serving loop) and no deployment files gets profile ``server``, with its ``evidence``; when the package
+        is also importable as a library, ``library`` is listed beside it as an option with its questions.
+        ``first_look_questions`` (unless ``questions`` is False) holds F1, the options checklist ("which of these
+        options do you set to non-default values?", ``option_checklist``), and F2, the usage and lifecycle questions
+        per public object (``usage_questions``), which replace the free-text library_usage and the per-class
+        sharing questions they cover; and F4 (progress and timeouts) and F5 (failure model), ``temporal_questions``."""
+        index = build_index(root)
+        store = DeploymentStore(root)
+        out = {}
+        for prof, m in propose(root, service, index=index).items():
+            store.save_proposal(m)
+            m = store.load(service, prof)
+            out[prof] = {"label": m.label(), "model": m.text_for_confirmation(),
+                         "questions": [{"dimension": d, "question": q} for d, q in m.questions()]}
+        if SERVER_PROFILE in out:
+            # a server with a command-line entry point: its evidence, and library as the other reading
+            # when the package is also importable as one
+            srv = server_reading(root) or {}
+            out[SERVER_PROFILE]["evidence"] = srv.get("evidence", [])
+            stored = store.path(service, LIBRARY_PROFILE).exists()
+            if srv.get("library") or stored:
+                lib = store.load(service, LIBRARY_PROFILE) if stored else None
+                why = f"also importable as a library ({srv['library']})" if srv.get("library") else \
+                    "library answers are stored"
+                out[LIBRARY_PROFILE] = {
+                    "option": True,
+                    "note": f"{why}: if the person says it is used as one, pass profile '{LIBRARY_PROFILE}' and ask "
+                            f"its questions; nothing is stored for it until answered",
+                    "questions": [{"dimension": d, "question": question_text(d, root)} for d in library_dimensions(root)
+                                  if lib is None or d in lib.unknown()]}
+                if lib is not None:
+                    out[LIBRARY_PROFILE].update(label=lib.label(), model=lib.text_for_confirmation())
+            else:
+                no_export = ("no exported API shows the package used as one" if _inputs_for(root)[1] == "go"
+                             else "no __init__ export, README or docs import shows the package used as one")
+                out[SERVER_PROFILE]["note"] = (
+                    f"library not proposed: {no_export}; "
+                    f"if the person says applications import it, pass profile '{LIBRARY_PROFILE}' instead")
+        for prof in [k for k, v in out.items() if isinstance(v, dict) and "label" in v and not v.get("option")]:
+            fix = file_profile(root, service, prof)
+            if fix is not None:
+                # the person's answers file names another profile; confirm_deployment_model on this one
+                # reports the file's
+                out[prof]["profile_correction"] = {"profile": fix["profile"], "by": fix["label"],
+                                                   "note": f"the answers file ({fix['client']}) says the profile is "
+                                                           f"{fix['profile']!r}: pass profile={fix['profile']!r}"}
+        if out:
+            if questions:
+                out["first_look_questions"] = _first_look_questions(root, index)
+            return out
+        # nothing to propose: say so, and what to ask (a library's questions, under profile "library")
+        res = no_deployment(root, service)
+        if store.path(service, "library").exists():
+            m = store.load(service, "library")
+            res["library"] = {"label": m.label(), "model": m.text_for_confirmation()}
+            res["questions"] = [q for q in res["questions"] if q["dimension"] in m.unknown()]
+        if questions:
+            res["first_look_questions"] = _first_look_questions(root, index)
+        return res
+
+    @server.tool()
+    async def ask_deployment_question(root: str, service: str, profile: str, dimension: str,
+                                      ctx: Context = None) -> dict:
+        """Ask the person one open deployment question. The answer comes by elicitation, never from the agent.
+        For a library (propose_deployment_model found no deployment files) use profile 'library' (or 'none'):
+        it needs no stored model, and its dimensions are python_runtime, gil_specialisation and library_usage."""
+        allowed = DIMENSIONS + (("library_usage",) if profile in LIBRARY_PROFILES else ())
+        from ..deploy.model import QUESTIONS, GREENFIELD_DIMENSIONS, question as question_text
+        try:
+            _stored = DeploymentStore(root).load_stored(service, profile)
+        except Refusal:
+            _stored = None
+        if _stored is not None and _stored.kind == "greenfield":
+            allowed = allowed + GREENFIELD_DIMENSIONS
+        if dimension not in allowed:
+            return {"refused": "Refusal", "reason": f"unknown dimension {dimension!r}"}
+
+        kind, about = _deployment_kind(profile), {"service": service, "profile": canonical_profile(profile),
+                                                  "dimension": dimension}
+        # the person's answers file answers it (or, with no way to ask, it is already answered): no question
+        h = headless_answer("ask_deployment_question", {"root": root, "service": service, "profile": profile,
+                                                        "dimension": dimension}, elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, kind, about, question_text(dimension, root), "refused", why)
+            return {"status": "open", "reason": why, "recorded_as_open": True}
+        _ask_record(root, kind, about, question_text(dimension, root))
+        if dimension in CHOICE_DIMENSIONS:              # numbered choices, asked again when unclear
+            schema, name, text = CHOICE_DIMENSIONS[dimension]
+            chosen = await elicit_text(ctx, f"{service} ({profile}): {text}", schema)
+            if chosen.action != "accept":
+                _ask_record(root, kind, about, question_text(dimension, root), "declined", chosen.reason)
+                return {"status": "open", "reason": chosen.reason}
+            answer, evidence = getattr(chosen.data, name), {**_evidence(ctx, "accept"), "typed": chosen.typed}
+        else:
+            try:
+                result = await send_form(ctx, f"{service} ({profile}): {question_text(dimension, root)}", Answer)
+            except QuestionRefused as exc:
+                _ask_record(root, kind, about, question_text(dimension, root), "refused", str(exc))
+                return {"status": "open", "reason": f"{exc}; nothing was asked"}
+            if result.action != "accept":
+                _ask_record(root, kind, about, question_text(dimension, root), "declined",
+                            f"the person chose to {result.action}")
+                return {"status": "open", "reason": f"the person chose to {result.action}"}
+            answer, evidence = result.data.answer, {**_evidence(ctx, result.action), "typed": result.data.answer}
+        try:
+            m = DeploymentStore(root).record_answer(service, profile, dimension, answer,
+                                                    via="elicitation", elicitation=evidence)
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"status": "answered", "label": m.label(), "still_unknown": m.unknown()}
+
+    @server.tool()
+    async def confirm_deployment_model(root: str, service: str, profile: str, ctx: Context = None) -> dict:
+        """Show the person the stored deployment model and record their confirmation, by elicitation only.
+        When the person does not confirm, their ``corrections`` are read: '<dimension>: <value>' lines (or ';'-
+        separated) are recorded as their answers (the model then needs confirming again), and 'profile: <profile>'
+        is returned as ``profile_correction`` (use that profile from now on); what cannot be read is returned under
+        ``unparsed``."""
+        store = DeploymentStore(root)
+        h = headless_answer("confirm_deployment_model", {"root": root, "service": service, "profile": profile},
+                            elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        try:
+            m = store.load(service, profile)
+        except Refusal as exc:
+            return _refusal(exc)
+        if m.unknown():
+            return {"status": "unconfirmed", "reason": f"unanswered dimensions: {', '.join(m.unknown())}"}
+        about = {"service": service, "profile": canonical_profile(profile)}
+        question = f"Is the {about['profile']} deployment model of {service} right?"
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, "confirm-deployment", about, question, "refused", why)
+            return {"status": "unconfirmed", "reason": why, "recorded_as_open": True}
+        _ask_record(root, "confirm-deployment", about, question)
+        shown = m.text_for_confirmation()
+        # one short form per page; confirmed only when every page is right, the corrections read together
+        confirmed, fixes, typed, pages = True, [], [], confirmation_pages(m)
+        for page in pages:
+            result = await elicit_text(ctx, page, Confirm)              # text forms only
+            if result.action != "accept":
+                return {"status": "unconfirmed", "reason": result.reason}
+            typed.append(result.typed)
+            if not result.data.confirmed:
+                confirmed = False
+                if result.data.corrections.strip():
+                    fixes.append(result.data.corrections.strip())
+        typed = typed if len(typed) > 1 else typed[0]                   # one page: recorded as before
+        corrections = "\n".join(fixes)
+        if not confirmed:
+            from ..deploy.model import parse_corrections
+            dims, prof, rest = parse_corrections(corrections, m.dimensions())
+            applied = {}
+            for d, v in dims.items():
+                try:
+                    m = store.record_answer(service, profile, d, v, via="elicitation",
+                                            elicitation={**_evidence(ctx, "accept"), "typed": typed})
+                    applied[d] = v
+                except Refusal as exc:
+                    rest = (rest + "; " if rest else "") + f"{d}: {v} ({exc})"
+            out = {"status": "unconfirmed", "reason": f"the person corrected it: {corrections}",
+                   "label": m.label(), "still_unknown": m.unknown()}
+            if applied:
+                out["corrections_applied"] = applied
+                out["note"] = "the corrected dimensions are recorded as the person's answers; confirm the model again"
+            if prof:
+                out["profile_correction"] = prof
+                out["note"] = (out.get("note", "") + "; " if out.get("note") else "") + \
+                    f"the person says the profile is {prof!r}: pass profile={prof!r} to later tools"
+            if rest:
+                out["unparsed"] = rest
+            return out
+        try:
+            m = store.confirm(service, profile, shown=shown, via="elicitation",
+                              elicitation={**_evidence(ctx, "accept"), "typed": typed, "pages": pages})
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"status": "confirmed", "label": m.label()}
+
+    @server.tool()
+    def preview_worst_case(root: str, service: str) -> dict:
+        """Show the worst-case blanket for a first look without asking anything: every open
+        question that takes an unsure answer, grouped with its worst-case value, already-answered, and what has
+        no worst case (options, targets, scope, greenfield). The agent shows this table in chat;
+        ``assume_worst_case`` then takes one approval for all of it. Works headless (no elicitation)."""
+        from ..deploy.blanket import collect
+        try:
+            return collect(root, service)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def assume_worst_case(root: str, service: str, ctx: Context = None) -> dict:
+        """Assume the worst case for every open question that takes an unsure answer, with one approval: deployment
+        dims ('worst case' / 'unknown'), sharing, usage, lifecycle, loop-thread, progress, failure,
+        start-method, lock and loop questions ('unknown'). Re-enumerates fresh (never trusts a stale
+        preview), asks one Yes/No elicitation quoting the counts, records each with that elicitation,
+        confirms the covered models, and appends the audit record. Never overwrites an existing answer;
+        nothing-open asks nothing; a decline records nothing. F1 options, targets and scope stay open."""
+        from ..deploy.blanket import approval_message, collect, record_approval
+        try:
+            plan = collect(root, service)
+        except Refusal as exc:
+            return _refusal(exc)
+        if not plan["subjects"] and not plan["deployment"]:
+            return {"status": "nothing-open", "service": service,
+                    "already_answered": plan.get("already_answered", [])}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            return {"status": "open",
+                    "reason": f"{why}; ask per-question instead (each records itself open)",
+                    "subjects": len(plan["subjects"]), "models": len(plan["deployment"])}
+        result = await elicit_text(ctx, approval_message(plan), YesNoAnswer)
+        if result.action != "accept":
+            return {"status": "open", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "open", "reason": "the person said no"}
+        try:
+            return record_approval(root, plan, {**_evidence(ctx, "accept"), "typed": result.typed})
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def choose_evidence_policy(root: str, ctx: Context = None) -> dict:
+        """Ask the person how deixon may gather evidence (static only, run the code locally, run against a
+        named test environment, read logs or traces) and what a bug must reach. By elicitation only: an agent
+        cannot choose, and until the person does, deixon reads code only. Once policy.yaml records the person's
+        choice (``decided_by``), it is not asked again: the recorded choice is returned."""
+        h = headless_answer("choose_evidence_policy", {"root": root}, elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "refused", why)
+            return {"status": "unchosen", "reason": why, "evidence": asdict(load_policy(root).evidence),
+                    "recorded_as_open": True}
+        _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION)
+        result = await elicit_text(ctx, EVIDENCE_QUESTION, EvidenceChoice,     # text forms only
+                                   checks={"observations": lambda t: missing_observation(root, t)})
+        if result.action != "accept":
+            _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "declined", result.reason)
+            return {"status": "unchosen", "reason": result.reason}
+        d = result.data
+        modes = ["static"] + [m for m, on in (("run_local", d.run_local), ("run_test_env", d.run_test_env),
+                                              ("observations", bool(d.observations.strip()))) if on]
+        items = {"modes": modes, "test_environment": d.test_environment.strip() or None,
+                 "observations": [o.strip() for o in d.observations.split(",") if o.strip()],
+                 "bug_requires": None if d.bug_requires == "default" else d.bug_requires,
+                 "decided_by": {**_evidence(ctx, "accept"), "typed": result.typed}}
+        try:
+            ev = write_evidence(root, {k: v for k, v in items.items() if v is not None})
+        except Refusal as exc:
+            return {"status": "unchosen", "reason": f"the answer was not usable: {exc}"}
+        return {"status": "chosen", "evidence": asdict(ev)}
+
+    @server.tool()
+    def census_report(root: str, service: str | None = None) -> dict:
+        """Layer 1 of the first look: counted structural weaknesses and deployment mismatches (not bugs). On a Java
+        tree the census comes from the extractor's facts, and ``not_detected`` names the kinds Java has no
+        detector for; on a Go tree likewise with the Go census; on a Node tree likewise."""
+        import json
+        from ..index.go import is_go_tree
+        from ..index.java import is_java_tree
+        from ..index.node import is_node_tree
+        if is_java_tree(root):
+            from ..facts.raw import NOT_DETECTED, java_census
+            from ..index.java import extract
+            out = json.loads(java_census(extract(root), root).to_json())
+            out["not_detected"] = NOT_DETECTED
+            return out
+        if is_go_tree(root):        # the Go census, as java_census reads Java
+            from ..facts.raw import GO_NOT_DETECTED
+            out = json.loads(_go_census(root).to_json())
+            out["not_detected"] = GO_NOT_DETECTED
+            return out
+        if is_node_tree(root):      # the Node census, as go_census reads Go
+            from ..facts.raw import NODE_NOT_DETECTED
+            out = json.loads(_node_census(root).to_json())
+            out["not_detected"] = NODE_NOT_DETECTED
+            return out
+        index = build_index(root)
+        store = DeploymentStore(root)
+        models = [store.load(service, p) for p in store.profiles(service)] if service else []
+        c = census(index, models, load_shared(root))
+        import json
+        return json.loads(c.to_json())
+
+    @server.tool()
+    def concurrency_facts(root: str, bundle: str | None = None, detail: bool = False) -> dict:
+        """Static concurrency facts, read from the code without running it: execution contexts (threads,
+        callbacks, asyncio tasks, greenlets, the user's caller threads), race candidates with their locksets and
+        GIL switch-point windows, and sharing questions for the person. ``bundle`` limits the report to one
+        module or bundle; ``detail`` adds every function's calls, accesses and switch points."""
+        import json
+        ext, lang = _inputs_for(root)
+        if bundle and lang == "python":
+            ext = None      # bundle filtering needs whole-tree native analysis, not placed facts
+        if ext is not None:        # the extractor's facts, as propose_slices reads them
+            out = json.loads(ext.facts.to_json(detail=detail))
+            if bundle:
+                noun = {"java": "Java", "go": "Go"}.get(lang, "Node")
+                out["note"] = (f"bundle {bundle!r} is not applied on a {noun} tree: "
+                               "these are the whole tree's facts")
+            return out
+        try:
+            facts = static_concurrency_facts(build_index(root), bundle)
+        except Refusal as exc:
+            return _refusal(exc)
+        return json.loads(facts.to_json(detail=detail))
+
+    @server.tool()
+    def bug_patterns(root: str) -> dict:
+        """Static bug-pattern hits, read from the code without running it: a condition wait with no re-check
+        loop, a closure in a loop that captures the loop variable, something created and not cleaned up on an
+        early exit, a cycle in lock order, a callback run while a lock is held. Each names the catalogue
+        property it threatens. A hit is a place to look, not a bug."""
+        from ..index.patterns import bug_patterns as find
+        return {"patterns": [asdict(p) for p in find(build_index(root))]}
+
+    @server.tool()
+    def coverage(root: str, service: str | None = None) -> dict:
+        """The coverage map: examined (census only / partial spec), present but unexamined, not in this clone,
+        and not indexed (unparsed): each file the index could not parse, even through its Python 2 rewrite, in a
+        row of its own with ``file`` and ``parse_error`` (its functions are in neither ``modelled`` nor
+        ``unmodelled``). ``parse`` counts the files, the unparsed ones and those parsed only through the Python 2
+        rewrite."""
+        ext, lang = _inputs_for(root)
+        if ext is not None and lang in ("java", "go", "node"):  # the extractor's index, with its census
+            cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" else _node_census(root)
+            return {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
+                    "parse": parse_summary(ext.index)}
+        index = ext.index if ext is not None else build_index(root)   # Python-through-raw flows here
+        store = DeploymentStore(root)
+        models = [store.load(service, p) for p in store.profiles(service)] if service else []
+        rows = coverage_map(index, census(index, models, load_shared(root)))
+        return {"modules": [asdict(r) for r in rows], "parse": parse_summary(index)}
+
+    @server.tool()
+    @progress.tracked("propose_slices", progress.propose_slices_stages)
+    def propose_slices(root: str, limit: int | None = 20, view: str = "evidence") -> dict:
+        """Ranked slice proposals for the depth stage, read statically: race candidates (with their GIL
+        verdict and sharing questions) and static bug patterns, weighted by function-level git history and a
+        weak census prior, with docstring claims as hints to test. Each proposal lists its properties, state,
+        functions, every writer of that state, modules and whether it needs a composition spec, plus what the
+        person can do with it (``actions``: confirm at depth, fix guidance gated by its sharing questions,
+        dismiss with a reason). All proposals are saved to .deixon/slices/proposals.json; the top
+        ``limit`` are returned (``limit`` null returns every proposal). ``view`` sorts the returned lists:
+        "evidence" (the ranking), "fix" (actionable slices first), or "eval" (depth-valuable slices first);
+        ranks are kept in every view and the choose bar still reads ``rank``. When the person
+        has answered F2 for a public object (``usage_questions``) or written .deixon/answers.yaml, each sharing
+        question those answers settle (through F2 for the classes the object reaches, per class, or in the file)
+        carries ``answered`` ({shared, by}); a proposal whose every signal those answers settle not-shared moves
+        to the ``closed_by_answers`` appendix, ranks kept; the ranking itself is unchanged."""
+        _check_view(view)
+        from ..sharing import SharingAnswers
+        from ..survey.slices import partition_closed
+        from ..survey.slices import propose_slices as _propose, write_proposals
+        ext, _ = _inputs_for(root)
+        index = ext.index if ext is not None else build_index(root)
+        if ext is None:
+            progress.complete_stage("index")
+        sharing = _sharing_answers(root, index)
+        raw = sharing[0]
+        answers = None if isinstance(raw, SharingAnswers) or not raw else raw
+        if ext is not None:        # a Java/Go tree's facts come from the extractor (dxfacts), not Python
+            res = _propose(index, facts=ext.facts, patterns=lambda ix: ext.patterns, census_risk=ext.census_risk,
+                           root=root, answers=answers)
+        else:
+            res = _propose(index, root=root, answers=answers)
+        path = write_proposals(root, res)
+        out = res.to_dict(limit=limit)
+        out["saved"] = str(path)
+        _mark_answered(root, index, out, sharing=sharing)
+        out = partition_closed(out)
+        key = {"evidence": "rank", "fix": "fix_rank", "eval": "eval_rank"}[view]
+        for lst in ("scored_proposals", "pattern_proposals"):
+            out[lst] = sorted(out.get(lst) or [], key=lambda p: p.get(key, p.get("rank", 0)))
+        return out
+
+    @server.tool()
+    def choose_slices(root: str, chosen: list[str], skipped: list[dict] | None = None,
+                      own: list[dict] | None = None, companions: list[list[str]] | None = None,
+                      over_budget_reason: str | None = None, screened: list[dict] | None = None,
+                      below_screen_reason: str | None = None, below_budget_reason: str | None = None,
+                      reserved_override_reason: str | None = None, scope: str | None = None) -> dict:
+        """Record which proposed slices you will model. Proposals come in two tracks (race signals; bug
+        patterns), and the bar applies within each: refused unless every proposal ranked above your
+        lowest-ranked choice in that track is chosen or skipped as {id, reason} with a non-empty reason.
+        The structural track (Alloy classes) is scored and barred the same way, with its own depth budget
+        (structural_depth_slices, default 2: scores across tracks are not commensurable, so the pools stay
+        separate) and the shared depth threshold; companion pairs may not span the structural track and a
+        temporal track (one spec cannot be both Alloy and TLA+).
+        ``own`` adds slices of your own reading, each {description, functions, property, reason}; they use
+        budget, so the scored-track proposals they displace need reasons too. ``companions`` lists pairs
+        [a, b] linked by a shared function, writer or state item, by a join, or by a direct call from one's
+        function to the other's (chains allowed), modelled in one spec: all are chosen, only the highest-ranked raises its track's bar, and the group is one budget
+        slot. A choice over the budget (depth_slices) is refused unless ``over_budget_reason`` says why.
+        ``screened`` is the falsification screen: {id, verdict, reason} per proposal, verdict 'survivor' or
+        'falsified'. Every proposal in the top screen_slices of its track (default 50, scaled: top 10%, floor 50)
+        must carry one with a non-empty reason; chosen proposals must be screened survivors; a falsified verdict
+        with a reason counts as skipped.
+        ``below_screen_reason`` is ONE reason for every depth-eligible proposal below the screen (track rank over
+        the effective screen depth) that you neither chose, skipped nor screened: each is recorded as skipped with it (owed debt), so you do not
+        write one skip per unexamined proposal. It never covers a proposal inside the screen.
+        ``scope`` "scoped" is a scoped screen: verdicts for the choice plus the floor quota (5 screened
+        low-history proposals per track) instead of the top-of-track blanket, for bounded sessions; everything
+        else is recorded as scoped debt for a later full read. It contradicts a full read and a disabled screen.
+        A full read (policy ``screen_slices: all``, set with set_scan_policy) screens EVERY scored- and pattern-track
+        proposal; each survivor then carries ``plausibility``, ``consequence`` and ``exposure`` (integers 1-3:
+        plausibility 3 = possible as written, 2 = with uncommon legitimate use, 1 = only under unusual use;
+        consequence 3 = crash/hang/corruption/leak, 2 = wrong or stale value, 1 = cosmetic; exposure 3 = core or
+        start-up path, 2 = common feature, 1 = optional module or rare configuration); the refusal names the 10%
+        of falsified verdicts (by hash) that need ``second: {verdict, reason}`` from another reader (a second
+        'survivor' overturns the first and needs its ratings); the bar applies in judgement order (rating product,
+        then plausibility, then rank); and ``below_budget_reason`` is ONE reason for every unchosen survivor below
+        your lowest chosen survivor in that order. With ``depth_fraction`` the budget is
+        max(depth_slices, ceil(depth_fraction * survivors)), capped by ``depth_max``.
+        Depth-eligible proposals (score at/above depth_threshold, default 1.5, or the discounted kin of an
+        eligible one; see each proposal's ``eligible`` flag) must EACH be chosen, skipped with a reason, or
+        screened-falsified -- a skip below your spend line is recorded owed-debt, not a gap. A discounted kin
+        may be skipped as ``kin of <representative id>`` (the cited id must be eligible, list the skipped
+        proposal as kin, and be itself accounted for). Choosing a below-threshold proposal needs
+        ``over_budget_reason``. propose_slices shows the top 20 by default: pass ``limit`` null to see every
+        proposal before choosing.
+        Writes .deixon/slices/<id>.yaml per chosen slice and appends the choice, skips, screen and
+        reasons to choices.jsonl.
+        Shapes: ``chosen`` is a list of proposal ids (``["sl-2397a32d49"]``); ``skipped`` is a LIST of objects
+        ``{"id": <proposal id>, "reason": <non-empty text>}``, one per skipped proposal
+        (``[{"id": "sl-df78e12ad6", "reason": "handler closes both files on reading"}]``), never a map from id
+        to reason; ``screened`` is a LIST of ``{"id", "verdict", "reason"}``; ``own`` is a list of
+        ``{"description", "functions", "property", "reason"}``; ``companions`` a list of id pairs
+        (``[["sl-a", "sl-b"]]``). With policy ``reserved_severity_slot`` a full read reserves one slot for
+        the most severe survivor (consequence desc, then product asc): refused unless it is chosen or
+        ``reserved_override_reason`` says why its consequence rating is wrong (recorded)."""
+        from ..survey.slices import choose_slices as _choose
+        try:
+            return _choose(root, chosen, skipped or [], own, companions=companions,
+                           over_budget_reason=over_budget_reason, screened=screened,
+                           below_screen_reason=below_screen_reason, below_budget_reason=below_budget_reason,
+                           reserved_override_reason=reserved_override_reason, scope=scope)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def set_scan_policy(root: str, screen_slices: int | str | None = None, depth_fraction: float | None = None,
+                              depth_max: int | None = None, reserved_severity_slot: bool | None = None,
+                              clear: list[str] | None = None, ctx: Context = None) -> dict:
+        """Store the person's answer for a full scan in .deixon/policy.yaml (first_look), as the default the
+        next scans use, including the commit guard and review_diff, which never ask. Ask the person in chat first:
+        whether to read every proposal (``screen_slices`` "all", or a number per track; default 50 scales to top
+        10% per track, floor 50), the share of
+        screen survivors to model (``depth_fraction``: 0.10, 0.15, 0.20 or 0.25), a cap (``depth_max``), and whether
+        one modelled case goes to the most severe survivor whatever its rank (``reserved_severity_slot``).
+        ``clear`` names keys to remove (back to the default). Other keys and sections are kept; values are
+        validated as the policy loader validates them. A setting that reads less than the default (a
+        screen number other than 50, the screen off with 0, a depth cap below 3) counts only with the person's
+        yes: this tool asks them by elicitation; until they say yes (no elicitation possible, or declined) it is
+        stored but not in force, the default is used, and the question stays open; their no leaves it out."""
+        from ..survey.policy import _first_look_value, load_policy, weaker, write_first_look
+        keys = {k: v for k, v in (("screen_slices", screen_slices), ("depth_fraction", depth_fraction),
+                                  ("depth_max", depth_max), ("reserved_severity_slot", reserved_severity_slot))
+                if v is not None}
+        keys.update({k: None for k in clear or []})
+        try:
+            weak = {k: _first_look_value("set_scan_policy", "first_look", k, v) for k, v in keys.items()
+                    if v is not None}
+            weak = {k: v for k, v in weak.items() if weaker(k, v)}
+        except Refusal as exc:
+            return _refusal(exc)
+
+        def written(path, status: str, **extra) -> dict:
+            pol = load_policy(root)
+            return {"path": str(path), "status": status, **extra,
+                    "first_look": {"screen_slices": pol.screen_slices, "depth_slices": pol.depth_slices,
+                                   "depth_fraction": pol.depth_fraction, "depth_max": pol.depth_max,
+                                   "reserved_severity_slot": pol.reserved_severity_slot},
+                    **({"not_in_force": [{"key": k, "value": v} for k, v in pol.unbacked]} if pol.unbacked else {})}
+        try:
+            if not weak:
+                return written(write_first_look(root, **keys), "stored")
+            shown = "; ".join(f"{k} = {v}" for k, v in weak.items())
+            about = {"settings": weak}
+            question = (f"Narrow the first look to: {shown}? Each reads less of the code than the default "
+                        "(screen 50 scaled to the top 10% of each track, 3 depth slices).")
+            why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+            if why:
+                _ask_record(root, "scan-policy", about, question, "refused", why)
+                return written(write_first_look(root, **keys), "not in force", reason=why, recorded_as_open=True)
+            _ask_record(root, "scan-policy", about, question)
+            result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action != "accept":
+                _ask_record(root, "scan-policy", about, question, "declined", result.reason)
+                return written(write_first_look(root, **keys), "not in force", reason=result.reason)
+            if not result.data.yes:
+                rest = {k: v for k, v in keys.items() if k not in weak}
+                path = write_first_look(root, **rest) if rest else state_path(root, "policy.yaml")
+                return written(path, "the person said no", left_out=weak)
+            return written(write_first_look(root, decided_by={**_evidence(ctx, "accept"), "typed": result.typed},
+                                            **keys), "stored with the person's yes")
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def clone_boundary_report(root: str) -> dict:
+        """What this clone holds and lacks: absent imports, shallow/sparse/partial clone, the denominator."""
+        java = _java_inputs(root)
+        if java is None:
+            return asdict(clone_boundary(build_index(root), load_shared(root)))
+        out = asdict(clone_boundary(java.index, load_shared(root)))   # a Java tree's own counts
+        out.update(python_target="n/a: Java (no interpreter lock)", python2_evidence=[], switch_note=JAVA_SWITCH)
+        return out
+
+    @server.tool()
+    def state_inventory(root: str) -> dict:
+        """What deixon has stored under a tree: state kinds present with class, size and writer."""
+        return _layout_state_inventory(root)
+
+    @server.tool()
+    def generate_skeleton(root: str, bundle: str, service: str | None = None, profile: str | None = None,
+                          write: bool = False, functions: list[str] | None = None,
+                          module: str | None = None, slice: str | None = None) -> dict:
+        """The mechanical TLA+ skeleton of one slice (the default) or of a whole module, byte-identical for the
+        same code.
+        Per slice (use this): ``slice`` is a slice id from choose_slices (``sl-...`` or ``own-...``): its functions
+        and writers become ``functions`` and its state items are declared; or pass ``functions`` yourself (dotted
+        names, private ones allowed: pkg.mod.Class._helper; the proposer's ``#<line>`` suffix is accepted and
+        dropped). A per-slice skeleton has one candidate action per listed function, except a private helper only
+        other listed functions call, which is inlined into their actions (``inlined``); VARIABLES for the slice's
+        racing state only (the slice's state items, and what one listed function writes and another reads or
+        writes, or the concurrency facts hold a race candidate on) and for the locks the listed functions acquire
+        (by the facts' lock ids); the rest they write is named in the header and under ``not_declared``, for you
+        to add if the property needs it; and only the @bound constants they (or the functions they call) read.
+        ``module`` names the TLA+ module and the file (default: from the slice's state), so each slice has its
+        own spec. Delete any generated element your property does not need.
+        Without ``slice`` and ``functions``: one skeleton for the whole bundle, a FALSE placeholder per exported
+        operation (fit for a small module only).
+        ``write`` defaults to False: the skeleton comes back as ``text`` and nothing is written. With write=True
+        the file is ``<module>.tla`` in the bundle's spec directory, the ``.deixon/`` directory of the
+        bundle's first package (``code/pkg/.deixon/`` for a package ``pkg`` under ``code/``;
+        ``code/rpyc/core/.deixon/`` for a bundle ``rpyc.core+rpyc.utils``; never the repository root's
+        ``.deixon/``), and its absolute
+        path is returned under ``path``. Onto an existing spec it is merged:
+        generated elements replaced, @origin agent elements and the agent's header kept; a generated name that
+        clashes with an agent definition or declaration, a generated placeholder for a function an agent element
+        already models, a generated variable or constant your spec does not declare (you deleted it), and a
+        generated variable whose @code target one of your variables already models are skipped and listed in
+        ``skipped``. With ``slice`` the result also carries ``coverage``: whether the skeleton declares the
+        slice's racing state ("covered", "pruned" or "disjoint"), with what is missing and where it went,
+        so you can add the functions that write it (a warning, never a refusal)."""
+        inputs, lang = _inputs_for(root)      # Go trees reach the skeleton's Go branch
+        index = inputs.index if inputs is not None else build_index(root)
+        try:
+            b = _bundle(index, bundle)
+            state = None
+            if slice:
+                rec = _slice_record(root, slice)
+                functions = list(dict.fromkeys(list(functions or []) + list(rec.get("functions") or []) +
+                                               [w for ws in (rec.get("writers") or {}).values() for w in ws]))
+                state = list(rec.get("state") or []) + [s for s in (rec.get("writers") or {}) if s not in
+                                                        (rec.get("state") or [])]
+                if module is None:
+                    module = _slice_module_name(rec)
+            # Python keeps the None-when-no-functions semantic (native->through-raw);
+            # Java/Go keep always-facts.
+            if functions:
+                if inputs is not None:
+                    facts = inputs.facts
+                else:
+                    try:
+                        from ..index.concurrency import concurrency_facts
+                        facts = concurrency_facts(index)
+                    except Exception:            # noqa: BLE001 - the skeleton falls back to the ast rule
+                        facts = None
+            elif lang in ("java", "go"):
+                facts = inputs.facts
+            else:
+                facts = None
+            temporal, file_refused = _temporal_answers(root)
+            sk = generate(index, b, _model(root, service, profile, index), functions=functions or None, module=module,
+                          state=state, facts=facts, temporal=temporal or None)
+        except Refusal as exc:
+            return _refusal(exc)
+        out = {"module": sk.name, "text": sk.text, "spec_dir": str(module_spec_dir(index, b))}
+        if sk.slice is not None and sk.slice.get("deployment"):
+            # option and scope answers (deploy/effects.py): listed functions or code in them that do not run
+            out["deployment"] = sk.slice["deployment"]
+        if temporal:
+            # F4/F5 (step 3): the answers the scaffold was built from
+            out["temporal"] = {k: {"answer": v["answer"], "by": answered_by(v)} for k, v in sorted(temporal.items())}
+        if file_refused:
+            out["answers_file_refused"] = file_refused
+        if sk.slice is not None:
+            out.update(declared=sk.slice["declared"], not_declared=sk.slice["not_declared"],
+                       inlined=sk.slice["inlined"], locks=sk.slice["locks"], state_from=sk.slice["source"])
+            if sk.slice.get("container_inlined"):
+                out["container_inlined"] = sk.slice["container_inlined"]
+            if sk.slice.get("container_holders"):
+                out["container_holders"] = sk.slice["container_holders"]
+            if slice:
+                # does the skeleton declare the slice's racing state? Warn-only: a deliberately
+                # narrow spec stays legal, but a disjoint one models something other than the slice
+                canon = (lambda s: facts.canonical(s)) if facts is not None else None  # noqa: E731
+                out["coverage"] = slice_coverage(rec.get("state"), rec.get("writers"), sk.slice, canon)
+            # an attribute written on an object whose class the index cannot tell, and class attributes
+            # every instance shares
+            if sk.slice.get("untyped"):
+                out["untyped"] = sk.slice["untyped"]
+            if sk.slice.get("class_level"):
+                out["class_level"] = sk.slice["class_level"]
+        else:
+            out["note"] = ("one skeleton for the whole bundle; for a slice pass slice= (or functions= and module=): "
+                           "one spec per slice")
+        if write:
+            path = module_spec_dir(index, b) / f"{sk.name}.tla"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                import json
+                mp = path.parent / "mapping.json"
+                res = merge(path.read_text(), sk.text, index, json.loads(mp.read_text()) if mp.exists() else None,
+                            canonical=facts.canonical if facts is not None else None)
+                path.write_text(res.text)
+                out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
+                           skipped=res.skipped)
+            else:
+                path.write_text(sk.text)
+            out["path"] = str(path)
+        return out
+
+    @server.tool()
+    def module_check(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
+                     profile: str | None = None, touched: list[str] | None = None,
+                     backend: str | None = None, apalache_length: int | None = None,
+                     apalache_timeout: float | None = None) -> dict:
+        """Check a module spec under a deployment profile, against its neighbours' interfaces. A violated
+        property or a deadlock comes with TLC's counterexample under ``trace``, one line per state.
+        ``backend`` selects the checker: "tlc" (default behaviour), "apalache" (symbolic, bounded;
+        needs Snowcat ``@type`` annotations in the spec), or omitted/"auto" (TLC first, with automatic
+        escalation to Apalache when TLC times out on an annotated spec; only violations are adopted,
+        so a bounded hold never flows downstream dressed as exhaustive). ``apalache_length`` bounds
+        the symbolic run in steps (default 10); ``apalache_timeout`` caps it in seconds.
+        A cfg's ``Instances = N`` is checked as declared when the profile states no instance count (its worst case
+        of 2 is a default); a profile that states its instances (a manifest's replicas, an answer) still sets the
+        count. Either way a difference between the two is reported under ``profile_difference``.
+        ``module`` and ``cfg`` are paths, or bare names (``TsCancel``, ``TsCancel.cfg``) looked up in the
+        bundle's spec directories (the cfg beside the spec first); refused, with the candidates, when a
+        name matches no file or several.
+        Each action's ``\\* @at <file>: <fragment> [within <Class.method>] [occurrence <N>]`` names the one line
+        its step happens at: the line of ``file`` (relative to the repository root) containing ``fragment``. Quote
+        the fragment ("...") to keep leading spaces. ``within`` limits the search to one function, method or
+        class, written as a dotted name (``Transport.run``, ``Channel._send_eof``; a module prefix such as
+        ``paramiko.transport.Transport.run`` is accepted and dropped); it needs the file to parse, directly or through the Python 2 rewrite. ``occurrence N``
+        picks the N-th matching line (1-based) when the fragment occurs more than once (``self._send_kex_init()
+        within Transport.run occurrence 2``); both may be given, in either order. The lint refuses an ``@at`` that
+        does not name exactly one line (TAG-AT-UNRESOLVED / TLA-AT-UNRESOLVED, with the candidate lines). On Go
+        code use plain fragments: ``within`` needs a Python parse and refuses on Go files."""
+        if backend is None:
+            backend = "auto"
+        if backend not in ("auto", "tlc", "apalache"):
+            return {"refused": "Refusal",
+                    "reason": f"backend must be 'auto', 'tlc' or 'apalache', got {backend!r}"}
+        inputs, _lang = _inputs_for(root)      # Go trees check through their own index (F2's shape)
+        index = inputs.index if inputs is not None else build_index(root)
+        try:
+            b = _bundle(index, bundle)
+            module, cfg = _paths(root, index, b, module, cfg)
+            model, basis = _model_basis(root, service, profile, index)
+            model, difference = _cfg_bound(model, cfg)
+            v, run, notes = check_module_spec(index, b, module, cfg, model, touched=touched or [],
+                                              backend=backend, apalache_length=apalache_length or 10,
+                                              apalache_timeout=apalache_timeout)
+        except Refusal as exc:
+            return _refusal(exc)
+        out = {**_verdict(v), "notes": notes}
+        if basis is not None and basis.get("how") != "passed":
+            out["deployment_model"] = basis       # chosen without service/profile (or why none was)
+        if difference:
+            out["profile_difference"] = difference
+            out["notes"] = [difference] + list(notes)
+        return _with_warnings(_with_trace(out, v, run, module), run, module, cfg)
+
+    @server.tool()
+    def publish_module_interface(root: str, bundle: str, interface: str, module_spec: str) -> dict:
+        """Publish a module's interface (refused for absent modules and assumed interfaces)."""
+        index = build_index(root)
+        try:
+            b = _bundle(index, bundle)
+            module_spec = resolve_spec_path(module_spec, ".tla", root=root, index=index, bundle=b)
+            rec = publish_interface(index, b, interface, module_spec=module_spec)
+            out = asdict(rec)
+            # with a registry, the new version leaves LATEST alone until promoted;
+            # recheck lists the dependants pinned to something else.
+            out["recheck"] = stale_dependants(root, rec.bundle, rec.version) \
+                if registry_for(root) is not None else []
+            return out
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def refinement_check(root: str, module: str, cfg: str, interface: str, service: str | None = None,
+                         profile: str | None = None, bundle: str | None = None) -> dict:
+        """Does the module spec imply its published interface? Checked by TLC as a PROPERTY. The module's
+        assumed interfaces resolve from its bundle (``bundle``, or the bundle whose spec directory holds it)."""
+        index = build_index(root)
+        m = _model(root, service, profile)
+        try:
+            module, cfg = _paths(root, index, _bundle(index, bundle) if bundle else None, module, cfg)
+            interface = resolve_spec_path(interface, ".tla", root=root, index=index,
+                                          extra=[state_path(root, "interfaces")])
+            client = _bundle(index, bundle) if bundle else _bundle_of_spec(index, module)
+            v, _ = check_refinement(module, cfg, interface, profile=m.label() if m else "none",
+                                    lib=library(index, client))
+        except Refusal as exc:
+            return _refusal(exc)
+        return _verdict(v)
+
+    @server.tool()
+    def bind_interface_client(root: str, provider: str, client: str) -> dict:
+        """Record that a client bundle relies on a provider's interface, pinning its version."""
+        try:
+            return asdict(bind_client(Path(root), provider, client))
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def dependants(root: str, provider: str) -> dict:
+        """Who pins a provider's interface: clients with their pinned versions."""
+        return {"provider": provider, "dependants": _dependants(root, provider)}
+
+    @server.tool()
+    def recheck_plan(root: str, provider: str, version: str) -> dict:
+        """The checks to run in this client tree against provider@version."""
+        try:
+            return _recheck_plan(root, provider, version)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    async def promote_interface(root: str, provider: str, version: str,
+                                client_trees: dict | None = None, waive: list[str] | None = None,
+                                ctx: Context = None) -> dict:
+        """Move a provider's LATEST to a published version: stale dependants with known
+        trees re-check first, and any fail or unknown blocks unless waived. ``client_trees``
+        maps client root ids to paths; ``waive`` names root ids to waive (each needs the
+        person's yes by elicitation, recorded in that tree)."""
+        from ..workflow.waivers import record_recheck_waiver
+        waived_here: list[str] = []
+        try:
+            deps = {d["client_root_id"]: d["client"] for d in _dependants(root, provider)}
+        except Refusal as exc:
+            return _refusal(exc)
+        for rid in waive or []:
+            tree = (client_trees or {}).get(rid)
+            if tree is None:
+                return {"refused": "UnknownClientTree",
+                        "reason": f"no tree given for client root id {rid}"}
+            name = deps.get(rid, rid)
+            about = {"provider": provider, "version": version, "client": name, "tree": str(tree)}
+            question = (f"Promote {provider}@{version} despite {name}'s failing or unknown "
+                        f"re-check in {tree}? A waiver covers this version only.")
+            why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+            if why:
+                _ask_record(root, "promote-waive", about, question, "refused", why)
+                return {"refused": "WaiveNeedsThePerson",
+                        "reason": f"waiving a re-check needs the person's yes, and they cannot be "
+                                f"asked: {why}",
+                        "recorded_as_open": True, "waived_so_far": waived_here}
+            _ask_record(root, "promote-waive", about, question)
+            result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action != "accept" or not result.data.yes:
+                _ask_record(root, "promote-waive", about, question, "declined",
+                            result.reason if result.action != "accept" else "the person said no")
+                return {"status": "kept", "reason": result.reason, "waived_so_far": waived_here}
+            try:
+                record_recheck_waiver(tree, provider, version,
+                                      {**_evidence(ctx, "accept"), "typed": result.typed},
+                                      reason=result.data.comment, client=name)
+            except Refusal as exc:
+                return _refusal(exc)
+            waived_here.append(rid)
+        try:
+            out = _promote(root, provider, version, client_trees)
+        except Refusal as exc:
+            return _refusal(exc)
+        out["waived_here"] = waived_here
+        return out
+
+    @server.tool()
+    def reproduce_counterexample(root: str, bundle: str, module: str, cfg: str, harness: str,
+                                 service: str | None = None, profile: str | None = None,
+                                 touched: list[str] | None = None, control: list | None = None) -> dict:
+        """Run the module spec; replay its counterexample on the real code under the deterministic scheduler,
+        then a control; record the reproduction and return a failing test.
+
+        The control is, by default, the threads one after another in sorted name order (for a deadlock: the
+        model's shortest completing schedule). ``control`` overrides it: a list of thread names (a serial
+        order) or of [thread, step] pairs (a schedule). The reproduction says which control ran. When every
+        replay fails and the control does not hold, the serial orders decide (after a serial control, the
+        other orders; after a [thread, step] schedule, every serial order; not for a deadlock): a failure in
+        every order with two threads taking part is still a race (``finding_kind``); only a one-thread trace
+        is a deterministic defect. A failure in some orders only is ``order_dependent`` (with ``passing_order``)
+        and counts as reproduced; an order that hangs while none passes leaves the control inconclusive, never
+        deterministic. The result's ``kind`` is ``deterministic`` (one thread, or a self-deadlock) or ``race``
+        (only an interleaving fails, and it gets a GIL verdict; or whole calls in one order fail with no switch
+        inside a call needed, and GIL CPython reaches it), with a ``label``. A worker exception in a control or
+        serial order that ``check`` does not read is a
+        harness error (``error`` says "harness error ..."; not reproduced, no kind), never a property failure. A
+        deadlock's ``control`` may be a serial order that completes on the real code. A thread may park inside a
+        ``Condition.wait`` (or Event, queue, semaphore) mid-schedule when another thread's next step wakes it.
+        A single-thread self-deadlock reproduces with no control; an untagged ``Done``
+        guarded on every thread being finished is inferred as the saturation step (the note says so), and
+        harness ``# @step`` markers count as points. Each replay runs in a
+        child process with a hard timeout: a replay that hangs is recorded as ``hang (timeout Ns): <every
+        thread's stack>`` and the tool still returns; ``threads_left`` names threads the code left blocked,
+        and the failing test then replays in a subprocess. Serial orders get a shorter hard timeout, and stop
+        after two hung orders with "serial orders cannot complete: callers wait on <thread>"; a race that rests
+        on a given control alone is labelled "race (control given; no serial order completed)". A relative
+        ``harness`` resolves against the spec's directory, then ``root``, never the working directory.
+
+        **One event loop.** A loop harness (``LOOP = True``, or ``async def`` workers) runs its
+        workers as tasks of one asyncio event loop in one OS thread (``mode`` "loop"); the schedule picks which task
+        resumes at each await, ``CANCEL`` steps cancel a task at its await, and a task that blocks the loop's thread
+        is a hang starting "loop-blocked" that names it. A task waits at the innermost await of the code under test
+        (not inside asyncio, e.g. ``wait_for``'s own ``return await fut``): put points there. A task's first step
+        is named by a ``# @step`` marker on the worker's ``async def`` line, or a label its run passes before it
+        first suspends; later labels that segment passes, in order, are its next consecutive steps; a label on its
+        first await names resuming from it. With the spec, serial orders of whole tasks are only
+        those TLC finds the spec can run: an order it forbids is not run (``serial_skipped``, with a note), one it
+        cannot decide runs marked "not checked against the spec" and its failure is not counted. ``setup`` and
+        ``check`` may be ``async def`` (awaited on the replay's loop, ``setup`` before the workers start). The
+        harness is imported only in child processes, never in this server's process. In a serial order a task's own ``CANCEL`` step is
+        delivered at the same arrival at its await as in the counterexample (after the resumes that share it). A
+        harness whose import fails is recorded in the mode its source declares, and the error names the missing
+        module, or the removed stdlib name (``asyncio.coroutine``) and the boundary's ``python_target`` note.
+        The spec's ``\\* @loop`` tag names the loop (``loop``). A
+        loop replay's kind is ``ordering`` ("tasks of one event loop interleave only at their awaits") or
+        ``deterministic``, with ``gil_reachable`` "n/a"; never ``race``. A spec that declares ``@loop`` threads
+        replayed by a thread harness (asyncio emulated with threads) is ``undetermined``, not a race, when it
+        needs a switch inside a call; a schedule-dependent race stands, its serial orders being loop behaviours.
+        Refused unless the person's evidence policy allows running code (choose_evidence_policy)."""
+        try:
+            require_running_allowed(root)
+        except Refusal as exc:
+            return _refusal(exc)
+        index = build_index(root)
+        model = _model(root, service, profile)
+        from ..deploy.model import python_runtime
+        try:
+            b = _bundle(index, bundle)
+            module, cfg = _paths(root, index, b, module, cfg)
+            model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it
+            v, run, _ = check_module_spec(index, b, module, cfg, model, touched=touched or [], falsify=False)
+            copies = int(v.bounds.get("Instances", "1")) if str(v.bounds.get("Instances", "1")).isdigit() else 1
+            control, source = _control(control), "given"
+            if run.outcome == "deadlock" and control is None:
+                control, source = module_complete_schedule(index, b, module, cfg, model), \
+                    "the model's completing schedule (complete_schedule)"
+            # the spec lets the replay test whether the failure needs a GIL-unreachable pause
+            # the deployment model's runtime judges the replay's pauses too
+            rep = reproduce(run, harness, root=root, copies=copies, subject=v.subject, control=control,
+                            control_source=source, spec_dir=Path(module).parent, spec=module, cfg=cfg,
+                            deployment=model, library=library(index, b),
+                            switch_model="py2" if python_runtime(model) == "cpython2-gil" else "cpython3")
+        except Refusal as exc:
+            return _refusal(exc)
+        FindingLog(root).record_reproduction(rep)
+        return _reproduction(rep, v, rep.harness or harness, root)
+
+    @server.tool()
+    def reproduce_composition_counterexample(root: str, spec: str, cfg: str, harness: str,
+                                             control: list | None = None) -> dict:
+        """reproduce_counterexample for a composition spec: run it over the published interfaces and replay
+        its counterexample on the real code. A relative ``harness`` resolves against the spec's directory, then
+        ``root``. Refused unless every step is one thread's step, the thread a key of the spec's per-thread pc
+        (a step parameterised by an order id or a key cannot be bound). A loop harness and the spec's ``@loop``
+        tags work as in reproduce_counterexample (one event loop: kind ``ordering`` or ``deterministic``, GIL n/a;
+        points at the code's own awaits, first steps (an ``async def`` line marker), serial CANCEL delivery, serial
+        orders checked against the spec (``serial_skipped``), async ``setup``/``check`` and import failures as
+        there; the harness is never imported in this server's process)."""
+        try:
+            require_running_allowed(root)
+        except Refusal as exc:
+            return _refusal(exc)
+        from ..compose.composition import _interface_dirs, check_composition
+        from ..layout import platform_dir
+        try:
+            spec, cfg = _paths(root, None, None, spec, cfg)
+            v, run = check_composition(spec, cfg, root=root, falsify=False)
+            require_thread_steps(run)            # a clean run has no steps; reproduce refuses it
+            copies = int(v.bounds.get("Instances", "1")) if str(v.bounds.get("Instances", "1")).isdigit() else 1
+            control, source = _control(control), "given"
+            if run.outcome == "deadlock" and control is None:
+                control = complete_schedule(spec, cfg, library=_interface_dirs(Path(root)) + [platform_dir()])
+                source = "the model's completing schedule (complete_schedule)"
+            rep = reproduce(run, harness, root=root, copies=copies, subject=v.subject, control=control,
+                            control_source=source, spec_dir=Path(spec).parent, spec=spec, cfg=cfg,
+                            library=_interface_dirs(Path(root)) + [platform_dir()])
+        except Refusal as exc:
+            return _refusal(exc)
+        FindingLog(root).record_reproduction(rep)
+        return _reproduction(rep, v, rep.harness or harness, root)
+
+    def _runtime_judged(conf, model, basis: dict | None) -> dict:
+        """Which runtime(s) a confirmation judged, and why: the model's python_runtime and where the model came
+        from (``_model_basis``)."""
+        judged = [conf.runtime] if conf.runtime != "unknown" else (list(conf.by_runtime) or ["unknown"])
+        how = (basis or {}).get("how")
+        if model is None:
+            why = "no deployment model" + (f" ({basis['note']})" if basis and basis.get("note") else
+                                           " (no service/profile passed, no answers file, no stored model)")
+            why += ": the runtime is unknown, so each runtime's verdict is given"
+        else:
+            v = model.values["python_runtime"]
+            src = "passed service/profile" if how == "passed" else (basis or {}).get("note", "")
+            why = (f"python_runtime {v.value or '(none)'} [{v.status}: {v.source}] of deployment model "
+                   f"{model.service}/{model.profile} ({'confirmed' if model.confirmed else 'UNCONFIRMED'}; {src})")
+            if conf.runtime == "unknown":
+                why += (": not a runtime the switch rules know (cpython-gil, cpython-free-threaded, pypy, "
+                        "cpython2-gil), so each runtime's verdict is given")
+            gs = model.values["gil_specialisation"]
+            if gs.status != "unknown":
+                why += (f"; inline specialisation {gs.value or '(none)'} [{gs.status}: {gs.source}] "
+                        "(gil_specialisation: decides whether an inline-specialisable call can "
+                        "switch threads)")
+        out = {"runtimes": judged, "why": why}
+        if model is not None:
+            out["model"] = f"{model.service}/{model.profile}"
+        if how and how != "passed":
+            out["chosen"] = how
+        if basis and basis.get("candidates"):
+            out["candidates"] = basis["candidates"]
+        return out
+
+    def _confirmation(conf, v) -> dict:
+        out = {"confirmation": conf.to_dict(), "verdict": _verdict(v) if v is not None else None,
+               "evidence": conf.evidence, "branch_conditions": BRANCHES_NOTE}
+        if conf.verdict != "confirmed":
+            out["finding_kind"] = "model-level finding (not statically confirmed: " + conf.verdict + ")"
+        elif conf.kind == "deterministic":
+            # shown single-threaded
+            out["finding_kind"] = DETERMINISTIC
+        return out
+
+    @server.tool()
+    def generate_alloy_skeleton(root: str, class_ref: str, pattern: str, module: str | None = None,
+                                write: bool = False) -> dict:
+        """The structural (Alloy) skeleton of one class, Python, Java or Node, under a structural
+        meta-pattern: relational-properties, hierarchy-containment, consistency-coherence, access-control or
+        constraint-satisfaction. Its State has the class's containers as relations (a map as ``Elem -> lone Elem``)
+        and its integers as Int; one Op_ predicate per public method, with frame conditions; a trace fact citing the
+        operations (@code); the pattern's assert with its claim slot. Write the operations' semantics and the assert,
+        then alloy_check it (mode "code"). ``write`` puts it in the class's bundle spec directory as
+        ``<module>.als``, where review_diff re-checks it; else the text comes back and nothing is written."""
+        from ..skeleton.alloy import generate
+        from ..layout import module_spec_dir
+        java = _java_inputs(root)
+        node = _node_inputs(root) if java is None else None   # Node (Go keeps the old path: its own gap)
+        index = java.index if java is not None else node.index if node is not None else build_index(root)
+        try:
+            sk = generate(index, class_ref, pattern=pattern, module=module)
+        except Refusal as exc:
+            return _refusal(exc)
+        out = {"module": sk.name, "text": sk.text, "fields": sk.elements["fields"],
+               "operations": sk.elements["operations"], "omitted": list(sk.skipped)}
+        if write:
+            sym = index.resolve(class_ref)
+            d = module_spec_dir(index, (sym.module,))
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{sk.name}.als").write_text(sk.text)
+            out["path"] = str(d / f"{sk.name}.als")
+        return out
+
+    @server.tool()
+    def lazy_check(base_root: str, head_root: str, budget: int = 3, proposal: str | None = None) -> dict:
+        """The lazy check: for the slice proposals a change touches (base -> head, as review_diff's
+        touched_proposals, which flags the proposals new with the change too), the first ``budget`` unscreened ones
+        (or the named ``proposal``, any of the head tree's): a per-slice skeleton of
+        the head tree, written under <head>/.deixon/lazy/<id>/, with the property templates and questions of the
+        proposal's meta-patterns and the touched functions. Nothing is checked: refine the skeleton
+        (deixon_engine/skills/model-slice.md), then tla_check it and confirm_on_both. A flag is not a finding."""
+        from ..catalogue import CatalogueError, by_id
+        from ..index.tree import tree_index
+        from ..review.diff import touched_symbols
+        from ..review.lazy import pick
+        from ..review.touched import base_proposals, named_proposal, touched_proposals
+        from ..layout import decisions_from
+        base_i, head_i = tree_index(Path(base_root)), tree_index(Path(head_root))
+        with decisions_from(head_root, base_root):        # statuses and answers are the base's
+            flags = touched_proposals(head_root, head_i, touched_symbols(base_i, head_i),
+                                      base_proposals=base_proposals(base_root, base_i))   # new ones flagged
+        picked = pick(flags["proposals"], budget, proposal)
+        if proposal and not picked:                         # any head proposal may be named
+            named = named_proposal(head_root, head_i, proposal)
+            picked = [named] if named else []
+        out = []
+        for f in picked:
+            sym = head_i.symbols.get(f["functions"][0]) if f["functions"] else None
+            entry = {"id": f["id"], "track": f["track"], "touched_by": f["touched_by"], "how": f["how"],
+                     "properties": f["properties"]}
+            if f["track"] == "structural":                     # an Alloy model on each tree, not a TLA+ slice
+                entry.update(_structural_lazy(base_root, head_root, f))
+            elif sym is None:
+                out.append({**entry, "refused": "the proposal's functions are not in the head tree"})
+                continue
+            else:
+                sk = generate_skeleton(root=head_root, bundle=sym.module, functions=f["functions"],
+                                       module=_slice_module_name(f))      # named from the slice, not its bundle
+                if sk.get("refused"):
+                    entry.update(refused=sk["refused"], reason=sk.get("reason"))
+                else:
+                    d = state_path(head_root, "lazy", f["id"])
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / f"{sk['module']}.tla").write_text(sk["text"])
+                    entry.update(module=sk["module"], path=str(d / f"{sk['module']}.tla"), text=sk["text"],
+                                 bundle=sym.module)
+            templates = []
+            for m in f.get("meta_patterns", []):
+                try:
+                    mp = by_id(m)
+                except CatalogueError:
+                    continue
+                templates.append({"meta_pattern": m, "template": mp.template, "questions": list(mp.questions)})
+            entry["templates"] = templates
+            out.append(entry)
+        return {"slices": out, "touched": flags["note"],
+                "next": "refine each skeleton into the property, tla_check it, then confirm_on_both(base_root, "
+                        "head_root, bundle, spec, cfg, proposal); a structural slice (kind alloy): write each tree's "
+                        "operations (head adds the touched callers' paths) and the claim, then alloy_on_both(base_root, "
+                        "head_root, base_model, head_model, proposal)"}
+
+    @server.tool()
+    def alloy_on_both(base_root: str, head_root: str, base_model: str, head_model: str,
+                      proposal: str | None = None) -> dict:
+        """A structural lazy check's verdict: alloy_check (mode "code") on the base tree's model and on the head
+        tree's (paths relative to each root, or absolute). A side is violated (a counterexample), holds, or open (a
+        refusal, a lint rejection, an error). Classes the pair as confirm_on_both does, violated standing for confirmed:
+        introduced (violated only at head), fixed (only at base), existing (both), neither, or open. Appends the result
+        to <head>/<state folder>/slices/lazy.jsonl (with ``proposal``), which review's touched_proposals reads.
+        Model-level only: a structural finding is never reproduced on code (static-only)."""
+        from ..review.lazy import classify, record
+        sides = {}
+        for side, root, model in (("head", head_root, head_model), ("base", base_root, base_model)):
+            path = Path(model) if Path(model).is_absolute() else Path(root) / model
+            r = alloy_check(model=str(path), mode="code")
+            outcome = None if r.get("refused") else r.get("outcome")
+            verdict = {"violated": "violated", "clean": "holds"}.get(outcome, "open")
+            cex = next(iter((r.get("counterexample") or {}).values()), {}).get("lines")
+            sides[side] = {"verdict": verdict, "outcome": outcome, "violated": r.get("violated"),
+                           "counterexample": cex, "reason": r.get("reason") or r.get("refused")}
+        sure = {"violated": "confirmed", "holds": "refuted"}
+        cls = classify(sure.get(sides["head"]["verdict"]), sure.get(sides["base"]["verdict"]))
+        rec = record(head_root, {"id": proposal, "kind": "alloy", "class": cls,
+                                 "head": sides["head"]["verdict"], "base": sides["base"]["verdict"]})
+        return {"class": cls, "evidence": "model-level (Alloy): never reproduced on code under the static-only rulings",
+                "head": sides["head"], "base": sides["base"], "recorded": str(rec)}
+
+    @server.tool()
+    def confirm_on_both(base_root: str, head_root: str, bundle: str, spec: str, cfg: str,
+                        proposal: str | None = None) -> dict:
+        """The lazy check's verdict: confirm one spec's counterexample statically on the head tree and on the
+        base tree (``spec``/``cfg`` are paths relative to the head root; base always gets head's current copy at the
+        same place, replacing a differing one, and ``base_copy`` says which). Classes the pair: introduced (confirmed only at head), fixed (only at base), existing (both),
+        neither, or open (a side uncertain, mismatch or refused). Appends the result to
+        <head>/.deixon/slices/lazy.jsonl (with ``proposal`` when given), which review's touched_proposals reads."""
+        import shutil
+        from ..review.lazy import classify, record
+        sides, copied = {}, {}
+        for side, root in (("head", head_root), ("base", base_root)):
+            for rel in (spec, cfg):
+                src, dst = Path(head_root) / rel, Path(root) / rel
+                if side != "base" or not src.exists():
+                    continue
+                # base always confirms head's spec; a copy left by an earlier run would be stale
+                if not dst.exists():
+                    copied[rel] = "copied"
+                elif dst.read_bytes() != src.read_bytes():
+                    copied[rel] = "replaced (base's copy differed)"
+                else:
+                    copied[rel] = "same"
+                    continue
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(src, dst)
+            r = confirm_counterexample(root=root, bundle=bundle, module=str(Path(root) / spec),
+                                       cfg=str(Path(root) / cfg))
+            c = r.get("confirmation") or {}
+            sides[side] = {"verdict": c.get("verdict") or r.get("refused"), "id": c.get("id"),
+                           "reasons": c.get("reasons") or ([r.get("reason")] if r.get("reason") else []),
+                           "evidence": c.get("evidence")}
+        cls = classify(sides["head"]["verdict"], sides["base"]["verdict"])
+        rec = record(head_root, {"id": proposal, "spec": spec, "class": cls,
+                                 "head": sides["head"]["verdict"], "base": sides["base"]["verdict"]})
+        return {"class": cls, "head": sides["head"], "base": sides["base"], "recorded": str(rec), "base_copy": copied}
+
+    @server.tool()
+    def confirm_counterexample(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
+                               profile: str | None = None) -> dict:
+        """Statically confirm a module spec's counterexample against the code, without running anything:
+        runs the spec through module_check to get TLC's trace, then checks each preemption (execution contexts,
+        locks held, a thread switch point under the person's Python runtime) and each step's writes against the
+        code. Steps are located by @at tags on the actions or <Spec>.points.json. Returns confirmed / refuted /
+        uncertain with the reasons, assumptions and open questions; branch conditions are checked only in part. A
+        confirmed result is evidence "statically confirmed" (report_finding with confirmation_id). Allowed
+        under a static-only evidence policy. The runtime comes from the deployment model's python_runtime
+        (service/profile; without them, the model ``.deixon/answers.yaml``'s ``deployment.profile`` names, or
+        the only confirmed stored model), else it is unknown and both verdicts are given; ``runtime_judged``
+        says which runtime(s) were judged and why (absent only with no model, no answers file and no stored model).
+        On a Go tree the switch rule is the Go memory model's (any statements of different goroutines may
+        interleave) and no runtime is judged. A spec's ``\\* @loop <name>: <threads>``
+        tag declares threads to be tasks of one asyncio event loop: checked against the code, then judged by the
+        asyncio switch rules (deixon_engine/skills/model-slice.md, "One event loop")."""
+        from ..confirm import confirm_counterexample as _confirm
+        from ..deploy.model import gil_specialisation, python_runtime
+        inputs, lang = _inputs_for(root)
+        index = inputs.index if inputs is not None else build_index(root)
+        try:
+            model, basis = _model_basis(root, service, profile, index)
+            b = _bundle(index, bundle)
+            module, cfg = _paths(root, index, b, module, cfg)
+            model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it
+            v, run, _ = check_module_spec(index, b, module, cfg, model, falsify=False)
+            if lang == "java":              # Java's checks, through the query interface
+                from ..confirm_java import confirm_counterexample as _confirm_java
+                from ..queries import JavaQueries
+                conf = _confirm_java(JavaQueries(root), run, module, cfg, subject=v.subject)
+                FindingLog(root).record_confirmation(conf)
+                return _confirmation(conf, v)
+            if lang == "go":                # Go's checks, through the same interface
+                from ..confirm_go import confirm_counterexample as _confirm_go
+                from ..queries import GoQueries
+                conf = _confirm_go(GoQueries(root), run, module, cfg, subject=v.subject)
+                FindingLog(root).record_confirmation(conf)
+                return _confirmation(conf, v)
+            if lang == "node":            # Node's checks, through the same interface
+                from ..confirm_node import confirm_counterexample as _confirm_node
+                from ..queries import NodeQueries
+                conf = _confirm_node(NodeQueries(root), run, module, cfg, subject=v.subject)
+                FindingLog(root).record_confirmation(conf)
+                return _confirmation(conf, v)
+            # the re-check of whether the failure needs a pause is bound to the same deployment
+            # profile and published interfaces the spec was checked under
+            answers, facts = _sharing_answers(root, index)
+            conf = _confirm(index, run, module, cfg, runtime=python_runtime(model), answers=answers,
+                            subject=v.subject, deployment=model, library=library(index, b),
+                            gil_profile=gil_specialisation(model),
+                            **({"facts": facts} if facts is not None else {}))
+        except Refusal as exc:
+            return _refusal(exc)
+        FindingLog(root).record_confirmation(conf)
+        out = _confirmation(conf, v)
+        if model is not None or basis is not None:
+            out["runtime_judged"] = _runtime_judged(conf, model, basis)
+        return out
+
+    @server.tool()
+    def confirm_composition_counterexample(root: str, spec: str, cfg: str, service: str | None = None,
+                                           profile: str | None = None) -> dict:
+        """confirm_counterexample for a composition spec: run it over the published interfaces, then check its
+        counterexample against the code statically. Refused unless every step is one thread's step, the thread a
+        key of the spec's per-thread pc. Steps are located by @at tags or <Spec>.points.json beside the spec."""
+        from ..compose.composition import check_composition
+        from ..confirm import confirm_counterexample as _confirm
+        from ..deploy.model import gil_specialisation, python_runtime
+        try:
+            model, basis = _model_basis(root, service, profile)
+            spec, cfg = _paths(root, None, None, spec, cfg)
+            v, run = check_composition(spec, cfg, root=root, falsify=False)
+            require_thread_steps(run)
+            index = build_index(root)
+            answers, facts = _sharing_answers(root, index)
+            conf = _confirm(index, run, spec, cfg, runtime=python_runtime(model), answers=answers, subject=v.subject,
+                            deployment=model, gil_profile=gil_specialisation(model),
+                            **({"facts": facts} if facts is not None else {}))
+        except Refusal as exc:
+            return _refusal(exc)
+        FindingLog(root).record_confirmation(conf)
+        out = _confirmation(conf, v)
+        if model is not None or basis is not None:
+            out["runtime_judged"] = _runtime_judged(conf, model, basis)
+        return out
+
+    @server.tool()
+    def confirm_alloy_instance(root: str, model: str, check: str) -> dict:
+        """Statically confirm an Alloy code-model's counterexample against the code, without running anything:
+        runs the model through alloy_check (mode "code") to get the violating check's instance, then maps every
+        atom and field through the model's -- @code tags to index symbols, attributes each trace step to the Op_
+        whose frame it fits, and checks each step's method and writes against the code. Returns confirmed /
+        refuted / uncertain with the reasons; op-sequence adjacency is beyond the per-op bound (not_checked). A
+        confirmed result is evidence "statically confirmed" (report_finding with confirmation_id and status
+        'structural defect'). Allowed under a static-only evidence policy. Only skeleton-trace models
+        (util/ordering over State) are confirmed; anything else is uncertain, never refused."""
+        from ..confirm_alloy import confirm_alloy_instance as _confirm_alloy
+        from ..repro import STRUCTURAL_LABEL
+        try:
+            als, _ = _paths(None, None, None, model, None, ".als")
+            inputs, _ = _inputs_for(root)
+            index = inputs.index if inputs is not None else build_index(root)
+            _, facts = _sharing_answers(root, index)
+            if facts is None:
+                from ..index.concurrency import concurrency_facts
+                facts = concurrency_facts(index)
+            conf = _confirm_alloy(index, facts, als, check)
+        except Refusal as exc:
+            return _refusal(exc)
+        FindingLog(root).record_confirmation(conf)
+        out = {"confirmation": conf.to_dict(), "evidence": conf.evidence}
+        if conf.verdict != "confirmed":
+            out["finding_kind"] = "model-level finding (not statically confirmed: " + conf.verdict + ")"
+        else:
+            out["finding_kind"] = STRUCTURAL_LABEL
+        return out
+
+    @server.tool()
+    async def answer_sharing_question(root: str, question_id: str, ctx: Context = None) -> dict:
+        """Ask the person one sharing question — is one object of this class used by several threads at once?
+        — by elicitation, and record the answer for static confirmations. ``question_id`` is a concurrency
+        facts question (Q<n>) or one a confirmation listed (sharing:<class>). ``loop:<class>`` asks a project event
+        loop's question ("are its callbacks and hand-offs called only from the loop's thread?", yes/no) and
+        stores it for the facts and confirmations, as ``answer_question`` does. The answer comes from the person,
+        never from the agent."""
+        from ..sharing import SharingAnswers, resolve_question
+        if question_id.startswith("loop:"):
+            return await answer_question(root, question_id, ctx)
+        h = headless_answer("answer_sharing_question", {"root": root, "question_id": question_id},
+                            elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        try:
+            owner, text = resolve_question_fast(root, question_id)
+        except Refusal as exc:
+            return _refusal(exc)
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, "sharing", {"owner": owner}, text, "refused", why)
+            return {"status": "open", "reason": why, "recorded_as_open": True}
+        _ask_record(root, "sharing", {"owner": owner}, text)
+        result = await elicit_text(ctx, text, SharingAnswer)              # text forms only
+        if result.action != "accept":
+            _ask_record(root, "sharing", {"owner": owner}, text, "declined", result.reason)
+            return {"status": "open", "reason": result.reason}
+        try:
+            rec = SharingAnswers(root).record(owner, text, result.data.shared, result.data.comment,
+                                              via="elicitation",
+                                              elicitation={**_evidence(ctx, "accept"), "typed": result.typed})
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"status": "answered", "about": owner, "question": text, "shared": rec["shared"]}
+
+    @server.tool()
+    async def answer_question(root: str, question_id: str, ctx: Context = None) -> dict:
+        """Ask the person one typed question by elicitation and store the answer, keyed by its stable subject (never
+        by the facts' question number). ``question_id``:
+        - ``QP<n>`` from the concurrency facts: the start method of a process start (fork / spawn / forkserver; the
+          answer sets that start's method, so its process context and fork sites follow it) or, for an unresolved
+          target, the function the process runs (a dotted name; a project function becomes the child context);
+        - ``QL<n>``: is the lock one object in both processes, held around both accesses? (yes/no; it changes the
+          candidate's rank and note, and the question is no longer raised);
+        - ``loop:<class>``: a project event loop's question, yes/no;
+        - ``option:<name>`` (F1, the value set, or 'default'); ``usage:<object>`` or ``F2:<object>`` (F2 (a): none /
+          loop / threads / both); ``lifecycle:<object>`` (F2 (b), yes/no); or any subject itself
+          (``start_method:<function>``, ``process_target:<function>``, ``process_lock:<state>``);
+        - ``progress:<op>`` or ``F4:<op>`` (F4: must the operation return: yes / no, and within how many seconds);
+          ``failure:<kind>`` or ``F5:<kind>`` (F5: must the code survive it, yes/no; ``sigterm``: drain / kill / no;
+          kinds in ``temporal_questions``). These drive the skeleton's fairness and failure scaffold.
+        With ``.deixon/answers.yaml`` present, its answer is recorded instead, labelled with its client."""
+        h = headless_answer("answer_question", {"root": root, "question_id": question_id},
+                            elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        try:
+            subject, kind, text = resolve_typed_fast(root, question_id)
+        except Refusal as exc:
+            return _refusal(exc)
+        about = {"subject": subject}
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, "question", about, text, "refused", why)
+            return {"status": "open", "subject": subject, "reason": why, "recorded_as_open": True}
+        _ask_record(root, "question", about, text)
+        schema, value_of = _typed_schema(kind, subject)
+        result = await elicit_text(ctx, text, schema)                     # text forms only
+        if result.action != "accept":
+            _ask_record(root, "question", about, text, "declined", result.reason)
+            return {"status": "open", "subject": subject, "reason": result.reason}
+        try:
+            rec = QuestionAnswers(root).record(subject, text, value_of(result.data),
+                                               getattr(result.data, "comment", ""), via="elicitation",
+                                               elicitation={**_evidence(ctx, "accept"), "typed": result.typed})
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": rec["answer"]}
+
+    @server.tool()
+    def option_checklist(root: str, functions: list[str] | None = None, limit: int = 40) -> dict:
+        """F1, the options checklist: behaviour-changing options read statically -- keyword defaults of public entry
+        points (constructors included), command-line flags (argparse, click), environment variables, settings
+        constants -- that a branch test or a wait/timer in project code reads, each with its code default and
+        ``file:line``, the guards (function, line, test) and ``reach``: the race-candidate state accessed under the
+        guarded branch, and the guarded functions. ``functions`` keeps the options guarding those functions. Also
+        returns the first look's F1 question ("which do you set to non-default values?") and the answers stored
+        (``answer_question(root, 'option:<name>')`` or ``options:`` in .deixon/answers.yaml)."""
+        from ..deploy.options import f1_question, option_checklist as _options
+        from ..index.go import is_go_tree
+        from ..index.java import is_java_tree
+        from ..index.node import is_node_tree
+        try:
+            if is_java_tree(root):            # system properties, environment variables, property keys
+                from ..deploy.java_options import java_option_checklist
+                from ..facts.raw import inputs_from_raw
+                from ..index.java import extract
+                raw = extract(root)
+                out = java_option_checklist(raw, inputs_from_raw(raw, root).facts, functions=functions, limit=limit)
+            elif is_go_tree(root):            # F1 needs guards; the Go extractor reads none
+                from ..deploy.options import go_option_checklist
+                return go_option_checklist()
+            elif is_node_tree(root):          # F1 needs guards; the Node extractor reads none
+                from ..deploy.options import node_option_checklist
+                return node_option_checklist()
+            else:
+                facts = static_concurrency_facts(build_index(root))
+                out = _options(facts, functions=functions, limit=limit)
+        except Refusal as exc:
+            return _refusal(exc)
+        out["question"] = f1_question(out)
+        answered = {k[len("option:"):]: {"value": v["answer"], "by": answered_by(v)}
+                    for k, v in QuestionAnswers(root).all().items() if k.startswith("option:")}
+        from ..deploy.answers import unlisted_by, unlisted_default
+        un = unlisted_default(root)
+        if un is not None:
+            # options the file does not list are answered "default" (each with its code default)
+            for r in out.get("options") or []:
+                if r["name"] not in answered:
+                    answered[r["name"]] = {"value": "default", "code_default": r["default"], "by": unlisted_by(un),
+                                           "unlisted": True}
+            dep = getattr(facts, "deployment", None) or {}
+            out["unlisted"] = {"answer": "default", "by": unlisted_by(un),
+                               "note": "every option the answers file does not list is at its code default: read it "
+                                       "as 'default (answered)', not 'not stated'. It makes code inactive only where "
+                                       "the default is unambiguous and the option is a setting (not a keyword "
+                                       "default callers pass, not runtime state)",
+                               **{k: v for k, v in (dep.get("options_unlisted") or {}).items()
+                                  if k in ("acted_on", "ambiguous_not_answered")}}
+        if answered:
+            out["answered"] = answered
+            dep = getattr(facts, "deployment", None) or {}
+            # what the answered values do (deploy/effects.py): the code regions they make inactive, and the
+            # guards whose evaluation is ambiguous (recorded, never acted on)
+            out["inactive"] = dep.get("inactive", [])
+            out["ambiguous"] = dep.get("ambiguous", [])
+        return out
+
+    @server.tool()
+    def usage_questions(root: str) -> dict:
+        """F2, the usage and lifecycle contract: the sharing questions grouped by the public object a user holds
+        (a Pool, a Connection, a Server), not by internal class. Per object: (a) ``usage:<object>``: is one used from
+        several threads, tasks of one event loop, both, or neither; (b) ``lifecycle:<object>`` (when it has a close,
+        stop, shutdown or cancel method): is that called from another thread or task while it is in use, or by two
+        callers at once. ``covers`` lists the sharing questions (Q<n>) each answers: an answer of threads/both
+        answers them yes, none/loop answers them no, for the static confirmations. ``residual``: sharing questions
+        no public object reaches, still asked per class. Answer with ``answer_question`` (or ``usage:`` in
+        .deixon/answers.yaml)."""
+        from ..deploy.usage import usage_questions as _usage
+        inputs, lang = _inputs_for(root)
+        fams = None
+        try:
+            facts = inputs.facts if inputs is not None else static_concurrency_facts(build_index(root))
+            if lang == "python" and _has_usage_answers(root):
+                # raw-facts carve-out: derived_report needs accesses() (still engine-only),
+                # so answered trees stay native until accesses converges.
+                facts = static_concurrency_facts(build_index(root))
+            if lang == "go":   # Go families from the extractor's facts
+                from ..deploy.go_usage import go_families
+                fams = go_families(root, facts=facts)
+            elif lang == "java":    # public objects from the extractor's facts
+                from ..deploy.java_usage import java_families
+                fams = java_families(root, facts=facts)
+            elif lang == "node":    # Node families from the extractor's facts
+                from ..deploy.node_usage import node_families
+                fams = node_families(root, facts=facts)
+            out = _usage(facts, fams)
+        except Refusal as exc:
+            return _refusal(exc)
+        qa = QuestionAnswers(root).all()
+        for o in out["objects"]:
+            for q in o["questions"]:
+                if q["subject"] in qa:
+                    q["answered"] = {"answer": qa[q["subject"]]["answer"], "by": answered_by(qa[q["subject"]])}
+        sc = (getattr(facts, "deployment", None) or {}).get("scope")
+        if sc:
+            # the deployment's scope (deploy/effects.py): unused classes are no objects; their questions are gone
+            out["scope"] = {"entries": [{k: e[k] for k in ("entry", "status", "by")} for e in sc["entries"]],
+                            "questions_removed": sc.get("questions_removed", []), "unmatched": sc.get("unmatched", [])}
+        lt = (getattr(facts, "deployment", None) or {}).get("loop_threads")
+        if lt:
+            out["loop_threads"] = lt                  # who runs each answered object's loop, and its effect
+        if any(k.startswith(("usage:", "lifecycle:")) for k in qa):
+            from ..deploy.usage import derived_report
+            rep = derived_report(facts, qa, fams)
+            # which classes the answers settle, and which an answered object reaches only through the library's own
+            # threads or an attribute (no derived answer: the user's threads are not the library's)
+            out["derived"] = {owner: {k: r[k] for k in ("shared", "lifecycle", "threads", "via_methods",
+                                                          "derived_from") if k in r}
+                              for owner, r in sorted(rep["records"].items())}
+            out["not_derived"] = rep["not_derived"]
+        return out
+
+    @server.tool()
+    def temporal_questions(root: str) -> dict:
+        """F4 and F5, the temporal questions (deployment questions, step 3). F4, progress and timeouts: the public
+        operations that wait or end work (close, stop, join, result ..., or a ``timeout`` defaulting to None), each
+        asked "must it return once called: yes, yes within N seconds, or no?" (``progress:<op>``). F5, the failure
+        model: which failures the code must survive (``failure:<kind>``: worker_kill, conn_drop, partition,
+        peer_restart, process_restart, hostile_peer yes/no; sigterm drain / kill / no), each with a best guess from
+        the code. Answer with ``answer_question`` (or ``progress:`` / ``failure:`` in .deixon/answers.yaml); a
+        per-slice skeleton then puts the operations callers expect to return under weak fairness, with a candidate
+        liveness property, and gives each failure answered yes a placeholder action."""
+        try:
+            java = _java_inputs(root)       # a Java tree's methods, not a Python index of it
+            out = _temporal_questions(root, java.index if java is not None else build_index(root))
+        except Refusal as exc:
+            return _refusal(exc)
+        af = None
+        try:
+            load_answers_file(root)
+        except AnswersFileError as exc:
+            af = str(exc)
+        if af:
+            out["answers_file_refused"] = af
+        return out
+
+    @server.tool()
+    def nfr_questions(root: str, service: str = "system", profile: str = "default",
+                      language: str = "python") -> dict:
+        """Greenfield spec-shaping assumptions owed to the person (requirements mode, NFR pass). Creates the
+        all-unknown greenfield proposal when missing (no code to infer from) and lists every owed dimension with
+        its question and what it shapes in the specs. Ask each through ``ask_deployment_question``,
+        defaults-first: state your guess with its basis and impact, then record the person's answer or correction.
+        Only values that shape specs are recorded; raw metrics (users, req/s, nines, ms) are asked in user units
+        but never stored."""
+        from ..deploy.model import DeploymentModel, NFR_WHY, QUESTIONS
+        from ..forge.nfr import is_deferred
+        if language not in ("python", "java"):
+            return {"refused": "Refusal", "reason": f"language must be 'python' or 'java', got {language!r}"}
+        st = DeploymentStore(root)
+        if not st.path(service, profile).exists():
+            st.save_proposal(DeploymentModel.greenfield(service, profile, language))
+        try:
+            m = st.load(service, profile)
+        except Refusal as exc:
+            return _refusal(exc)
+        if m.kind != "greenfield":
+            return {"refused": "Refusal",
+                    "reason": f"{service}/{profile} is a {m.kind} model, not a greenfield one"}
+        owed = [{"dimension": d, "question": QUESTIONS[d], "shapes": NFR_WHY.get(d, "")}
+                for d in m.unknown()]
+        done = [{"dimension": d, "value": m.values[d].value, "source": m.values[d].source,
+                 "deferred": is_deferred(m.values[d].value)}
+                for d in m.dimensions() if d not in m.unknown()]
+        return {"service": service, "profile": profile, "language": m.language, "confirmed": m.confirmed,
+                "label": m.label(), "owed": owed, "answered": done,
+                "how": "defaults-first: for each owed dimension state your guess, its basis and what it shapes, "
+                       "then ask_deployment_question; the person's answer (approval or correction) is recorded."}
+
+    @server.tool()
+    def data_model_check(root: str) -> dict:
+        """Layer 2: generate the Alloy data model from the schema (facts cite their sources) and check what
+        the code assumes: dangling references, unenforced cardinalities, schema/code contradictions."""
+        from ..datamodel.model import check_data_model
+        try:
+            return asdict(check_data_model(build_index(root)))
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def first_look_report(root: str, service: str | None = None, profile: str | None = None) -> dict:
+        """The first look within the budget in .deixon/policy.yaml: bugs, model-level findings,
+        structural weaknesses, coverage map — in that order. Its checker time covers the checks run inside
+        this call only, not checks made through other tools. A spec/cfg pair whose content, neighbours, cited
+        code and profile are unchanged since its last check is not re-run (its verdict is marked ``cached``
+        and costs no budget); the budget block says how many were re-checked and reused, and any overrun.
+        ``service`` defaults to the root directory's name; ``profile`` is the deployment profile the depth
+        checks run under, as for the other tools (``library`` for a library with no stored model), else the
+        production-like profile when there is one.
+        Every check under a ``\\* @control <reason>`` cfg, or of a control spec (``<Spec>Control.tla`` beside
+        ``<Spec>.tla``, or a spec whose cfgs are all control cfgs), is listed under ``depth.controls``. A deadlock
+        is explained by a finding whose property names a deadlock ("deadlock", "deadlock freedom", ...) on the
+        same spec, or that cites its reproduction or confirmation. An ``owed`` entry with ``beyond_budget`` is
+        owed to the next sweep, not a gap in this look."""
+        from ..survey.report import first_look
+        try:
+            return first_look(root, service, profile=profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def next_sweep_modules(root: str) -> dict:
+        """Which modules the periodic budgeted sweep should examine next, and why."""
+        from ..survey.report import next_sweep
+        try:
+            return {"due": next_sweep(root)}
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None) -> dict:
+        """Review a change between two trees: spec diff in plain words, re-checks under the profile, the
+        implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
+        scenario, the code it runs through, a NOT EXECUTED test outline), the
+        interface-stability stop rule, client re-checks, drift, unmodelled change, deployment changes.
+        Refused when the head specs change elements the diff does not justify."""
+        from ..review.diff import review
+        try:
+            return review(base_root, head_root, service=service, profile=profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def check_review_report(base_root: str, head_root: str, service: str, report: dict,
+                            profile: str | None = None) -> dict:
+        """Gate the review's plain-words report: re-runs the review from the roots and checks that every
+        property it breaks or restores has exactly one sentence citing its scenario, quoting its claim
+        (or saying no claim was written). Refused when the review itself is refused."""
+        from ..review.report import check_review_report
+        try:
+            return check_review_report(base_root, head_root, service, report, profile=profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def review_commits(repo: str, base_ref: str, head_ref: str, service: str, profile: str | None = None,
+                       subdir: str = "") -> dict:
+        """review_diff for two commits of a git repository (exported with git archive, no worktree)."""
+        from ..review.diff import review_git
+        try:
+            return review_git(repo, base_ref, head_ref, service=service, profile=profile, subdir=subdir)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def composition_check(root: str, spec: str, cfg: str, client: str | None = None) -> dict:
+        """Check a composition spec: published interfaces only, and the properties no single module owns."""
+        from ..compose.composition import check_composition
+        try:
+            spec, cfg = _paths(root, None, None, spec, cfg)
+            v, _ = check_composition(spec, cfg, root=root,
+                                     client=tuple(client.split("+")) if client else None)
+        except Refusal as exc:
+            return _refusal(exc)
+        return _verdict(v)
+
+    @server.tool()
+    def assumption_check(assumed: str, published: str, constants: dict) -> dict:
+        """Does a provider's published interface imply the client's assumed one? If not, the client relied
+        on something the provider never promised."""
+        from ..compose.composition import check_assumption
+        from ..render import render_trace
+        try:
+            ok, run = check_assumption(assumed, published, {k: str(v) for k, v in constants.items()})
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"implied": ok, "counterexample": [] if ok else render_trace(run)}
+
+    @server.tool()
+    def done_check(model: str, requirements: str, root: str) -> dict:
+        """Is the requirements refinement done? Lists every reason it is not. ``requirement-removed``: a
+        requirement a gate saw in this document is gone; ask the exact ``ask_user`` call it gives, unchanged.
+        ``assumed`` lists context requirements, stated by the person, not checked against the code."""
+        try:
+            model, _ = _paths(root, None, None, model, None, ".als")
+        except Refusal as exc:
+            return _refusal(exc)
+        report = analyse_alloy(model, requirements)
+        from ..forge.requirements import load_requirements
+        _reqs = load_requirements(requirements)
+        assumed = {rid for rid, r in _reqs.items.items() if r.context}
+        ok, reasons = done(report, len(QuestionLog(root).open()), assumed)
+        from ..forge.ledger import check as removals
+        from ..forge.nfr import done_reasons
+        from ..forge.readings import done_reasons as readers_owed
+        reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + \
+            removals(root, requirements, _reqs)
+        out = {"done": ok and not reasons, "reasons": reasons}
+        from ..forge.requirements import assumed as _assumed
+        if (listed := _assumed(_reqs)):       # shown, never a reason to block
+            out["assumed"] = listed
+        from ..forge.readings import proof
+        if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
+            out["fresh_readings"] = fresh
+        return out
+
+    @server.tool()
+    def pin_feature(root: str, feature: str, model: str, requirements: str) -> dict:
+        """Pin a done greenfield feature's (model, requirements) pair as its regression golden. Refused unless
+        the pair passes the Alloy done-gate now (open questions are global, so they are not counted here).
+        Re-pinning supersedes. Run ``check_pins`` before starting each new feature."""
+        from ..forge.compose import pin_feature as pin
+        try:
+            return pin(root, feature, model, requirements)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    def check_pins(root: str) -> dict:
+        """Re-run every pinned feature's done-gate: a later feature that breaks an earlier one fails here with
+        the offending feature. Pins whose files changed but still pass are reported under ``moved`` (re-pin to
+        bless the new bytes)."""
+        from ..forge.compose import check_pins as check
+        try:
+            return check(root)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    return server
+
+
+def main() -> None:
+    # the code under study's ``SyntaxWarning: invalid escape sequence`` is about that code, not this server
+    # (``mcp.cli`` filters it for shell callers the same way)
+    import warnings
+    warnings.filterwarnings("ignore", category=SyntaxWarning)
+    from .. import memguard
+    memguard.start()                        # refuse above DX_MEM_LIMIT_MB instead of growing
+    build_server().run("stdio")

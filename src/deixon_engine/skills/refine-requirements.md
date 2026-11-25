@@ -1,0 +1,268 @@
+# Skill: refining requirements with deixon
+
+Goal: find the gaps and contradictions in a set of prose requirements and settle them with
+the person, who never reads Alloy. These are obligations: a MUST here is a must-do.
+
+## Steps
+
+0. **Slice into features (greenfield).** When the document describes a whole system rather
+   than one feature, propose feature slices before step 1: one feature = one coherent
+   behavior plus the data it owns; every functional requirement lands in exactly one slice;
+   NFR requirements stay system-wide (they constrain every feature's specs). Show the
+   proposed cut — feature names with their requirement numbers and one line of rationale
+   each — through `ask_user`, with the cut as the proposed answer, and record the approved
+   cut as `## Feature <name>` headings in the document. Verify the cut with
+   `design_slice_status` (with the model files once they exist): it reports unsliced
+   requirements, thin slices, and per-slice @req coverage — re-check it as modeling
+   proceeds, since a partial slice state blocks `forge_done`. Each feature then runs
+   steps 1–8 on its own files (its slice plus the system-wide NFRs); composition across
+   features comes after every feature is done. A functional requirement under no heading
+   is a slicing gap: re-slice, never model it twice or drop it.
+1. **Number the requirements.** Rewrite the prose as one requirements document, one
+   requirement per line (`R1. …`). It is the only place requirement sentences live.
+   **From EGM (upstream, only when the person chose it).** Call `read_egm_source`: number the
+   sections it labels `what`; ask the person about each `unsure` heading (requirement or design?);
+   leave every `how` section in the EGM doc, never numbered and never copied. Put
+   `Source: EGM <file>` above the requirements. The EGM doc stays EGM's: do not edit it.
+   Ambiguities you notice while doing this become questions straight away.
+   When the prose is thin — a line or two, no named operations or bounds — do NOT ask
+   for more prose: draft candidate requirements yourself as guesses (the operations, the
+   data, one bound, the lifecycle) and confirm them through `ask_user` in small batches
+   (at most three questions per round), each showing the exact requirement text its
+   answer would record. A blank-page demand ("please describe the system in detail") is
+   a failure of this step. Rich prose skips the drafting: number it, ask only its gaps.
+1b. **Collect the spec-shaping assumptions (greenfield NFR pass).** When the document
+   describes a system to build (step 0 sliced it, or it names deployment or behavioral
+   needs), call `nfr_questions`: it creates the all-unknown greenfield proposal and lists
+   every owed assumption with what it shapes in the specs. For each owed dimension, work
+   defaults-first: state your guess, its basis (a doc quote, or a stated convention such as
+   "none" for infra the doc never mentions) and its impact, then ask through
+   `ask_deployment_question` and record the person's answer or correction. Name the stack
+   as R0 ("The system is built in Python/Java": the switch and memory-model rules follow
+   it). Ask in user units but record only values that shape specs — raw users, req/s,
+   nines and milliseconds are never stored; record `step_bounds` in the parseable shape
+   the question shows. A dimension the person will not settle is answered
+   "deferred: <reason>": recorded and visible, and it passes the done-gate. An answer counts from the
+   answers file only when it is the file the run began with (**checked**). Confirm the
+   model when nothing is owed, then instantiate the `nfr:` patterns (scope, deadlines,
+   topology, partitions, survival) in the feature specs; `step_bounds` segments the tools
+   could not parse go back to the person.
+2. **Model them faithfully** (skill: alloy-authoring). Every requirement MUST be carried
+   by at least one tagged element. Model what the text says, not what you think it should
+   say — if two requirements conflict, model both: the conflict is the finding.
+3. **Add "is this allowed?" runs** for situations the requirements neither require nor
+   forbid, each tagged `@question` and `@req` with the requirements it concerns.
+3b. **Ask about your own modelling choices.** Before running the analysis, list every choice
+   your model makes that no requirement states. For example:
+   - number types and ranges, and how division and remainders round;
+   - which characters or inputs are accepted;
+   - nesting and grouping;
+   - bounds;
+   - which of several readings you took.
+
+   You MUST ask the person about each one through `ask_user` (kind `allowed`) before you rely
+   on it. The requirement is then edited to state the answer. A choice you make silently is a
+   gap the analysis cannot see, because the model already settled it. This is the Alloy-side
+   counterpart of `unstated-guard` (step 7). **No check:** the tools cannot tell a choice from
+   a requirement.
+4. **Run `analyse_requirements`.** It reports:
+   - `contradiction` — no situation satisfies the requirements named;
+   - `allowed` — a situation the requirements permit, with an example;
+   - `never-applies` — a rule whose trigger cannot happen;
+   - `consequence` — something the requirements were expected to imply but do not;
+   - `uncovered` — a requirement nothing carries (your modelling gap: fix the model);
+   - `vacuous` — a requirement that adds nothing as written;
+   - `lint` — a modelling error (fix the model).
+5. **Ask the person** (`ask_user`) about each contradiction, allowed situation,
+   never-applies rule, unimplied consequence and vacuous requirement — in the person's
+   domain words, with the example situation, never in Alloy. The person's answer arrives
+   by elicitation; you MUST NOT answer for them.
+   - A `never-applies` finding on an **assert** means the assert passes only because its
+     trigger cannot happen: it checks nothing. Ask what should make the trigger possible, or
+     whether the requirement should go.
+5b. **An answer that does not pick exactly one reading.** Before editing anything, you MUST
+   ask a confirming follow-up through `ask_user` that shows the exact edit you would make.
+   This covers:
+   - an answer to a question asked with `choices` that does not name exactly one of them (a
+     qualified choice, two numbers, free text): `ask_user` returns `needs_follow_up` (**checked**);
+   - a free-text answer to a question asked without `choices` that fits more than one reading,
+     such as "allow" to "parentheses, 0 operands, or drop it?" (**no check**: ask with `choices`).
+
+   Apply the edit only once that follow-up is accepted.
+6. **Edit the requirement, never the spec**, to match each answer; then remodel and run
+   the analysis again.
+6b. **Fresh readers (after EGM's Goldfish).** Ask the person once, through `ask_user` (kind
+   `custom`): "Have two fresh agents, who never saw our conversation, read the requirements? It
+   costs agent time and finds wording that can be read two ways." Record the answer with
+   `set_integration(name="fresh-readers", enabled=...)`. When it is on, the done-gates hold until
+   the **current** document has been read (**checked**):
+   - **Readers the engine runs.** When the person set a reader command (`DEIXON_READER_COMMAND`), call
+     `run_fresh_readers` instead of the two steps below. It runs every reader itself, and only its readings count
+     (**checked**). Ask its findings as below. Without a command, the readings you hand over count, labelled
+     "recorded, not proven fresh": say so in the final report (**no check**).
+   - **Two independent readings, judged by Alloy.** Call `reader_brief(kind="formalize")` twice and
+     hand each `brief` to a NEW subagent (a fresh context, never a fork of this conversation),
+     as its whole prompt. Save each answer as its own `.als` file and pass both to
+     `compare_readings`. Each `reading-differs` finding is a place the text can be read two ways:
+     ask it through `ask_user` (kind `reading-differs`), with the situation told as a short story,
+     like any other finding (**checked**: the gate needs a question per finding).
+   - **A restatement.** `reader_brief(kind="restate")` to one more NEW subagent; pass its JSON to
+     `record_reading`. Ask every item it marks unclear (kind `unclear`, **checked**). Compare each
+     restatement with what the person agreed: a mismatch is an `unclear` question too (**no check**).
+   - **Story read (optional, not gated).** Before a batch of questions or the scenario approval,
+     `reader_brief(kind="stories", items=[{id, text}])` with the drafted texts; a reader that cannot
+     tell what an item shows means it needs rewording before the person sees it.
+   - You MUST keep the `canary` from each brief to yourself: never put it in a subagent prompt. A
+     reading that copies it is refused as not fresh. **No check** can prove a context was fresh.
+   - Readings are of the current document: an answer that edits it means one more round of readings
+     before done. Run them when the open questions are nearly settled, not after every answer.
+   - Report the origin: checker findings, fresh-reader findings judged by Alloy, and advisory
+     reader notes are different evidence (`open_questions` labels each; `ask_together` lists
+     requirements several open questions share: put those to the person together).
+7. **Behaviour (TLA+).** When the requirements describe steps over time, write the TLA+
+   spec too and run `analyse_behaviour`. Ask the person (`ask_user`) about each finding:
+   - `can-get-stuck`;
+   - `never-served`;
+   - `interaction`;
+   - `unstated-guard`: your spec forbids a step that no requirement's property forbids. Steps are checked
+     whether or not they carry `@req`, when they write what a tagged property reads, so removing a tag
+     does not clear one (**checked**).
+
+   An `unstated-guard` is usually a place where **you** settled something the
+   requirements leave open, for example "may a manager reject their own expense?". You
+   MUST put it to the person as "is this allowed?", with the steps shown. You MUST NOT
+   keep the guard, drop it, or reword a requirement to justify it on your own. If the
+   answer is "no", the requirement is edited to say so and a property is added that
+   checks it.
+
+   **Outside inputs.** While you write the TLA+ spec, tag every step that depends on an
+   outcome from outside the system: `\* @input <name>: <what, in the person's words>`. That means a
+   database, a service, a device, a person or system elsewhere, a lookup, or a payment. Do not tag
+   values the person enters once they are recorded, the system's own clock and counters, or state the
+   system holds itself. When in doubt, tag: one question too many beats a missed one. One input that
+   guards several steps carries the same name and words on each (**checked**: the lint).
+   - Weigh every `@req` step of Next **on its own**. Each one that uses nothing from outside says why
+     above its definition: `\* @local: <why this step needs nothing from outside>`, in the person's words,
+     a different why for each step (**checked**: the lint refuses a copied why, and `forge_done` refuses
+     with `inputs-undeclared`, naming each step that carries none of `@input`, `@unknown` and `@local`).
+     If you cannot say why a step needs nothing from outside, it probably does: tag it `@input`.
+   - Until the spec also tags an `@input` or says `\* @inputs none: <why>` on Next, `inputs-undeclared`
+     holds as well (**checked**). Write "none" only when every step says `@local`.
+   - Either way, the person confirms your claim: `forge_done` gives an `inputs-confirm` reason with the
+     exact `ask_user` call, quoting your "none" and its why, or the inputs you tagged. Ask it
+     **unchanged** (**checked**: the answer is found by that text, and any change to the claim asks
+     again). If they name something outside, tag it, drop any "none", and ask what they say.
+   - Each `@local` why is put to the person verbatim, step by step ("Approve says it uses nothing
+     outside: ... Right?"), and `forge_done` holds until every step is confirmed (**checked**: one
+     `inputs-confirm` reason per `@local` step). A "No" means the step uses something outside:
+     tag it `@input` instead.
+   - `analyse_behaviour` (pass `root`) then reports an `unknown-input` finding per input. Ask it through
+     `ask_user` with the kind, question, choices and requirement ids the finding gives, **unchanged**: the
+     answer is found by that exact text, so a reworded question stays open (**checked**).
+   - For Stop, Wait or the person's own words, add a Next step tagged `@unknown <name>` (and `@req`)
+     that models the input being unavailable as they answered. It must fire (**checked**), and its
+     acceptance scenario shows the person what you modelled. For Go ahead, add none (**checked**).
+8. **Done** when `done_check` (Alloy) and `forge_done` (TLA+) both say so: no open
+   question, no contradiction, every requirement carried by a property shown able to
+   fail, and every scenario accepted by the person. Accept with `accept_scenarios`: by
+   elicitation when the client has the channel, else by transcribing the person's
+   in-chat approvals as scenario digests into the answers file's `scenarios.accepted`
+   and re-running the tool. Never record an acceptance the person did not give.
+   `forge_done` lists each scenario accepted through the answers file under
+   `accepted_via_answers_file`, flagging any from a file that changed after the run began: show
+   that list to the person in your final report (**no check**).
+   A requirement the gates have seen stays until the person agrees it goes: deleting it gives a
+   `requirement-removed` reason with the exact `ask_user` call. Ask it **unchanged**; on any answer
+   but "Yes, remove it", put the requirement back (**checked**).
+8b. **To EGM (downstream, only when the person chose it).** After done, call `export_for_egm` with
+   the requirements, the model and `scenarios.feature`: it writes `deixon-constraints.md` into
+   EGM's artifact directory, naming each requirement id, what carries it and its scenarios, without
+   copying a sentence. Tell the person where it is, and that `/egm-review` can read it beside a
+   design; ask before linking it from their EGM design doc.
+9. **Compose across features (greenfield).** After every feature passes step 8 on its
+   own files: merge the edited per-feature requirements back under their `## Feature`
+   headings — an id edited in two features, or one the composed doc never defined,
+   refuses: re-slice, never model one requirement twice or invent ids. Then author the
+   merged Alloy model reusing the per-feature paragraphs, run `analyse_requirements` on
+   the merged pair, and resolve cross-feature contradictions and interactions with the
+   person like any other finding. Requirements two feature models carry are the
+   composition hotspots: confirm each shared one deliberately.
+10. **Regression (greenfield).** `pin_feature` each done feature; `check_pins` before
+   starting each new feature and after any composition edit. A breakage names the
+   offending feature: fix forward in the new work. Re-pin only to bless intended new
+   bytes, never to silence a breakage.
+11. **Implement against the scenarios (greenfield).** After step 8's scenario acceptance:
+   write the code, write the adapter, and pass `model_derived_tests` (positive,
+   negative, scenarios). Fix the code first; a scenario changes only with the person, by
+   editing the requirement it carries. Concurrent code also owes confirmed slices of its
+   shared-state interactions. Guide: greenfield-run.md step 5.
+
+## A feature in an existing system
+
+When the run's goal is a new feature (the folder holds code), the flow above runs
+per-feature with these changes:
+
+- **Name the feature first** and put its files under `.deixon/features/<name>/`
+  (requirements document, Alloy model, TLA+ spec), never beside code mode's slice specs
+  (**checked**: `pin_feature` refuses files outside the feature's folder on a feature run).
+- **Write the context.** Under `## Context` in the feature's document, number the existing
+  behaviour the feature relies on as `C1`, `C2`, … sentences. Put each to the person like
+  any requirement ("is this how the system behaves today?").
+- **Carry context as facts.** The models state each context sentence as a fact, so a new
+  rule contradicting stated behaviour fails exactly as a greenfield contradiction does.
+- **Show what is assumed.** `forge_done` and `done_check` list every context requirement
+  as assumed — stated by the person, not checked against the code. Show that list in the
+  step-8 report; it is never a reason to block, and never hidden.
+- **Ground what the code models (FX-b).** Where a published module interface (or an
+  accepted golden property) covers relied-on behaviour, mark it: `@grounded
+  <interface>:<operation>` or `@grounded golden:<property>` on the context sentence
+  (or the rule; the spec may carry the same markers on its definitions). Then run
+  `check_grounding` on the feature spec: it refuses unknown interfaces, operations
+  and goldens, refuses a spec that re-states an interface instead of instancing it,
+  runs the composed check, and discloses partial coverage per target. List named
+  goldens in the spec's cfg to count them re-checked (unlisted ones are flagged and
+  additionally verified automatically). Alloy keeps stated context (interfaces are
+  TLA+-only). If nothing is modelled yet, model the touched modules in code mode
+  first (`model-slice`, then publish): until then the feature check is limited to
+  stated context — say so.
+- **Pin at the end**, as in step 10.
+
+## Reporting
+
+Report outcomes, not artifacts (`start.md` step 3): what behavior is verified, what
+scenarios pass, what you need from them. Before anything is built, the person approves
+`scenarios.feature` — the given/when/then contract in their words — never the TLA+ or
+Alloy behind it. Spec file names appear once, when first written, as reviewable
+artifacts. Offer a guided walkthrough (`tutorial_spec`) whenever a spec is first
+presented; walk the why, the goal, and the code map in words, and offer the
+side-by-side excerpts before showing any.
+
+## Phrasing
+
+- **The question comes first, alone.** `question` is the one thing you are asking, in one
+  sentence; the form shows it at the top.
+- **Then the details:** why you are asking, and what the requirements say now, in `details`.
+- **Then the possible answers.** When the question has a small set of sensible answers (yes or
+  no, two or three readings), pass them as `choices`. The form lists them numbered, and the
+  person types or copies one, or its number, or writes their own answer. A choice that is typed
+  or numbered is recorded as that choice. Write each choice as the decision it would record
+  ("Allow parentheses for grouping"), never as "option A".
+- One question per finding; name the requirements by number and quote nothing longer
+  than needed.
+- **Offer the way out.** The form has no "explain this" button, so you MUST build one in:
+  make the last choice "None — I need to discuss" whenever the options are subtle enough
+  to confuse, and treat its selection as a discussion opener (ask what confuses them,
+  explain, then re-ask), never a decision. When the 280 characters have room, add one
+  sentence to `details`: "Unsure? Back out and ask me first — nothing is recorded yet."
+- Show the example as a short story ("Dana submits an expense, and Dana is listed as its
+  approver"), not as atoms.
+  - You MUST translate a finding's situation into one or two plain sentences with names, or leave
+    the example out.
+  - You MUST keep the whole form (question, details, example and choices together) within 280
+    characters, the largest form one agent client was seen to show whole. Shorten the
+    details first, then the example.
+  - Never paste the trace or instance the tools return (`Reject("e2","d")`,
+    `status = [e1 |-> "draft"]`, `Expense$0`).
+  - Spec syntax in the question, details, example or choices is refused (`QuestionRefused`), and
+    so is a form over 280 characters (**checked**). Whether your sentences tell the situation faithfully is
+    yours to get right (**no check**).

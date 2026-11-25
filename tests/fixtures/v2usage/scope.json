@@ -1,0 +1,364 @@
+{
+ "families": {
+  "sx.client.Client": {
+   "classes": [
+    "sx.client.Client"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.client.Client.__init__",
+    "sx.client.Client.clear",
+    "sx.client.Client.loop",
+    "sx.client.Client.loop_forever",
+    "sx.client.Client.loop_start",
+    "sx.client.Client.on_message",
+    "sx.client.Client.publish"
+   ],
+   "exported": true,
+   "file": "sx/client.py",
+   "modules": [
+    "sx.client"
+   ]
+  },
+  "sx.pool.Pool": {
+   "classes": [
+    "sx.pool.Pool",
+    "sx.pool.Stats",
+    "sx.pool._Feeder"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.pool.Pool.__init__",
+    "sx.pool.Pool.reset",
+    "sx.pool.Pool.reset_errors",
+    "sx.pool.Pool.resize",
+    "sx.pool.Pool.start"
+   ],
+   "exported": true,
+   "file": "sx/pool.py",
+   "modules": [
+    "sx.pool"
+   ]
+  },
+  "sx.pool.Stats": {
+   "classes": [
+    "sx.pool.Stats"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.pool.Stats.__init__"
+   ],
+   "exported": false,
+   "file": "sx/pool.py",
+   "modules": [
+    "sx.pool"
+   ]
+  },
+  "sx.servers.JsonCodec": {
+   "classes": [
+    "sx.servers.JsonCodec",
+    "sx.servers._Codec"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.servers._Codec.__init__",
+    "sx.servers._Codec.encode"
+   ],
+   "exported": false,
+   "file": "sx/servers.py",
+   "modules": [
+    "sx.servers"
+   ]
+  },
+  "sx.servers.ProcessServer": {
+   "classes": [
+    "sx.servers.ProcessServer",
+    "sx.servers.Server",
+    "sx.servers.ThreadedServer",
+    "sx.servers._Codec",
+    "sx.servers._SpawnerBase"
+   ],
+   "close_methods": [
+    "sx.servers.ProcessServer.stop",
+    "sx.servers.Server.close_all",
+    "sx.servers._SpawnerBase.close_all"
+   ],
+   "entries": [
+    "sx.servers.ProcessServer.accept",
+    "sx.servers.ProcessServer.stop",
+    "sx.servers.Server.__init__",
+    "sx.servers.Server.close_all",
+    "sx.servers.Server.send",
+    "sx.servers.Server.serve",
+    "sx.servers._SpawnerBase.__init__",
+    "sx.servers._SpawnerBase.close_all",
+    "sx.servers._SpawnerBase.handle"
+   ],
+   "exported": true,
+   "file": "sx/servers.py",
+   "modules": [
+    "sx.servers"
+   ]
+  },
+  "sx.servers.Server": {
+   "classes": [
+    "sx.servers.Server",
+    "sx.servers._Codec"
+   ],
+   "close_methods": [
+    "sx.servers.Server.close_all"
+   ],
+   "entries": [
+    "sx.servers.Server.__init__",
+    "sx.servers.Server.close_all",
+    "sx.servers.Server.send",
+    "sx.servers.Server.serve"
+   ],
+   "exported": true,
+   "file": "sx/servers.py",
+   "modules": [
+    "sx.servers"
+   ]
+  },
+  "sx.servers.ThreadedServer": {
+   "classes": [
+    "sx.servers.ProcessServer",
+    "sx.servers.Server",
+    "sx.servers.ThreadedServer",
+    "sx.servers._Codec",
+    "sx.servers._SpawnerBase"
+   ],
+   "close_methods": [
+    "sx.servers.Server.close_all",
+    "sx.servers.ThreadedServer.stop",
+    "sx.servers._SpawnerBase.close_all"
+   ],
+   "entries": [
+    "sx.servers.Server.__init__",
+    "sx.servers.Server.close_all",
+    "sx.servers.Server.send",
+    "sx.servers.Server.serve",
+    "sx.servers.ThreadedServer.accept",
+    "sx.servers.ThreadedServer.stop",
+    "sx.servers._SpawnerBase.__init__",
+    "sx.servers._SpawnerBase.close_all",
+    "sx.servers._SpawnerBase.handle"
+   ],
+   "exported": true,
+   "file": "sx/servers.py",
+   "modules": [
+    "sx.servers"
+   ]
+  },
+  "sx.transport.base.Channel": {
+   "classes": [
+    "sx.transport.base.Channel"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.transport.base.Channel.__init__",
+    "sx.transport.base.Channel.basic_cancel",
+    "sx.transport.base.Channel.basic_consume",
+    "sx.transport.base.Channel.purge"
+   ],
+   "exported": false,
+   "file": "sx/transport/base.py",
+   "modules": [
+    "sx.transport.base"
+   ]
+  },
+  "sx.transport.memory.MemoryChannel": {
+   "classes": [
+    "sx.transport.base.Channel",
+    "sx.transport.memory.MemoryChannel"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.transport.base.Channel.__init__",
+    "sx.transport.base.Channel.basic_cancel",
+    "sx.transport.base.Channel.basic_consume",
+    "sx.transport.base.Channel.purge",
+    "sx.transport.memory.MemoryChannel.drain"
+   ],
+   "exported": false,
+   "file": "sx/transport/memory.py",
+   "modules": [
+    "sx.transport.base",
+    "sx.transport.memory"
+   ]
+  },
+  "sx.transport.sqs.SqsChannel": {
+   "classes": [
+    "sx.transport.base.Channel",
+    "sx.transport.sqs.SqsChannel"
+   ],
+   "close_methods": [],
+   "entries": [
+    "sx.transport.base.Channel.__init__",
+    "sx.transport.base.Channel.basic_cancel",
+    "sx.transport.base.Channel.basic_consume",
+    "sx.transport.base.Channel.purge",
+    "sx.transport.sqs.SqsChannel.__init__",
+    "sx.transport.sqs.SqsChannel.basic_cancel",
+    "sx.transport.sqs.SqsChannel.client"
+   ],
+   "exported": false,
+   "file": "sx/transport/sqs.py",
+   "modules": [
+    "sx.transport.base",
+    "sx.transport.sqs"
+   ]
+  }
+ },
+ "questions": {
+  "asked": 5,
+  "objects": [
+   {
+    "covers": [
+     "Q2",
+     "Q3"
+    ],
+    "exported": true,
+    "object": "sx.servers.ProcessServer",
+    "owners": [
+     "sx.servers.Server",
+     "sx.servers._Codec"
+    ],
+    "questions": [
+     {
+      "kind": "usage",
+      "subject": "usage:sx.servers.ProcessServer",
+      "text": "Is one `sx.servers.ProcessServer` used from several threads, from tasks of one event loop, both, or neither? Answer none, loop, threads, both or unknown. It reaches the state of 2 sharing question(s) (Q2, Q3)."
+     },
+     {
+      "kind": "lifecycle",
+      "subject": "lifecycle:sx.servers.ProcessServer",
+      "text": "Is stop, close_all, close_all of a `sx.servers.ProcessServer` ever called from another thread or task while it is in use, or by two callers at once? Answer yes, no or unknown."
+     }
+    ]
+   },
+   {
+    "covers": [
+     "Q4",
+     "Q5"
+    ],
+    "exported": false,
+    "object": "sx.transport.sqs.SqsChannel",
+    "owners": [
+     "sx.transport.base.Channel",
+     "sx.transport.sqs.SqsChannel"
+    ],
+    "questions": [
+     {
+      "kind": "usage",
+      "subject": "usage:sx.transport.sqs.SqsChannel",
+      "text": "Is one `sx.transport.sqs.SqsChannel` used from several threads, from tasks of one event loop, both, or neither? Answer none, loop, threads, both or unknown. It reaches the state of 2 sharing question(s) (Q4, Q5)."
+     }
+    ]
+   },
+   {
+    "covers": [
+     "Q1"
+    ],
+    "exported": true,
+    "object": "sx.client.Client",
+    "owners": [
+     "sx.client.Client"
+    ],
+    "questions": [
+     {
+      "kind": "usage",
+      "subject": "usage:sx.client.Client",
+      "text": "Is one `sx.client.Client` used from several threads, from tasks of one event loop, both, or neither? Answer none, loop, threads, both or unknown. It reaches the state of 1 sharing question(s) (Q1)."
+     },
+     {
+      "kind": "loop_thread",
+      "subject": "loop_thread:sx.client.Client",
+      "text": "Which thread runs the loop of a `sx.client.Client` (loop_forever)? Answer library_thread (you start it through the library: thread:sx.client.Client._thread_main), own_thread (a thread of your own runs it), caller_thread (the thread that makes your other calls runs it) or unknown."
+     }
+    ]
+   }
+  ],
+  "residual": [],
+  "sharing_questions": 5
+ },
+ "reach": {
+  "sx.client.Client": {
+   "sx.client.Client.clear": "sx.client.Client.clear",
+   "sx.client.Client.loop": "sx.client.Client.loop",
+   "sx.client.Client.loop_forever": "sx.client.Client.loop_forever",
+   "sx.client.Client.loop_start": "sx.client.Client.loop_start",
+   "sx.client.Client.on_message": "sx.client.Client.on_message",
+   "sx.client.Client.publish": "sx.client.Client.publish"
+  },
+  "sx.pool.Pool": {
+   "sx.pool.Pool._adjust": "sx.pool.Pool.resize",
+   "sx.pool.Pool.reset": "sx.pool.Pool.reset",
+   "sx.pool.Pool.reset_errors": "sx.pool.Pool.reset_errors",
+   "sx.pool.Pool.resize": "sx.pool.Pool.resize",
+   "sx.pool.Pool.start": "sx.pool.Pool.start",
+   "sx.pool._Feeder._start": "sx.pool.Pool.start"
+  },
+  "sx.pool.Stats": {},
+  "sx.servers.JsonCodec": {
+   "sx.servers._Codec.encode": "sx.servers._Codec.encode"
+  },
+  "sx.servers.ProcessServer": {
+   "sx.servers.ProcessServer._count": "sx.servers.ProcessServer.accept",
+   "sx.servers.ProcessServer._start_task": "sx.servers.ProcessServer.accept",
+   "sx.servers.ProcessServer.accept": "sx.servers.ProcessServer.accept",
+   "sx.servers.ProcessServer.stop": "sx.servers.ProcessServer.stop",
+   "sx.servers.Server.close_all": "sx.servers.Server.close_all",
+   "sx.servers.Server.send": "sx.servers.Server.send",
+   "sx.servers.Server.serve": "sx.servers.Server.serve",
+   "sx.servers.ThreadedServer._count": "sx.servers.ProcessServer.accept",
+   "sx.servers.ThreadedServer._start_task": "sx.servers.ProcessServer.accept",
+   "sx.servers._Codec.encode": "sx.servers.Server.send",
+   "sx.servers._SpawnerBase._count": "sx.servers.ProcessServer.accept",
+   "sx.servers._SpawnerBase._start_task": "sx.servers.ProcessServer.accept",
+   "sx.servers._SpawnerBase.close_all": "sx.servers.ProcessServer.stop",
+   "sx.servers._SpawnerBase.handle": "sx.servers.ProcessServer.accept"
+  },
+  "sx.servers.Server": {
+   "sx.servers.Server.close_all": "sx.servers.Server.close_all",
+   "sx.servers.Server.send": "sx.servers.Server.send",
+   "sx.servers.Server.serve": "sx.servers.Server.serve",
+   "sx.servers._Codec.encode": "sx.servers.Server.send"
+  },
+  "sx.servers.ThreadedServer": {
+   "sx.servers.ProcessServer._count": "sx.servers.ThreadedServer.accept",
+   "sx.servers.ProcessServer._start_task": "sx.servers.ThreadedServer.accept",
+   "sx.servers.Server.close_all": "sx.servers.Server.close_all",
+   "sx.servers.Server.send": "sx.servers.Server.send",
+   "sx.servers.Server.serve": "sx.servers.Server.serve",
+   "sx.servers.ThreadedServer._count": "sx.servers.ThreadedServer.accept",
+   "sx.servers.ThreadedServer._start_task": "sx.servers.ThreadedServer.accept",
+   "sx.servers.ThreadedServer.accept": "sx.servers.ThreadedServer.accept",
+   "sx.servers.ThreadedServer.stop": "sx.servers.ThreadedServer.stop",
+   "sx.servers._Codec.encode": "sx.servers.Server.send",
+   "sx.servers._SpawnerBase._count": "sx.servers.ThreadedServer.accept",
+   "sx.servers._SpawnerBase._start_task": "sx.servers.ThreadedServer.accept",
+   "sx.servers._SpawnerBase.close_all": "sx.servers.ThreadedServer.stop",
+   "sx.servers._SpawnerBase.handle": "sx.servers.ThreadedServer.accept"
+  },
+  "sx.transport.base.Channel": {
+   "sx.transport.base.Channel.basic_cancel": "sx.transport.base.Channel.basic_cancel",
+   "sx.transport.base.Channel.basic_consume": "sx.transport.base.Channel.basic_consume",
+   "sx.transport.base.Channel.purge": "sx.transport.base.Channel.purge"
+  },
+  "sx.transport.memory.MemoryChannel": {
+   "sx.transport.base.Channel.basic_cancel": "sx.transport.base.Channel.basic_cancel",
+   "sx.transport.base.Channel.basic_consume": "sx.transport.base.Channel.basic_consume",
+   "sx.transport.base.Channel.purge": "sx.transport.base.Channel.purge",
+   "sx.transport.memory.MemoryChannel.drain": "sx.transport.memory.MemoryChannel.drain"
+  },
+  "sx.transport.sqs.SqsChannel": {
+   "sx.transport.base.Channel._reset_cycle": "sx.transport.sqs.SqsChannel.basic_cancel",
+   "sx.transport.base.Channel.basic_cancel": "sx.transport.base.Channel.basic_cancel",
+   "sx.transport.base.Channel.basic_consume": "sx.transport.base.Channel.basic_consume",
+   "sx.transport.base.Channel.purge": "sx.transport.base.Channel.purge",
+   "sx.transport.sqs.SqsChannel.basic_cancel": "sx.transport.sqs.SqsChannel.basic_cancel",
+   "sx.transport.sqs.SqsChannel.client": "sx.transport.sqs.SqsChannel.client"
+  }
+ }
+}

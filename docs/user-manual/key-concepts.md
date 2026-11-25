@@ -1,0 +1,334 @@
+# Key concepts
+
+*Level L2 · Audience: regular users and agents · Time: 20 min · Prereqs: [use-cases.md](use-cases.md) · Next: [greenfield-run.md](greenfield-run.md), [glossary.md](glossary.md) for one-liners*
+
+The ideas users and agents meet everywhere in deixon, each with a
+short example. Tool names are in backticks; the user manual's run guides
+show them in action.
+
+## Entries, stages, and the two specs
+
+Every change enters at one of four entries — E0 adoption (existing code,
+no requirements), E1 new system (prose in an empty folder), E2 change
+with stated intent (bug fix, capability, feature), E3 check-in (a commit
+or PR) — and runs stages S1–S5 in order: requirements and specs-R,
+hand-off to a coding agent, drift check, resolution with the person,
+golden copy. A stage the entry skips is omitted, not stubbed.
+
+Specs-R is the requirements' model, written from prose before the code
+exists (E1/E2); the coding agent never sees it. Specs-I models the code
+as shipped, drift included, and carries each `@req` property over
+(`@carried-from`, shown holding and falsifiable) before specs-R is
+archived. E0 has no specs-R: its requirements are recovered from
+confirmed findings, accepted or dropped one by one, and its golden is
+bootstrapped from the confirming specs. The golden copy is the curated
+set of properties that guards every later change.
+
+Example: a bug fix enters at E2 with a symptom, leaves its property in
+the golden copy, and the next PR that re-opens the same window breaks
+the golden instead of shipping.
+
+## Slice
+
+A slice is the unit of modeling: one behavior plus the state it owns
+plus the property at risk. Everything the tool checks is checked
+slice by slice; nothing is ever modeled whole except a system small
+enough to be one slice.
+
+Why this notion, over the alternatives:
+
+- *Whole-system spec* doesn't survive contact with the checkers:
+  state spaces multiply across behaviors, and one unreadable model
+  helps nobody. Slices keep each check small enough to exhaust.
+- *Per-function spec* is too fine: temporal bugs live *between*
+  functions (the check in one, the act in another), so function
+  boundaries cut exactly where the bug sits.
+- *Per-module spec* follows code layout, but risk doesn't: one
+  module can hold three unrelated state clusters, and one race can
+  span two modules. Slices follow the risk shape — the state
+  cluster and its writers — wherever the files put them.
+
+How slices are used in each scenario:
+
+- *Greenfield.* The agent cuts the requirements before modeling
+  (one feature = one coherent behavior plus the data it owns),
+  shows the cut with one line of rationale per slice, and records
+  the approved cut as `## Feature <name>` headings. Each slice runs
+  the full loop on its own files; composition across slices comes
+  after every slice is done. NFRs never slice — they constrain
+  every slice.
+- *Bug fix.* The slice is cut around the bug's state: touched
+  symbols resolve to proposals, the proposal names its state and
+  writers, and that cluster is modeled, checked, and fixed. The
+  fix is confirmed when the slice's check flips to clean
+  (*restores*), and the restored property is pinned as a golden so
+  the bug can't come back unnoticed.
+- *Feature development.* The new behavior becomes a new slice with
+  its own requirements and models, while the slices it touches get
+  re-checked: their goldens must still hold (*breaks* = the feature
+  regressed existing behavior). The review then shows both what the
+  feature adds and what it didn't disturb.
+
+Shape constraints (checked by `design_slice_status`): every functional
+requirement lands in exactly one slice; a slice with fewer than 2
+requirements is flagged thin; a partial slice state blocks `forge_done`.
+More than 6 functional requirements in one spec advises slicing.
+
+Example: a job queue splits into `queue` (R1–R3: enqueue/dequeue/ack),
+`delayed` (R4–R5: due-time firing), and `quotas` (R6–R8: admission
+counting) — three behaviors, three owned state clusters, NFRs shared.
+A quota bug later reuses the `quotas` slice; a new DLQ-replay feature
+adds a fourth slice and re-checks the three it touches.
+
+## Candidate slice and ranking (from code)
+
+Where greenfield slices come from requirements, from-code slices come
+from the code itself: a candidate is a cluster of shared state plus the
+functions that read/write it and the property at risk. Signals include
+race candidates (with locksets and thread-switch windows), static bug
+patterns (e.g. check-then-act, wait without re-check), and docstring
+claims treated as hints to test.
+
+Ranking is `score = (E + B) × H × P`: **E**vidence from the signals
+(with diminishing returns — ten races on one item are not ten times the
+evidence), a small **B**onus for documented claims, git **H**istory
+(churn and fix-like commits on the involved functions, capped so
+history never buries quiet code), and a weak census **P**rior. The
+agent chooses from the ranked list via `choose_slices`, recording why
+anything above its lowest pick was skipped.
+
+Example: a connection pool's `Resource` ranks for `_dirty` written by `acquire`
+and tested by `_add_when_empty` with no lock between — a check-then-act
+shape on one state item, two functions, one property (the limit).
+
+Structural candidates (classes whose fields hold a shape: co-written
+containers, parent links, documented invariants) rank on their own track
+with the same formula times a fence factor, `(E+B)×H×P×F`: fenced shapes
+(groups no one method writes whole, single writers, doc/shape claims with
+no co-write group) score quarter and sink below the bar. Budgets are
+separate (screen all, depth top 2); the bar applies within the track.
+
+## Requirement and tags
+
+A requirement is one numbered sentence (`R1. …`), the only home of its
+text. Two tags join everything to it: `@req R1 R3` on a spec element
+says which requirements that element carries; `@code pkg.mod.func` on a
+spec element says which code it models. Every fact has one home, joined
+by tags.
+
+Example: `\* @req R2 R3` above TLA+ `AcquireTake` says the action
+carries both requirements; `-- @code code.pool.resource.Resource.acquire`
+above an Alloy predicate says it models that function.
+
+## Grounding, twice
+
+Two different checks share the word. *Feature grounding* (`check_grounding`) ties a feature's specs to the checked system it joins: every `@grounded`
+target names a published interface operation or an accepted golden property,
+the feature instances its interfaces instead of re-stating them, and named
+golden properties re-check with the feature composed. *Intent grounding*
+(`gate_change`) ties a change's intent record to its diff: each item
+matches affected slices and fired bundles, and an "accepted-ungrounded" item
+counts only with the person's recorded yes.
+
+## Drift check
+
+After implementation, the drift check (S3) compares the code against specs-R
+per action: guards at the effect point, writes, and atomicity, plus binding
+(`@code`/`@at` resolve) and unbound code. Alloy paragraphs resolve their
+`@code` and surface unbound elements the same way — but whether the code's
+structure still satisfies the Alloy facts is not checked. Drift candidates
+go to the person in the resolution loop (S4); nothing drifts silently.
+
+## Falsifiable vs unrefuted
+
+A requirement is *falsifiable* when some property carrying it was shown
+able to fail — the checker broke it on a mutant or a variant, proving
+the property can actually catch something. A property nothing has
+broken is *unrefuted*: it holds, but nothing demonstrates it can fail,
+so it ships no finding. `forge_done` requires every requirement on a
+falsifiable property.
+
+Example: `WaiterResolves` (every waiter leaves the queue) is
+falsifiable because removing fairness yields a counterexample;
+`TypeOK` merely holding is unrefuted until a type-breaking mutant is
+shown to violate it.
+
+## Witness, counterexample, control
+
+A *witness* is a run showing the model can do something interesting (it
+must be satisfiable, or the model is vacuous). A *counterexample* is a
+trace or snapshot breaking a property — the exact interleaving or state.
+A *control* is the same behavior run the boring way (threads one after
+another): it must pass, or the harness is wrong rather than the code.
+
+Example: the pool's witness shows two check-then-act steps reaching
+`#dirty = 2 > limit 1`; the control (acquire atomic through the add)
+is clean, so the interleaving — not the model — is the finding.
+
+## Finding vs bug
+
+A *model-level finding* is a hypothesis: the checker broke something.
+It becomes a *bug* only when reproduced on real code (race: only an
+interleaving fails) or statically confirmed, at the evidence level the
+person's policy requires. A one-thread failure is a *deterministic
+defect*, a narrower verdict. Recorded via `report_finding`, never by
+hand-waving.
+
+Example: a lost wake-up stays model-level until a replay hangs the real
+sender — then it is a bug.
+
+Confirmation also reads branch conditions along each step's path
+(Python and Java; Node and Go hold at locks, switches, and writes). A
+step sitting on an `if` test over one field is refuted when the test
+fails in the step's start state; a step deeper inside such a test is
+marked uncertain when the test fails throughout its trace window (the
+window check, on by default since Nov 20). Call-bearing tests are
+doubted only on proven failure, multi-field and non-literal tests
+resolve through the names the code actually reads, callee guards and
+loop entries demote rather than refute, and initial-state steps
+contradicting the constructors are demoted.
+
+A structural counterexample becomes a *structural defect* only when
+`confirm_alloy_instance` maps every atom through `-- @code` tags and
+checks each trace step against the code, statically; filed defects list
+with the bugs, labelled. Alloy operation bodies come from skeletons:
+decidable method shapes extract mechanically (verified against the
+method, else a hand stub — measured ~3% of methods on real trees), the
+rest are hand-written.
+
+Two reachability gates ask whether a confirmed trace can run at all
+(uncertain-only): a setup read its branch skipped, and an
+implicated private function with no production caller. Consequence
+diagnostics report what follows — whether a dropped racing value
+escapes, what its creation calls, whether the store memoizes — with
+harm flags for split-brain locks, overwrite wipes, and the trace's
+harm witness. They inform the verdict; they decide nothing.
+
+TLC is the default checker; Apalache is the symbolic second backend.
+When TLC times out on a spec carrying Snowcat `@type` annotations, the
+check escalates automatically: an Apalache violation is adopted with
+its trace (and faces the same confirmation bar before any bug status),
+while anything else keeps the timeout with a note — a bounded hold
+never flows downstream dressed as exhaustive. `module_check` takes
+`backend` (`tlc`, `apalache`, or omitted for auto) with `apalache_length`
+and `apalache_timeout` budgets. Ask for Apalache directly on data-heavy
+slices TLC cannot reach; annotate first (types inside the declaration
+blocks — above the keyword is silently ignored), and it needs z3.
+
+The tool presents; the developer decides. deixon identifies potential
+issues with state-space exploration and hands each statically confirmed
+finding to the developer with a test outline (schedule, setup, assertions
+from the trace), marked NOT EXECUTED. Whether to investigate further —
+or to run the outline — is the developer's call: executing a test for a
+complex deployment is beyond this tool's scope.
+
+## Golden and change review
+
+A *golden* pins a property that held, so a later change breaking it is
+a regression by definition. `review_diff` (or the commit hook) diffs
+specs in plain words, re-checks both sides, and reports *restores*
+(broken before, holds now — the fix, confirmed) and *breaks* (held
+before, fails now — the regression, caught), plus drift and unmodelled
+change. Properties reach the golden only through review (you accept
+each claim) and carry-over (each `@req` property holds and is
+falsifiable in specs-I); waivers need your yes, drops need it again.
+
+Example: a golden property guards a list that must only change under its
+lock; a change removing `synchronized` flips it to `BLOCKING — held before this
+change and fails now`.
+
+## Scenario and acceptance
+
+A *scenario* is one requirement-carrying behavior in plain
+given/when/then, generated from the checked model — never handwritten,
+so it can't promise what the spec doesn't do. Accepting scenarios is
+recorded by digest; a later model edit that changes behavior fails the
+gate until scenarios are re-accepted. The English contract and the
+formal model can't drift apart unnoticed.
+
+Example: `S1 AcquireCreate (R1, R3): Given conns = {} … When
+AcquireCreate("t1") Then conns = {1}` — the shortest behavior ending
+in that action, tagged with its requirements.
+
+## Fresh readers and origins
+
+The agent that held the conversation wrote both the requirements document and the spec built from it. An assumption it
+holds but never wrote down reaches both, and no checker can see it. A *fresh reader* is a new agent that never saw the
+conversation and reads only the document. The idea is the Goldfish of Google's
+[Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model), after Dave Rensin's essay
+[*Elephants, Goldfish and the New Golden Age of Software Engineering*](https://research.google/pubs/elephants-goldfish-and-the-new-golden-age-of-software-engineering/).
+EGM judges with readers. deixon keeps a checker as the referee: two fresh readers each write the requirements as
+Alloy facts, and Alloy compares their readings with the drafting agent's model, one requirement at a time. A third
+reader restates each requirement; that one is advisory. Fresh readers are opt-in, and the person is asked once.
+
+Every open question carries its *origin*: `checker`, `fresh reader, judged by Alloy`, `fresh reader (advisory)` or
+`agent`. A checker's verdict and a reader's note are different evidence, and the label keeps them apart.
+
+Example: for "R2. The approver of an expense is not its owner", the drafting agent's model said the approvers and the
+owner differ as sets. Both fresh readers said the owner is never among the approvers. Alloy found the situation that
+separates them, an owner who is one of three approvers, and it became the question "Is that allowed?".
+
+A reading is only as fresh as the agent that wrote it. When the drafting agent starts the readers, deixon cannot
+prove they never saw the conversation, so it labels their readings "recorded, not proven fresh". When the person sets
+a reader command, deixon starts each reader itself, in an empty folder with nothing but its instructions, and only
+those readings count. On the example above, two `claude -p` readers found the same R2 difference in about 22 seconds.
+
+## Gates the agent cannot open alone
+
+The done-gates hold until something other than the drafting agent agrees: a checker's verdict, or the person's answer.
+An audit tried each gate with only what the agent can write, and found places where that alone was enough. Each
+is now closed or labelled:
+- **A requirement removed** from the document needs the person's "Yes, remove it".
+- **An answers file** gives NFR answers only if it is unchanged since the run began. Scenarios accepted through
+  it are listed in the done report, for the person to check.
+- **A guard** on a step is questioned whether or not the step carries `@req`, when it writes what a tagged property
+  reads.
+- **Fresh readings** count only from readers deixon ran, once a reader command is set.
+
+The code mode had the same audit, on every line of the first-look report and on the guards. It found eight
+routes, and each is now closed:
+- **The answers file** counts only if the run began with it, frozen by `begin_run` or by the person's
+  `python -m deixon_engine.forge.frozen <root>`. The report lists every answer it gave.
+- **A confirmed bug** leaves the report only with the person's yes. Until then it stays, marked "withdrawal
+  proposed", and every withdrawal is listed.
+- **A control marker** explains a failure only when a real check sits beside it. A spec's only check marked
+  `@control` stays a finding.
+- **An owed slice** stays owed until a check gives a real verdict: a violation, or a property shown able to fail.
+  A spec the lint refused, or one whose properties cannot fail, keeps it owed.
+- **A scan setting** that reads less than the default (a smaller screen, fewer depth slices) counts only with the
+  person's yes.
+- **A guard property** the person accepted is dropped only with their yes, and every drop is logged.
+- **An intent item** marked "accepted" passes the merge gate only with the person's recorded yes, which
+  `accept_intent_item` asks for.
+
+When the person cannot be asked, because the client shows no forms, the stricter state holds and the question waits.
+
+One gap no code can close remains: a person who confirms a wrong claim. deixon quotes the claim in the question,
+so the person reads what they confirm.
+
+## Estimate
+
+An *estimate* is a long call's opening bid: seconds predicted from tree
+size (files, and functions once known), then a refined ETA as each stage
+lands. Percent tracks the plan (predicted seconds done over predicted
+total, monotonic); the ETA tracks reality (remaining prediction rescaled
+by measured rate, clamped against tiny samples). A heartbeat keeps slow
+opaque waits — a JVM, a checker, a git walk — visibly alive.
+
+Example: slice proposals over a 120-file tree open at ~7 s; when the
+history stage runs long, the ETA stretches instead of the percent
+stalling unexplained — the run is slow, not stuck.
+
+## Deployment model and evidence policy
+
+The *deployment model* records what the code runs as: threads or event
+loops, runtimes, replicas, options set to non-default values. Checks
+run under it, so a verdict always names its conditions. The *evidence
+policy* records what the person allows: static reading only, running
+code locally, or a named test environment — and what a bug must reach.
+Both are set by the person, never assumed by the agent.
+
+Example: the pool's library model (single process, hundreds of threads
+on one pool) is why its TLA+ check uses two threads and strong
+fairness; a static-only policy would have kept every verdict at
+"statically confirmed", never "reproduced".

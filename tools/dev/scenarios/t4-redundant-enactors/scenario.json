@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "Redundant workers let an older plan overwrite a newer one",
+ "mechanism": "temporal M8 (check and act separated), M13 (threading changed under unchanged code)",
+ "research": "AWS DynamoDB DNS, Oct 2025: a delayed enactor's check-then-write applied a stale plan",
+ "change": "feature",
+ "spec": "PlanApply",
+ "proposal_state": "t4.Dns.applied"
+}

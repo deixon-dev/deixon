@@ -1,0 +1,26 @@
+# Third-party solver tools: fetched verified, never bundled.
+# Each entry: upstream URL (release asset), sha256, version, license, and
+# optionally a mirror: the same bytes as a release asset of this project,
+# tried before upstream (fetch.sources). Mirror any tool whose upstream
+# rebuilds a release under the same tag.
+# Refresh: download the new asset, record its hash, re-run the full suite
+# (solver versions shape verdicts), then commit the hash. A mirrored tool's
+# new bytes go in a new mirror release (solvers-vN); never replace an asset.
+apalache.tgz:
+  url: https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache-0.63.0.tgz
+  sha256: a756e96af249bf33cd7629667a49472cb26ac8227c48583da139b414834d59df
+  version: Apalache 0.63.0
+  license: Apache-2.0
+alloy.jar:
+  url: https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
+  sha256: 6b8c1cb5bc93bedfc7c61435c4e1ab6e688a242dc702a394628d9a9801edb78d
+  version: Alloy 6.2.0
+  license: MIT (upstream mid-transition to Apache-2.0)
+tla2tools.jar:
+  # Upstream v1.8.0 is a pre-release rebuilt under the same tag (re-cut 2026-11-19; TLC reports
+  # 2026.11.19.180144), so the verified bytes are mirrored and the mirror is tried first.
+  mirror: https://github.com/deixon-dev/deixon/releases/download/solvers-v1/tla2tools.jar
+  url: https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+  sha256: fdffef247f563ef6edbfd44958d2a82db79e7564e07cb673262d896353fa6713
+  version: TLC v1.8.0
+  license: MIT

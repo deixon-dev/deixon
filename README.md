@@ -1,0 +1,180 @@
+# deixon
+
+**Model what you have, or what you plan to build.**
+
+deixon turns your existing code, or the requirements for a new system, into
+formal models and runs the TLC and Alloy model checkers over them. It finds
+temporal and structural bugs in code, and gaps and contradictions in
+requirements, and reports them in your terms. No specs to read.
+
+deixon finds **temporal bugs** (race conditions, deadlocks, lost updates,
+ordering violations, liveness failures) and **structural bugs** (missing
+guards, bad defaults, unchecked cross-component assumptions) by generating
+formal specs from your code and running the TLC and Alloy model checkers
+over them. You never read the specs: findings come back **in the language of
+your code** — function names, states, and the interleaving or configuration
+that breaks.
+
+It works in two modes:
+
+- **From code** — point it at an existing Python, Java, Go, or Node.js
+  codebase. It takes a first look, models the riskiest slices as small
+  TLA+/Alloy specs, checks them, and confirms each counterexample against
+  the real code before calling it a bug. It also reviews diffs and guards
+  changes against a golden store of accepted properties.
+- **From requirements** — hand it a prose requirements document. It refines
+  the text into Alloy and TLA+ specs, finds the gaps and contradictions, and
+  resolves them with you through questions only a person can answer.
+
+Three principles govern everything: real checkers judge (no mocked
+verdicts); no claim survives without falsification; a model-level finding is
+not a bug until it is confirmed against real code — executed replay where
+execution is in scope, static confirmation otherwise.
+
+Pick your track:
+
+- **First hour** — [Install](#install) → [First run](#first-run).
+  Nothing assumed; you never read a formal spec.
+- **Daily use** — [use-cases.md](docs/user-manual/use-cases.md) for the
+  four entries, [field-guide.md](docs/user-manual/field-guide.md) for
+  the conversation, [key-concepts.md](docs/user-manual/key-concepts.md)
+  for the vocabulary.
+- **Worked examples** — [the blog series](https://deixon-dev.github.io/deixon-blog/)
+  for runs on real code with their evidence.
+- **Tool development** — [engine-design.md](docs/developer/engine-design.md)
+  for how the engine turns four languages into one facts contract;
+  [spec-production.md](docs/developer/spec-production.md) for who writes
+  which part of a spec and how far each path has met real code.
+
+## Capabilities
+
+| Area | What it does |
+|---|---|
+| First look | Cheap structural census, coverage map, and ranked slice proposals over a whole tree |
+| Slice modeling | Mechanical TLA+/Alloy skeletons per slice, checked with TLC (Apalache on escalation for data-heavy slices) and the Alloy Analyzer |
+| Bug reproduction | Counterexamples confirmed against real code: executed replay under a deterministic scheduler where available (Python threads/asyncio, with GIL reachability verdicts); static confirmation elsewhere |
+| Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
+| Change guard | Golden store of accepted properties; advisory post-commit hook |
+| Requirements | Prose-to-spec refinement with user-resolved questions, acceptance scenarios, model-derived tests |
+| Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
+| Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
+| Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
+| Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
+| Languages | Python (3.12+), Java (17+), Go, and Node.js (JS/TS), through one language-neutral facts contract |
+
+The engine ships its MCP tools together with the agent skills that say how to use them (start, first look, slice
+modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams,
+workflow). The server serves the skills itself: in its instructions, as `skill://deixon/<name>` resources and
+`skill-<name>` prompts, and through the `read_skill` tool.
+
+## Works alongside
+
+deixon has no dependencies on these tools. It detects each one, offers it once, and acts only on your answer:
+
+- **[Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (EGM)**: Google's open-source
+  plugin for designing and reviewing with agents, after Dave Rensin's essay
+  [*Elephants, Goldfish and the New Golden Age of Software Engineering*](https://research.google/pubs/elephants-goldfish-and-the-new-golden-age-of-software-engineering/).
+  Upstream, deixon can number requirements from an EGM design doc and leaves the design part in EGM. Downstream,
+  it writes its checked constraints for EGM's reviewers. Guide: [egm-and-fresh-readers.md](docs/user-manual/egm-and-fresh-readers.md).
+- **Spec Kit, Kiro and OpenSpec**: their markdown specs in the repository can be the requirements input.
+- **Petra**: its solver tools, when your agent has them, as cross-checks.
+
+## Requirements
+
+- Python 3.12+
+- Java 17+ (the checkers and the Java extractor run on the JVM)
+- Maven, only to rebuild the Java extractor/replay shims from source
+- Go 1.26+, only to rebuild the Go extractor from source (Node.js needs no
+  toolchain: its extractor is in-process)
+- An MCP-capable agent client (to drive the tools) or plain Python (for the
+  scripts and tests). Any client with tools, prompts, and resources works —
+  that is every mainstream coding agent. Elicitation (form-style questions)
+  is optional: where the client lacks it, questions fall back to the
+  headless answers file. MCP sampling is explicitly *not* required: it is
+  deprecated in the protocol (2026-07-28) and unsupported by most clients.
+  Details: [client-support.md](docs/user-manual/client-support.md).
+
+TLC (`tla2tools.jar`), the Alloy Analyzer (`alloy.jar`), and Apalache
+(`apalache.tgz`, needs z3) are not bundled: they download on first use
+from pinned upstream releases, hash-verified, into `~/.cache/deixon`.
+
+## Install
+
+```bash
+gh release download v0.2.0 -R deixon-dev/deixon -p "*.whl"
+python3 -m venv .venv && source .venv/bin/activate
+pip install ./deixon_engine-*-py3-none-any.whl
+```
+
+This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. Clone
+the repository too for the guides:
+
+```bash
+git clone https://github.com/deixon-dev/deixon.git
+```
+
+Start at [docs/user-manual/getting-started.md](docs/user-manual/getting-started.md): it wires the MCP server into
+your agent and routes you to a greenfield build, a feature enhancement, or a bug fix. (Developing the engine
+itself? `pip install -e .` from a checkout.)
+
+## First run
+
+1. Open your agent with the deixon server enabled. The server hands the agent its skills, so no folder needs
+   to be made visible.
+2. Ask for a first look at a codebase: *"Take a first look at /path/to/code with deixon."* The agent runs the
+   census, proposes slices, and asks you the deployment and evidence-policy questions only you can answer. Long
+   calls open with a time estimate and keep updating it as stages complete.
+3. Follow the findings. Each one names the functions, the property, and the failing interleaving as established
+   against the code.
+
+Guided paths:
+
+- `docs/user-manual/use-cases.md` — what each workflow is for (start here)
+- `docs/user-manual/field-guide.md` — what to type, how to read reports, how to recover when the run pushes back
+- `docs/user-manual/key-concepts.md` — the vocabulary, with examples; `docs/user-manual/glossary.md` — one-line
+  definitions
+- `docs/user-manual/m2-end-to-end-run.md` — refine a requirements document start to finish (~30–60 min)
+- `docs/user-manual/java-first-user-walkthrough.md` — seven first-user journeys on a Java project, every tool
+  result reproducible via `tools/dev/walkthrough/tix.py`
+- `docs/user-manual/change-at-a-distance-scenarios.md`, `java-external-state-failure-model-run.md` — deeper scenario and Java runs
+- `docs/user-manual/node-first-slice-run.md` — one Node slice from proposal to TLC verdict on a message subscriber
+- `docs/user-manual/bot-teams.md` — no person in the loop: a driver bot answers through a signed envelope
+- `docs/user-manual/egm-and-fresh-readers.md` — fresh readers, and working with the Elephant-Goldfish Model
+
+## Tests
+
+```bash
+python3 -m pytest -q -p no:cacheprovider
+```
+
+The suite needs Python 3.12+ and Java 17+. The Java-replay tests (`tests/test_repro_java.py`) need an unsandboxed
+runner (they spawn a JVM and attach via JDWP); where spawn or loopback IPC is blocked they skip with the reason.
+
+## Project layout
+
+- `src/deixon_engine/` — the engine (index, checkers, review, guard, requirements mode, MCP server)
+- `src/deixon_engine/skills/` — the agent skill docs, shipped in the wheel
+- `shims/` — deterministic scheduler shims (Python, Java)
+- `extractors/` — Java extractor (Maven project) and Go extractor (plain `go build`); the Node extractor is
+  in-process (tree-sitter) and lives in `src/`
+- `tests/` + `tests/fixtures/` — the suite
+- `tools/` — the MCP launcher, the Java replay jar, and a few developer scripts
+- `docs/user-manual/` — user guides; `docs/developer/` — engine design notes
+
+`GOVERNANCE.md` holds the rules the code is built to (real checkers, falsification, reproduction before bug,
+traceability, one home per fact).
+
+## Status
+
+Active research project. The Python path is the most exercised; Java support covers indexing, confirmation,
+replay, and structural checks.
+
+## Contributing and security
+
+Issues and discussions are welcome; pull requests are not accepted at this time. See
+[CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately: [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Copyright 2026 Ashit Patel. "deixon" is the project's name; see CONTRIBUTING.md for how forks may refer to it.

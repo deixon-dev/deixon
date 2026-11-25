@@ -1,0 +1,229 @@
+# Engine design: the language-neutral facts contract (V1 → V2)
+
+Developer reference for how deixon turns four languages' code
+into one facts contract before any spec is generated. User-facing
+documentation lives in `docs/user-manual/`. This file
+describes the mechanism as it stands after the V2 cutover (V1 and
+V2 both predate Node; Node joined through raw v2), with
+the V1 design it replaced and an honest account of what is still
+per-language.
+
+## V1: the shape of the engine
+
+    Python source ──► index/python.py (in-process AST walk) ──────────────┐
+    Java source ──► extractors/java (out-of-process) ──► dxfacts_raw v1 ──► │ ──► Inputs ──► propose / skeleton /
+    Go source ──► tools/go-extract (out-of-process) ──► dxfacts_raw v1 ──► facts/raw.py ┘   (dxfacts v1)    confirm / review
+
+Detection is `src/deixon_engine/layout.py` with java > go >
+python precedence; every MCP tool enters through one funnel,
+`_inputs_for(root)` in `src/deixon_engine/mcp/server.py:77`,
+which returns `(Inputs, language)` or `(None, None)` for Python.
+
+### Common format 1: dxfacts_raw v1 (extractor output)
+
+Java and Go each have an out-of-process extractor
+(`extractors/java/src/main/java/dev/deixon/extract/Main.java`,
+`tools/go-extract/main.go`) that emits the same JSON document:
+`{"dxfacts_raw": 1, "language", "functions", "classes",
+"calls"}`. Function rows are keyed by dotted name (q) and carry
+file, accesses (state reads/writes with locks held), calls,
+acquires, and similar; class rows carry name and bases. Python
+predates this layer and bypasses it — its in-process AST walk
+builds the index directly.
+
+### Common format 2: dxfacts v1 / Inputs (everything downstream reads this)
+
+`src/deixon_engine/facts/raw.py` is the single funnel that
+turns a raw document into `Inputs`
+(`src/deixon_engine/facts/contract.py:44`). The striking
+design choice: `index` is a `CodeIndex` — the dataclass defined
+in `src/deixon_engine/index/python.py:146`, reused verbatim
+for Java and Go, distinguished only by its `language` field.
+Likewise `facts` is the shared `ConcurrencyFacts` from
+`src/deixon_engine/index/concurrency.py` (contexts, race
+candidates, sharing questions), plus a `_derived` dict
+(closures, MRO, handoffs) standing in for what Python computes
+live from its AST. `src/deixon_engine/facts/contract.py`
+adds a tagged JSON codec (`dump`/`load`) so Inputs is a
+serializable interchange format, not just in-memory objects.
+
+Every consumer downstream is written against these shared types:
+
+- `src/deixon_engine/survey/slices.py` ranks slices from
+  CodeIndex + facts, branching on language only where semantics
+  genuinely differ (GIL switch points vs the Go/Java memory
+  models, history availability).
+- `src/deixon_engine/skeleton/tla.py` builds TLA+ skeletons
+  from CodeIndex + the slice record (functions, writers, state);
+  `src/deixon_engine/skeleton/alloy.py` does the same for
+  Alloy, re-extracting raw for Java/Go field types when needed.
+- Confirmation shares one orchestration core with per-language
+  query classes answering reachability/lock questions; census,
+  coverage, review, and guard all read the same CodeIndex.
+
+### Where the seams still show (V1)
+
+The unification is real but not total, and the gaps are
+documented, not hidden. CodeIndex still carries Python-shaped
+concepts (`py2_files`, dotted modules) that Java/Go fill by
+convention; Java field symbols ride in an `_members` index
+extra; Go package-level variables have no resolvable symbol
+(the GRUN-filed gap that left 5 real caddy findings
+model-level). The TLA+ skeleton's `_Source` helper parses
+Python AST, so on Java/Go trees it degrades to prose-plus-TODO
+in places rather than resolving. In short: slices are converted
+to language-neutral Inputs before any spec is generated, but a
+handful of `index.language` branches remain where the languages
+genuinely differ.
+
+## V2: one raw format, one default path
+
+    Python source ──► facts/pyemit.py (in-process transcribe) ──┐
+    Java source ──► extractors/java (out-of-process) ───────────┼──► dxfacts_raw v2 ──► facts/raw.py ──► Inputs ──► propose / skeleton / confirm / review
+    Go source ──► tools/go-extract (out-of-process) ───────────────┘            (union)      (dxfacts v1)
+
+Since the cutover, `_inputs_for` routes Python through raw v2
+rows by default. `DEIXON_NATIVE_PYTHON=1` restores the
+legacy direct pipeline per-process; reverting the single S1
+commit reverts fully. The direct pipeline still exists and
+still serves the tools that need a live analysis (below).
+
+### Raw v2: union, not intersection
+
+`dxfacts_raw: 2` is additive over v1 (`READ_VERSIONS = (1, 2)`
+in `src/deixon_engine/facts/raw.py:63`); old documents keep
+working. Beyond v1's functions/classes/calls, v2 carries the
+rows each language needs to describe itself completely:
+
+- `vars`: Go package-level variables (phase 2), so
+  `@code pkg.Var` resolves through the shared `_members`
+  machinery — this closed the GRUN-filed caddy gap.
+- `contracts`: stated thread-safety contracts — Java JCIP
+  annotations (`ThreadSafe`, `Immutable`, `NotThreadSafe`,
+  `GuardedBy`, with values) and Go doc phrases
+  (`concurrent-safe`, `exclusive-use`, with phrases).
+
+The Python emitter (`src/deixon_engine/facts/pyemit.py`)
+is in-process by design: it runs the full native pipeline
+and transcribes its outputs — facts, patterns, census risk,
+and the whole `_derived` dict — into v2 rows verbatim
+(transcribe, never recompute). The Java/Go extractors stay
+out-of-process; they emit v2 rows natively. The Node producer is
+in-process (tree-sitter, zero toolchain) and emits the same v2 rows;
+its rows additionally carry the loop/worker/deferral evidence the
+Node pairing arms read (`awaits`/`switch_points` on fn rows, top-level
+`deferred` edges, worker/threading rows).
+
+### Inputs unchanged at v1; `_derived` carries the union
+
+`Inputs` is still `contract.py`'s `VERSION = 1` triple
+(CodeIndex, ConcurrencyFacts, patterns, census risk) with
+the same tagged JSON codec. What grew is `_derived`, now
+a union key set every language reads (phase 3a):
+
+| key | Python producer | Java/Go/Node producer |
+|---|---|---|
+| `function_contexts`, `intent`, handoff/blocking tables, `contexts`, `mro`, `subclasses` | `derive()` (J0) | `_Build` from rows |
+| `docstring_claims` | `derive()` | `{}` (no equivalent) |
+| `structural` | `python_structural` | `java/go_structural`; Node `{}` (no deriver — the N3 Alloy arm reads rows directly) |
+| `containers` | none (Java-only) | `r.containers()` |
+| `preconditions` | none (Java-only) | Java extractor; Go and Node `{}` |
+| `usage` (phase 3b) | `family_tables` (`deploy/usage.py:86`) | `{}` (the Java, Go and Node families live in `deploy/java_usage.py`, `deploy/go_usage.py`, `deploy/node_usage.py`) |
+| `canon` (phase 3b) | alias map | `{}` (no equivalent) |
+| `contracts` (phase 3c) | none (claims ride `docstring_claims`) | normalized extractor rows (Java/Go; Node emits none, the consumer is generic) |
+
+### The `_engine` collapse (phase 3b)
+
+Python facts used to carry a live `_engine` (the analysis)
+that consumers queried directly; engine-less facts
+(through-raw, Java/Go, loaded contracts) got empty answers.
+Each consumer now reads `_derived`, with the engine path
+kept byte-identical where it exists:
+
+- Census scope mapping: `_module_dotted(index)`
+  (`survey/census.py:1397`) replaces the engine table.
+- Sharing owners: `_cached_facts`
+  (`mcp/server.py:746`) sets `_owners` for Python too;
+  `resolve_question` (`sharing.py:82`) prefers it.
+- F2 usage (`public_families`, `user_reach`, loop
+  questions): precomputed unscoped tables; the deployment
+  scope still applies at read time (it postdates
+  derivation).
+- `canonical()`: the transcribed must-alias map, so the
+  skeleton merges aliases on every path.
+- Answers-driven deployment: proven placed verbatim
+  (differential over answers variants); the engine reads
+  run only inside native `run()`.
+
+Deliberately NOT converged (recorded exceptions, each
+with a tractability reason): Python confirm refuses
+engine-less facts explicitly (`ConfirmRefused`, no
+analysis to query); the F1 options extractor and the
+bug-patterns provider are AST-deep; `accesses()` needs
+Access objects designed over rows (phase-4 work).
+
+### Contract consumers (phase 3c) and the init seam (phase 3d)
+
+- Java/Go contract rows feed the same two paths as Python
+  docstring claims (Node emits no contract rows, so nothing feeds):
+  every contract hints + scores
+  (thread-relevance, `+CLAIM_EACH`, zero new constants);
+  only positive kinds (`ThreadSafe`, `Immutable`,
+  `GuardedBy`, `concurrent-safe`) save from the
+  `NO_INTENT` demotion (`_CONTRACT_POLARITY` in
+  `survey/slices.py:491`, feed in `contract_claims` at
+  `:515`). Contracts never feed sharing answers: answers
+  are user facts, contracts are claims to test.
+- The init track's R1/R2/R3 rules moved to
+  `_init_rule_candidates`
+  (`index/patterns.py:3013`) over a fact-provider seam;
+  Python's AST reader is one provider. Java/Go/Node providers
+  are future work: there is no init-shaped ground truth for
+  them yet, R2/R3 need unemitted expression rows,
+  and Go has no initializer concept.
+
+### Routing: what goes through raw, what stays native
+
+Routed by default (proven identical tool-by-tool in
+`tests/test_v2_switch_parity.py`): facts dumps, coverage,
+propose, skeleton, module check, confirm's index,
+usage/F2 questions, and the cached question/answer paths.
+Two narrow carve-outs stay native: `concurrency_facts`
+with `bundle=` (bundle filtering needs whole-tree
+analysis) and `usage_questions` on answered trees
+(`derived_report` needs `accesses()`). Staying native by
+construction, verified unaffected: F1, census report,
+data-model check, reproduce, bug patterns, temporal's
+index, and confirm's facts.
+
+## V1 vs V2
+
+| Aspect | V1 | V2 (cutover) |
+|---|---|---|
+| Default Python path | Bypasses raw (direct AST walk) | Through raw v2 (emitter transcribes the direct pipeline); native on escape hatch |
+| Raw format | v1 (functions/classes/calls) | v2 additive union (+`vars`, `contracts`); reads 1 and 2 |
+| `Inputs` / dxfacts | v1 triple + thin `_derived` | Same v1 triple; `_derived` is the union above |
+| Go package vars | Unresolvable | Resolved via shared `_members` |
+| F2 usage on raw paths | Empty (no engine) | Served from `_derived["usage"]` |
+| Aliases on raw paths | Identity (unmerged) | Merged via `_derived["canon"]` |
+| Stated contracts | Did not exist | Emitted and consumed (hints + demotion, Java/Go; Node emits none) |
+| Init rules | Python AST, inline | Same behavior behind a provider seam |
+| Confirm without engine | Would crash or half-answer | Refuses explicitly, tested |
+| Unchanged seams | `py2_files`/dotted modules, `_Source` Python-AST, per-language branches where semantics differ | Same — plus the recorded exceptions above |
+
+What the cutover did NOT do: bump the dxfacts version,
+touch the Java/Go extractors' architecture, converge
+confirm/F1/patterns onto rows, or change how slices are
+ranked (`propose_slices` is called directly and never
+routes).
+
+## Working on the engine (pointers)
+
+- The byte-identity gate is
+  `tests/test_v2_differential.py` (native vs through-raw
+  Inputs on 52 trees, multi-seed): a failure is
+  stop-and-reflect — fix the emitter or the arms, never
+  weaken the comparison.
+- The routing gate is `tests/test_v2_switch_parity.py`
+  (every routed tool, native vs default).
+

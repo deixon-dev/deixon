@@ -1,0 +1,162 @@
+# Field guide: talking to deixon
+
+*Level L1 · Audience: anyone mid-run · Time: 10 min · Prereqs: [getting-started.md](getting-started.md) · Next: [key-concepts.md](key-concepts.md)*
+
+Concepts are in `key-concepts.md`; flows are in the run guides. This
+is the conversational layer: what to type, how to read what comes
+back, and how to recover when the run pushes back. Prompts below are
+styled examples in the shape of real user prose, not transcripts.
+
+## Prompt gallery: same requirement, three levels
+
+Terse is fine. The tool drafts and confirms from wherever you start.
+
+- *Naive.* "i need a job queue in java. workers pull jobs and run
+  them. if a worker crashes the job should go back."
+  Expect six-plus rounds: delivery guarantee, retries, ordering,
+  scale, durability. Saying little costs rounds, not quality.
+- *Intermediate.* "Job queue in Java 21, 10k jobs/day growing to 1M,
+  5–20 worker pods, Redis available. Needs delayed jobs and a DLQ."
+  Expect questions on what numbers leave open: at-least-once vs the
+  exactly-once fallacy, visibility timeout, Redis persistence mode.
+- *Advanced.* A crisp API sketch with named operations, states, and
+  bounds. Expect the tool to number it and ask only its gaps — a
+  crisp list is not re-elicited to mush.
+
+Rule of thumb: state decisions you've made; admit what you haven't.
+"I don't know, pick the standard choice" is a valid answer — the
+assumption gets recorded, not buried.
+
+## Reading reports
+
+Every report line ends in an action. The common ones:
+
+- `R7: no @req tag on a property shown able to fail` — the
+  requirement is modeled nowhere that can fail. Action: point at
+  the behavior that should carry it, or accept the agent's draft.
+- `N question(s) still open` — answer them; nothing closes with
+  open questions. Skipped questions are asked again, not dropped.
+- `N scenario(s) not yet accepted` — read `scenarios.feature` and
+  accept, or dispute a scenario's Then lines (disputes edit the
+  model, not the text).
+- `R3, R5: in no feature slice` — slicing started but didn't
+  finish. Action: name the slice each belongs to; never model one
+  requirement twice.
+- `slice stats: thin (1 requirement(s))` — a note, not a refusal.
+  Merge it or justify it in one line.
+- `9 functional requirements in 1 slice(s): complexity warrants
+  slicing` — approve a cut before modeling continues.
+- Review `breaks: [NoDoubleHold]` — the change regressed a pinned
+  property. Action: read the counterexample first, then decide
+  whether the code or the property is wrong. Never "fix" the model
+  to match buggy code.
+- Review `restores: [NoOverLimit]` — the fix confirmed. Pin it as
+  a golden if it isn't one.
+- `fresh reading owed: ...` — you chose fresh readers, and the current requirements
+  document has not been read yet (an answer that edits it needs one more reading).
+  Action: let the agent run them; it hands each brief to a new agent. If you set a reader
+  command, the reason names `run_fresh_readers`: deixon runs the readers itself, and
+  readings the agent hands over no longer count.
+- `fresh_readings: recorded, not proven fresh` — the readings came from agents the drafting
+  agent started, so deixon cannot prove they never saw your conversation. `proven fresh:
+  run by the engine` means deixon started them itself. To get the second, set
+  `DEIXON_READER_COMMAND` ([fresh readers guide](egm-and-fresh-readers.md)).
+- `requirement-removed: R4 ...` — R4 was in the requirements when a check last read them,
+  and it is gone now. Answer the question it gives: "Yes, remove it" lets it go; any other
+  answer means the agent puts it back. A requirement never leaves without your yes.
+- `NFR assumption owed: placement (answered from an answers file the run did not begin
+  with ...)` — the answer came from an answers file written or changed after the run
+  started, so it does not count. Answer the question directly, or keep your answers file
+  unchanged during a run.
+- `accepted_via_answers_file` in the done report — scenarios accepted through the answers
+  file rather than a form. Check the list: each one should be a scenario you approved.
+  `after_run_began: true` means the file changed during the run.
+- `reading-differs not asked: R2 ...` / `unclear not asked: R2` — a fresh reader
+  found a second way to read R2, and you have not been asked about it yet.
+  Answer the question; your answer edits R2. The idea of a fresh reader is borrowed
+  from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model).
+- An open question's `origin` — `checker`, `fresh reader, judged by Alloy`,
+  `fresh reader (advisory)` or `agent`. `ask_together` lists requirements that
+  several open questions share: expect them in one round.
+- `owed: ...` — proposals below the screen line, named debt to the
+  next sweep. Debt is fine; unnamed debt is a gap.
+- First look, `depth.owed`: `a spec exists, but no check of it gave a real verdict ...` — the
+  module has a spec, but its checks were refused, timed out, or proved nothing (every property
+  "NOT shown able to fail"). It is still not modelled. Action: have the agent fix the spec; a
+  slice clears only with a violation or a property shown able to fail.
+- `answers_file: read: false, why_not: ...` and `answers file not read: ...` in the open approvals
+  — the answers file was not the one the run began with, so none of it was used. Action: freeze
+  your file before the run (`begin_run` first, or `python -m deixon_engine.forge.frozen <root>`),
+  or answer the questions directly. When it was read, `answers_file.answers` lists every answer it
+  gave: check each is yours.
+- A bug marked `withdrawal_proposed` — the agent asked to withdraw it, and you have not agreed. It
+  stays a bug until you say yes to `withdraw_finding`'s question. `withdrawn_findings` lists every
+  bug or finding taken out, with the reason and who withdrew it.
+- `model-level finding: marked as a control (...), but no real check sits beside it` — the agent
+  marked the only check of a spec as an expected failure. It stays a finding. Action: ask why the
+  failure is expected; a real control sits beside a real check.
+- `scan setting first_look.X = V is not in force ...` — a narrower scan was set without your yes,
+  so the default is used. Action: answer `set_scan_policy`'s question if you want the narrower scan.
+- `DROPPED Spec.tla:Spec.cfg ... it no longer guards` in the guard's output or `golden_review` —
+  a property you accepted was dropped, with your approval. `golden_approve` asks before any drop.
+- The merge gate's `item 'I1': accepted-ungrounded by 'agent' with no record of the person's yes` —
+  an intent item was marked accepted, but not by you. Action: answer `accept_intent_item`'s
+  question, or ground the item in a property.
+
+## Long waits
+
+Long calls open with a time estimate from the size of your tree, then
+stage updates with a refined ETA as work completes — as agent-client
+notifications, and as `{"progress": ...}` lines on stderr in a terminal.
+Percent is plan progress (stages done over stages planned); the ETA
+carries the news when the run is slower or faster than predicted, so a
+pushed-out ETA means "still working", not "stuck". Piped output stays a
+single JSON document: set `DX_PROGRESS=1` to force the lines on when
+stderr is redirected, `DX_PROGRESS=0` to silence them.
+
+## Recovery recipes
+
+- *Contradiction flagged* ("never lose a job" vs "drop when full").
+  Pick the survivor and record why; contradictions are never
+  silently modeled. The surviving text cites the decision.
+- *Mind change mid-run* (FIFO → priority). Say so plainly; the
+  agent re-cuts affected slices and re-checks. Old verdicts stay
+  frozen — the change is a new record, not an edit.
+- *Shortcuts for a PoC* ("single Redis, no TLS, fake the clock").
+  Granted explicitly, fenced in an assumption ledger, tied to the
+  spec — and marked for revisit before prod. Assumptions never
+  leak silently into requirements.
+- *Drift found after unsupervised work* ("charged twice since the
+  last PR"). Give symptoms, not diagnoses; the from-code door
+  names the introducing diff and the violated property. Fix behind
+  the goldens, and the review should show restores, not breaks.
+- *A recommendation you disagree with.* Recommendations are not
+  rails: pick another choice (or none) and say why in a note. The
+  pool run's any-thread release overrode the recommended
+  acquiring-thread-only — the spec followed the user, correctly.
+- *"None of the above" / "I need to discuss.* Picking it pauses
+  the form for discussion; nothing is recorded until you confirm
+  understanding. Use it whenever the choices feel wrong — that
+  feeling is usually right.
+
+## Neighboring tools: what deixon won't do
+
+deixon checks models of code without running it. Two families of
+questions belong elsewhere, on purpose:
+
+- *Runtime and post-run questions* go to tools that watch executions,
+  by policy — this tool stays static. Consistency of a running system:
+  Jepsen to drive it under faults, Elle or Porcupine/Knossos to judge
+  the recorded history against the claimed isolation or
+  linearizability. Races and memory errors in a test run: ThreadSanitizer,
+  Helgrind, the sanitizers, Miri. Fault tolerance and capacity numbers:
+  chaos tools and load tests — evidence, not verdicts.
+- *Static questions outside its two checkers* go to the tool that owns
+  the dimension. Security properties of an auth or key-exchange protocol
+  (secrecy, authentication — not races): Tamarin. Authorization policy
+  correctness: Cedar's symbolic verifier. Rust code: Kani for bounded
+  checks, Verus for proofs.
+
+The seam rule: deixon answers from the code as written; anything
+needing a run, a policy language, or a protocol logic goes to the tool
+above, and findings from either side travel as ordinary bug reports.

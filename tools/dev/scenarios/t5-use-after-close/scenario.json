@@ -1,0 +1,9 @@
+{
+ "kind": "temporal",
+ "title": "A new reload closes the connection a worker still holds",
+ "mechanism": "temporal M17 (object lifetime shortened)",
+ "research": "Qin et al. PLDI 2020: 22 bugs fixed by adjusting lifetimes; the zswap race the revert reopened",
+ "change": "feature",
+ "spec": "ConnClose",
+ "proposal_state": "t5.Conn.closed"
+}
