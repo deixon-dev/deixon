@@ -96,10 +96,11 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    costs agent time and finds wording that can be read two ways." Record the answer with
    `set_integration(name="fresh-readers", enabled=...)`. When it is on, the done-gates hold until
    the **current** document has been read (**checked**):
-   - **Readers the engine runs.** When the person set a reader command (`DEIXON_READER_COMMAND`), call
-     `run_fresh_readers` instead of the two steps below. It runs every reader itself, and only its readings count
-     (**checked**). Ask its findings as below. Without a command, the readings you hand over count, labelled
-     "recorded, not proven fresh": say so in the final report (**no check**).
+   - **Readers the engine runs.** When the person set a judge command (`DEIXON_JUDGE_COMMAND`, or
+     `DEIXON_READER_COMMAND` for readers) or chose the API, call `run_fresh_readers` instead of the two steps
+     below. It runs every reader itself, and only its readings count (**checked**). Ask its findings as below.
+     Without an engine-run backend, the readings you hand over count, labelled "recorded, not proven fresh":
+     say so in the final report (**no check**).
    - **Two independent readings, judged by Alloy.** Call `reader_brief(kind="formalize")` twice and
      hand each `brief` to a NEW subagent (a fresh context, never a fork of this conversation),
      as its whole prompt. Save each answer as its own `.als` file and pass both to

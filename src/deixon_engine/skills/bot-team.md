@@ -27,12 +27,12 @@ verifies, never as a tool parameter from the agent.*
    under its `deployment` block means the driver's deployment answers reach
    no stored model: report that too. **No check.**
 3. The framework signs the driver's answers (free text by question id,
-   typed answers, deployment, evidence, sharing, scenario digests, golden
-   acceptances, issue approvals, filing text) into `driver.json`; the dev
-   bot retries the same tool and the engine verifies the signature before
-   reading a word. A present-but-bad envelope refuses everything that would
-   consult it. The dev bot MUST NOT write, edit, or re-sign `driver.json`.
-   **No check.**
+   typed answers, deployment, evidence, sharing, the judge choice, scenario
+   digests, golden acceptances, issue approvals, filing text) into
+   `driver.json`; the dev bot retries the same tool and the engine verifies
+   the signature before reading a word. A present-but-bad envelope refuses
+   everything that would consult it. The dev bot MUST NOT write, edit, or
+   re-sign `driver.json`. **No check.**
 4. Decisions take `decision` driver: `golden_review(repo, pkg, store,
    properties, alloy_properties, decision, ref)` applies the envelope's
    golden acceptances; `review_issue_bundle(bundle, decision)` its issue

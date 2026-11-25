@@ -86,6 +86,10 @@ merged. If the two give **different** answers for the same subject, both are ref
 them changes, so neither source wins silently. Deployment answers must name a single profile. In
 pinned driver mode `answers.yaml` is not read at all.
 
+The judge choice works the same way: a `judge` section in the envelope answers it, and in pinned
+mode a stored judge choice counts only when an archived envelope backs it. Without one, the judge
+question stays open and hand-back answers — the safe default, needing no key.
+
 ## The loop
 
 1. A dev bot runs headless. When a tool returns open questions instead of asking them, the

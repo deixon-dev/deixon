@@ -139,6 +139,25 @@ stderr is redirected, `DX_PROGRESS=0` to silence them.
   understanding. Use it whenever the choices feel wrong — that
   feeling is usually right.
 
+## Judge backends: setup and spend
+
+Narrow judgement calls (fresh readers today, more later) are answered by your configured backends, in
+order: a provider API with your key, your agent CLI, or hand-back to the agent (the default, needing
+nothing). Ask for the current state any time — the agent reports the order, what is configured, and spend
+so far against the per-call token cap.
+
+- *Use your agent CLI.* Set `DEIXON_JUDGE_COMMAND` in the server's settings (`claude -p`, `codex exec`,
+  `gemini -p`): each call runs in an empty folder on your existing subscription. (`DEIXON_READER_COMMAND`
+  still works for readers.)
+- *Use a provider API.* Say yes when asked (or ask to set it up later): the agent walks through creating
+  a key, saving it alone in a file named by `DEIXON_JUDGE_KEY`, installing the `judge` extra with the
+  server's Python, and verifying with one tiny probe call. Your code goes to that vendor, billed per token
+  to your account; each call refuses before spending past its cap.
+- *Stay on hand-back.* Say no (or nothing): the agent answers every brief as today. The choice is recorded
+  once and never re-asked; change it any time by asking.
+- *A `probe_failed` or `need_key` answer.* Read the reason: a bad key, an unknown model, no quota, or a
+  missing file. Fix the named cause; never retry blindly.
+
 ## Neighboring tools: what deixon won't do
 
 deixon checks models of code without running it. Two families of

@@ -13,8 +13,15 @@ import sys
 
 import pytest
 
+from deixon_engine import judge as jd
 from deixon_engine.forge import readings as rd
 from deixon_engine.integrations.record import set_choice
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_judge_env(monkeypatch):
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)
+    monkeypatch.delenv(jd.KEY_ENV, raising=False)
 
 REQ = "R1. Every expense has one owner.\nR2. The approver of an expense is not its owner.\n"
 MODEL = """sig Employee {}
@@ -58,7 +65,7 @@ def reader(tmp_path, monkeypatch):
     script.write_text(READER)
     log = tmp_path / "reader.log"
     monkeypatch.setenv("FAKE_READER_LOG", str(log))
-    monkeypatch.setenv(rd.READER_ENV, f"{sys.executable} {script}")
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} {script}")
     return log
 
 
@@ -103,7 +110,7 @@ def test_with_a_reader_command_set_agent_readings_do_not_count(proj, reader):
 
 
 def test_without_a_reader_command_agent_readings_count_but_are_labelled(proj, monkeypatch):
-    monkeypatch.delenv(rd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
     c, r = _agent_readings(proj)
     assert "not proven fresh" in c["origin"] and "not proven fresh" in r["origin"]
     assert rd.done_reasons(proj, proj / "req.md") == []                               # advisory: still clears
@@ -111,29 +118,28 @@ def test_without_a_reader_command_agent_readings_count_but_are_labelled(proj, mo
 
 
 def test_refusals(proj, monkeypatch, tmp_path):
-    monkeypatch.delenv(rd.READER_ENV, raising=False)
-    with pytest.raises(rd.ReadingRefused, match="no reader command"):
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    with pytest.raises(rd.ReadingRefused, match="no engine-run backend"):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
-    monkeypatch.setenv(rd.READER_ENV, "/no/such/reader-binary -p")
+    monkeypatch.setenv(jd.READER_ENV, "/no/such/reader-binary -p")
     with pytest.raises(rd.ReadingRefused, match="not found"):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
-    monkeypatch.setenv(rd.READER_ENV, f"{sys.executable} -c 'import sys; sys.exit(3)'")
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} -c 'import sys; sys.exit(3)'")
     with pytest.raises(rd.ReadingRefused, match="exited 3"):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
-    monkeypatch.setenv(rd.READER_ENV, f"{sys.executable} -c 'print(1)'")
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} -c 'print(1)'")
     with pytest.raises(rd.ReadingRefused):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=0)
 
 
 def test_extract_finds_the_reading_in_a_chatty_answer():
     out = "Sure.\n```alloy\n-- @reading 0123456789ab\nfact F { }\n```\nDone."
-    assert rd._extract("formalize", out).startswith("-- @reading 0123456789ab")
-    j = 'Here you go: {"nonce": "x", "items": []} thanks'
-    assert json.loads(rd._extract("restate", j)) == {"nonce": "x", "items": []}
+    assert rd._extract_formalize(out).startswith("-- @reading 0123456789ab")
+    assert rd._extract_formalize("no reading here") == "no reading here"
 
 
 def test_the_gates_report_whether_readings_are_proven_fresh(proj, monkeypatch):
-    monkeypatch.delenv(rd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
     from deixon_engine.mcp.server import build_server
     done_check = build_server(prerequisite_problems=[])._tool_manager._tools["done_check"].fn
     _agent_readings(proj)
@@ -141,18 +147,79 @@ def test_the_gates_report_whether_readings_are_proven_fresh(proj, monkeypatch):
     assert out["fresh_readings"] == "recorded, not proven fresh"
 
 
-def test_run_reader_refuses_directly(monkeypatch):
-    """Rule 2: each refusal of run_reader itself (found by test_rules)."""
-    b = {"brief": "restate these requirements", "kind": "restate"}
-    monkeypatch.delenv(rd.READER_ENV, raising=False)
-    with pytest.raises(rd.ReadingRefused, match="no reader command"):
-        rd.run_reader(b)
-    monkeypatch.setenv(rd.READER_ENV, "/no/such/reader-binary")
-    with pytest.raises(rd.ReadingRefused, match="was not found"):
-        rd.run_reader(b)
-    monkeypatch.setenv(rd.READER_ENV, f"{sys.executable} -c 'import time; time.sleep(5)'")
-    with pytest.raises(rd.ReadingRefused, match="ran past"):
-        rd.run_reader(b, timeout=0.5)
-    monkeypatch.setenv(rd.READER_ENV, f"{sys.executable} -c 'import sys; sys.exit(4)'")
-    with pytest.raises(rd.ReadingRefused, match="exited 4"):
-        rd.run_reader(b)
+def test_judge_command_takes_precedence_over_the_reader_alias(proj, monkeypatch, tmp_path):
+    script = tmp_path / "reader.py"
+    script.write_text(READER)
+    log = tmp_path / "reader.log"
+    monkeypatch.setenv("FAKE_READER_LOG", str(log))
+    monkeypatch.setenv(jd.READER_ENV, "/no/such/reader-binary -p")
+    monkeypatch.setenv(jd.JUDGE_ENV, f"{sys.executable} {script}")
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    assert out["proven_fresh"]                                       # the general setting ran, not the alias
+    monkeypatch.setenv(jd.JUDGE_ENV, "/no/such/judge-binary -p")
+    with pytest.raises(rd.ReadingRefused, match="not found"):
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")  # and its failure is not retried elsewhere
+
+
+def _api_choice(root):
+    (root / ".deixon").mkdir(exist_ok=True)
+    (root / ".deixon" / "policy.yaml").write_text(
+        "judge:\n  enabled: true\n  backends: [api]\n  provider: anthropic\n  model: claude-x\n"
+        "  decided_by: {action: accept, request_id: '7', client: test}\n")
+
+
+def _formalize_answer(prompt):
+    import re
+    n = re.search(r"@reading ([0-9a-f]{12})", prompt).group(1)
+    return {"content": f"-- @reading {n}\n-- @req R1\nfact O {{ all e: Expense | one e.owner }}\n"
+                       f"-- @req R2\nfact A {{ all e: Expense | no e.approver & e.owner }}\n",
+            "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+
+def _restate_answer(prompt):
+    import re
+    n = re.search(r'"nonce": "([0-9a-f]{12})"', prompt).group(1)
+    return {"content": json.dumps({"nonce": n, "canary": "", "items": [
+        {"id": "R1", "restatement": "One owner each.", "unclear": False, "why": ""},
+        {"id": "R2", "restatement": "Approvers differ.", "unclear": False, "why": ""}]}),
+        "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+
+def test_api_backend_readers_are_proven_fresh(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_answer])
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    assert rd.done_reasons(proj, proj / "req.md") == []
+    assert rd.proof(proj, proj / "req.md") == "proven fresh: run by the engine"
+
+
+def test_an_explicit_no_keeps_agent_readings_advisory(proj, monkeypatch):
+    (proj / ".deixon").mkdir(exist_ok=True)
+    (proj / ".deixon" / "policy.yaml").write_text(
+        "judge:\n  enabled: false\n  decided_by: {action: accept, request_id: '7', client: test}\n")
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} -c 'print(1)'")
+    with pytest.raises(rd.ReadingRefused, match="hand-back only"):
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    c, r = _agent_readings(proj)                       # the choice stands: agent readings count, labelled
+    assert c["proven_fresh"] is False and r["proven_fresh"] is False
+    assert rd.done_reasons(proj, proj / "req.md") == []
+
+
+def test_a_key_alone_does_not_run_readers(proj, monkeypatch, tmp_path):
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    with pytest.raises(rd.ReadingRefused, match="no engine-run backend"):
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+
+
+def test_with_api_chosen_agent_readings_do_not_count(proj, monkeypatch, tmp_path):
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    _agent_readings(proj)
+    owed = rd.done_reasons(proj, proj / "req.md")
+    assert len(owed) == 2 and all("run_fresh_readers" in x for x in owed)

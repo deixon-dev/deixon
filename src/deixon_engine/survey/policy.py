@@ -21,6 +21,13 @@
       observations: [logs/app.jsonl]     # required with observations
       bug_requires: reproduced on the code
       decided_by: {action: ..., request_id: ..., client: ..., at: ...}
+    judge:                       # written by the choose_judge / judge_setup tools, from the person's answer
+      enabled: false             # direct-model backends may answer
+      backends: [hand-back]      # the order tried
+      provider: anthropic        # both or neither: litellm provider prefix + model id, for the api backend
+      model: claude-x
+      budget_tokens: 50000       # per-call token cap (absent: the engine default)
+      decided_by: {action: ..., request_id: ..., client: ..., at: ...}
 
 Unknown keys and wrong types are refused, so a misspelt budget is not silently ignored.
 
@@ -65,6 +72,23 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Judge:
+    """The person's direct-model choice (``judge:``): whether direct backends may answer narrow
+    judgement calls, and in which order. A decline is a recorded answer too, so the question is
+    never asked again either way."""
+    enabled: bool = False
+    backends: tuple[str, ...] = ("hand-back",)
+    provider: str | None = None               # litellm provider prefix (any: checked at call time)
+    model: str | None = None                  # the provider's model id; with provider, both or neither
+    budget_tokens: int | None = None          # per-call token cap (None: the engine default)
+    decided_by: dict | None = None            # elicitation provenance; None = nobody chose yet
+
+    @property
+    def chosen(self) -> bool:
+        return self.decided_by is not None
+
+
+@dataclass(frozen=True)
 class Policy:
     depth_slices: int = 3
     depth_threshold: float = 1.5
@@ -78,6 +102,7 @@ class Policy:
     every_days: int = 14
     modules_per_sweep: int = 2
     evidence: Evidence = field(default_factory=Evidence)
+    judge: Judge = field(default_factory=Judge)
     #: this tree's registry folder (absolute, or relative to the tree); None unconfigured
     registry: str | None = None
     #: weaker first_look values the file holds that no elicitation record backs, ((key, value), ...); the
@@ -91,6 +116,44 @@ _KEYS = {"first_look": {"depth_slices", "depth_threshold", "structural_depth_sli
                         "depth_max", "reserved_severity_slot", "decided_by"},
          "sweep": {"every_days", "modules_per_sweep"}}
 _EVIDENCE_KEYS = {"modes", "test_environment", "observations", "bug_requires", "decided_by"}
+_JUDGE_KEYS = {"enabled", "backends", "provider", "model", "budget_tokens", "decided_by"}
+
+
+def parse_judge(items, where: str = "judge") -> Judge:
+    """Validate a judge section. A section without ``decided_by`` is not a person's choice:
+    it yields the hand-back default (callers report it as an open approval)."""
+    from ..judge import BACKENDS
+    if not isinstance(items, dict):
+        raise PolicyError(f"{where}: expected a mapping")
+    unknown = set(items) - _JUDGE_KEYS
+    if unknown:
+        raise PolicyError(f"{where}: unknown key(s) {sorted(unknown)} (known: {sorted(_JUDGE_KEYS)})")
+    enabled = items.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise PolicyError(f"{where}.enabled must be true or false, got {enabled!r}")
+    backends = items.get("backends", ["hand-back"])
+    if not isinstance(backends, list) or not backends or any(not isinstance(b, str) for b in backends):
+        raise PolicyError(f"{where}.backends must be a non-empty list of backend names, got {backends!r}")
+    bad = [b for b in backends if b not in BACKENDS]
+    if bad:
+        raise PolicyError(f"{where}.backends names unknown backend(s) {bad} (known: {list(BACKENDS)})")
+    provider, model = items.get("provider"), items.get("model")
+    for name, v in (("provider", provider), ("model", model)):
+        if v is not None and (not isinstance(v, str) or not v.strip()):
+            raise PolicyError(f"{where}.{name} must be a non-empty string, got {v!r}")
+    if (provider is None) != (model is None):
+        which = "provider without a model" if model is None else "model without a provider"
+        raise PolicyError(f"{where}: {which} is unusable; set both or neither")
+    budget = items.get("budget_tokens")
+    if budget is not None and (isinstance(budget, bool) or not isinstance(budget, int) or budget < 0):
+        raise PolicyError(f"{where}.budget_tokens must be a non-negative integer, got {budget!r}")
+    decided = items.get("decided_by")
+    if decided is None:
+        return Judge()
+    if not isinstance(decided, dict) or not decided.get("request_id") or not decided.get("action"):
+        raise PolicyError(f"{where}.decided_by must be the elicitation record (action, request_id, ...)")
+    return Judge(enabled, tuple(dict.fromkeys(backends)), (provider or "").strip() or None,
+                 (model or "").strip() or None, budget, dict(decided))
 
 
 def parse_evidence(items, where: str = "evidence") -> Evidence:
@@ -241,8 +304,15 @@ def load_policy(root: str | Path) -> Policy:
                 raise PolicyError(f"{p}: registry must be a path string, not {items!r}")
             values["registry"] = items
             continue
+        if section == "judge":
+            from ..driver.backing import judge_backed, pinned
+            if pinned() is not None and (items or {}).get("decided_by") and not judge_backed(root, items):
+                continue                  # a judge choice no signed envelope backs is not a choice
+            values["judge"] = parse_judge(items or {}, f"{p}: judge")
+            continue
         if section not in _KEYS:
-            raise PolicyError(f"{p}: unknown section {section!r} (known: {sorted(_KEYS) + ['evidence', 'registry']})")
+            raise PolicyError(f"{p}: unknown section {section!r} "
+                              f"(known: {sorted(_KEYS) + ['evidence', 'judge', 'registry']})")
         records = (items or {}).get("decided_by") if section == "first_look" else None
         if records is not None and not isinstance(records, dict):
             raise PolicyError(f"{p}: first_look.decided_by must map each setting to the person's elicitation record")
@@ -305,3 +375,18 @@ def write_evidence(root: str | Path, items: dict) -> Evidence:
     p.write_text(yaml.safe_dump(data, sort_keys=False))
     load_policy(root)                      # the whole file still loads
     return ev
+
+
+def write_judge(root: str | Path, items: dict) -> Judge:
+    """Store the person's judge choice (validated; it must carry its elicitation record),
+    keeping the policy's other sections."""
+    if not isinstance(items, dict) or not items.get("decided_by"):
+        raise PolicyError("a judge choice is stored only with the elicitation record of the person who made it")
+    j = parse_judge(items)
+    p = state_path(root, "policy.yaml")
+    data = (yaml.safe_load(p.read_text()) or {}) if p.exists() else {}
+    data["judge"] = {k: v for k, v in items.items() if v not in (None, [], "")}
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(yaml.safe_dump(data, sort_keys=False))
+    load_policy(root)                      # the whole file still loads
+    return j

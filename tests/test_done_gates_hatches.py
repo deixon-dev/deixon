@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from deixon_engine import judge as jd
 from deixon_engine.deploy.model import DeploymentModel
 from deixon_engine.deploy.store import DeploymentStore
 from deixon_engine.forge import readings as rd
@@ -157,7 +158,8 @@ run {} for 3
 
 
 def test_fresh_readings_clear_with_readings_the_drafting_agent_writes(tmp_path, monkeypatch):
-    monkeypatch.delenv(rd.READER_ENV, raising=False)       # the advisory case, with no reader command set
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)      # the advisory case, with no reader command set
     (tmp_path / "req.md").write_text(READ_REQ)
     (tmp_path / "m.als").write_text(READ_MODEL)
     set_choice(tmp_path, "fresh-readers", True)

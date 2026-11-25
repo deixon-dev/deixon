@@ -9,6 +9,7 @@ be forged or edited; that ``answers.yaml`` is not read and nothing elicits; that
 are refused; and that the file-key mode keeps its weaker, tamper-evidence-only behaviour.
 """
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -27,7 +28,7 @@ from deixon_engine.driver.keys import keygen, sign_bytes
 from deixon_engine.forge.questions import QuestionLog
 from deixon_engine.forge.scenarios import Scenario, ScenarioLog
 from deixon_engine.sharing import SharingAnswers
-from deixon_engine.survey.policy import load_policy, write_evidence
+from deixon_engine.survey.policy import load_policy, write_evidence, write_judge
 
 S1 = Scenario(id="S1", action="Bump", requirement_ids=["R1"], given={"count": "0"}, when=["bump"],
               then={"count": "1"})
@@ -77,17 +78,20 @@ def test_backed_records_count_and_the_audit_is_clean(root, key):
     q = log.ask("custom", "How many workers?", ["R1"], choices=["one", "three"])
     prov = _sign(root, {"free": {q.id: "2"}, "scenarios": {"accepted": [S1.digest()]},
                         "answers": {"loop": {"Worker": "yes"}, "sharing": {"Pool": "yes"},
-                                    "evidence": {"modes": ["static"]}}}, priv)
+                                    "evidence": {"modes": ["static"]},
+                                    "judge": {"enabled": True, "backends": ["api", "hand-back"]}}}, priv)
     log.record_answer(q.id, "three", via="driver-envelope", elicitation=prov)        # choice 2, matched
     ScenarioLog(root).accept(S1, via="driver-envelope", elicitation=prov)
     QuestionAnswers(root).record("loop:Worker", "q", True, via="driver-envelope", elicitation=prov)
     SharingAnswers(root).record("Pool", "q", True, via="driver-envelope", elicitation=prov)
     write_evidence(root, {"modes": ["static"], "decided_by": prov})
+    write_judge(root, {"enabled": True, "backends": ["api", "hand-back"], "decided_by": prov})
     assert log.open() == []
     assert ScenarioLog(root).unaccepted([S1]) == []
     assert QuestionAnswers(root).stored()["loop:Worker"]["answer"] is True
     assert SharingAnswers(root).get("Pool")["shared"] is True
     assert load_policy(root).evidence.chosen
+    assert load_policy(root).judge.chosen
     assert audit(root) == []
     assert envelope_info(root)["pinned"] is True and envelope_info(root)["unbacked"] == []
 
@@ -149,10 +153,12 @@ def test_F6_hand_written_typed_sharing_and_evidence_do_not_count(root, key):
     assert QuestionAnswers(root).all()["loop:Worker"]["answer"] is False             # the driver's word
     assert SharingAnswers(root).all() == {}
     (root / ".deixon" / "policy.yaml").write_text(
-        "evidence:\n  modes: [static, run_local]\n  decided_by: " + json.dumps(prov) + "\n")
+        "evidence:\n  modes: [static, run_local]\n  decided_by: " + json.dumps(prov) + "\n"
+        "judge:\n  enabled: true\n  decided_by: " + json.dumps(prov) + "\n")
     assert not load_policy(root).evidence.chosen
+    assert not load_policy(root).judge.chosen
     whats = {u["what"] for u in audit(root)}
-    assert {"loop:Worker", "loop:Other", "sharing:Pool", "evidence"} <= whats
+    assert {"loop:Worker", "loop:Other", "sharing:Pool", "evidence", "judge"} <= whats
 
 
 def test_F6_hand_written_deployment_answer_and_confirmation_do_not_count(root, key):
@@ -222,6 +228,21 @@ def test_answers_yaml_is_not_read_and_is_listed(root, key):
     assert load_answers_file(root) is None
     assert "loop:Worker" not in QuestionAnswers(root).all()
     assert any(u["store"] == "answers.yaml" for u in audit(root))
+
+
+def test_pinned_judge_question_stays_open_and_hand_back_answers(root, key, monkeypatch):
+    for var in ("DEIXON_JUDGE_COMMAND", "DEIXON_READER_COMMAND", "DEIXON_JUDGE_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    from deixon_engine.elicitations import open_questions
+    from deixon_engine.judge import JudgeCall, judge
+    from deixon_engine.mcp.server import build_server
+    fn = build_server(prerequisite_problems=[])._tool_manager._tools["choose_judge"].fn
+    out = asyncio.run(fn(str(root), None))
+    assert out["status"] == "unchosen" and "pinned driver mode" in out["reason"]
+    assert out["recorded_as_open"] is True
+    assert any(q["kind"] == "judge-mode" for q in open_questions(root))
+    out = judge(root, JudgeCall(call_id="c", prompt_version="v", prompt="p", schema={}, input={}))
+    assert out["provenance"]["backend"] == "hand-back"
 
 
 def test_nothing_elicits_in_pinned_mode(key):

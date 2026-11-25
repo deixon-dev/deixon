@@ -273,6 +273,17 @@ prove they never saw the conversation, so it labels their readings "recorded, no
 a reader command, deixon starts each reader itself, in an empty folder with nothing but its instructions, and only
 those readings count. On the example above, two `claude -p` readers found the same R2 difference in about 22 seconds.
 
+## Judge and hand-back
+
+Some judgements are narrow enough to fix fully: one slice, one finding, one question in, one JSON
+answer out. A *judge call* carries a fixed prompt, an output schema, and that small input; whichever
+backend answers, the engine records the call hash-keyed with its provenance, so a run replays
+exactly. *Hand-back* is the backend that returns the brief to the person's agent, as today: always
+available, the default, needing no key. Two wider backends exist: *command* runs the person's agent
+CLI in an empty folder on their subscription; *api* calls the named provider with the person's key,
+billed per token within a per-call cap. The person is asked once whether they may answer, and a judge
+output stays a proposal — it never confirms, refutes, or drops.
+
 ## Gates the agent cannot open alone
 
 The done-gates hold until something other than the drafting agent agrees: a checker's verdict, or the person's answer.

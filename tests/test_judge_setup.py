@@ -1,0 +1,169 @@
+"""Guided judge setup: detect what exists, walk through the key, verify, write the choice."""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import mcp.types as mt
+import pytest
+from mcp.client import Client
+
+from deixon_engine import judge as jd
+from deixon_engine.mcp.server import build_server
+from deixon_engine.survey.policy import load_policy
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch):
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.KEY_ENV, raising=False)
+
+
+def _call(server, tool, args, *, elicit=None):
+    async def go():
+        async with Client(server, mode="legacy", elicitation_callback=elicit) as c:
+            return await c.call_tool(tool, args)
+    return json.loads(asyncio.run(go()).content[0].text)
+
+
+def _answer(content, action="accept"):
+    async def elicit(ctx, params):
+        return mt.ElicitResult(action=action, content=content)
+    return elicit
+
+
+def _typed(*answers):
+    queue = list(answers)
+
+    async def elicit(ctx, params):
+        return mt.ElicitResult(action="accept", content={"answer": queue.pop(0)})
+    return elicit
+
+
+def _key_file(tmp_path, monkeypatch, content="sk-test"):
+    (tmp_path / "k.key").write_text(content)
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+
+
+def test_setup_status_reports_backends_choice_and_guide(tmp_path):
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path)})
+    assert out["status"] == "setup-status"
+    assert set(out["backends"]) == {"api", "command", "hand-back"}
+    assert out["backends"]["hand-back"]["configured"] is True
+    assert out["choice"] == {"chosen": False, "enabled": False, "backends": ["hand-back"],
+                             "provider": None, "model": None, "budget_tokens": None}
+    assert "deixon-engine[judge]" in out["guide"]["install_extra"] and sys.executable in out["guide"]["install_extra"]
+    steps = out["guide"]["key_steps"]
+    assert set(steps) == {"anthropic", "openai", "gemini"}
+    assert "console.anthropic.com" in steps["anthropic"] and "platform.openai.com" in steps["openai"]
+    assert "aistudio.google.com" in steps["gemini"] and jd.KEY_ENV in out["guide"]["server_snippet"]
+    assert "action" in out["next"] and "enable" in out["next"]
+
+
+def test_setup_status_survives_a_malformed_policy(tmp_path):
+    (tmp_path / ".deixon").mkdir()
+    (tmp_path / ".deixon" / "policy.yaml").write_text("judge: [1, 2]\n")
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path)})
+    assert "expected a mapping" in out["policy_error"] and out["backends"]["hand-back"]["configured"] is True
+
+
+def test_setup_status_works_headless_from_a_shell(tmp_path):
+    import subprocess
+    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "judge_setup",
+                        json.dumps({"root": str(tmp_path), "action": "status"})],
+                       capture_output=True, text=True, env={**__import__("os").environ,
+                                                           "PYTHONPATH": str(FIX.parent.parent / "src")})
+    assert r.returncode == 0 and json.loads(r.stdout)["status"] == "setup-status"
+
+
+def test_judge_status_reports_backend_status(tmp_path):
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_status", {"root": str(tmp_path)})
+    assert set(out["backend_status"]) == {"api", "command", "hand-back"}
+    assert out["backend_status"]["command"]["configured"] is False
+
+
+def test_enable_needs_a_key_first_and_asks_nothing(tmp_path):
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed())     # empty queue: any elicitation attempt fails loudly
+    assert out["status"] == "need_key" and "anthropic" in out["guide"]["key_steps"]
+
+
+def test_enable_writes_the_choice_after_a_probe(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch)
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("anthropic", "claude-x", "7000"))
+    assert out["status"] == "enabled" and out["probe"]["model"] == "anthropic/claude-x"
+    j = load_policy(tmp_path).judge
+    assert j.chosen and j.enabled and (j.provider, j.model, j.budget_tokens) == ("anthropic", "claude-x", 7000)
+    assert j.backends == ("api", "hand-back") and j.decided_by["action"] == "accept"
+    assert "prove" in out and len(out["prove"]) > 20
+    recs = (tmp_path / ".deixon" / "judge.jsonl").read_text().splitlines()
+    assert len(recs) == 1 and json.loads(recs[0])["prompt_version"] == "judge-probe-v1"
+
+
+def test_enable_includes_a_configured_command(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch)
+    _key_file(tmp_path, monkeypatch)
+    monkeypatch.setenv(jd.JUDGE_ENV, f"{sys.executable} -c 'print(1)'")
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("openai", "g", "50000"))
+    assert out["status"] == "enabled"
+    assert load_policy(tmp_path).judge.backends == ("api", "command", "hand-back")
+
+
+def test_enable_decline_writes_nothing(tmp_path, monkeypatch):
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_answer(None, "decline"))
+    assert out["status"] == "not_enabled"
+    assert not load_policy(tmp_path).judge.chosen
+    assert not (tmp_path / ".deixon" / "judge.jsonl").exists()
+
+
+def test_enable_probe_failure_writes_nothing_and_scrubs_the_key(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _key_file(tmp_path, monkeypatch, "sk-live-9x-reject-me")
+    _stub_litellm(monkeypatch, script=[Exception("key sk-live-9x-reject-me rejected")])
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("anthropic", "claude-x", "7000"))
+    assert out["status"] == "probe_failed" and "[key withheld]" in out["reason"]
+    assert "sk-live-9x-reject-me" not in json.dumps(out)
+    assert not load_policy(tmp_path).judge.chosen
+
+
+def test_enable_reasks_a_bad_budget(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch)
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("anthropic", "claude-x", "50k", "7000"))
+    assert out["status"] == "enabled"
+    assert load_policy(tmp_path).judge.budget_tokens == 7000
+
+
+def test_unknown_action_is_unusable(tmp_path):
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "frobnicate"})
+    assert out["status"] == "unusable" and "frobnicate" in out["reason"]
+
+
+def test_enable_without_elicitation_points_at_the_answers_file(tmp_path, monkeypatch):
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"})
+    assert out["status"] == "unusable" and "answers.yaml" in out["reason"]

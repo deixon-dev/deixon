@@ -1,0 +1,533 @@
+"""One interface for narrow model judgements, with several backends.
+
+Each judgement the engine needs becomes a judge call: a fixed prompt (versioned
+with this code), a JSON output schema, and a small bounded input (one slice, one
+finding, one question). How the call gets answered is the person's configured
+backend order (``survey/policy.py``'s ``judge:`` section); whichever backend
+answers, the engine owns the prompt, the schema, validation, the recorded
+hash-keyed response, and the provenance label.
+
+Backends: ``hand-back`` returns the brief to the person's agent (as today; always
+available, the default, needing no key); ``command`` runs the person's agent CLI in an
+empty folder with only the brief; ``api`` calls the provider named in the policy through
+the LiteLLM judge extra with the person's key. A judge output is a proposal, never a
+verdict (Rule 5): it can rank, screen or ask, but never confirm, refute or drop.
+
+Spending rules, enforced here: the api backend never answers without an explicit yes
+(a key alone is not consent); every attempt shares the call's token budget (refused
+before a call it cannot afford); the key is read fresh per call and never logged,
+recorded or echoed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .errors import Refusal
+from .layout import state_path
+
+#: backends a call may name (``survey/policy.py`` validates the order against these).
+BACKENDS = ("api", "command", "hand-back")
+
+#: the person's judge command (the server's environment, so the agent cannot change it).
+JUDGE_ENV = "DEIXON_JUDGE_COMMAND"
+#: readers' alias for it: existing fresh-reader setups keep working unchanged.
+READER_ENV = "DEIXON_READER_COMMAND"
+#: names the file holding the provider key (the key itself never sits in config or env).
+KEY_ENV = "DEIXON_JUDGE_KEY"
+
+#: oldest LiteLLM the api backend trusts (its completion shape is what the arm reads).
+LITELLM_MIN = (1, 111)
+
+#: tries per call (parse and schema failures only; transport errors fail fast, unretried).
+MAX_ATTEMPTS = 3
+#: one api answer may use this many output tokens (narrow schema-bound answers; bigger
+#: work is chunked by the caller).
+MAX_API_OUTPUT_TOKENS = 8000
+#: a model answer bigger than this is refused, never truncated (hand-back is engine-built
+#: from the validated input, so bounded by construction and exempt).
+MAX_OUTPUT_BYTES = 100_000
+
+#: per-call token cap when neither the call nor the policy sets one.
+DEFAULT_BUDGET_TOKENS = 50_000
+
+#: a narrow call carries one slice, finding or question (~KBs); more is a caller bug,
+#: refused, never silently truncated.
+MAX_INPUT_BYTES = 100_000
+
+#: a hung provider must not hang a run; a CLI reader keeps run_reader's allowance.
+API_TIMEOUT = 120.0
+COMMAND_TIMEOUT = 600.0
+
+JUDGE_LOG = "judge.jsonl"
+
+#: the record's exact fields (``_records`` drops a line missing any of them; the test
+#: pins this set, so key material can never gain a field silently).
+_RECORD_KEYS = frozenset({"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash",
+                          "backend", "model", "input", "schema", "output", "usage", "cost_usd",
+                          "budget_tokens", "attempts", "skipped", "duration_s", "at", "provenance"})
+
+
+class JudgeRefused(Refusal):
+    """A judge call was refused: a malformed call, an oversize input, or no backend that can answer."""
+
+
+class JudgeBudgetRefused(JudgeRefused):
+    """A judge call would cost more than its remaining budget."""
+
+
+@dataclass(frozen=True)
+class JudgeCall:
+    """One narrow judgement: what to answer (``input``), how (``prompt`` + ``schema``), within what
+    budget and time. ``prompt_version`` pins the prompt text (fixed in the engine); ``call_id`` names
+    the call. A ``None`` schema means a text answer (no JSON validation)."""
+    call_id: str
+    prompt_version: str
+    prompt: str
+    schema: dict | None
+    input: dict
+    budget_tokens: int | None = None
+    timeout_s: float | None = None
+
+
+def _canonical(obj) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _hash(obj) -> str:
+    raw = obj.encode() if isinstance(obj, str) else _canonical(obj)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def check_budget(remaining_tokens: int, cost_tokens: int) -> None:
+    """Refuse a call whose cost exceeds its remaining budget. The seam stage-2 backends
+    charge their metered costs against; hand-back costs nothing, so it never trips here."""
+    if cost_tokens > remaining_tokens:
+        raise JudgeBudgetRefused(f"this call costs {cost_tokens} tokens against {remaining_tokens} "
+                                 "remaining: over budget")
+
+
+def effective_order(chosen: bool, enabled: bool, backends) -> tuple[str, ...]:
+    """The backends a call tries, in order: the person's order once they chose, hand-back only
+    on an explicit no, and (unchosen) command-then-hand-back — today's reader contract, where a
+    set command runs. The api backend never appears without an explicit yes: a key alone is not
+    consent to spend."""
+    if not chosen:
+        return ("command", "hand-back")
+    if not enabled:
+        return ("hand-back",)
+    return tuple(dict.fromkeys(b for b in backends if b in BACKENDS)) or ("hand-back",)
+
+
+def judge_command() -> tuple[str, list[str]] | None:
+    """The person's judge command: ``DEIXON_JUDGE_COMMAND``, else ``DEIXON_READER_COMMAND``
+    (the readers' alias). Refused when set but unparseable, so a typo never silently
+    disables it."""
+    for name in (JUDGE_ENV, READER_ENV):
+        v = os.environ.get(name, "").strip()
+        if not v:
+            continue
+        try:
+            return name, shlex.split(v)
+        except ValueError as exc:
+            raise JudgeRefused(f"could not parse {name}={v!r}: {exc}")
+    return None
+
+
+def read_key() -> str | None:
+    """The provider key (the file ``DEIXON_JUDGE_KEY`` names), read fresh per call. None when
+    unset; refused when set but unusable. Never logged, never recorded, never echoed."""
+    v = os.environ.get(KEY_ENV, "").strip()
+    if not v:
+        return None
+    p = Path(v).expanduser()
+    if not p.is_file():
+        raise JudgeRefused(f"{KEY_ENV} names a file that does not exist: {v}")
+    try:
+        content = p.read_text().strip()
+    except OSError as exc:
+        raise JudgeRefused(f"{KEY_ENV} names a file that cannot be read: {v} ({exc})")
+    if not content:
+        raise JudgeRefused(f"{KEY_ENV} names a file that holds no key: {v}")
+    return content
+
+
+def backend_status() -> dict:
+    """Each backend: whether it is configured (credential present and usable) and why not.
+    Names settings only; key content never appears here."""
+    try:
+        found = judge_command()
+    except JudgeRefused as exc:
+        command: dict = {"configured": False, "reason": str(exc)}
+    else:
+        command = {"configured": found is not None,
+                   "reason": f"{found[0]} is set" if found else
+                             f"not set: the person sets {JUDGE_ENV} (or {READER_ENV}) in the "
+                             "server's environment"}
+    try:
+        key = read_key()
+    except JudgeRefused as exc:
+        api: dict = {"configured": False, "reason": str(exc)}
+    else:
+        api = {"configured": key is not None,
+               "reason": f"{KEY_ENV} is set" if key else
+                         f"not set: the person sets {KEY_ENV} to name the provider-key file"}
+    return {"api": api, "command": command, "hand-back": {"configured": True,
+                                                         "reason": "always available"}}
+
+
+def _litellm():
+    """The litellm module (the judge extra), telemetry off, or what to install."""
+    try:
+        import litellm
+    except ImportError:
+        raise JudgeRefused("the api backend needs the judge extra: install it with the Python running "
+                           f"this server, `{sys.executable} -m pip install \"deixon-engine[judge]\"`, then call again")
+    try:
+        litellm.telemetry = False
+    except AttributeError:
+        pass
+    os.environ.setdefault("LITELLM_TELEMETRY_DISABLED", "true")
+    ver = str(getattr(litellm, "__version__", ""))
+    try:
+        nums = tuple(int(p) for p in ver.split(".")[:2])
+    except ValueError:
+        return litellm      # unparseable version: proceed; failures surface from the call
+    if len(nums) < 2 or nums < LITELLM_MIN:
+        raise JudgeRefused(f"litellm {ver} is too old for the api backend (need >= 1.111): upgrade with "
+                           f"`{sys.executable} -m pip install -U \"deixon-engine[judge]\"`")
+    return litellm
+
+
+def _run_command(command: list[str], prompt: str, *, timeout: float) -> str:
+    """Run a judge command on one prompt, in a new empty folder, and return what it printed."""
+    with tempfile.TemporaryDirectory(prefix="dx-judge-") as d:
+        try:
+            r = subprocess.run([*command, prompt], cwd=d, capture_output=True, text=True, timeout=timeout,
+                               stdin=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise JudgeRefused(f"the judge command {command[0]!r} was not found")
+        except subprocess.TimeoutExpired:
+            raise JudgeRefused(f"the judge command ran past {timeout:.0f}s")
+    if r.returncode != 0:
+        raise JudgeRefused(f"the judge command exited {r.returncode}: {(r.stderr or r.stdout)[:300]}")
+    return r.stdout
+
+
+def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float):
+    """One provider call through the judge extra: (text, usage, cost or None). Provider errors
+    fail fast, unretried; an unusable cost lookup degrades to None, never fails the call."""
+    llm = _litellm()
+    try:
+        resp = llm.completion(model=f"{provider}/{model}", messages=[{"role": "user", "content": prompt}],
+                              api_key=key, timeout=timeout, max_tokens=MAX_API_OUTPUT_TOKENS)
+    except Exception as exc:
+        scrubbed = str(exc).replace(key, "[key withheld]") if key else str(exc)
+        raise JudgeRefused(f"the {provider} call failed: {scrubbed}")
+    try:
+        text = resp.choices[0].message.content or ""
+    except (AttributeError, IndexError, TypeError):
+        text = ""
+    usage = {"tokens_in": getattr(getattr(resp, "usage", None), "prompt_tokens", 0) or 0,
+             "tokens_out": getattr(getattr(resp, "usage", None), "completion_tokens", 0) or 0}
+    try:
+        cost = llm.completion_cost(resp)
+    except Exception:
+        cost = None
+    return text, usage, cost
+
+
+def probe_api(root: str | Path, provider: str, model: str, key: str, *, timeout: float = 60.0) -> dict:
+    """Verify a provider key and model with one tiny call (recorded like any call). Refused when
+    the call fails or answers nothing usable."""
+    t0 = time.monotonic()
+    text, usage, cost = _run_api(provider, model, key, "Reply with exactly: {}", timeout=timeout)
+    obj = _extract_json(text)
+    if obj is None:
+        raise JudgeRefused(f"the {provider} probe got no usable answer (key, model, or account problem?)")
+    call = JudgeCall(call_id=f"probe-{int(t0 * 1000)}", prompt_version="judge-probe-v1",
+                     prompt="Reply with exactly: {}", schema={"type": "object"}, input={},
+                     budget_tokens=DEFAULT_BUDGET_TOKENS)
+    return _record(root, call, DEFAULT_BUDGET_TOKENS, _hash(call.prompt), _hash(call.input),
+                   _hash(call.schema), t0, obj, usage, cost, "api", f"{provider}/{model}", 1, [])
+
+
+def _extract_json(text: str) -> dict | None:
+    """The first JSON object in ``text``: inside fenced blocks first, then the bare text. None
+    when none. Objects only: narrow answers are mappings."""
+    fences = re.findall(r"```[A-Za-z]*\n(.*?)```", text, re.S)
+    for chunk in fences + [text]:
+        for m in re.finditer(r"\{", chunk):
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(chunk[m.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                return obj
+    return None
+
+
+_TYPES = {"object": dict, "array": list, "string": str, "null": type(None)}
+
+_SCHEMA_TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
+
+
+def _check_schema_shape(schema, path: str = "$") -> None:
+    """Refuse a malformed output schema (an engine bug: schemas are fixed in the callers)."""
+    if not isinstance(schema, dict):
+        raise JudgeRefused(f"bad output schema: {path} must be a mapping, got {schema!r}")
+    t = schema.get("type")
+    if t is not None and t not in _SCHEMA_TYPES:
+        raise JudgeRefused(f"bad output schema: {path}.type {t!r} is not one of {sorted(_SCHEMA_TYPES)}")
+    props = schema.get("properties", {})
+    if not isinstance(props, dict) or any(not isinstance(v, dict) for v in props.values()):
+        raise JudgeRefused(f"bad output schema: {path}.properties must map names to mappings")
+    for k, v in props.items():
+        _check_schema_shape(v, f"{path}.{k}")
+    req = schema.get("required", [])
+    if not isinstance(req, list) or any(not isinstance(k, str) for k in req):
+        raise JudgeRefused(f"bad output schema: {path}.required must be a list of names")
+    if "items" in schema:
+        _check_schema_shape(schema["items"], f"{path}[]")
+    if "enum" in schema and not isinstance(schema["enum"], list):
+        raise JudgeRefused(f"bad output schema: {path}.enum must be a list")
+
+
+_ARTICLE = {"object": "an", "array": "an", "string": "a", "number": "a", "integer": "an", "boolean": "a"}
+
+
+def _must_be(path: str, t: str, obj) -> str:
+    return f"{path} must be {_ARTICLE[t]} {t}, got {obj!r}" if t in _ARTICLE else f"{path} must be null, got {obj!r}"
+
+
+def _schema_error(schema: dict, obj, path: str = "$") -> str | None:
+    """Why ``obj`` violates ``schema`` (the small subset judges use: type, properties, required,
+    items, enum; unknown keywords ignored), or None. Schemas themselves are checked at entry."""
+    t = schema.get("type")
+    if t in _TYPES and not isinstance(obj, _TYPES[t]):
+        return _must_be(path, t, obj)
+    if t == "number" and (isinstance(obj, bool) or not isinstance(obj, (int, float))):
+        return _must_be(path, t, obj)
+    if t == "integer" and (isinstance(obj, bool) or not isinstance(obj, int)):
+        return _must_be(path, t, obj)
+    if t == "boolean" and not isinstance(obj, bool):
+        return _must_be(path, t, obj)
+    if t == "object" or "properties" in schema or "required" in schema:
+        if not isinstance(obj, dict):
+            return _must_be(path, "object", obj)
+        for k in schema.get("required", []):
+            if k not in obj:
+                return f"{path} is missing required {k!r}"
+        for k, sub in schema.get("properties", {}).items():
+            if k in obj:
+                err = _schema_error(sub, obj[k], f"{path}.{k}")
+                if err:
+                    return err
+    if t == "array" or "items" in schema:
+        if not isinstance(obj, list):
+            return f"{path} must be an array, got {obj!r}"
+        for i, v in enumerate(obj):
+            err = _schema_error(schema.get("items", {}), v, f"{path}[{i}]")
+            if err:
+                return err
+    if "enum" in schema and obj not in schema["enum"]:
+        return f"{path} must be one of {schema['enum']!r}, got {obj!r}"
+    return None
+
+
+def _records(root: str | Path) -> list[dict]:
+    """The recorded calls (latest last); a missing log reads as none, and a line that is not
+    a full record is skipped, never half-read."""
+    p = state_path(root, JUDGE_LOG)
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(r, dict) and _RECORD_KEYS <= set(r):
+            out.append(r)
+    return out
+
+
+def _replay(records: list[dict], *, prompt_version: str, input_hash: str, backend: str,
+            model: str | None) -> dict | None:
+    """The latest record an identical call left (same prompt version, input, backend and
+    model), or None. A replayed run answers from the record instead of calling again."""
+    for r in reversed(records):
+        if (r["prompt_version"], r["input_hash"], r["backend"], r["model"]) == \
+                (prompt_version, input_hash, backend, model):
+            return r
+    return None
+
+
+def spend(root: str | Path) -> dict:
+    """Recorded judge usage so far: calls with their token counts (costs arrive with metered backends)."""
+    calls, tin, tout, costs = 0, 0, 0, []
+    for r in _records(root):
+        calls += 1
+        u = r.get("usage") or {}
+        tin += u.get("tokens_in", 0) or 0
+        tout += u.get("tokens_out", 0) or 0
+        if r.get("cost_usd") is not None:
+            costs.append(r["cost_usd"])
+    return {"calls": calls, "tokens_in": tin, "tokens_out": tout,
+            "cost_usd": sum(costs) if costs else None}
+
+
+def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) -> dict:
+    """Run one judge call: replay it when an identical call is recorded (unless ``replay`` is
+    off — fresh readers never share answers), else answer it with the first configured backend
+    in range and record it. ``only`` narrows the person's order (a caller that needs an
+    engine-run answer); it never widens it. Returns the output with its usage, provenance,
+    attempts, and which backends were skipped with why."""
+    t0 = time.monotonic()
+    for field in ("call_id", "prompt_version", "prompt"):
+        if not isinstance(getattr(call, field), str) or not getattr(call, field).strip():
+            raise JudgeRefused(f"a judge call needs a non-empty {field}")
+    if call.schema is not None:
+        _check_schema_shape(call.schema)
+    if not isinstance(call.input, dict):
+        raise JudgeRefused("a judge call needs its input as a mapping")
+    if len(_canonical(call.input)) > MAX_INPUT_BYTES:
+        raise JudgeRefused(f"the input is over the {MAX_INPUT_BYTES}-byte bound for one narrow call")
+    if only is not None:
+        only = tuple(only)
+        if not only:
+            raise JudgeRefused("only narrows to nothing: name the backends the call needs")
+        bad = [b for b in only if b not in BACKENDS]
+        if bad:
+            raise JudgeRefused(f"only names unknown backend(s) {bad} (known: {list(BACKENDS)})")
+    timeout = call.timeout_s
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                                or timeout <= 0):
+        raise JudgeRefused(f"timeout_s must be a positive number of seconds, got {timeout!r}")
+    from .survey.policy import load_policy
+    pol = load_policy(root).judge
+    policy_order = effective_order(pol.chosen, pol.enabled, pol.backends)
+    order = [b for b in (only if only is not None else policy_order) if b in set(policy_order)]
+    if not order:
+        raise JudgeRefused(f"the judge choice ({', '.join(policy_order)}) allows none of "
+                           f"{sorted(set(only or ()))}")
+    budget = call.budget_tokens if call.budget_tokens is not None else \
+        (pol.budget_tokens if pol.budget_tokens is not None else DEFAULT_BUDGET_TOKENS)
+    if isinstance(budget, bool) or not isinstance(budget, int) or budget < 0:
+        raise JudgeRefused(f"budget_tokens must be a non-negative integer, got {budget!r}")
+    prompt_hash, input_hash = _hash(call.prompt), _hash(call.input)
+    schema_hash = _hash(call.schema if call.schema is not None else {})
+    st = backend_status()
+    skipped = [{"backend": b, "reason": st[b]["reason"]} for b in order if not st[b]["configured"]]
+    runnable = next((b for b in order if st[b]["configured"]), None)
+    if runnable is None:
+        raise JudgeRefused("no judge backend can answer: "
+                           + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
+    if replay:
+        records = _records(root)
+        for backend in order:
+            rec = _replay(records, prompt_version=call.prompt_version, input_hash=input_hash,
+                          backend=backend, model=_model_for(pol, backend))
+            if rec is not None:
+                return {"status": "replayed", "call_id": call.call_id, "output": rec["output"],
+                        "usage": rec["usage"], "provenance": {**rec["provenance"], "replayed": True},
+                        "attempts": rec["attempts"], "skipped": []}
+    if runnable == "hand-back":
+        return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0,
+                       {"brief": call.prompt, "input": call.input, "schema": call.schema},
+                       {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped)
+    if runnable == "api" and not (pol.provider and pol.model):
+        raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
+                           "(judge_setup writes them)")
+    if runnable == "api":
+        key = read_key()
+        argv: list[str] | None = None
+        model_id: str | None = f"{pol.provider}/{pol.model}"
+    else:
+        key = None
+        found = judge_command()
+        argv = found[1] if found else None
+        model_id = os.path.basename(argv[0]) if argv else None
+    wait = timeout if timeout is not None else (API_TIMEOUT if runnable == "api" else COMMAND_TIMEOUT)
+    remaining, tin, tout, costs, last_error = budget, 0, 0, [], ""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        check_budget(remaining, (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if runnable == "api" else 0)
+        if runnable == "api":
+            assert key is not None
+            raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait)
+        else:
+            assert argv is not None
+            raw = _run_command(argv, call.prompt, timeout=wait)
+            usage, cost = {"tokens_in": 0, "tokens_out": 0}, None
+        tin += usage["tokens_in"]
+        tout += usage["tokens_out"]
+        remaining -= usage["tokens_in"] + usage["tokens_out"]
+        if cost is not None:
+            costs.append(cost)
+        if len(raw.encode()) > MAX_OUTPUT_BYTES:
+            raise JudgeRefused(f"the {runnable} answer is {len(raw.encode())} bytes, over the "
+                               f"{MAX_OUTPUT_BYTES}-byte record cap")
+        if not raw.strip():
+            last_error = "empty answer"
+            continue
+        if call.schema is None:
+            output = {"text": raw}
+            break
+        obj = _extract_json(raw)
+        if obj is None:
+            last_error = "no JSON object in the answer"
+            continue
+        err = _schema_error(call.schema, obj)
+        if err is None:
+            output = obj
+            break
+        last_error = err
+    else:
+        raise JudgeRefused(f"the {runnable} answer was not usable after {MAX_ATTEMPTS} tries: {last_error}")
+    return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output,
+                   {"tokens_in": tin, "tokens_out": tout}, sum(costs) if costs else None,
+                   runnable, model_id, attempt, skipped)
+
+
+def _model_for(pol, backend: str) -> str | None:
+    """The model id replay matches on: the policy's provider/model for api, the command's
+    program for command, none for hand-back."""
+    if backend == "api" and pol.provider and pol.model:
+        return f"{pol.provider}/{pol.model}"
+    if backend == "command":
+        try:
+            found = judge_command()
+        except JudgeRefused:
+            return None
+        return os.path.basename(found[1][0]) if found else None
+    return None
+
+
+def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
+            backend, model, attempts, skipped) -> dict:
+    """Append one call's record and return the result shaped for the caller."""
+    provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
+                  "input_hash": input_hash, "at": time.time()}
+    record = {"call_id": call.call_id, "prompt_version": call.prompt_version, "prompt_hash": prompt_hash,
+              "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
+              "input": call.input, "schema": call.schema, "output": output, "usage": usage,
+              "cost_usd": cost, "budget_tokens": budget, "attempts": attempts, "skipped": skipped,
+              "duration_s": time.monotonic() - t0, "at": provenance["at"], "provenance": provenance}
+    p = state_path(root, JUDGE_LOG)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+    return {"status": "ok", "call_id": call.call_id, "output": output, "usage": usage,
+            "provenance": provenance, "attempts": attempts, "skipped": skipped}

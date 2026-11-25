@@ -1,0 +1,553 @@
+"""The judge interface: hand-back answers, every call recorded and replayable."""
+import hashlib
+import json
+import os
+import sys
+import types
+from types import SimpleNamespace
+
+import pytest
+
+from deixon_engine.errors import Refusal
+from deixon_engine.judge import (
+    BACKENDS,
+    DEFAULT_BUDGET_TOKENS,
+    JUDGE_ENV,
+    KEY_ENV,
+    MAX_API_OUTPUT_TOKENS,
+    MAX_INPUT_BYTES,
+    READER_ENV,
+    JudgeBudgetRefused,
+    JudgeCall,
+    JudgeRefused,
+    _extract_json,
+    _run_command,
+    _schema_error,
+    backend_status,
+    check_budget,
+    effective_order,
+    judge,
+    judge_command,
+    read_key,
+    spend,
+)
+from deixon_engine.layout import state_path
+from test_judge_policy import DECIDED, _write as _write_policy
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch):
+    monkeypatch.delenv(JUDGE_ENV, raising=False)
+    monkeypatch.delenv(READER_ENV, raising=False)
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+def _call(**kw):
+    args = dict(call_id="c1", prompt_version="screen-v1", prompt="Is this slice plausible?",
+                schema={"type": "object"}, input={"slice": "s-1"})
+    args.update(kw)
+    return JudgeCall(**args)
+
+
+def test_hand_back_returns_the_brief_package(tmp_path):
+    out = judge(tmp_path, _call())
+    assert out["status"] == "ok"
+    assert out["call_id"] == "c1"
+    assert out["output"] == {"brief": "Is this slice plausible?", "input": {"slice": "s-1"},
+                             "schema": {"type": "object"}}
+    assert out["usage"] == {"tokens_in": 0, "tokens_out": 0}
+    assert out["provenance"]["backend"] == "hand-back" and out["provenance"]["model"] is None
+    assert set(out["provenance"]) == {"backend", "model", "prompt_hash", "input_hash", "at"}
+
+
+def test_the_call_is_recorded_hash_keyed_without_key_material(tmp_path):
+    out = judge(tmp_path, _call())
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert set(rec) == {"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash", "backend",
+                        "model", "input", "schema", "output", "usage", "cost_usd", "budget_tokens",
+                        "attempts", "skipped", "duration_s", "at", "provenance"}
+    assert rec["attempts"] == 1 and out["attempts"] == 1
+    assert [s["backend"] for s in rec["skipped"]] == ["command"]   # unconfigured, reported
+    assert out["skipped"] == rec["skipped"]
+    assert not any("key" in k for k in rec)      # no key material may ever gain a field here
+    assert rec["input_hash"] == hashlib.sha256(b'{"slice":"s-1"}').hexdigest()
+    assert rec["prompt_hash"] == hashlib.sha256("Is this slice plausible?".encode()).hexdigest()
+    assert rec["schema_hash"] == hashlib.sha256(b'{"type":"object"}').hexdigest()
+    assert rec["output"] == out["output"] and rec["cost_usd"] is None and rec["duration_s"] >= 0
+    assert rec["budget_tokens"] == DEFAULT_BUDGET_TOKENS and rec["provenance"] == out["provenance"]
+
+
+def test_an_explicit_budget_is_recorded(tmp_path):
+    judge(tmp_path, _call(budget_tokens=7))
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert rec["budget_tokens"] == 7
+
+
+def test_an_identical_call_replays_without_recording_again(tmp_path):
+    first = judge(tmp_path, _call())
+    second = judge(tmp_path, _call())
+    assert second["status"] == "replayed" and second["output"] == first["output"]
+    assert second["usage"] == first["usage"] and second["provenance"]["replayed"] is True
+    assert len(state_path(tmp_path, "judge.jsonl").read_text().splitlines()) == 1
+
+
+def test_a_changed_input_or_prompt_version_calls_again(tmp_path):
+    judge(tmp_path, _call())
+    assert judge(tmp_path, _call(input={"slice": "s-2"}))["status"] == "ok"
+    assert judge(tmp_path, _call(prompt_version="screen-v2"))["status"] == "ok"
+    assert len(state_path(tmp_path, "judge.jsonl").read_text().splitlines()) == 3
+
+
+def test_corrupt_lines_are_skipped(tmp_path):
+    p = state_path(tmp_path, "judge.jsonl")
+    p.parent.mkdir(parents=True)
+    p.write_text("not json\n" + json.dumps({"prompt_version": "screen-v1"}) + "\n")
+    out = judge(tmp_path, _call())   # no crash, no false replay
+    assert out["status"] == "ok"
+
+
+def test_effective_order_prefers_the_persons_order_then_command_then_hand_back():
+    # unchosen: today's reader contract (a set command runs); api needs an explicit yes
+    assert effective_order(False, False, ["hand-back"]) == ("command", "hand-back")
+    # an explicit no is hand-back only, whatever the order says
+    assert effective_order(True, False, ["api", "command", "hand-back"]) == ("hand-back",)
+    assert effective_order(True, True, ["api", "hand-back"]) == ("api", "hand-back")
+    assert effective_order(True, True, ["nope", "hand-back", "hand-back"]) == ("hand-back",)
+    assert effective_order(True, True, []) == ("hand-back",)
+    assert set(BACKENDS) == {"api", "command", "hand-back"}
+
+
+@pytest.mark.parametrize("kw, message", [
+    ({"call_id": ""}, "call_id"),
+    ({"call_id": "  "}, "call_id"),
+    ({"prompt_version": ""}, "prompt_version"),
+    ({"prompt": ""}, "prompt"),
+    ({"schema": []}, "schema"),
+    ({"schema": {"type": "strnig"}}, "bad output schema"),
+    ({"input": []}, "input"),
+    ({"input": {"big": "x" * MAX_INPUT_BYTES}}, "bound"),
+    ({"budget_tokens": -1}, "budget"),
+    ({"budget_tokens": True}, "budget"),
+    ({"budget_tokens": "50"}, "budget"),
+])
+def test_malformed_calls_are_refused(tmp_path, kw, message):
+    with pytest.raises(JudgeRefused, match=message):
+        judge(tmp_path, _call(**kw))
+
+
+def test_the_budget_gate_fires():
+    check_budget(10, 0)
+    check_budget(10, 10)
+    with pytest.raises(JudgeBudgetRefused, match="over budget"):
+        check_budget(0, 5)
+    with pytest.raises(JudgeRefused):   # a budget refusal is a refusal
+        check_budget(3, 4)
+
+
+def test_the_refusals_are_refusals():
+    assert issubclass(JudgeBudgetRefused, JudgeRefused) and issubclass(JudgeRefused, Refusal)
+
+
+def test_an_unchosen_tree_answers_hand_back(tmp_path):
+    assert judge(tmp_path, _call())["provenance"]["backend"] == "hand-back"
+
+
+def test_spend_sums_recorded_usage(tmp_path):
+    assert spend(tmp_path) == {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": None}
+    judge(tmp_path, _call())
+    judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}))
+    assert spend(tmp_path) == {"calls": 2, "tokens_in": 0, "tokens_out": 0, "cost_usd": None}
+
+
+# ---------------------------------------------------------------- stage 2: configuration
+
+def test_judge_command_prefers_the_general_setting_then_the_readers_alias(monkeypatch):
+    assert judge_command() is None
+    monkeypatch.setenv(READER_ENV, "claude -p")
+    assert judge_command() == (READER_ENV, ["claude", "-p"])
+    monkeypatch.setenv(JUDGE_ENV, "codex exec")
+    assert judge_command() == (JUDGE_ENV, ["codex", "exec"])
+
+
+def test_judge_command_refuses_unparseable_quoting(monkeypatch):
+    monkeypatch.setenv(JUDGE_ENV, 'claude "unterminated')
+    with pytest.raises(JudgeRefused, match="could not parse"):
+        judge_command()
+
+
+def test_read_key_needs_a_file_with_a_key_in_it(tmp_path, monkeypatch):
+    assert read_key() is None
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "missing.key"))
+    with pytest.raises(JudgeRefused, match="does not exist"):
+        read_key()
+    (tmp_path / "empty.key").write_text("  \n")
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "empty.key"))
+    with pytest.raises(JudgeRefused, match="holds no key"):
+        read_key()
+    (tmp_path / "k.key").write_text("  sk-test\n")
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "k.key"))
+    assert read_key() == "sk-test"
+
+
+def test_backend_status_reports_each_backend_without_key_material(tmp_path, monkeypatch):
+    st = backend_status()
+    assert st["command"] == {"configured": False, "reason": f"not set: the person sets {JUDGE_ENV} "
+                                                            f"(or {READER_ENV}) in the server's environment"}
+    assert st["api"]["configured"] is False and KEY_ENV in st["api"]["reason"]
+    assert st["hand-back"] == {"configured": True, "reason": "always available"}
+    monkeypatch.setenv(JUDGE_ENV, "codex exec")
+    (tmp_path / "k.key").write_text("sk-canary-backend")
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "k.key"))
+    st = backend_status()
+    assert st["command"] == {"configured": True, "reason": f"{JUDGE_ENV} is set"}
+    assert st["api"]["configured"] is True
+    assert "sk-canary-backend" not in json.dumps(st)
+
+
+def test_a_malformed_command_is_reported_not_silent(monkeypatch):
+    monkeypatch.setenv(JUDGE_ENV, 'claude "unterminated')
+    st = backend_status()
+    assert st["command"]["configured"] is False and "could not parse" in st["command"]["reason"]
+
+
+# ---------------------------------------------------------------- stage 2: extraction and validation
+
+JUDGE_SCHEMA = {"type": "object", "required": ["items"],
+                "properties": {"items": {"type": "array"}, "nonce": {"type": "string"}}}
+
+
+def test_extract_json_finds_the_object_in_chatter():
+    assert _extract_json('{"a": 1}') == {"a": 1}
+    fenced = 'Sure.\n```json\n{"nonce": "x", "items": []}\n```\nDone.'
+    assert _extract_json(fenced) == {"nonce": "x", "items": []}
+    bare = 'Here you go: {"nonce": "x", "items": []} thanks'
+    assert _extract_json(bare) == {"nonce": "x", "items": []}
+    assert _extract_json("no json here") is None
+    assert _extract_json("[1, 2]") is None      # objects only: narrow answers are mappings
+    assert _extract_json('{"a": }') is None
+
+
+@pytest.mark.parametrize("obj", [
+    {"items": []}, {"items": [1], "nonce": "n"}, {"items": [], "extra": True},
+])
+def test_schema_accepts_valid_objects(obj):
+    assert _schema_error(JUDGE_SCHEMA, obj) is None
+
+
+@pytest.mark.parametrize("obj, message", [
+    ([], "must be an object"),
+    ({"nonce": "n"}, "missing required 'items'"),
+    ({"items": {}}, "items.*must be an array"),
+    ({"items": [], "nonce": 7}, "nonce.*must be a string"),
+])
+def test_schema_rejects_bad_objects(obj, message):
+    import re
+    assert re.search(message, _schema_error(JUDGE_SCHEMA, obj))
+
+
+def test_schema_checks_types_enums_and_nesting():
+    assert _schema_error({"type": "string"}, 7) == "$ must be a string, got 7"
+    assert _schema_error({"type": "integer"}, True) is not None     # bool is not an integer
+    assert _schema_error({"type": "integer"}, 7) is None
+    assert _schema_error({"type": "boolean"}, 1) is not None
+    assert _schema_error({"enum": ["a", "b"]}, "c") == "$ must be one of ['a', 'b'], got 'c'"
+    nested = {"type": "object", "properties": {"o": {"type": "object", "required": ["x"]}}}
+    assert _schema_error(nested, {"o": {}}) == "$.o is missing required 'x'"
+    assert _schema_error({"type": "object", "unknown_keyword": 1}, {}) is None   # ignored, forward-compatible
+
+
+# ---------------------------------------------------------------- stage 2: dispatch
+
+def _policy_enabled(root, backends=("api", "command", "hand-back"), **kw):
+    return _write_policy(root, {"enabled": True, "backends": list(backends),
+                                "decided_by": dict(DECIDED), **kw})
+
+
+def test_only_narrows_and_never_widens(tmp_path, monkeypatch):
+    _policy_enabled(tmp_path)
+    monkeypatch.setenv(JUDGE_ENV, f"{sys.executable} -c 'print(1)'")
+    out = judge(tmp_path, _call(schema=None), only=("command",))
+    assert out["provenance"]["backend"] == "command"
+    (tmp_path / "k.key").write_text("sk-x")
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "k.key"))
+    monkeypatch.delenv(JUDGE_ENV)          # unchosen tree below; api needs an explicit yes
+    (tmp_path / ".deixon" / "policy.yaml").unlink()
+    with pytest.raises(JudgeRefused, match="allows none of"):
+        judge(tmp_path, _call(schema=None), only=("api",))
+    with pytest.raises(JudgeRefused, match="narrows to nothing"):
+        judge(tmp_path, _call(), only=())
+    with pytest.raises(JudgeRefused, match="unknown backend"):
+        judge(tmp_path, _call(), only=("nope",))
+
+
+def test_replay_false_runs_again(tmp_path):
+    judge(tmp_path, _call(), replay=False)
+    out = judge(tmp_path, _call(), replay=False)
+    assert out["status"] == "ok"
+    assert len(state_path(tmp_path, "judge.jsonl").read_text().splitlines()) == 2
+
+
+def test_all_unconfigured_backends_refuse_with_reasons(tmp_path):
+    _policy_enabled(tmp_path, backends=("api",))
+    with pytest.raises(JudgeRefused, match="no judge backend can answer"):
+        judge(tmp_path, _call(schema=None))
+    try:
+        judge(tmp_path, _call(schema=None))
+    except JudgeRefused as exc:
+        assert KEY_ENV in str(exc)
+
+
+# ---------------------------------------------------------------- stage 2: command backend
+
+def _fake_script(tmp_path, name, body):
+    p = tmp_path / name
+    p.write_text("import json, os, sys\n" + body)
+    return [sys.executable, str(p)]
+
+
+def _counting_wrapper(tmp_path, monkeypatch, inner_body):
+    """A fake command counting its runs in a log file; returns (command, log path)."""
+    log = tmp_path / "runs.log"
+    monkeypatch.setenv("FAKE_JUDGE_LOG", str(log))
+    cmd = _fake_script(tmp_path, "fake.py",
+                       'open(os.environ["FAKE_JUDGE_LOG"], "a").write("run\\n")\n' + inner_body)
+    return cmd, log
+
+
+def _runs(log):
+    return len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def test_command_backend_answers_and_records(tmp_path, monkeypatch):
+    cmd, _ = _counting_wrapper(tmp_path, monkeypatch, 'print(json.dumps({"items": [1]}))')
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("command",))
+    assert out["status"] == "ok" and out["output"] == {"items": [1]}
+    assert out["provenance"]["backend"] == "command"
+    assert out["provenance"]["model"] == os.path.basename(sys.executable)
+    assert out["usage"] == {"tokens_in": 0, "tokens_out": 0}
+    assert out["skipped"] == []
+
+
+def test_command_chatter_is_extracted_and_empty_retries(tmp_path, monkeypatch):
+    cmd, log = _counting_wrapper(tmp_path, monkeypatch,
+                                 'print("Sure.\\n```json\\n{\\"items\\": []}\\n```")')
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("command",))
+    assert out["output"] == {"items": []} and _runs(log) == 1
+    cmd, log = _counting_wrapper(tmp_path, monkeypatch, "pass")
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    (tmp_path / ".deixon" / "judge.jsonl").unlink()      # a fresh call, not a replay
+    log.unlink()                                                  # and a fresh run count
+    with pytest.raises(JudgeRefused, match="after 3 tries"):
+        judge(tmp_path, _call(call_id="c-empty", schema=JUDGE_SCHEMA), only=("command",))
+    assert _runs(log) == 3
+
+
+def test_command_schema_invalid_retries_then_refuses(tmp_path, monkeypatch):
+    cmd, log = _counting_wrapper(tmp_path, monkeypatch, 'print(json.dumps({"wrong": 1}))')
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    with pytest.raises(JudgeRefused, match="after 3 tries.*required"):
+        judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("command",))
+    assert _runs(log) == 3
+
+
+def test_command_schema_none_returns_raw_text(tmp_path, monkeypatch):
+    monkeypatch.setenv(JUDGE_ENV, f"{sys.executable} -c 'print(1)'")
+    out = judge(tmp_path, _call(schema=None), only=("command",))
+    assert out["output"] == {"text": "1\n"}
+
+
+def test_command_runs_isolated_with_a_timeout_and_reports_failure(tmp_path):
+    with pytest.raises(JudgeRefused, match="was not found"):
+        _run_command(["/no/such/judge-binary"], "hi", timeout=5)
+    with pytest.raises(JudgeRefused, match="ran past"):
+        _run_command([sys.executable, "-c", "import time; time.sleep(5)"], "hi", timeout=0.5)
+    with pytest.raises(JudgeRefused, match="exited 4"):
+        _run_command([sys.executable, "-c", "import sys; sys.exit(4)"], "hi", timeout=5)
+    (tmp_path / "m.py").write_text("import os\nprint(os.listdir('.'))\n")
+    assert _run_command([sys.executable, str(tmp_path / "m.py")], "hi", timeout=30).strip() == "[]"
+
+
+def test_command_timeout_does_not_retry(tmp_path, monkeypatch):
+    cmd, log = _counting_wrapper(tmp_path, monkeypatch, "import time; time.sleep(5)")
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    with pytest.raises(JudgeRefused, match="ran past"):
+        judge(tmp_path, _call(schema=None, timeout_s=0.5), only=("command",))
+    assert _runs(log) == 1
+
+
+def test_oversize_command_output_refuses(tmp_path, monkeypatch):
+    cmd, _ = _counting_wrapper(tmp_path, monkeypatch, 'print("x" * 101000)')
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    with pytest.raises(JudgeRefused, match="over the .* record cap"):
+        judge(tmp_path, _call(schema=None), only=("command",))
+
+
+# ---------------------------------------------------------------- stage 2: api backend
+
+def _stub_litellm(monkeypatch, script=None, version="1.111.0", cost=0.002):
+    """A litellm module answering from a script (each entry a response dict or an exception)."""
+    calls = []
+    script = list(script or [])
+    default = {"content": '{"items": []}', "prompt_tokens": 10, "completion_tokens": 5,
+               "model": "anthropic/claude-x"}
+    mod = types.ModuleType("litellm")
+    mod.__version__ = version
+    mod.telemetry = True
+
+    def completion(**kw):
+        calls.append(kw)
+        item = script.pop(0) if script else default
+        if callable(item):
+            prompt = (kw.get("messages") or [{}])[0].get("content", "")
+            item = item(prompt)
+        if isinstance(item, Exception):
+            raise item
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=item["content"]))],
+            usage=SimpleNamespace(prompt_tokens=item["prompt_tokens"],
+                                  completion_tokens=item["completion_tokens"],
+                                  total_tokens=item["prompt_tokens"] + item["completion_tokens"]),
+            model=item["model"])
+
+    mod.completion = completion
+    mod.completion_cost = lambda resp: cost
+    monkeypatch.setitem(sys.modules, "litellm", mod)
+    return calls
+
+
+def _api_policy(root, provider="anthropic", model="claude-x", backends=("api", "hand-back")):
+    return _write_policy(root, {"enabled": True, "backends": list(backends), "provider": provider,
+                                "model": model, "decided_by": dict(DECIDED)})
+
+
+def _key_file(tmp_path, monkeypatch, content="sk-test"):
+    (tmp_path / "k.key").write_text(content)
+    monkeypatch.setenv(KEY_ENV, str(tmp_path / "k.key"))
+
+
+def test_api_backend_answers_and_records(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("api",))
+    assert out["status"] == "ok" and out["output"] == {"items": []}
+    assert out["usage"] == {"tokens_in": 10, "tokens_out": 5}
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["model"] == "anthropic/claude-x"
+    assert len(calls) == 1 and calls[0]["model"] == "anthropic/claude-x"
+    assert calls[0]["api_key"] == "sk-test" and calls[0]["timeout"] == 120
+    assert calls[0]["max_tokens"] == MAX_API_OUTPUT_TOKENS
+    assert calls[0]["messages"] == [{"role": "user", "content": "Is this slice plausible?"}]
+    assert sys.modules["litellm"].telemetry is False
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert rec["usage"] == {"tokens_in": 10, "tokens_out": 5} and rec["cost_usd"] == 0.002
+
+
+def test_api_key_never_reaches_a_record_result_or_status(tmp_path, monkeypatch):
+    from deixon_engine.judge import backend_status, spend
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch, "sk-canary-XYZ-123")
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("api",))
+    blob = state_path(tmp_path, "judge.jsonl").read_text() + json.dumps(out) \
+        + json.dumps(backend_status()) + json.dumps(spend(tmp_path))
+    assert "sk-canary-XYZ-123" not in blob
+
+
+def test_api_missing_litellm_refuses_with_install_instructions(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused, match="judge extra"):
+        judge(tmp_path, _call(schema=None), only=("api",))
+
+
+def test_api_too_old_litellm_refuses(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch, version="1.0")
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused, match="too old"):
+        judge(tmp_path, _call(schema=None), only=("api",))
+
+
+def test_api_provider_error_refuses_without_retry(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[Exception("bad key")])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused, match="anthropic call failed: bad key"):
+        judge(tmp_path, _call(schema=None), only=("api",))
+    assert len(calls) == 1
+
+
+def test_api_budget_refuses_before_calling(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeBudgetRefused, match="over budget"):
+        judge(tmp_path, _call(schema=None, budget_tokens=1), only=("api",))
+    assert calls == []
+
+
+def test_api_needs_provider_and_model_in_policy(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch)
+    _key_file(tmp_path, monkeypatch)
+    _write_policy(tmp_path, {"enabled": True, "backends": ["api"], "decided_by": dict(DECIDED)})
+    with pytest.raises(JudgeRefused, match="provider and model"):
+        judge(tmp_path, _call(schema=None), only=("api",))
+
+
+def test_api_retries_unparseable_then_succeeds(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[
+        {"content": "thinking out loud, no json", "prompt_tokens": 10, "completion_tokens": 5,
+         "model": "anthropic/claude-x"},
+        {"content": '{"items": [1]}', "prompt_tokens": 10, "completion_tokens": 5,
+         "model": "anthropic/claude-x"}])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("api",))
+    assert out["output"] == {"items": [1]} and len(calls) == 2
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert rec["attempts"] == 2 and rec["usage"] == {"tokens_in": 20, "tokens_out": 10}
+
+
+def test_bad_schemas_refuse_at_entry_not_after_retries(tmp_path):
+    from deixon_engine.judge import _check_schema_shape
+    with pytest.raises(JudgeRefused, match="bad output schema"):
+        judge(tmp_path, _call(schema={"type": "strnig"}))
+    with pytest.raises(JudgeRefused, match="must be a mapping"):
+        _check_schema_shape([])
+    with pytest.raises(JudgeRefused, match="properties must map"):
+        _check_schema_shape({"properties": {"a": 1}})
+
+
+def test_litellm_guard_refuses_directly(monkeypatch):
+    from deixon_engine.judge import _litellm
+    monkeypatch.setitem(sys.modules, "litellm", None)
+    with pytest.raises(JudgeRefused, match="judge extra"):
+        _litellm()
+
+
+def test_run_api_refuses_directly(monkeypatch):
+    from deixon_engine.judge import _run_api
+    _stub_litellm(monkeypatch, script=[Exception("boom")])
+    with pytest.raises(JudgeRefused, match="call failed: boom"):
+        _run_api("openai", "g", "sk-x", "hi", timeout=5)
+
+
+def test_probe_api_records_a_successful_probe(tmp_path, monkeypatch):
+    from deixon_engine.judge import probe_api
+    _stub_litellm(monkeypatch)
+    out = probe_api(tmp_path, "anthropic", "claude-x", "sk-test")
+    assert out["status"] == "ok" and out["provenance"]["model"] == "anthropic/claude-x"
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert rec["prompt_version"] == "judge-probe-v1" and rec["output"] == {"items": []}
+
+
+def test_probe_api_refuses_an_unusable_answer(tmp_path, monkeypatch):
+    from deixon_engine.judge import probe_api
+    _stub_litellm(monkeypatch, script=[{"content": "junk", "prompt_tokens": 1, "completion_tokens": 1,
+                                        "model": "m"}])
+    with pytest.raises(JudgeRefused, match="no usable answer"):
+        probe_api(tmp_path, "anthropic", "claude-x", "sk-test")

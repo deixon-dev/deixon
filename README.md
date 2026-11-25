@@ -44,7 +44,9 @@ Pick your track:
 - **Tool development** — [engine-design.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/engine-design.md)
   for how the engine turns four languages into one facts contract;
   [spec-production.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/spec-production.md) for who writes
-  which part of a spec and how far each path has met real code.
+  which part of a spec and how far each path has met real code;
+  [judge-backends-plan.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/judge-backends-plan.md) for the
+  optional direct-model judge design.
 
 ## Capabilities
 
@@ -57,6 +59,7 @@ Pick your track:
 | Change guard | Golden store of accepted properties; advisory post-commit hook |
 | Requirements | Prose-to-spec refinement with user-resolved questions, acceptance scenarios, model-derived tests |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
+| Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |

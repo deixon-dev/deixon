@@ -458,6 +458,8 @@ deployment:
                                     # inferred ones ("corrected by <client>"); elicited answers win
   confirm: true                     # the model is confirmed once no dimension is unknown
 evidence: {modes: [static], bug_requires: statically confirmed}   # retired (static-only): read, never acted on
+judge: {enabled: yes, provider: anthropic, model: claude-x, budget_tokens: 50000}
+                                    # backends default to all three when absent
 sharing: {pkg.mod.Class: yes}       # per-class sharing answers (yes / no / unknown)
 usage:                              # F2, per public object (unknown: worst case assumed, question closed)
   pkg.Pool: {use: threads, close_concurrent: yes}   # use: none | loop | threads | both | unknown

@@ -36,7 +36,7 @@ from .keys import verify_bytes
 
 SECTIONS = frozenset({"deployment", "evidence", "sharing", "usage", "start_method",
                       "process_target", "process_lock", "loop", "options", "progress",
-                      "failure", "scope", "decided_by"})
+                      "failure", "scope", "judge", "decided_by"})
 
 
 def canonical(payload: dict) -> bytes:
@@ -89,7 +89,7 @@ def validate_payload(payload: object) -> dict:
         raise DriverRefused(f"envelope answers holds unknown sections: "
                             f"{sorted(set(answers) - SECTIONS)}")
     for sec in ("deployment", "evidence", "sharing", "usage", "start_method", "process_target",
-                "process_lock", "loop", "options", "progress", "failure", "scope"):
+                "process_lock", "loop", "options", "progress", "failure", "scope", "judge"):
         if sec in answers and not isinstance(answers[sec], dict):
             raise DriverRefused(f"envelope answers.{sec} must be a mapping")
     dep = answers.get("deployment") or {}
@@ -265,7 +265,7 @@ def union_answers(root: str | Path, file_answers: dict | None) -> tuple[dict, di
     """Merge answers.yaml answers with the verified envelope's. Returns
     (merged af-shaped dict, sources); sources maps each envelope-given
     subject — typed subjects plus ``profile``, ``dimension:<name>``,
-    ``confirm``, ``evidence`` and ``sharing:<owner>`` — to its driver
+    ``confirm``, ``evidence``, ``judge`` and ``sharing:<owner>`` — to its driver
     provenance. Same subject, different value refuses; deployment answers
     must name one profile."""
     _, sources = union_subjects(root, file_answers)
@@ -293,6 +293,18 @@ def union_answers(root: str | Path, file_answers: dict | None) -> tuple[dict, di
         raise DriverRefused("driver and answers.yaml disagree on the evidence policy")
     if ev_e is not None:
         sources["evidence"] = prov
+    from ..deploy.answers import yes_no
+    ju_y, ju_e = (file_answers or {}).get("judge"), env_answers.get("judge")
+    if ju_y is not None and ju_e is not None:
+        yn, ye = dict(ju_y), dict(ju_e)
+        if "enabled" in yn:                       # quoted yes/no reads as the bool it means
+            yn["enabled"] = yes_no(yn["enabled"])
+        if "enabled" in ye:
+            ye["enabled"] = yes_no(ye["enabled"])
+        if yn != ye:
+            raise DriverRefused("driver and answers.yaml disagree on the judge choice")
+    if ju_e is not None:
+        sources["judge"] = prov
     from ..deploy.answers import yes_no_unknown
     for owner, value in (env_answers.get("sharing") or {}).items():
         if yes_no_unknown(value) is None:

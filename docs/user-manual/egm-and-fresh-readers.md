@@ -32,18 +32,20 @@ checker, or a fresh reader's note.
 
 What it costs: three extra agent readings per final round, and one more round if an answer changes the wording.
 
-**Readers deixon runs itself (optional).** You can name a reader command when you start the deixon server.
-deixon then starts every reader itself, in an empty folder, with nothing in front of it but the reader's
-instructions, and it counts only those readings. The command is the non-interactive mode of an agent CLI you have
-installed and signed in to, set in the server's environment:
+**Readers deixon runs itself (optional).** You can name a judge command when you start the deixon server.
+deixon then runs every reader itself — a command in an empty folder with nothing in front of it but the reader's
+instructions, or a provider-API call — and it counts only those readings. The command is the non-interactive mode
+of an agent CLI you have installed and signed in to, set in the server's environment:
 
 ```json
 {"mcpServers": {"deixon": {"command": "tools/deixon-mcp.sh",
-  "env": {"DEIXON_READER_COMMAND": "claude -p"}}}}
+  "env": {"DEIXON_JUDGE_COMMAND": "claude -p"}}}}
 ```
 
-`codex exec` or `gemini -p` work the same way. Each reading is one run of that CLI, billed to your account: three
-runs per round. The agent cannot change the command, because it lives in the server's settings, not in a file the
+`DEIXON_READER_COMMAND` still works as the readers' alias; `codex exec` or `gemini -p` work the same way. Each
+reading is one run of that CLI, billed to your account: three runs per round. Or choose the provider API
+instead ([setup](field-guide.md#judge-backends-setup-and-spend)): each reading is one API call, billed per
+token. The agent cannot change the command, because it lives in the server's settings, not in a file the
 agent writes.
 
 What it cannot promise without a reader command: deixon cannot prove that a reader the agent started was really

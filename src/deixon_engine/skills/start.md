@@ -28,6 +28,11 @@ A MUST here is a must-do.
      `read_egm_source` and `export_for_egm` refuse until the person said yes (**checked**).
      When `integration_status` reports `egm_drift`, tell the person which EGM doc changed since
      the requirements were numbered from it, and ask whether to re-read it.
+   On a first load (no run state yet), after routing, call `choose_judge(root)` once (**checked**:
+   a recorded choice is returned, never asked again): it asks the person whether deixon may call a
+   model directly for small judgement steps, default no (their agent does them as today). Never re-ask
+   in later turns; `judge_status(root)` reports the choice and spend any time. On a yes, offer setup at
+   once (`read_skill("judge-setup")`).
 1. **Relay the framing once.** The person hears, in your words: their code must pass
    machine-checked guardrails, built from their answers as you go; the specs live in
    `.deixon/` for review; the acceptance scenarios in plain English are the contract

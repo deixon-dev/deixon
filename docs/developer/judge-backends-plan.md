@@ -5,8 +5,10 @@ backend behind one judge interface. Default behaviour never changes: the
 person's agent does the judgement through MCP, with no key and no new data
 destination.
 
-Status: plan only, no code. The public-tree cleanup has landed; sequencing
-is the owner's call.
+Status: stages 1–2 and the stage-4 envelope piece have landed (interface and backends,
+readers migrated, `choose_judge`, `judge_setup`, `judge_status`, driver-envelope judge
+answers with pinned backing); measurement (stage 3) and headless guard/sweeps per the
+owner's sequencing.
 
 ## 1. Background
 
@@ -266,6 +268,9 @@ hand-back answers lack today:
    here if the measurement justifies its cost.
 4. **Headless CI mode** for the change guard and sweeps on the command or
    API backend, with person questions reported open, never auto-decided.
+   Bot-team judge choice via the driver envelope has landed (envelope `judge:`
+   answers, pinned backing, audit); headless change guard and sweeps still wait
+   on stage-3 measurement.
 
 ## 11. Measurement and tests
 
@@ -302,12 +307,15 @@ method stops here — data, packets, and verdicts live there.
 
 ## 13. Open questions for the owner
 
-1. Provider set for stage 2: Anthropic + OpenAI + Google, or one first?
+1. Provider set for stage 2: superseded — the owner asked for a vendor-neutral
+   framework instead. Proposed: LiteLLM as an optional `judge` extra (one
+   `completion()` call, `provider/model` names, key passed explicitly from the
+   `DEIXON_JUDGE_KEY` file, mandatory timeout; client-side, direct to the
+   vendor, telemetry off). Awaiting confirmation before stage 2 builds on it.
 2. Live weekly CI set: is a CI-held provider key acceptable, and whose
    budget does it bill?
 3. Consensus default: single call, or agree-2-of-3 on steps that matter?
-4. `DEIXON_JUDGE_COMMAND` versus reusing `DEIXON_READER_COMMAND` as the
-   single command setting — one name or two?
-5. Money budgets need provider price tables (they drift): ship a table
-   with a "prices as of" date, or budget in tokens only?
+4. Decided 2026-11-25: new `DEIXON_JUDGE_COMMAND` as the general setting,
+   `DEIXON_READER_COMMAND` kept as the readers' alias.
+5. Decided 2026-11-25: token budgets only (no money budgets, no price tables).
 

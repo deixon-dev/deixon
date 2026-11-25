@@ -53,7 +53,7 @@ print('prereq problems:', check_prerequisites())
 print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
 ```
 
-Expect `prereq problems: []` and 103 tools. (The first checker run downloads
+Expect `prereq problems: []` and 106 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
 jars and set `DX_TOOLS_DIR`.) Find the skills directory with:
@@ -100,6 +100,9 @@ before implementing, and keep the spec as the regression artifact. Flow:
 
 - The agent asks you questions through forms (one question, short details, offered
   answers). Proposed answers are guesses awaiting your approval, never silent defaults.
+- The agent asks once whether deixon may call a model directly for small judgement steps
+  (screening, triage, fresh readers); answering no — the default — changes nothing, and
+  you can turn it on later.
 - Every finding names your functions and the interleaving or configuration that breaks.
 - A first greenfield run takes about 30–60 minutes; a first-look bug hunt, less.
   Code-mode timing depends on size and language: a scoped module root (under ~400 files) takes seconds to

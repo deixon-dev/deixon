@@ -65,6 +65,7 @@ STATE_KINDS = (
     # repo.
     (("answers-frozen.json",), "repo", "tree", "json", "forge/frozen.py"),
     (("asked.jsonl",), "repo", "tree", "jsonl", "elicitations.py"),
+    (("judge.jsonl",), "repo", "tree", "jsonl", "judge.py"),
     (("slices",), "repo", "tree", "dir", "survey/slices.py"),
     (("slices", "lazy.jsonl"), "repo", "tree", "jsonl", "review/lazy.py"),
     (("slices", "proposals.json"), "repo", "tree", "json", "survey/slices.py"),

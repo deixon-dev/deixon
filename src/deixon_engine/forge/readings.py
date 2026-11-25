@@ -510,15 +510,21 @@ def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
     from .questions import QuestionLog
     h = doc_hash(Path(requirements).read_text())
     res = [e for e in _events(root, "results.jsonl") if e.get("doc") == h]
-    engine = reader_command() is not None        # the person set a reader command, so only the engine's count
+    from ..judge import backend_status, effective_order
+    from ..survey.policy import load_policy
+    pol = load_policy(root).judge
+    order = effective_order(pol.chosen, pol.enabled, pol.backends)
+    st = backend_status()
+    # an engine-run backend is configured and allowed: only the engine's readings count
+    engine = any(b in ("api", "command") and st[b]["configured"] for b in order)
     if engine:
         res = [e for e in res if e.get("engine_run")]
     asked = list(QuestionLog(root).questions().values())
     reasons = []
     comp = [e for e in res if e["event"] == "compared"]
     if not comp and engine:
-        reasons.append(f"fresh reading owed: run_fresh_readers on the current requirements document (the person set "
-                       f"{READER_ENV}, so only readings the engine runs itself count)")
+        reasons.append("fresh reading owed: run_fresh_readers on the current requirements document (an engine-run "
+                       "backend is configured, so only readings the engine runs itself count)")
     elif not comp:
         reasons.append("fresh reading owed: compare_readings on the current requirements document (fresh readers "
                        "are on; the document changed since the last comparison, or none ran)")
@@ -544,83 +550,73 @@ def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
 # readers the engine runs itself
 # ---------------------------------------------------------------------------------------------------------------
 #
-# A reading the drafting agent hands over cannot be proven fresh: it may be the agent's own model, restated. So: when the person sets a reader command, the engine runs every reader itself,
-# in an empty folder with only the brief as the prompt, and the gate counts only those readings; with none set,
-# agent-supplied readings still count, labelled "recorded, not proven fresh". The command comes from the server's
-# environment, which the person sets (as ``DEIXON_DRIVER_PUBKEY`` pins bot teams), so the agent cannot choose it.
+# A reading the drafting agent hands over cannot be proven fresh: it may be the agent's own model, restated. So:
+# run_fresh_readers runs every reader as a judge call restricted to engine-run backends, each on its own brief
+# with replay off (fresh readers never share answers), and the gate counts only those readings when an engine-run
+# backend is configured; otherwise agent-supplied readings still count, labelled "recorded, not proven fresh". The
+# command comes from the server's environment, which the person sets (as ``DEIXON_DRIVER_PUBKEY`` pins bot teams),
+# so the agent cannot choose it; the api backend additionally needs the person's explicit yes (a key alone is not
+# consent to spend).
 
-READER_ENV = "DEIXON_READER_COMMAND"
-
-
-def reader_command() -> list[str] | None:
-    """The person's reader command (``claude -p``, ``codex exec``, ``gemini -p`` ...), or None. The brief is passed
-    as its last argument."""
-    import os
-    import shlex
-    v = os.environ.get(READER_ENV, "").strip()
-    return shlex.split(v) if v else None
+RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
+                  "properties": {"nonce": {"type": "string"}, "items": {"type": "array"}}}
 
 
-def _extract(kind: str, out: str) -> str:
-    """The reading inside a reader's output: the fenced block holding the ``@reading`` line (formalize), or the
-    first JSON object that parses (restate)."""
-    fences = re.findall(r"```[A-Za-z]*\n(.*?)```", out, re.S)
-    if kind == "formalize":
-        for f in fences:
-            if _READING.search(f):
-                return f
-        return out
-    for f in fences + [out]:
-        for m in re.finditer(r"\{", f):
-            try:
-                obj, _ = json.JSONDecoder().raw_decode(f[m.start():])
-            except json.JSONDecodeError:
-                continue
-            if isinstance(obj, dict) and "items" in obj:
-                return json.dumps(obj)
+def _extract_formalize(out: str) -> str:
+    """The reading inside a formalize answer: the fenced block holding the ``@reading`` line, else the
+    whole answer (compare_readings then refuses it for answering no brief)."""
+    for f in re.findall(r"```[A-Za-z]*\n(.*?)```", out, re.S):
+        if _READING.search(f):
+            return f
     return out
-
-
-def run_reader(b: dict, *, timeout: float = 600) -> str:
-    """Run the person's reader command on one brief, in a new empty folder, and return what it printed."""
-    import subprocess
-    import tempfile
-    cmd = reader_command()
-    if not cmd:
-        raise ReadingRefused(f"no reader command: the person sets {READER_ENV} in the server's environment")
-    with tempfile.TemporaryDirectory(prefix="dx-reader-") as d:
-        try:
-            r = subprocess.run([*cmd, b["brief"]], cwd=d, capture_output=True, text=True, timeout=timeout,
-                               stdin=subprocess.DEVNULL)
-        except FileNotFoundError:
-            raise ReadingRefused(f"the reader command {cmd[0]!r} was not found")
-        except subprocess.TimeoutExpired:
-            raise ReadingRefused(f"the reader command ran past {timeout:.0f}s")
-    if r.returncode != 0:
-        raise ReadingRefused(f"the reader command exited {r.returncode}: {(r.stderr or r.stdout)[:300]}")
-    return r.stdout
 
 
 def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
                       timeout: float = 600) -> dict:
-    """Run ``readers`` formalize readers and one restate reader with the person's command, then compare and record
-    them as engine-run: the readings the gate counts when a reader command is set."""
-    if not reader_command():
-        raise ReadingRefused(f"no reader command: the person sets {READER_ENV} in the server's environment (for "
-                             "example `claude -p`); without one, hand the briefs to fresh subagents yourself")
+    """Run ``readers`` formalize readers and one restate reader as judge calls, then compare and record
+    them as engine-run: the readings the gate counts when an engine-run backend is configured. Refused
+    without one (then hand the briefs to fresh subagents), and when the judge choice is hand-back only."""
+    from ..judge import JUDGE_ENV, READER_ENV, JudgeCall, JudgeRefused, backend_status, effective_order, judge
+    from ..survey.policy import load_policy
+    pol = load_policy(root).judge
+    if pol.chosen and not pol.enabled:
+        raise ReadingRefused("the judge choice is hand-back only (the person said no to direct calls): "
+                             "hand the briefs to fresh subagents yourself")
+    order = effective_order(pol.chosen, pol.enabled, pol.backends)
+    st = backend_status()
+    if not any(b in ("api", "command") and st[b]["configured"] for b in order):
+        raise ReadingRefused(f"no engine-run backend for fresh readers: set {JUDGE_ENV} (or {READER_ENV}) in "
+                             "the server's environment, or choose the API with judge_setup — without one, hand "
+                             "the briefs to fresh subagents yourself")
     if readers < 1:
         raise ReadingRefused("at least one formalize reader")
+    req_text, model_text = Path(requirements).read_text(), Path(model).read_text()
     out_dir = _store(root, "engine").parent / "engine"
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for _ in range(readers):
         b = brief(root, "formalize", requirements, model)
+        try:
+            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v1",
+                                        prompt=b["brief"], schema=None,
+                                        input={"requirements": req_text, "model": model_text},
+                                        timeout_s=timeout),
+                        only=("api", "command"), replay=False)
+        except JudgeRefused as exc:
+            raise ReadingRefused(f"a formalize reader failed: {exc}") from exc
         p = out_dir / f"{b['nonce']}.als"
-        p.write_text(_extract("formalize", run_reader(b, timeout=timeout)))
+        p.write_text(_extract_formalize(res["output"]["text"]))
         paths.append(str(p))
     compared = compare_readings(root, model, requirements, paths, engine=True)
     s = brief(root, "restate", requirements)
-    restated = record_reading(root, requirements, _extract("restate", run_reader(s, timeout=timeout)), engine=True)
+    try:
+        res = judge(root, JudgeCall(call_id=s["nonce"], prompt_version="readings-restate-v1",
+                                    prompt=s["brief"], schema=RESTATE_SCHEMA,
+                                    input={"requirements": req_text}, timeout_s=timeout),
+                    only=("api", "command"), replay=False)
+    except JudgeRefused as exc:
+        raise ReadingRefused(f"the restate reader failed: {exc}") from exc
+    restated = record_reading(root, requirements, res["output"], engine=True)
     return {"compared": compared, "restated": restated, "proven_fresh": True, "readings": paths}
 
 

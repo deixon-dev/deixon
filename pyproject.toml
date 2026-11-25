@@ -16,6 +16,11 @@ dependencies = ["mcp>=2", "pydantic>=2", "pyyaml>=6", "cryptography>=44",
                 # pinned grammars for Java/Go statement extraction (exact: node shapes must not drift)
                 "tree-sitter-java==0.23.5", "tree-sitter-go==0.25.0"]
 
+[project.optional-dependencies]
+# the judge api backend only: installed on demand when the person chooses it (judge_setup),
+# never with the default install
+judge = ["litellm>=1.111"]
+
 [tool.setuptools.packages.find]
 # deixon_engine from src/, and the scheduler shim dxshim (repro.SHIMS) from shims/python/, so an
 # installed wheel carries both as top-level packages

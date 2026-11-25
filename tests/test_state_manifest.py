@@ -46,6 +46,7 @@ def test_declared_shapes_pass():
     assert state_path("/tmp", "deployment").name == "deployment"
     assert state_path("/tmp", "slices", "sl-abc123.yaml").name == "sl-abc123.yaml"
     assert state_path("/tmp", "workflow", "waivers.jsonl").name == "waivers.jsonl"
+    assert state_path("/tmp", "judge.jsonl").name == "judge.jsonl"
 
 
 def test_decision_state_derived():

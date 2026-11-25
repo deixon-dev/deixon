@@ -14,6 +14,7 @@ asked; whether it is answered is read from where the answer lives, never from th
     confirm-deployment    the stored model is confirmed
     sharing               ``SharingAnswers`` holds an answer about the class or module
     evidence-policy       the evidence policy is chosen (``survey/policy.py``)
+    judge-mode            the judge choice is recorded (``survey/policy.py``)
     question              ``deploy.answers.QuestionAnswers`` holds an answer for the subject (QP/QL start method,
                           target and lock, the project loop's question, F1 options, F2 usage and lifecycle)
     withdraw-finding      the finding is withdrawn (the person said yes), or the person said to keep it
@@ -33,14 +34,15 @@ from pathlib import Path
 from .layout import state_path
 
 KINDS = ("deployment", "library", "confirm-deployment", "sharing", "evidence-policy", "question", "withdraw-finding",
-         "scan-policy", "golden-drop", "intent-accept")
+         "scan-policy", "golden-drop", "intent-accept", "judge-mode")
 
 # the tool that asks each kind, for the person's agent to call once elicitation is possible
 TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_question",
         "confirm-deployment": "confirm_deployment_model", "sharing": "answer_sharing_question",
         "evidence-policy": "choose_evidence_policy", "question": "answer_question",
         "withdraw-finding": "withdraw_finding", "scan-policy": "set_scan_policy",
-        "golden-drop": "golden_approve", "intent-accept": "accept_intent_item"}
+        "golden-drop": "golden_approve", "intent-accept": "accept_intent_item",
+        "judge-mode": "choose_judge"}
 
 
 def _path(root: str | Path) -> Path:
@@ -134,6 +136,9 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
         if kind == "evidence-policy":
             from .survey.policy import load_policy
             return load_policy(root).evidence.chosen
+        if kind == "judge-mode":
+            from .survey.policy import load_policy
+            return load_policy(root).judge.chosen
     except (Refusal, OSError, ValueError, KeyError):
         return False
     return False

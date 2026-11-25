@@ -22,8 +22,11 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **First look** — the initial pass over a tree: census, coverage, ranked slice proposals, depth checks in budget.
 - **Fresh reader** — an agent that never saw the drafting conversation and reads only the requirements, after EGM's Goldfish. Opt-in; its formal readings are judged by Alloy.
 - **Golden** — a pinned property that held. A later change breaking it is a regression by definition.
+- **Hand-back** — the judge backend that returns the brief to the person's agent, as today. The default; always available, no key needed.
 - **Intent grounding** — matching each intent-record item to the change: affected slices, fired bundles, and per-item evidence (`gate_change`). An "accepted-ungrounded" item counts only with the person's recorded yes; a blocked item BLOCKs. Not feature grounding.
 - **Intent item** — one claim in a change's intent record for the merge gate. "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
+- **Judge** — one narrow model judgement through a fixed prompt, schema, and bounded input, answered by the person's configured backend and recorded hash-keyed. A judge output is a proposal, never a verdict.
+- **Judge backend** — one way a judge call gets answered: hand-back (the default), command, or API.
 - **Model-level finding** — a hypothesis: the checker broke something, not yet reproduced on code.
 - **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
 - **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, or the agent.

@@ -159,6 +159,22 @@ def evidence_backed(root, items: dict) -> bool:
     return have == want
 
 
+def judge_backed(root, items: dict) -> bool:
+    p = backing(root, (items or {}).get("decided_by"))
+    if p is None:
+        return False
+    want = {k: v for k, v in ((p.get("answers") or {}).get("judge") or {}).items() if k != "decided_by"}
+    if not want:
+        return False
+    from ..deploy.answers import yes_no
+    if "enabled" in want:
+        want["enabled"] = yes_no(want["enabled"])
+    want.setdefault("backends", ["api", "command", "hand-back"])   # the headless default, as written
+    want = {k: v for k, v in want.items() if v not in (None, [], "")}
+    have = {k: v for k, v in items.items() if k != "decided_by"}
+    return have == want
+
+
 def golden_backed(root, spec: str, cfg: str, lang: str) -> bool:
     """Whether any archived envelope accepts this golden property (the store records no provenance)."""
     for f in sorted(archive_dir(root).glob("*.json")) if archive_dir(root).is_dir() else []:
@@ -231,9 +247,13 @@ def audit(root: str | Path) -> list[dict]:
     pp = state_path(root, "policy.yaml")
     if pp.is_file():
         import yaml
-        ev = ((yaml.safe_load(pp.read_text()) or {}).get("evidence") or {})
+        data = yaml.safe_load(pp.read_text()) or {}
+        ev = data.get("evidence") or {}
         if ev.get("decided_by") and not evidence_backed(root, ev):
             out.append({"store": "policy.yaml", "what": "evidence", "why": why(ev.get("decided_by"))})
+        jd = data.get("judge") or {}
+        if jd.get("decided_by") and not judge_backed(root, jd):
+            out.append({"store": "policy.yaml", "what": "judge", "why": why(jd.get("decided_by"))})
     from ..deploy.answers import answers_path
     if answers_path(root).is_file():
         out.append({"store": "answers.yaml", "what": "the whole file",

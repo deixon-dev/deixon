@@ -396,6 +396,38 @@ def test_evidence_policy_chosen_headless_through_the_driver(tmp_path, monkeypatc
     assert decided["key_id"] == kid and decided["request_id"].startswith("driver-envelope:")
 
 
+def test_judge_union_sources_and_conflicts(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    priv, _, kid = _keys(monkeypatch, root=root)
+    _write_envelope(root, {"driver": {"id": "d"}, "answers": {"judge": {"enabled": True}}}, priv, kid)
+    _, sources = union_answers(root, None)
+    assert sources["judge"]["via"] == "driver-envelope"
+    assert sources["judge"]["client"] == "driver:d"
+    _answers(root, 'decided_by: {client: c}\njudge: {enabled: "yes"}\n')   # quoted yes == true
+    from deixon_engine.deploy.answers import load_answers_file
+    merged, _ = union_answers(root, load_answers_file(root))               # no conflict
+    assert merged["judge"]["enabled"] is True                              # the envelope wins the merge
+    _answers(root, 'decided_by: {client: c}\njudge: {enabled: no}\n')
+    with pytest.raises(DriverRefused, match="judge choice"):
+        union_answers(root, load_answers_file(root))
+
+
+def test_judge_chosen_headless_through_the_driver(tmp_path, monkeypatch):
+    from deixon_engine.mcp.server import headless_answer
+    from deixon_engine.survey.policy import load_policy
+    priv, _, kid = _keys(monkeypatch)
+    root = _root(tmp_path)
+    _write_envelope(root, {"driver": {"id": "d"},
+                           "answers": {"judge": {"enabled": True, "backends": ["api"]}}}, priv, kid)
+    out = headless_answer("choose_judge", {"root": str(root)}, elicitable=False)
+    assert out["status"] == "chosen" and out["answered_by"] == "driver:d"
+    j = load_policy(root).judge
+    assert j.chosen and j.enabled and j.backends == ("api",)
+    decided = j.decided_by
+    assert decided["client"] == "driver:d" and decided["via"] == "driver-envelope"
+    assert decided["key_id"] == kid and decided["request_id"].startswith("driver-envelope:")
+
+
 def test_unlisted_default_through_the_driver(tmp_path, monkeypatch):
     priv, _, kid = _keys(monkeypatch)
     root = _root(tmp_path)

@@ -40,6 +40,8 @@ client). Schema (every section optional)::
                    gil_specialisation: warmed}   # warmed | unwarmed (deploy/model.py)
       confirm: true                 # the person confirms the model once no dimension is unknown
     evidence: {modes: [static], bug_requires: statically confirmed}   # as policy.yaml's evidence, minus decided_by
+    judge: {enabled: yes, provider: anthropic, model: claude-x, budget_tokens: 50000}
+    # as policy.yaml's judge, minus decided_by; backends default to all three when absent
     sharing: {pkg.mod.Class: yes}   # per-class sharing answers (yes = several threads at once)
     usage:                          # F2, per public object a user holds
       pkg.Pool: {use: threads, close_concurrent: yes}     # use: none | loop | threads | both
@@ -110,7 +112,7 @@ SCOPES = ("used", "unused")        # section keys too: scope answers take UNKNOW
 SUBJECT_KINDS = ("start_method", "process_target", "process_lock", "loop", "option", "usage", "lifecycle",
                  "progress", "failure", "scope", "loop_thread")
 _SECTIONS = {"decided_by", "deployment", "evidence", "sharing", "usage", "start_method", "process_target",
-             "process_lock", "loop", "options", "progress", "failure", "scope", "scenarios", "questions"}
+             "process_lock", "loop", "options", "progress", "failure", "scope", "scenarios", "questions", "judge"}
 _DIGEST = re.compile(r"[0-9a-f]{12}")
 _DOTTED = re.compile(r"[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*")
 _DEPLOY_KEYS = {"profile", "service", "dimensions", "confirm"}

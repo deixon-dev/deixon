@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -129,7 +130,7 @@ from ..survey.coverage import coverage_map, parse_summary
 from ..survey.gate import GateError, gate, hook_text
 from ..survey.hunt import hunt
 from ..survey.miner import mine
-from ..survey.policy import load_policy, require_running_allowed, write_evidence
+from ..survey.policy import load_policy, require_running_allowed, write_evidence, write_judge
 from ..survey.store import SpecStore
 
 
@@ -184,6 +185,15 @@ class EvidenceChoice(BaseModel):
     bug_requires: Literal["default", "statically confirmed", "reproduced on the code", "reproduced against real services",
                           "observed in the system"] = Field(
         default="default", description="What must a finding reach to be reported as a bug?")
+
+
+class JudgeSetupAnswer(BaseModel):
+    # asked as short forms (provider, model unless other needs its prefix too, budget); the first carries the message
+    provider: Literal["anthropic", "openai", "gemini", "other"] = Field(description="Whose API answers judge calls?")
+    other_provider: str = Field(default="", description="The provider prefix, when other",
+                                json_schema_extra={"only_if": "provider=other", "words": True})
+    model: str = Field(description="The model id, as the provider names it", json_schema_extra={"words": True})
+    budget_tokens: float = Field(default=50000, description="Per-call token cap")
 
 
 class SharingAnswer(BaseModel):
@@ -370,6 +380,36 @@ def confirmation_pages(m) -> list[str]:
 
 EVIDENCE_QUESTION = ("How may deixon gather evidence? It may always read your code, and it never runs "
                      "against production.")      # the detail is in the five short forms
+JUDGE_QUESTION = ("May deixon call a model directly for small judgement steps (screening, triage, fresh "
+                  "readers)? Default no: your agent does them as today. You can turn this on later.")
+JUDGE_SETUP_MESSAGE = "Whose API answers judge calls, which model, and the per-call token cap?"
+_JUDGE_KEY_STEPS = {
+    "anthropic": ("Create an API key at https://console.anthropic.com/ (API keys) and save it — nothing "
+                  "else — in a file only you can read, e.g. /path/to/judge.key."),
+    "openai": ("Create an API key at https://platform.openai.com/api-keys and save it — nothing else — "
+               "in a file only you can read, e.g. /path/to/judge.key."),
+    "gemini": ("Create an API key at https://aistudio.google.com/apikey (no GCP project needed) and save "
+               "it — nothing else — in a file only you can read, e.g. /path/to/judge.key."),
+}
+
+
+def _nonempty_note(text: str) -> str | None:
+    """Ask-again note unless ``text`` names something."""
+    return None if text.strip() else "name it (this one takes your own words)"
+
+
+def _budget_note(text: str) -> str | None:
+    """Ask-again note unless ``text`` is a plain positive whole number of tokens."""
+    s = text.strip()
+    if re.search(r"[a-zA-Z]", s):
+        return "type the number plainly, e.g. 50000"
+    try:
+        v = float(s)
+    except ValueError:
+        return f"{text!r} is not a number"
+    if v < 1 or not v.is_integer():
+        return "a whole number of tokens, at least 1"
+    return None
 
 
 def _elicitation_ready(ctx) -> str | None:
@@ -716,6 +756,8 @@ def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]
             out.append(("question", {"subject": subject}, text))
         elif tool == "choose_evidence_policy":
             out.append(("evidence-policy", {}, EVIDENCE_QUESTION))
+        elif tool == "choose_judge":
+            out.append(("judge-mode", {}, JUDGE_QUESTION))
         elif tool == "ask_user" and args.get("question"):
             # a question the person could not read is not recorded either (QuestionRefused is a Refusal)
             check_question_text(args["question"], args.get("details") or "", args.get("scenario"), args.get("choices"))
@@ -946,6 +988,10 @@ def headless_answer(tool: str, args: dict, *, elicitable: bool) -> dict | None:
     try:
         if tool == "choose_evidence_policy":
             return _headless_policy(root)
+        if tool == "choose_judge":
+            return _headless_judge(root)
+        if tool == "judge_setup" and args.get("action", "status") == "status":
+            return _judge_setup_status(root)
         if tool == "ask_deployment_question":
             return _headless_dimension(root, args.get("service"), args.get("profile", "none"), args.get("dimension"),
                                        elicitable)
@@ -984,6 +1030,53 @@ def _headless_policy(root: str) -> dict | None:
     ev = write_evidence(root, {**items, "decided_by": prov})
     _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "answered", f"answered by {prov['client']}")
     return {"status": "chosen", "evidence": asdict(ev), "answered_by": prov["client"]}
+
+
+def _headless_judge(root: str) -> dict | None:
+    j = load_policy(root).judge
+    if j.chosen:
+        by = j.decided_by or {}
+        return {"status": "chosen", "judge": asdict(j), "already_chosen": True,
+                "note": "the person already chose (policy.yaml records decided_by); not asked again"
+                        + ("; they declined: direct calls stay off" if by.get("action") != "accept" else "")
+                        + (f"; answered by {by['client']}" if by.get("via") in ("answers-file", "driver-envelope")
+                           else "")}
+    merged, sources, fprov = _union(root)
+    dprov = sources.get("judge")
+    mjudge = merged.get("judge")
+    if not isinstance(mjudge, dict) or (dprov is None and fprov is None):
+        return None
+    prov = dprov or fprov
+    items = {k: v for k, v in mjudge.items() if k != "decided_by"}
+    if "enabled" in items:
+        items["enabled"] = yes_no(items["enabled"])   # yes/no/true/false/1/0 spellings, like sharing answers
+    items.setdefault("backends", ["api", "command", "hand-back"])   # absent: try everything configured
+    j = write_judge(root, {**items, "decided_by": prov})
+    _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "answered", f"answered by {prov['client']}")
+    return {"status": "chosen", "judge": asdict(j), "answered_by": prov["client"]}
+
+
+def _judge_setup_status(root: str) -> dict:
+    """What judge setup has to work with: backend credentials, the recorded choice (if the policy
+    parses), and the install and key guide. Never raises: a malformed policy is reported, not fatal."""
+    from ..judge import KEY_ENV, backend_status
+    try:
+        j = load_policy(root).judge
+        choice: dict | None = {"chosen": j.chosen, "enabled": j.enabled, "backends": list(j.backends),
+                               "provider": j.provider, "model": j.model, "budget_tokens": j.budget_tokens}
+        policy_error = None
+    except Refusal as exc:
+        choice, policy_error = None, f"{type(exc).__name__}: {exc}"
+    out: dict = {"status": "setup-status", "backends": backend_status(), "choice": choice,
+                 "guide": {"install_extra": f"{sys.executable} -m pip install \"deixon-engine[judge]\"",
+                           "key_steps": dict(_JUDGE_KEY_STEPS),
+                           "server_snippet": '{"mcpServers": {"deixon": {"env": '
+                                              f'{{"{KEY_ENV}": "/path/to/judge.key"}}}}}}',
+                           "budgets": "token caps only: each call refuses before spending past its cap"},
+                 "next": "create the key (guide above), then call judge_setup(root, action='enable')"}
+    if policy_error is not None:
+        out["policy_error"] = policy_error
+    return out
 
 
 def _headless_dimension(root, service, profile, dimension, elicitable) -> dict | None:
@@ -1949,11 +2042,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2) -> dict:
-        """The engine runs the fresh readers. With the person's reader command
-        set (``DEIXON_READER_COMMAND`` in the server's environment, e.g. ``claude -p``), the engine starts each
-        reader in an empty folder with only its brief, compares the formalize readings with your model, and records
-        the restatement. Then only these readings count for the done-gates. Ask each finding as usual. Refused when
-        no reader command is set: then hand the briefs to fresh subagents (``reader_brief``)."""
+        """The engine runs the fresh readers. With an engine-run backend configured (a judge command in the
+        server's environment — ``DEIXON_JUDGE_COMMAND``, e.g. ``claude -p`` (``DEIXON_READER_COMMAND`` still
+        works as the readers' alias) — or the API chosen with ``judge_setup``), the engine runs every reader
+        itself, each seeing only its brief, compares the formalize readings with your model, and records the
+        restatement. Then only these readings count for the done-gates. Ask each finding as usual. Refused with
+        no engine-run backend: then hand the briefs to fresh subagents (``reader_brief``)."""
         from ..forge.readings import run_fresh_readers as run
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
@@ -2865,6 +2959,108 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return {"status": "unchosen", "reason": f"the answer was not usable: {exc}"}
         return {"status": "chosen", "evidence": asdict(ev)}
+
+    @server.tool()
+    async def choose_judge(root: str, ctx: Context = None) -> dict:
+        """Ask the person whether deixon may call a model directly for small judgement steps (screening,
+        triage, fresh readers). By elicitation only: an agent cannot choose. The default is no (the agent
+        does them as today); a no, decline or cancellation is recorded too, so the question is never asked
+        again — the choice can still be changed later. Once policy.yaml records the choice (``decided_by``),
+        it is not asked again: the recorded choice is returned."""
+        h = headless_answer("choose_judge", {"root": root}, elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        if (why := _elicitation_ready(ctx)):
+            _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "refused", why)
+            return {"status": "unchosen", "reason": why, "judge": asdict(load_policy(root).judge),
+                    "recorded_as_open": True}
+        _ask_record(root, "judge-mode", {}, JUDGE_QUESTION)
+        result = await elicit_text(ctx, JUDGE_QUESTION, YesNoAnswer)     # text forms only
+        if result.action != "accept":
+            _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "declined", result.reason)
+            if result.action not in ("decline", "cancel"):
+                return {"status": "unchosen", "reason": result.reason}
+            try:
+                j = write_judge(root, {"enabled": False, "backends": ["hand-back"],
+                                       "decided_by": {**_evidence(ctx, result.action), "typed": result.typed}})
+            except Refusal as exc:
+                return {"status": "unchosen", "reason": f"the answer was not usable: {exc}"}
+            return {"status": "chosen", "judge": asdict(j),
+                    "note": "the person declined: direct calls stay off (hand-back); never asked again"}
+        try:
+            j = write_judge(root, {"enabled": result.data.yes, "backends": ["hand-back"],
+                                   "decided_by": {**_evidence(ctx, "accept"), "typed": result.typed}})
+        except Refusal as exc:
+            return {"status": "unchosen", "reason": f"the answer was not usable: {exc}"}
+        return {"status": "chosen", "judge": asdict(j)}
+
+    @server.tool()
+    def judge_status(root: str) -> dict:
+        """The judge choice and spend so far: whether the person chose, whether direct calls are on, the
+        backend order, and recorded calls with their token counts. Never asks; needs no checker."""
+        from ..judge import BACKENDS, backend_status, effective_order, spend
+        try:
+            j = load_policy(root).judge
+        except Refusal as exc:
+            return _refusal(exc)
+        return {"chosen": j.chosen, "enabled": j.enabled, "backends": list(j.backends),
+                "effective_order": list(effective_order(j.chosen, j.enabled, j.backends)),
+                "decided_by": j.decided_by, "available_backends": list(BACKENDS),
+                "backend_status": backend_status(), "spend": spend(root),
+                "note": ("call choose_judge(root) to change the choice" if j.chosen else
+                         "no choice recorded yet: call choose_judge(root) to ask the person")}
+
+    @server.tool()
+    async def judge_setup(root: str, action: str = "status", ctx: Context = None) -> dict:
+        """Set up direct-model judge backends, guided. ``status`` (default) reports what exists — the
+        command, the key file, the judge extra, the recorded choice — with per-provider key steps; it
+        never asks, so it works headless. ``enable`` verifies the key with one tiny probe call and
+        records provider, model, and token budget from the person's answers."""
+        if action not in ("status", "enable"):
+            return {"status": "unusable", "reason": f"unknown action {action!r} (status, enable)"}
+        h = headless_answer("judge_setup", {"root": root, "action": action},
+                            elicitable=_elicitation_ready(ctx) is None)
+        if h is not None:
+            return h
+        if action == "status":
+            return _judge_setup_status(root)
+        if (why := _elicitation_ready(ctx)):
+            return {"status": "unusable", "reason": why + "; answer headlessly with the judge: section of "
+                                                    f"{STATE}/answers.yaml instead"}
+        from ..judge import JudgeRefused, backend_status, probe_api, read_key
+        try:
+            key = read_key()
+        except Refusal:
+            key = None
+        if key is None:
+            setup = _judge_setup_status(root)
+            return {"status": "need_key", "backends": setup["backends"], "guide": setup["guide"],
+                    "note": "create the key (guide above), restart the agent session so the server sees it, "
+                            "then call judge_setup(root, action='enable') again"}
+        result = await elicit_text(ctx, JUDGE_SETUP_MESSAGE, JudgeSetupAnswer,
+                                   checks={"model": _nonempty_note, "other_provider": _nonempty_note,
+                                           "budget_tokens": _budget_note})
+        if result.action != "accept":
+            return {"status": "not_enabled", "reason": result.reason}
+        d = result.data
+        provider = d.other_provider.strip() if d.provider == "other" else d.provider
+        try:
+            probe = probe_api(root, provider, d.model.strip(), key)
+        except Refusal as exc:
+            return {"status": "probe_failed", "reason": str(exc)}
+        st = backend_status()
+        backends = ["api"] + (["command"] if st["command"]["configured"] else []) + ["hand-back"]
+        try:
+            j = write_judge(root, {"enabled": True, "backends": backends, "provider": provider,
+                                   "model": d.model.strip(), "budget_tokens": int(d.budget_tokens),
+                                   "decided_by": {**_evidence(ctx, "accept"), "typed": result.typed}})
+        except Refusal as exc:
+            return {"status": "unusable", "reason": f"the answer was not usable: {exc}"}
+        return {"status": "enabled", "judge": asdict(j),
+                "probe": {"model": probe["provenance"]["model"], "usage": probe["usage"]},
+                "prove": ("Prove it before depending on it: run one narrow step both ways — engine-run "
+                          "readers against agent-run readings on the same document — and compare agreement and "
+                          "tokens. The judge-setup skill walks through it.")}
 
     @server.tool()
     def census_report(root: str, service: str | None = None) -> dict:
