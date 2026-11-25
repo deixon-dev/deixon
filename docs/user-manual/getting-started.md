@@ -27,7 +27,10 @@ release. The ten agent skills ship inside the package, under
 repo too if you want them locally — or install from the checkout
 directly with `pip install /path/to/deixon`.)
 
-Wire the MCP server into your agent client (no `PYTHONPATH` needed when installed):
+Any MCP client with tools, prompts, and resources works; form-style questions
+need elicitation, and MCP sampling is never needed
+([which clients work](client-support.md)). Wire the MCP server into your
+agent client (no `PYTHONPATH` needed when installed):
 
 ```json
 {
