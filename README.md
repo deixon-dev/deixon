@@ -35,15 +35,15 @@ Pick your track:
 
 - **First hour** — [Install](#install) → [First run](#first-run).
   Nothing assumed; you never read a formal spec.
-- **Daily use** — [use-cases.md](docs/user-manual/use-cases.md) for the
-  four entries, [field-guide.md](docs/user-manual/field-guide.md) for
-  the conversation, [key-concepts.md](docs/user-manual/key-concepts.md)
+- **Daily use** — [use-cases.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/use-cases.md) for the
+  four entries, [field-guide.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/field-guide.md) for
+  the conversation, [key-concepts.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/key-concepts.md)
   for the vocabulary.
 - **Worked examples** — [the blog series](https://deixon-dev.github.io/deixon-blog/)
   for runs on real code with their evidence.
-- **Tool development** — [engine-design.md](docs/developer/engine-design.md)
+- **Tool development** — [engine-design.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/engine-design.md)
   for how the engine turns four languages into one facts contract;
-  [spec-production.md](docs/developer/spec-production.md) for who writes
+  [spec-production.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/spec-production.md) for who writes
   which part of a spec and how far each path has met real code.
 
 ## Capabilities
@@ -75,7 +75,7 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   plugin for designing and reviewing with agents, after Dave Rensin's essay
   [*Elephants, Goldfish and the New Golden Age of Software Engineering*](https://research.google/pubs/elephants-goldfish-and-the-new-golden-age-of-software-engineering/).
   Upstream, deixon can number requirements from an EGM design doc and leaves the design part in EGM. Downstream,
-  it writes its checked constraints for EGM's reviewers. Guide: [egm-and-fresh-readers.md](docs/user-manual/egm-and-fresh-readers.md).
+  it writes its checked constraints for EGM's reviewers. Guide: [egm-and-fresh-readers.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/egm-and-fresh-readers.md).
 - **Spec Kit, Kiro and OpenSpec**: their markdown specs in the repository can be the requirements input.
 - **Petra**: its solver tools, when your agent has them, as cross-checks.
 
@@ -92,7 +92,7 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   is optional: where the client lacks it, questions fall back to the
   headless answers file. MCP sampling is explicitly *not* required: it is
   deprecated in the protocol (2026-07-28) and unsupported by most clients.
-  Details: [client-support.md](docs/user-manual/client-support.md).
+  Details: [client-support.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/client-support.md).
 
 TLC (`tla2tools.jar`), the Alloy Analyzer (`alloy.jar`), and Apalache
 (`apalache.tgz`, needs z3) are not bundled: they download on first use
@@ -113,7 +113,7 @@ the repository too for the guides:
 git clone https://github.com/deixon-dev/deixon.git
 ```
 
-Start at [docs/user-manual/getting-started.md](docs/user-manual/getting-started.md): it wires the MCP server into
+Start at [docs/user-manual/getting-started.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/getting-started.md): it wires the MCP server into
 your agent and routes you to a greenfield build, a feature enhancement, or a bug fix. (Developing the engine
 itself? `pip install -e .` from a checkout.)
 
@@ -172,9 +172,9 @@ replay, and structural checks.
 ## Contributing and security
 
 Issues and discussions are welcome; pull requests are not accepted at this time. See
-[CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately: [SECURITY.md](SECURITY.md).
+[CONTRIBUTING.md](https://github.com/deixon-dev/deixon/blob/main/CONTRIBUTING.md). Report security problems privately: [SECURITY.md](https://github.com/deixon-dev/deixon/blob/main/SECURITY.md).
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0 — see [LICENSE](https://github.com/deixon-dev/deixon/blob/main/LICENSE) and [NOTICE](https://github.com/deixon-dev/deixon/blob/main/NOTICE).
 Copyright 2026 Ashit Patel. "deixon" is the project's name; see CONTRIBUTING.md for how forks may refer to it.
