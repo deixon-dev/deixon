@@ -80,6 +80,21 @@ def test_waive_answers_when_a_fresh_waiver_exists(tmp_path):
     assert not is_answered(tmp_path, "waive-property", about)     # void with the new text
 
 
+def test_waive_answers_for_alloy_properties(tmp_path):
+    from deixon_engine.workflow.active import record_active
+    from deixon_engine.workflow.waivers import record_waiver
+    (tmp_path / "r.als").write_text("sig Cell { v: Int }\n-- @req R1\nassert Bounded { all c: Cell | c.v >= 0 }\n"
+                                    "check Bounded for 3\n")
+    (tmp_path / "empty.tla").write_text("---- MODULE Empty ----\nEXTENDS Integers\n====\n")
+    (tmp_path / "empty.cfg").write_text("SPECIFICATION Spec\n")
+    record_active(tmp_path, module=str(tmp_path / "empty.tla"), cfg=str(tmp_path / "empty.cfg"),
+                  requirements=str(tmp_path / "empty.tla"), alloy=str(tmp_path / "r.als"))
+    about = {"property": "Bounded"}
+    assert not is_answered(tmp_path, "waive-property", about)
+    record_waiver(tmp_path, "Bounded", "counted elsewhere", {"action": "accept"})
+    assert is_answered(tmp_path, "waive-property", about)
+
+
 def test_promote_waive_answers_when_the_client_tree_records_it(tmp_path):
     client = tmp_path / "client"
     (client / ".deixon" / "workflow").mkdir(parents=True)

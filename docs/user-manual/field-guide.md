@@ -158,6 +158,10 @@ so far against the per-call token cap.
   once and never re-asked; change it any time by asking.
 - *A `probe_failed` or `need_key` answer.* Read the reason: a bad key, an unknown model, no quota, or a
   missing file. Fix the named cause; never retry blindly.
+- *Re-run fresh.* Set `DEIXON_JUDGE_FRESH=1` to answer from live backends instead of replaying
+  recorded calls. The fresh answers are recorded as usual, so the audit trail stays exact.
+- *Restatement consensus.* Restatements run up to three times until two agree on the flags (prose may
+  differ). A three-way split refuses with each run's flags — clarify the requirements and re-run.
 
 ## Neighboring tools: what deixon won't do
 

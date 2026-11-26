@@ -195,12 +195,16 @@ def carry_status(root: str | Path, specs_r_module: str | Path, specs_r_cfg: str 
     alloy_sha = content_sha(alloy_model) if alloy_model else None
     waived: dict[str, dict] = {}
     stale = []
+    from .waivers import waiver_covers
     for w in read_waivers(root):
         name = str(w.get("property", "")).split(".")[-1]
-        want = alloy_sha if obligations.get(name, {}).get("lang") == "alloy" else mod_sha
-        if name in obligations and w.get("module_sha") == want:
+        if name not in obligations:
+            continue
+        lang = obligations[name].get("lang")
+        want = alloy_sha if lang == "alloy" else mod_sha
+        if waiver_covers(w, name, lang, want):
             waived[name] = w
-        elif name in obligations:
+        else:
             stale.append({"property": name, "reason": "waived for older specs-R text"})
     carriers = scan_specs_i(specs_i_root, {str(specs_r_module), str(specs_r_cfg),
                                            str(alloy_model or "")})

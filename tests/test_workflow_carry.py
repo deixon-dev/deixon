@@ -289,6 +289,21 @@ def test_waivable_refusals(run):
     assert waivable(run, "NoOverdraft")["name"] == "NoOverdraft"
 
 
+def test_alloy_waiver_counts_while_its_text_stands(run):
+    (run / "r.als").write_text("sig Cell { v: Int }\n-- @req R1\nassert Bounded { all c: Cell | c.v >= 0 }\n"
+                               "check Bounded for 3\n")
+    (run / "empty.tla").write_text("---- MODULE Empty ----\nEXTENDS Integers\n====\n")
+    (run / "empty.cfg").write_text("SPECIFICATION Spec\n")
+    (run / "i").mkdir()
+    from deixon_engine.workflow.carry import carry_status
+    record_active(run, module=str(run / "empty.tla"), cfg=str(run / "empty.cfg"),
+                  requirements=str(run / "empty.tla"), alloy=str(run / "r.als"))
+    record_waiver(run, "Bounded", "out of scope for this copy", {"action": "accept"})
+    out = carry_status(run, run / "empty.tla", run / "empty.cfg", run / "i", run / "r.als")
+    (p,) = [p for p in out["properties"] if p["property"] == "Bounded"]
+    assert p["status"] == "waived", out
+
+
 def test_tools_register(run):
     tools = srv.build_server()._tool_manager._tools
     assert "carry_properties" in tools and "waive_property" in tools

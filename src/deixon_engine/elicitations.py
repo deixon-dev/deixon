@@ -151,9 +151,10 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
             want = str((about or {}).get("stub", ""))
             return any(st.get("id") == want and st.get("status") in ("accepted", "dropped")
                        for st in load_recovered(root).get("stubs", {}).values())
-        if kind == "waive-property":               # same predicate as carry_status:waived — keep in sync
+        if kind == "waive-property":
             from .workflow.active import content_sha, load_active, read_waivers
             from .workflow.carry import specs_r_obligations
+            from .workflow.waivers import waiver_covers
             active = load_active(root)
             if active is None:
                 return False
@@ -161,11 +162,11 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
             obligations = specs_r_obligations(active["module"], active["cfg"], active.get("alloy"))
             if name not in obligations:
                 return False
-            mod_sha = content_sha(active["module"])
-            alloy_sha = content_sha(active["alloy"]) if active.get("alloy") else None
-            want = alloy_sha if obligations[name].get("lang") == "alloy" else mod_sha
-            return any(str(w.get("property", "")).split(".")[-1] == name and w.get("module_sha") == want
-                       for w in read_waivers(root))
+            lang = obligations[name].get("lang")
+            if lang == "alloy" and not active.get("alloy"):
+                return False
+            want = content_sha(active["alloy"]) if lang == "alloy" else content_sha(active["module"])
+            return any(waiver_covers(w, name, lang, want) for w in read_waivers(root))
         if kind == "promote-waive":                 # same predicate as the promotion re-check — keep in sync
             from .workflow.active import read_waivers
             tree = (about or {}).get("tree")

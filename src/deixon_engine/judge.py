@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,11 +72,13 @@ COMMAND_TIMEOUT = 600.0
 
 JUDGE_LOG = "judge.jsonl"
 
-#: the record's exact fields (``_records`` drops a line missing any of them; the test
-#: pins this set, so key material can never gain a field silently).
+#: the record's exact written fields (the test pins this set, so key material can never
+#: gain a field silently). Reads require less: pre-consensus records replay as single agreed runs.
 _RECORD_KEYS = frozenset({"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash",
                           "backend", "model", "input", "schema", "output", "usage", "cost_usd",
-                          "budget_tokens", "attempts", "skipped", "duration_s", "at", "provenance"})
+                          "budget_tokens", "attempts", "skipped", "duration_s", "at", "provenance",
+                          "consensus"})
+_RECORD_REQUIRED = _RECORD_KEYS - {"consensus"}
 
 
 class JudgeRefused(Refusal):
@@ -90,7 +93,9 @@ class JudgeBudgetRefused(JudgeRefused):
 class JudgeCall:
     """One narrow judgement: what to answer (``input``), how (``prompt`` + ``schema``), within what
     budget and time. ``prompt_version`` pins the prompt text (fixed in the engine); ``call_id`` names
-    the call. A ``None`` schema means a text answer (no JSON validation)."""
+    the call. A ``None`` schema means a text answer (no JSON validation). ``agree``/``max_runs``
+    ask for consensus (that many matching answers within that many runs, stopping early); ``compare``
+    decides what matching means (equality by default)."""
     call_id: str
     prompt_version: str
     prompt: str
@@ -98,6 +103,9 @@ class JudgeCall:
     input: dict
     budget_tokens: int | None = None
     timeout_s: float | None = None
+    agree: int = 1
+    max_runs: int = 1
+    compare: Callable[[dict, dict], bool] | None = None
 
 
 def _canonical(obj) -> bytes:
@@ -259,7 +267,8 @@ def probe_api(root: str | Path, provider: str, model: str, key: str, *, timeout:
                      prompt="Reply with exactly: {}", schema={"type": "object"}, input={},
                      budget_tokens=DEFAULT_BUDGET_TOKENS)
     return _record(root, call, DEFAULT_BUDGET_TOKENS, _hash(call.prompt), _hash(call.input),
-                   _hash(call.schema), t0, obj, usage, cost, "api", f"{provider}/{model}", 1, [])
+                   _hash(call.schema), t0, obj, usage, cost, "api", f"{provider}/{model}", 1, [],
+                   dict(_SINGLE_CONSENSUS))
 
 
 def _extract_json(text: str) -> dict | None:
@@ -359,9 +368,18 @@ def _records(root: str | Path) -> list[dict]:
             r = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(r, dict) and _RECORD_KEYS <= set(r):
+        if isinstance(r, dict) and _RECORD_REQUIRED <= set(r):
             out.append(r)
     return out
+
+
+_SINGLE_CONSENSUS = {"agree": 1, "runs": 1, "verdict": "agreed"}
+
+
+def _fresh_forced() -> bool:
+    """Whether DEIXON_JUDGE_FRESH asks for fresh calls: replay is skipped, but calls are
+    still recorded (the latest record wins, so auditing stays exact)."""
+    return bool(os.environ.get("DEIXON_JUDGE_FRESH", "").strip())
 
 
 def _replay(records: list[dict], *, prompt_version: str, input_hash: str, backend: str,
@@ -389,9 +407,19 @@ def spend(root: str | Path) -> dict:
             "cost_usd": sum(costs) if costs else None}
 
 
+def _agreement(outputs: list[dict], agree: int, compare) -> dict | None:
+    """The first output with agree-1 matches among the rest, or None. Equality by default."""
+    eq = compare if compare is not None else lambda a, b: a == b
+    for i, cand in enumerate(outputs):
+        if sum(1 for j, other in enumerate(outputs) if j != i and eq(cand, other)) >= agree - 1:
+            return cand
+    return None
+
+
 def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) -> dict:
     """Run one judge call: replay it when an identical call is recorded (unless ``replay`` is
-    off — fresh readers never share answers), else answer it with the first configured backend
+    off — fresh readers never share answers — or DEIXON_JUDGE_FRESH is set), else answer it with
+    the first configured backend
     in range and record it. ``only`` narrows the person's order (a caller that needs an
     engine-run answer); it never widens it. Returns the output with its usage, provenance,
     attempts, and which backends were skipped with why."""
@@ -416,6 +444,15 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
                                 or timeout <= 0):
         raise JudgeRefused(f"timeout_s must be a positive number of seconds, got {timeout!r}")
+    agree, max_runs = call.agree, call.max_runs
+    if isinstance(agree, bool) or not isinstance(agree, int) or agree < 1:
+        raise JudgeRefused(f"agree must be a positive integer, got {agree!r}")
+    if isinstance(max_runs, bool) or not isinstance(max_runs, int) or max_runs < 1:
+        raise JudgeRefused(f"max_runs must be a positive integer, got {max_runs!r}")
+    if agree > max_runs:
+        raise JudgeRefused(f"agree ({agree}) exceeds max_runs ({max_runs}): unsatisfiable")
+    if call.compare is not None and not callable(call.compare):
+        raise JudgeRefused(f"compare must be a callable or None, got {call.compare!r}")
     from .survey.policy import load_policy
     pol = load_policy(root).judge
     policy_order = effective_order(pol.chosen, pol.enabled, pol.backends)
@@ -435,7 +472,7 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if runnable is None:
         raise JudgeRefused("no judge backend can answer: "
                            + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
-    if replay:
+    if replay and not _fresh_forced():
         records = _records(root)
         for backend in order:
             rec = _replay(records, prompt_version=call.prompt_version, input_hash=input_hash,
@@ -443,11 +480,15 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             if rec is not None:
                 return {"status": "replayed", "call_id": call.call_id, "output": rec["output"],
                         "usage": rec["usage"], "provenance": {**rec["provenance"], "replayed": True},
-                        "attempts": rec["attempts"], "skipped": []}
+                        "attempts": rec["attempts"], "skipped": [],
+                        "consensus": rec.get("consensus", dict(_SINGLE_CONSENSUS))}
     if runnable == "hand-back":
+        if agree > 1:
+            raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0,
                        {"brief": call.prompt, "input": call.input, "schema": call.schema},
-                       {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped)
+                       {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped,
+                       dict(_SINGLE_CONSENSUS))
     if runnable == "api" and not (pol.provider and pol.model):
         raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
                            "(judge_setup writes them)")
@@ -461,44 +502,59 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
         argv = found[1] if found else None
         model_id = os.path.basename(argv[0]) if argv else None
     wait = timeout if timeout is not None else (API_TIMEOUT if runnable == "api" else COMMAND_TIMEOUT)
-    remaining, tin, tout, costs, last_error = budget, 0, 0, [], ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        check_budget(remaining, (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if runnable == "api" else 0)
-        if runnable == "api":
-            assert key is not None
-            raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait)
+    estimate = (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if runnable == "api" else 0
+    check_budget(budget, max_runs * estimate)   # the worst case, before spending anything
+    remaining, tin, tout, costs, executions, outs = budget, 0, 0, [], 0, []
+    for _ in range(max_runs):
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            check_budget(remaining, estimate)
+            if runnable == "api":
+                assert key is not None
+                raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait)
+            else:
+                assert argv is not None
+                raw = _run_command(argv, call.prompt, timeout=wait)
+                usage, cost = {"tokens_in": 0, "tokens_out": 0}, None
+            executions += 1
+            tin += usage["tokens_in"]
+            tout += usage["tokens_out"]
+            remaining -= usage["tokens_in"] + usage["tokens_out"]
+            if cost is not None:
+                costs.append(cost)
+            if len(raw.encode()) > MAX_OUTPUT_BYTES:
+                raise JudgeRefused(f"the {runnable} answer is {len(raw.encode())} bytes, over the "
+                                   f"{MAX_OUTPUT_BYTES}-byte record cap")
+            if not raw.strip():
+                last_error = "empty answer"
+                continue
+            if call.schema is None:
+                output = {"text": raw}
+                break
+            obj = _extract_json(raw)
+            if obj is None:
+                last_error = "no JSON object in the answer"
+                continue
+            err = _schema_error(call.schema, obj)
+            if err is None:
+                output = obj
+                break
+            last_error = err
         else:
-            assert argv is not None
-            raw = _run_command(argv, call.prompt, timeout=wait)
-            usage, cost = {"tokens_in": 0, "tokens_out": 0}, None
-        tin += usage["tokens_in"]
-        tout += usage["tokens_out"]
-        remaining -= usage["tokens_in"] + usage["tokens_out"]
-        if cost is not None:
-            costs.append(cost)
-        if len(raw.encode()) > MAX_OUTPUT_BYTES:
-            raise JudgeRefused(f"the {runnable} answer is {len(raw.encode())} bytes, over the "
-                               f"{MAX_OUTPUT_BYTES}-byte record cap")
-        if not raw.strip():
-            last_error = "empty answer"
-            continue
-        if call.schema is None:
-            output = {"text": raw}
+            raise JudgeRefused(f"the {runnable} answer was not usable after {MAX_ATTEMPTS} tries: {last_error}")
+        outs.append(output)
+        agreed = _agreement(outs, agree, call.compare)
+        if agreed is not None:
             break
-        obj = _extract_json(raw)
-        if obj is None:
-            last_error = "no JSON object in the answer"
-            continue
-        err = _schema_error(call.schema, obj)
-        if err is None:
-            output = obj
-            break
-        last_error = err
     else:
-        raise JudgeRefused(f"the {runnable} answer was not usable after {MAX_ATTEMPTS} tries: {last_error}")
-    return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output,
-                   {"tokens_in": tin, "tokens_out": tout}, sum(costs) if costs else None,
-                   runnable, model_id, attempt, skipped)
+        agreed = None
+    usage = {"tokens_in": tin, "tokens_out": tout}
+    if agreed is None:
+        return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
+                       usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
+                       {"agree": agree, "runs": len(outs), "verdict": "split"}, status="split")
+    return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
+                   usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
+                   {"agree": agree, "runs": len(outs), "verdict": "agreed"})
 
 
 def _model_for(pol, backend: str) -> str | None:
@@ -516,7 +572,7 @@ def _model_for(pol, backend: str) -> str | None:
 
 
 def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
-            backend, model, attempts, skipped) -> dict:
+            backend, model, attempts, skipped, consensus, status: str = "ok") -> dict:
     """Append one call's record and return the result shaped for the caller."""
     provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
                   "input_hash": input_hash, "at": time.time()}
@@ -524,10 +580,11 @@ def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output
               "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,
               "cost_usd": cost, "budget_tokens": budget, "attempts": attempts, "skipped": skipped,
-              "duration_s": time.monotonic() - t0, "at": provenance["at"], "provenance": provenance}
+              "consensus": consensus, "duration_s": time.monotonic() - t0,
+              "at": provenance["at"], "provenance": provenance}
     p = state_path(root, JUDGE_LOG)
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("a") as f:
         f.write(json.dumps(record, sort_keys=True) + "\n")
-    return {"status": "ok", "call_id": call.call_id, "output": output, "usage": usage,
-            "provenance": provenance, "attempts": attempts, "skipped": skipped}
+    return {"status": status, "call_id": call.call_id, "output": output, "usage": usage,
+            "provenance": provenance, "attempts": attempts, "skipped": skipped, "consensus": consensus}

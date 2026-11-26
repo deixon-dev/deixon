@@ -111,10 +111,14 @@ Candidate narrow steps, each measured before it moves (§10): slice
 screening, marker triage, fresh readings, reading comparison, finding
 triage, second-read sampling checks.
 
-**Consensus (optional, stage 3).** For steps that matter, run the same call
-two or three times in parallel on a cheap model. Agreement accepts the
-proposal; disagreement escalates to the agent or the person labelled
-"judges split". Model variability becomes an explicit uncertainty marker.
+**Consensus (landed for restatements).** A call may ask for agreement (`agree` matching
+answers within `max_runs` runs): runs go serially with early stop (no threads, deterministic tests;
+parallelize later if latency demands), the budget covers the worst case upfront, and the first output
+with enough matches wins. With no agreement the call returns `split` with every output, recorded. What
+matches is the caller's comparator (restatements compare nonce, canary, and per-item flags; prose and
+order may differ) or plain equality by default. Restatements agree 2-of-3; a split there refuses with
+each run's flags. Formalize stays single (Alloy arbitrates across readers); hand-back refuses consensus
+(identical answers make it meaningless).
 
 ## 5. Asked initially: the first-run question
 
@@ -312,10 +316,12 @@ method stops here — data, packets, and verdicts live there.
    `completion()` call, `provider/model` names, key passed explicitly from the
    `DEIXON_JUDGE_KEY` file, mandatory timeout; client-side, direct to the
    vendor, telemetry off). Awaiting confirmation before stage 2 builds on it.
-2. Live weekly CI set: is a CI-held provider key acceptable, and whose
-   budget does it bill?
-3. Consensus default: single call, or agree-2-of-3 on steps that matter?
+2. Decided 2026-11-25: no live weekly CI set at this juncture (single-person
+   open-source effort; drift detection stays with hand runs and user reports).
+3. Decided 2026-11-25: agree-2-of-3 on restatements only (single-shot advisory output with
+   no checker downstream; formalize keeps Alloy arbitration).
 4. Decided 2026-11-25: new `DEIXON_JUDGE_COMMAND` as the general setting,
    `DEIXON_READER_COMMAND` kept as the readers' alias.
-5. Decided 2026-11-25: token budgets only (no money budgets, no price tables).
+5. Decided 2026-11-25: token budgets only (no money budgets, no price tables);
+   per-call caps stand, no run identity.
 

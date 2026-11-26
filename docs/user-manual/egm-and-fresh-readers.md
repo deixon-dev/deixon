@@ -43,10 +43,10 @@ of an agent CLI you have installed and signed in to, set in the server's environ
 ```
 
 `DEIXON_READER_COMMAND` still works as the readers' alias; `codex exec` or `gemini -p` work the same way. Each
-reading is one run of that CLI, billed to your account: three runs per round. Or choose the provider API
-instead ([setup](field-guide.md#judge-backends-setup-and-spend)): each reading is one API call, billed per
-token. The agent cannot change the command, because it lives in the server's settings, not in a file the
-agent writes.
+reading is one run of that CLI, billed to your account. A round is two formalize runs plus up to three
+restatements (which agree 2-of-3, stopping early): three to five runs. Or choose the provider API instead
+([setup](field-guide.md#judge-backends-setup-and-spend)): same shape, billed per token. The agent cannot
+change the command, because it lives in the server's settings, not in a file the agent writes.
 
 What it cannot promise without a reader command: deixon cannot prove that a reader the agent started was really
 fresh. It catches the common slip, a reader that inherited our conversation, by a hidden marker. The final report

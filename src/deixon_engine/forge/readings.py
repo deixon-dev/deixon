@@ -559,7 +559,20 @@ def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
 # consent to spend).
 
 RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
-                  "properties": {"nonce": {"type": "string"}, "items": {"type": "array"}}}
+                  "properties": {"nonce": {"type": "string"},
+                                 "items": {"type": "array",
+                                           "items": {"type": "object", "required": ["id", "unclear"],
+                                                     "properties": {"id": {"type": "string"},
+                                                                    "unclear": {"type": "boolean"}}}}}}
+
+
+def _restate_agrees(a: dict, b: dict) -> bool:
+    """Whether two restate answers agree on what matters: the nonce, the canary, and per item
+    the id and the unclear flag. Restatement prose and item order may differ."""
+    if a.get("nonce") != b.get("nonce") or a.get("canary") != b.get("canary"):
+        return False
+    key = lambda o: sorted((i.get("id"), bool(i.get("unclear"))) for i in o.get("items", []))
+    return key(a) == key(b)
 
 
 def _extract_formalize(out: str) -> str:
@@ -609,13 +622,18 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
         paths.append(str(p))
     compared = compare_readings(root, model, requirements, paths, engine=True)
     s = brief(root, "restate", requirements)
+    restate = JudgeCall(call_id=s["nonce"], prompt_version="readings-restate-v1", prompt=s["brief"],
+                        schema=RESTATE_SCHEMA, input={"requirements": req_text}, timeout_s=timeout,
+                        agree=2, max_runs=3, compare=_restate_agrees)
     try:
-        res = judge(root, JudgeCall(call_id=s["nonce"], prompt_version="readings-restate-v1",
-                                    prompt=s["brief"], schema=RESTATE_SCHEMA,
-                                    input={"requirements": req_text}, timeout_s=timeout),
-                    only=("api", "command"), replay=False)
+        res = judge(root, restate, only=("api", "command"), replay=False)
     except JudgeRefused as exc:
         raise ReadingRefused(f"the restate reader failed: {exc}") from exc
+    if res["status"] == "split":
+        flags = "; ".join(f"run {i}: [{', '.join(x['id'] for x in o.get('items', []) if x.get('unclear')) or 'none'}]"
+                          for i, o in enumerate(res["output"]["split"], 1))
+        raise ReadingRefused(f"restate judges split ({restate.agree} of {restate.max_runs} runs must agree): "
+                             f"{flags}. Clarify the requirements or re-run; full outputs in judge.jsonl.")
     restated = record_reading(root, requirements, res["output"], engine=True)
     return {"compared": compared, "restated": restated, "proven_fresh": True, "readings": paths}
 

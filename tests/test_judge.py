@@ -40,6 +40,7 @@ def _hermetic_env(monkeypatch):
     monkeypatch.delenv(JUDGE_ENV, raising=False)
     monkeypatch.delenv(READER_ENV, raising=False)
     monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.delenv("DEIXON_JUDGE_FRESH", raising=False)
 
 
 def _call(**kw):
@@ -65,7 +66,8 @@ def test_the_call_is_recorded_hash_keyed_without_key_material(tmp_path):
     (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
     assert set(rec) == {"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash", "backend",
                         "model", "input", "schema", "output", "usage", "cost_usd", "budget_tokens",
-                        "attempts", "skipped", "duration_s", "at", "provenance"}
+                        "attempts", "skipped", "duration_s", "at", "provenance", "consensus"}
+    assert rec["consensus"] == {"agree": 1, "runs": 1, "verdict": "agreed"} == out["consensus"]
     assert rec["attempts"] == 1 and out["attempts"] == 1
     assert [s["backend"] for s in rec["skipped"]] == ["command"]   # unconfigured, reported
     assert out["skipped"] == rec["skipped"]
@@ -150,6 +152,16 @@ def test_the_refusals_are_refusals():
 
 def test_an_unchosen_tree_answers_hand_back(tmp_path):
     assert judge(tmp_path, _call())["provenance"]["backend"] == "hand-back"
+
+
+def test_fresh_env_skips_replay_but_still_records(tmp_path, monkeypatch):
+    judge(tmp_path, _call())
+    monkeypatch.setenv("DEIXON_JUDGE_FRESH", "1")
+    out = judge(tmp_path, _call())
+    assert out["status"] == "ok"
+    assert len(state_path(tmp_path, "judge.jsonl").read_text().splitlines()) == 2
+    monkeypatch.setenv("DEIXON_JUDGE_FRESH", "  ")
+    assert judge(tmp_path, _call())["status"] == "replayed"
 
 
 def test_spend_sums_recorded_usage(tmp_path):
@@ -534,6 +546,107 @@ def test_run_api_refuses_directly(monkeypatch):
     _stub_litellm(monkeypatch, script=[Exception("boom")])
     with pytest.raises(JudgeRefused, match="call failed: boom"):
         _run_api("openai", "g", "sk-x", "hi", timeout=5)
+
+
+# ---------------------------------------------------------------- consensus
+
+def _resp(n, **kw):
+    d = {"content": json.dumps({"items": [n]}), "prompt_tokens": 10, "completion_tokens": 5,
+         "model": "anthropic/claude-x"}
+    d.update(kw)
+    return d
+
+
+def _jcall(**kw):
+    args = dict(call_id="k1", prompt_version="v1", prompt="p", schema=JUDGE_SCHEMA,
+                input={}, agree=2, max_runs=3)
+    args.update(kw)
+    return JudgeCall(**args)
+
+
+@pytest.mark.parametrize("kw, message", [
+    ({"agree": 0}, "agree"), ({"max_runs": 0}, "max_runs"), ({"agree": 3, "max_runs": 2}, "agree"),
+    ({"agree": True}, "agree"), ({"max_runs": "3"}, "max_runs"), ({"compare": 7}, "compare"),
+])
+def test_consensus_settings_are_validated(tmp_path, kw, message):
+    with pytest.raises(JudgeRefused, match=message):
+        judge(tmp_path, _jcall(**kw))
+
+
+def test_agreement_stops_early_and_first_agreer_wins(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[_resp(1), _resp(1), _resp(2)])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _jcall(), only=("api",))
+    assert out["status"] == "ok" and out["output"] == {"items": [1]} and len(calls) == 2
+    assert out["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
+
+
+def test_third_run_breaks_toward_a_majority(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[_resp(1), _resp(2), _resp(1)])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _jcall(), only=("api",))
+    assert out["status"] == "ok" and out["output"] == {"items": [1]} and len(calls) == 3
+    assert out["consensus"]["verdict"] == "agreed" and out["usage"] == {"tokens_in": 30, "tokens_out": 15}
+
+
+def test_three_way_split_escalates_with_all_outputs(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[_resp(1), _resp(2), _resp(3)])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _jcall(), only=("api",))
+    assert out["status"] == "split" and len(calls) == 3
+    assert out["output"] == {"split": [{"items": [1]}, {"items": [2]}, {"items": [3]}]}
+    assert out["consensus"] == {"agree": 2, "runs": 3, "verdict": "split"}
+    again = judge(tmp_path, _jcall())
+    assert again["status"] == "replayed" and again["output"] == out["output"]
+    assert again["consensus"]["verdict"] == "split"
+
+
+def test_custom_comparator_decides_agreement(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch, script=[_resp(1), _resp(1, content=json.dumps({"items": [1], "n": 2}))])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    same_items = lambda a, b: a["items"] == b["items"]
+    out = judge(tmp_path, _jcall(compare=same_items), only=("api",))
+    assert out["status"] == "ok" and out["output"] == {"items": [1]} and len(calls) == 2
+
+
+def test_consensus_budget_covers_all_runs_upfront(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeBudgetRefused, match="over budget"):
+        judge(tmp_path, _jcall(budget_tokens=100), only=("api",))
+    assert calls == []
+
+
+def test_consensus_needs_a_model_backend(tmp_path):
+    with pytest.raises(JudgeRefused, match="needs a model backend"):
+        judge(tmp_path, _jcall(), only=("hand-back",))
+
+
+def test_old_records_replay_as_single_agreed_runs(tmp_path):
+    rec = {"call_id": "c0", "prompt_version": "screen-v1", "prompt_hash": "h", "input_hash": "i",
+           "schema_hash": "s", "backend": "hand-back", "model": None, "input": {"slice": "s-1"},
+           "schema": {"type": "object"}, "output": {"x": 1}, "usage": {"tokens_in": 0, "tokens_out": 0},
+           "cost_usd": None, "budget_tokens": 50000, "attempts": 1, "skipped": [],
+           "duration_s": 0.0, "at": 0.0,
+           "provenance": {"backend": "hand-back", "model": None, "prompt_hash": "h", "input_hash": "i"}}
+    import hashlib
+    call = _call()
+    rec["prompt_hash"] = hashlib.sha256(call.prompt.encode()).hexdigest()
+    rec["input_hash"] = hashlib.sha256(b'{"slice":"s-1"}').hexdigest()
+    rec["schema_hash"] = hashlib.sha256(b'{"type":"object"}').hexdigest()
+    rec["provenance"]["prompt_hash"] = rec["prompt_hash"]
+    rec["provenance"]["input_hash"] = rec["input_hash"]
+    p = state_path(tmp_path, "judge.jsonl")
+    p.parent.mkdir(parents=True)
+    p.write_text(json.dumps(rec) + "\n")
+    out = judge(tmp_path, call)
+    assert out["status"] == "replayed" and out["output"] == {"x": 1}
+    assert out["consensus"] == {"agree": 1, "runs": 1, "verdict": "agreed"}
 
 
 def test_probe_api_records_a_successful_probe(tmp_path, monkeypatch):

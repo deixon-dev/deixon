@@ -65,3 +65,13 @@ def record_recheck_waiver(root: str | Path, provider: str, version: str, decided
     return append_waiver(root, {"subject": "recheck", "provider": str(provider), "version": str(version),
                                 "client": client, "reason": (reason or "").strip() or None,
                                 "decided_by": decided_by, "at": time.time()})
+
+
+def waiver_covers(record: dict, name: str, lang: str | None, want_sha: str | None) -> bool:
+    """Whether a waiver record excuses this obligation at these specs-R bytes: it names the
+    property and its sha for the obligation's language matches. Both carry_status and the
+    open-questions check read through here, so the gate and the listing never disagree."""
+    if str(record.get("property", "")).split(".")[-1] != name:
+        return False
+    have = record.get("alloy_sha") if lang == "alloy" else record.get("module_sha")
+    return have is not None and want_sha is not None and have == want_sha

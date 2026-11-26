@@ -94,7 +94,7 @@ def test_engine_run_readers_clear_the_gate_and_are_proven_fresh(proj, reader):
 def test_each_reader_runs_in_an_empty_folder_and_never_sees_the_canary(proj, reader):
     rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
     runs = [json.loads(line) for line in reader.read_text().splitlines()]
-    assert len(runs) == 3 and all(r["cwd_files"] == [] for r in runs)
+    assert len(runs) == 4 and all(r["cwd_files"] == [] for r in runs)   # restate agrees 2-of-3
     canaries = [json.loads(l)["canary"] for l in (proj / ".deixon" / "readings" / "briefs.jsonl")
                 .read_text().splitlines()] if (proj / ".deixon").exists() else []
     if not canaries:
@@ -187,7 +187,8 @@ def _restate_answer(prompt):
 
 def test_api_backend_readers_are_proven_fresh(proj, monkeypatch, tmp_path):
     from test_judge import _stub_litellm
-    _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_answer])
+    _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_answer,
+                                       _restate_answer])
     _api_choice(proj)
     (tmp_path / "k.key").write_text("sk-test")
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
@@ -223,3 +224,45 @@ def test_with_api_chosen_agent_readings_do_not_count(proj, monkeypatch, tmp_path
     _agent_readings(proj)
     owed = rd.done_reasons(proj, proj / "req.md")
     assert len(owed) == 2 and all("run_fresh_readers" in x for x in owed)
+
+
+def _restate_variant(*unclear):
+    def answer(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})"', prompt).group(1)
+        items = [{"id": f"R{i}", "restatement": f"R{i} says.", "unclear": f"R{i}" in unclear, "why": ""}
+                 for i in (1, 2)]
+        return {"content": json.dumps({"nonce": n, "canary": "", "items": items}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+    return answer
+
+
+def test_restate_split_refuses_with_per_run_flags(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_variant("R2"),
+                                       _restate_variant(), _restate_variant("R1", "R2")])
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    with pytest.raises(rd.ReadingRefused, match="judges split") as ei:
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    assert "R2" in str(ei.value) and "judge.jsonl" in str(ei.value)
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    restate = [r for r in recs if r["prompt_version"] == "readings-restate-v1"]
+    assert len(restate) == 1 and restate[0]["consensus"]["verdict"] == "split"
+
+
+@pytest.mark.parametrize("a, b, agrees", [
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": " OTHER PROSE "}]}, True),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}, {"id": "R2", "unclear": True}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R2", "unclear": True}, {"id": "R1", "unclear": False}]}, True),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": True}]}, False),
+    ({"nonce": "n", "canary": "", "items": []},
+     {"nonce": "o", "canary": "", "items": []}, False),
+    ({"nonce": "n", "canary": "", "items": []},
+     {"nonce": "n", "canary": "x", "items": []}, False),
+])
+def test_restate_agreement_ignores_prose_and_order(a, b, agrees):
+    assert rd._restate_agrees(a, b) is agrees and rd._restate_agrees(b, a) is agrees
