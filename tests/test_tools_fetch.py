@@ -103,9 +103,13 @@ def _two_sources(monkeypatch, tmp_path, mirror_bytes, upstream_bytes, want=b"fak
     return m, u
 
 
-def test_sources_try_the_mirror_first():
+def test_sources_try_the_mirror_first(monkeypatch):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     assert fetch.sources({"url": "u", "mirror": "m"}) == ["m", "u"]
     assert fetch.sources({"url": "u"}) == ["u"]
+    monkeypatch.setenv("GH_TOKEN", "t")
+    assert fetch.sources({"url": "u", "mirror": "m", "mirror_api": "a"}) == ["a", "m", "u"]
 
 
 def test_resolve_uses_the_mirror_when_upstream_is_rebuilt(monkeypatch, tmp_path):
@@ -129,3 +133,49 @@ def test_resolve_refuses_when_no_source_gives_the_pinned_bytes(monkeypatch, tmp_
         fetch.resolve_jar("a.jar")
     assert m.as_uri() in str(exc.value) and u.as_uri() in str(exc.value)
     assert not (tmp_path / "cache" / "a.jar").exists()
+
+
+# ----------------------------------------------------------------- mirror auth (private repo)
+
+
+def test_mirror_request_carries_a_token_but_upstream_never_does(monkeypatch):
+    monkeypatch.setenv("GH_TOKEN", "t")
+    assert fetch._request("https://example.com/m", True).get_header("Authorization") == "Bearer t"
+    assert fetch._request("https://example.com/u", False).get_header("Authorization") is None
+    api = fetch._request("https://api.github.com/repos/o/r/releases/assets/1", True)
+    assert api.get_header("Authorization") == "Bearer t"
+    assert api.get_header("Accept") == "application/octet-stream"
+    monkeypatch.delenv("GH_TOKEN")
+    monkeypatch.setenv("GITHUB_TOKEN", "g")
+    assert fetch._request("https://example.com/m", True).get_header("Authorization") == "Bearer g"
+    monkeypatch.delenv("GITHUB_TOKEN")
+    assert fetch._request("https://example.com/m", True).get_header("Authorization") is None
+
+
+def test_resolve_auths_the_mirror_only(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_download(url, dest, sha, *, auth=False):
+        calls.append((url, auth))
+        raise BackendUnavailable("stop")
+    monkeypatch.setattr(fetch, "download", fake_download)
+    m, u = _two_sources(monkeypatch, tmp_path, b"x", b"y")
+    with pytest.raises(BackendUnavailable):
+        fetch.resolve_jar("a.jar")
+    assert calls == [(m.as_uri(), True), (u.as_uri(), False)]
+
+
+def test_mirror_404_without_a_token_names_gh_token(monkeypatch, tmp_path):
+    import urllib.error
+    import urllib.request
+
+    def boom(req, timeout=300):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    with pytest.raises(BackendUnavailable, match="GH_TOKEN"):
+        fetch.download("https://example.com/m", tmp_path / "a.jar", "0" * 64, auth=True)
+    with pytest.raises(BackendUnavailable) as exc:
+        fetch.download("https://example.com/u", tmp_path / "a.jar", "0" * 64, auth=False)
+    assert "GH_TOKEN" not in str(exc.value)

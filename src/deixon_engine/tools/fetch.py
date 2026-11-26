@@ -51,17 +51,40 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def download(url: str, dest: Path, sha256: str) -> Path:
-    """Fetch ``url`` to ``dest``, verifying the hash (file:// allowed, for tests)."""
+def mirror_token() -> str | None:
+    """A GitHub token for the project mirror, if the operator set one. Sent only to
+    the mirror URL, never upstream."""
+    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
+
+
+def _request(url: str, auth: bool) -> urllib.request.Request:
+    req = urllib.request.Request(url)
+    if auth:
+        if url.startswith("https://api.github.com/"):
+            req.add_header("Accept", "application/octet-stream")
+        if (token := mirror_token()):
+            req.add_header("Authorization", f"Bearer {token}")
+    return req
+
+
+def download(url: str, dest: Path, sha256: str, *, auth: bool = False) -> Path:
+    """Fetch ``url`` to ``dest``, verifying the hash (file:// allowed, for tests).
+    With ``auth``, a GH_TOKEN/GITHUB_TOKEN from the environment is sent: the mirror
+    lives on GitHub, which answers unauthenticated asset reads on a private
+    repository with 404."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     try:
-        with urllib.request.urlopen(url, timeout=300) as r, open(tmp, "wb") as f:
+        with urllib.request.urlopen(_request(url, auth), timeout=300) as r, open(tmp, "wb") as f:
             while chunk := r.read(1 << 20):
                 f.write(chunk)
     except OSError as exc:
         tmp.unlink(missing_ok=True)
-        raise BackendUnavailable(f"cannot download {url}: {exc}")
+        hint = ""
+        if auth and getattr(exc, "code", None) == 404 and not mirror_token():
+            hint = (" (the project mirror needs authentication while the repository is private: "
+                    "set GH_TOKEN)")
+        raise BackendUnavailable(f"cannot download {url}: {exc}{hint}")
     if sha256_file(tmp) != sha256:
         tmp.unlink(missing_ok=True)
         raise BackendUnavailable(f"hash mismatch downloading {url}: refusing the bytes")
@@ -97,7 +120,8 @@ def resolve_jar(name: str, *, fetch: bool = True) -> Path | None:
     errors = []
     for url in urls:                    # every source must give the pinned bytes; none is trusted on its word
         try:
-            return download(url, cache_dir() / name, want)
+            return download(url, cache_dir() / name, want,
+                            auth=(url == entry.get("mirror") or url == entry.get("mirror_api")))
         except BackendUnavailable as exc:
             errors.append(str(exc))
     raise BackendUnavailable(
@@ -106,8 +130,13 @@ def resolve_jar(name: str, *, fetch: bool = True) -> Path | None:
 
 
 def sources(entry: dict) -> list[str]:
-    """Download URLs in the order tried: the project's mirror, then upstream."""
-    return [u for u in (entry.get("mirror"), entry.get("url")) if u]
+    """Download URLs in the order tried: the project's mirror, then upstream. With a
+    token set, the mirror's API asset URL goes first (browser download links reject
+    bearer tokens on private repositories)."""
+    urls = [u for u in (entry.get("mirror"), entry.get("url")) if u]
+    if mirror_token() and entry.get("mirror_api"):
+        urls = [entry["mirror_api"]] + urls
+    return urls
 
 
 APALACHE_TGZ = "apalache.tgz"

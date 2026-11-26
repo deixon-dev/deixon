@@ -104,6 +104,8 @@ def test_tool_manifest_pins_url_hash_and_license():
         assert e["url"].startswith("https://github.com/"), tool
         if "mirror" in e:               # the mirror is this project's own release, never a third party
             assert e["mirror"].startswith("https://github.com/deixon-dev/deixon/releases/download/"), tool
+        if "mirror_api" in e:         # the same asset by id, for authenticated fetches
+            assert e["mirror_api"].startswith("https://api.github.com/repos/deixon-dev/deixon/releases/assets/"), tool
         assert len(e["sha256"]) == 64 and all(c in "0123456789abcdef" for c in e["sha256"]), tool
         assert e["license"] and e["version"], tool
 
