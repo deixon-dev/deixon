@@ -206,7 +206,13 @@ def _litellm():
     except AttributeError:
         pass
     os.environ.setdefault("LITELLM_TELEMETRY_DISABLED", "true")
-    ver = str(getattr(litellm, "__version__", ""))
+    ver = str(getattr(litellm, "__version__", "") or "")
+    if not ver:
+        try:
+            from importlib.metadata import version as _dist_version
+            ver = _dist_version("litellm")
+        except Exception:
+            pass            # uninstalled or unreadable metadata: fall through unparseable
     try:
         nums = tuple(int(p) for p in ver.split(".")[:2])
     except ValueError:

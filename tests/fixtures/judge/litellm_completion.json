@@ -1,0 +1,61 @@
+{
+ "meta": {
+  "litellm_version": "1.111.0",
+  "litellm_min_required": [
+   1,
+   111
+  ],
+  "model": "ollama/qwen2.5-coder:7b",
+  "telemetry_assignable": true,
+  "response_types": {
+   "response": "ModelResponse",
+   "choice": "Choices",
+   "message": "Message",
+   "usage": "Usage"
+  }
+ },
+ "request": {
+  "model": "ollama/qwen2.5-coder:7b",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Reply with exactly: {\"items\": []}"
+   }
+  ],
+  "timeout": 120,
+  "max_tokens": 8000
+ },
+ "response": {
+  "id": "chatcmpl-897d916a-28da-4a4e-9c60-9818ec34990e",
+  "created": 1795708980,
+  "model": "ollama/qwen2.5-coder:7b",
+  "object": "chat.completion",
+  "choices": [
+   {
+    "finish_reason": "stop",
+    "index": 0,
+    "message": {
+     "content": "{\"items\": []}",
+     "role": "assistant",
+     "tool_calls": null,
+     "function_call": null,
+     "reasoning_content": null
+    }
+   }
+  ],
+  "usage": {
+   "completion_tokens": 6,
+   "prompt_tokens": 41,
+   "total_tokens": 47,
+   "completion_tokens_details": null,
+   "prompt_tokens_details": null
+  }
+ },
+ "usage": {
+  "tokens_in": 41,
+  "tokens_out": 6
+ },
+ "cost": 0.0,
+ "prose_text": "A thread pool is a collection of pre-initialized threads that are available to execute tasks concurrently, helping to improve performance and reduce the overhead of creating and destroying threads.",
+ "exact_text": "{\"items\": []}"
+}
