@@ -15,17 +15,18 @@ Windows is unsupported: the launcher, packet runners and parts of the engine
 assume a POSIX shell).
 
 ```bash
-gh release download v0.2.0 -R deixon-dev/deixon -p "*.whl"
 mkdir my-project && cd my-project
 python3 -m venv .venv && source .venv/bin/activate
-pip install ./deixon_engine-*-py3-none-any.whl
+pip install deixon-engine
 ```
 
-(The package is not on PyPI yet, so install the wheel from the GitHub
-release. The ten agent skills ship inside the package, under
-`deixon_engine/skills/`; the user guides stay in the repo. Clone the
-repo too if you want them locally — or install from the checkout
-directly with `pip install /path/to/deixon`.)
+(The ten agent skills ship inside the package, under
+`deixon_engine/skills/`, and the server hands them to your agent itself —
+nothing to copy or configure. The user guides stay in the repo; clone it
+too if you want them locally. To install a wheel from a GitHub release
+instead: `gh release download v0.2.0 -R deixon-dev/deixon -p "*.whl"`
+followed by `pip install ./deixon_engine-*-py3-none-any.whl` — or install
+from a checkout directly with `pip install /path/to/deixon`.)
 
 Any MCP client with tools, prompts, and resources works; form-style questions
 need elicitation, and MCP sampling is never needed
@@ -53,16 +54,18 @@ print('prereq problems:', check_prerequisites())
 print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
 ```
 
-Expect `prereq problems: []` and 106 tools. (The first checker run downloads
+Expect `prereq problems: []` and 109 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
-jars and set `DX_TOOLS_DIR`.) Find the skills directory with:
+jars and set `DX_TOOLS_DIR`. While this repository is private, the TLC
+mirror needs authentication: export `GH_TOKEN` (any token with repo read
+access) before the first checker run; after the public flip no token is
+needed.)
 
-```bash
-.venv/bin/python -c "import deixon_engine, os; print(os.path.join(os.path.dirname(deixon_engine.__file__), 'skills'))"
-```
-
-Then open your agent with the server enabled and that directory visible to it.
+Then open your agent with the server enabled. It fetches the skills it
+needs from the server on its own; only point it at the skills folder
+yourself if your client hides resources and prompts (find it with
+`.venv/bin/python -c "import deixon_engine, os; print(os.path.join(os.path.dirname(deixon_engine.__file__), 'skills'))"`).
 
 Long runs keep you posted: tools that take a while first print an estimate from
 the size of your tree, then periodic updates with a refined time-to-finish — as
@@ -87,8 +90,10 @@ refines each feature into a checked spec, and then implements against the accept
 scenarios. Flow: [greenfield-run.md](greenfield-run.md). Skill: `refine-requirements`.
 
 **A new capability.** You have working concurrent code and something to add. Declare the
-intent, receive the change's guardrails, implement, and check them (the gate reports; nothing
-blocks a merge). This path checks the code, not the feature's requirements prose. Flow:
+intent, receive the change's guardrails, implement, and check them (a BLOCK verdict
+stands until a later PASS over the same diff or your explicit override, and
+completion refuses while one stands). This path checks the code, not the
+feature's requirements prose. Flow:
 [use-cases.md](use-cases.md), Use-case 3. Skills: `review-diff`, `change-guard`.
 
 **A bug fix.** You have a bug report — a deadlock trace, a flaky failure, a wrong

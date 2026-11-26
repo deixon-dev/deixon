@@ -15,6 +15,30 @@ recorded as open, and you can answer it in the headless answers file
 support varies by client and version; the server detects it at runtime and
 tells you when a question could not reach you.
 
+Support as surveyed November 2026 (read from each client's own docs;
+[source](https://dev.to/serverdex/which-mcp-clients-support-which-features-i-read-the-docs-59kb)):
+
+| Client | Elicitation |
+|---|---|
+| Claude Code | Yes |
+| ChatGPT | Yes |
+| Cursor | Yes |
+| VS Code / GitHub Copilot | Yes |
+| Zed | No (docs state it) |
+| Claude Desktop | Undocumented |
+| Cline | Undocumented |
+| Windsurf | Undocumented |
+| JetBrains AI Assistant | Undocumented |
+| Continue | Undocumented |
+
+Undocumented is not the same as unsupported — some of those clients may
+handle elicitation without saying so. A broader count from the same month
+puts documented support at 13 of 24 clients
+([matrix](https://www.developersdigest.tech/mcp-servers/clients)). The
+three mainstream coding agents (Claude Code, Cursor, VS Code) all
+support it, so deixon's person-loop works as forms on the clients most
+people use.
+
 ## Sampling (the server borrowing your model): not needed, and deprecated
 
 MCP sampling lets a server ask the client's own model for a completion. deixon

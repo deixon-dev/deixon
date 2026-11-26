@@ -381,29 +381,37 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         return "  no parent: nothing to review"
     svc = service or Path(repo).resolve().name
     name = f"{commit[:12]}-review.json"
-    from ..forge.begin import note_stateless
-    note_stateless(str(Path(repo).resolve()), "post-commit hook one-shot review")
-    args = {"repo": str(Path(repo).resolve()), "base_ref": parent, "head_ref": commit,
-            "service": svc}
-    env = dict(os.environ)
-    src = str(Path(__file__).resolve().parents[2])
-    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    from ..forge.begin import clear_stateless, note_stateless, run_state, stateless
+    root = str(Path(repo).resolve())
+    # the hook's subprocess call is one-shot use; a bypass it writes is removed again, so it
+    # never stands as a bypass for later agent sessions here (which would also break workflow_done)
+    mine = stateless(root) is None and run_state(root) is None
+    if mine:
+        note_stateless(root, "post-commit hook one-shot review")
     try:
-        r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "review_commits",
-                            json.dumps(args)], capture_output=True, text=True, env=env,
-                           timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
-    except subprocess.TimeoutExpired:
-        return f"  review exceeded {timeout}s and was stopped (service {svc})"
-    except Exception as e:
-        return f"  review unavailable: {type(e).__name__}: {e}"
-    try:
-        res = json.loads(r.stdout)
-    except ValueError:
-        return f"  review unavailable: no JSON on stdout (exit {r.returncode}): {(r.stderr or '')[:200]}"
-    if not isinstance(res, dict) or "refused" in res:
-        return f"  review refused: {res.get('reason', res) if isinstance(res, dict) else res}"
-    (out / name).write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
-    return "\n".join([f"  service: {svc}"] + _review_lines(res, name))
+        args = {"repo": root, "base_ref": parent, "head_ref": commit, "service": svc}
+        env = dict(os.environ)
+        src = str(Path(__file__).resolve().parents[2])
+        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        try:
+            r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "review_commits",
+                                json.dumps(args)], capture_output=True, text=True, env=env,
+                               timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
+        except subprocess.TimeoutExpired:
+            return f"  review exceeded {timeout}s and was stopped (service {svc})"
+        except Exception as e:
+            return f"  review unavailable: {type(e).__name__}: {e}"
+        try:
+            res = json.loads(r.stdout)
+        except ValueError:
+            return f"  review unavailable: no JSON on stdout (exit {r.returncode}): {(r.stderr or '')[:200]}"
+        if not isinstance(res, dict) or "refused" in res:
+            return f"  review refused: {res.get('reason', res) if isinstance(res, dict) else res}"
+        (out / name).write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
+        return "\n".join([f"  service: {svc}"] + _review_lines(res, name))
+    finally:
+        if mine:
+            clear_stateless(root)
 
 
 def main(argv=None) -> int:
