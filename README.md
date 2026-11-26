@@ -97,7 +97,7 @@ from pinned upstream releases, hash-verified, into `~/.cache/deixon`.
 ## Install
 
 ```bash
-gh release download v0.2.0 -R deixon-dev/deixon -p "*.whl"
+gh release download v0.3.0 -R deixon-dev/deixon -p "*.whl"
 python3 -m venv .venv && source .venv/bin/activate
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
