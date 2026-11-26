@@ -167,7 +167,8 @@ replay, and structural checks.
 
 ## Why "deixon"?
 
-**δεῖξον** (*deîxon*) is the Ancient Greek imperative of *deíknȳmi* (δείκνυμι, "to show, point out"): **"show!"**
+The Ancient Greek **δεῖξον** (*deîxon*, pronounced **DAYK-son**) is the imperative of *deíknȳmi* (δείκνυμι, "to show,
+point out"): **"show!"**
 It comes from the Proto-Indo-European root *deyḱ- ("to point out"), which also gave English *index*, *paradigm*
 and *verdict*, and, through Sanskrit √diś, Hindi दिशा (*diśā*, "direction"). That is what the tool does: it points to
 where your code or requirements go wrong, and shows you the run that breaks them.
