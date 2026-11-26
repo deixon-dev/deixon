@@ -2,29 +2,22 @@
 
 **Model what you have, or what you plan to build.**
 
-deixon turns your existing code, or the requirements for a new system, into
-formal models and runs the TLC and Alloy model checkers over them. It finds
-temporal and structural bugs in code, and gaps and contradictions in
-requirements, and reports them in your terms. No specs to read.
+**deixon** (Ancient Greek **δεῖξον**, *"show!"*) turns your existing code, or the requirements for a new system,
+into formal models and runs the **TLC** and **Alloy** model checkers over them. Findings come back in your terms:
+for code, the function names, states, and the exact interleaving or configuration that breaks. **No specs to read.**
 
-deixon finds **temporal bugs** (race conditions, deadlocks, lost updates,
-ordering violations, liveness failures) and **structural bugs** (missing
-guards, bad defaults, unchecked cross-component assumptions) by generating
-formal specs from your code and running the TLC and Alloy model checkers
-over them. You never read the specs: findings come back **in the language of
-your code** — function names, states, and the interleaving or configuration
-that breaks.
+deixon catches two classes of hard-to-spot failures:
 
-It works in two modes:
+- **Temporal bugs:** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
+- **Structural bugs:** missing guards, bad defaults, and unchecked cross-component assumptions.
 
-- **From code** — point it at an existing Python, Java, Go, or Node.js
-  codebase. It takes a first look, models the riskiest slices as small
-  TLA+/Alloy specs, checks them, and confirms each counterexample against
-  the real code before calling it a bug. It also reviews diffs and guards
-  changes against a golden store of accepted properties.
-- **From requirements** — hand it a prose requirements document. It refines
-  the text into Alloy and TLA+ specs, finds the gaps and contradictions, and
-  resolves them with you through questions only a person can answer.
+## Two modes
+
+- **From code**: point it at an existing Python, Java, Go, or Node.js codebase. It takes a first look, models the
+  riskiest slices as small TLA+ and Alloy specs, checks them, and confirms each counterexample against the real code
+  before calling it a bug. It also reviews diffs and guards changes against a golden store of accepted properties.
+- **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, finds
+  the gaps and contradictions, and resolves them with you through questions only a person can answer.
 
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is
@@ -171,6 +164,13 @@ traceability, one home per fact).
 
 Active research project. The Python path is the most exercised; Java support covers indexing, confirmation,
 replay, and structural checks.
+
+## Why "deixon"?
+
+**δεῖξον** (*deîxon*) is the Ancient Greek imperative of *deíknȳmi* (δείκνυμι, "to show, point out"): **"show!"**
+It comes from the Proto-Indo-European root *deyḱ- ("to point out"), which also gave English *index*, *paradigm*
+and *verdict*, and, through Sanskrit √diś, Hindi दिशा (*diśā*, "direction"). That is what the tool does: it points to
+where your code or requirements go wrong, and shows you the run that breaks them.
 
 ## Contributing and security
 
