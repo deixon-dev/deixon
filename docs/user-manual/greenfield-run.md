@@ -130,9 +130,10 @@ feature with `pin_feature`: the pair becomes its regression golden.
 the feature's requirements as Alloy facts. `compare_readings` has Alloy compare them with the agent's model, and a
 third reader restates each requirement (`record_reading`). A requirement read two ways becomes a `reading-differs`
 question, and `done_check` waits for the current document to be read. The idea is EGM's Goldfish; the referee is
-Alloy. With a reader command set (`DEIXON_READER_COMMAND`, for example `claude -p`), `run_fresh_readers` has
-deixon start the readers itself, in empty folders, and only those readings count; otherwise the done report labels
-the readings "recorded, not proven fresh". The queue example above predates this step and did not use it.
+Alloy. With a judge command set (`DEIXON_JUDGE_COMMAND`, for example `claude -p`; `DEIXON_READER_COMMAND`
+still works for readers) or the API chosen, `run_fresh_readers` has deixon start the readers itself, in empty
+folders, and only those readings count; otherwise the done report labels the readings "recorded, not proven
+fresh". The queue example above predates this step and did not use it.
 
 ## 3. Compose
 

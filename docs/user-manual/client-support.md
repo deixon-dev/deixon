@@ -60,8 +60,8 @@ Sources:
 
 Because sampling is both deprecated and missing from Claude Code, Cursor, and
 the other clients above, deixon treats the judgement it needs differently: your
-agent does it through the tools and skills, with an optional reader command
-(`DEIXON_READER_COMMAND`) for engine-run fresh readers
+agent does it through the tools and skills, with an optional judge command
+(`DEIXON_JUDGE_COMMAND`) for engine-run fresh readers
 ([guide](egm-and-fresh-readers.md)). A future optional direct-API mode is
 planned for headless runs; the plan is
 [docs/developer/judge-backends-plan.md](../developer/judge-backends-plan.md).

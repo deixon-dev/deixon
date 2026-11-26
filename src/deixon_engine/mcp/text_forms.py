@@ -54,6 +54,10 @@ _HELP_ANCHORED = re.compile(rf"^\s*(?:{_HELP_WORDS})", re.I)
 _HELP_ANYWHERE = re.compile(_HELP_WORDS, re.I)
 
 
+#: why a pause happened, everywhere one is reported: the person asked first.
+DISCUSS_REASON = "the person asked for an explanation first: explain it in chat, then ask again"
+
+
 def _asks_help(text: str, *, anchored: bool) -> bool:
     """Whether ``text`` asks for an explanation instead of answering: a question or help request
     where the field starts (free text, which anything would fill) or anywhere in it (a choice or
@@ -236,8 +240,7 @@ async def elicit_text(ctx, message: str, schema: type[BaseModel], checks: dict |
                 typed.setdefault(f"{f.name}:earlier", []).append(typed[f.name])
             typed[f.name] = text
             if f.kind == "text" and _asks_help(text, anchored=True):
-                return TextResult("discuss", typed=typed,
-                                  reason="the person asked for an explanation first: explain it in chat, then ask again")
+                return TextResult("discuss", typed=typed, reason=DISCUSS_REASON)
             filled, why = _read(f, text)
             note = _note(f, text) if why else None
             if why is None and f.name in checks and (note := checks[f.name](text)):
@@ -246,8 +249,7 @@ async def elicit_text(ctx, message: str, schema: type[BaseModel], checks: dict |
                 values.update(filled)
                 break
             if f.kind != "text" and _asks_help(text, anchored=False):
-                return TextResult("discuss", typed=typed,
-                                  reason="the person asked for an explanation first: explain it in chat, then ask again")
+                return TextResult("discuss", typed=typed, reason=DISCUSS_REASON)
             if attempt == TRIES:
                 return TextResult("unclear", typed=typed, reason=f"{why}, after {TRIES} tries; ask again later")
             shown = _again(form, bare, lead, note, attempt + 1)

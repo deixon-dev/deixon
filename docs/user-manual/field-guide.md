@@ -54,13 +54,14 @@ Every report line ends in an action. The common ones:
   a golden if it isn't one.
 - `fresh reading owed: ...` — you chose fresh readers, and the current requirements
   document has not been read yet (an answer that edits it needs one more reading).
-  Action: let the agent run them; it hands each brief to a new agent. If you set a reader
-  command, the reason names `run_fresh_readers`: deixon runs the readers itself, and
-  readings the agent hands over no longer count.
+  Action: let the agent run them; it hands each brief to a new agent. If you set a judge
+  command or chose the API, the reason names `run_fresh_readers`: deixon runs the readers
+  itself, and readings the agent hands over no longer count.
 - `fresh_readings: recorded, not proven fresh` — the readings came from agents the drafting
   agent started, so deixon cannot prove they never saw your conversation. `proven fresh:
   run by the engine` means deixon started them itself. To get the second, set
-  `DEIXON_READER_COMMAND` ([fresh readers guide](egm-and-fresh-readers.md)).
+  `DEIXON_JUDGE_COMMAND` (`DEIXON_READER_COMMAND` still works for readers) or choose the
+  API ([fresh readers guide](egm-and-fresh-readers.md)).
 - `requirement-removed: R4 ...` — R4 was in the requirements when a check last read them,
   and it is gone now. Answer the question it gives: "Yes, remove it" lets it go; any other
   answer means the agent puts it back. A requirement never leaves without your yes.

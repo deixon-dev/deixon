@@ -31,7 +31,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
 - **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, or the agent.
 - **Owed slice** — a module with risk and no real verdict yet. It stays owed until a check gives one: a violation, or a property shown able to fail.
-- **Proven fresh** — a fresh reading deixon ran itself, in an empty folder with only the reader's instructions (set `DEIXON_READER_COMMAND`). Readings the agent hands over are "recorded, not proven fresh".
+- **Proven fresh** — a fresh reading deixon ran itself, in an empty folder with only the reader's instructions (set `DEIXON_JUDGE_COMMAND`). Readings the agent hands over are "recorded, not proven fresh".
 - **Reader command** — the agent CLI deixon runs for fresh readers (`claude -p`, `codex exec`, `gemini -p`), set by the person in the server's environment so the agent cannot change it.
 - **Reading differs** — a requirement two readings take differently: Alloy shows a situation one allows and the other forbids. Asked as a question.
 - **Requirement removed** — a requirement a check has seen that is no longer in the document. Done waits until the person says "Yes, remove it", or it is put back.

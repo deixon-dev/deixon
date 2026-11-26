@@ -15,6 +15,10 @@ asked; whether it is answered is read from where the answer lives, never from th
     sharing               ``SharingAnswers`` holds an answer about the class or module
     evidence-policy       the evidence policy is chosen (``survey/policy.py``)
     judge-mode            the judge choice is recorded (``survey/policy.py``)
+    accept-stub           the stub is accepted or dropped (``workflow/recover.py``)
+    drop-stub             the stub is accepted or dropped (``workflow/recover.py``)
+    waive-property        a fresh waiver covers the property (``workflow/waivers.py``)
+    promote-waive         the client tree records the recheck waiver (``workflow/waivers.py``)
     question              ``deploy.answers.QuestionAnswers`` holds an answer for the subject (QP/QL start method,
                           target and lock, the project loop's question, F1 options, F2 usage and lifecycle)
     withdraw-finding      the finding is withdrawn (the person said yes), or the person said to keep it
@@ -34,7 +38,8 @@ from pathlib import Path
 from .layout import state_path
 
 KINDS = ("deployment", "library", "confirm-deployment", "sharing", "evidence-policy", "question", "withdraw-finding",
-         "scan-policy", "golden-drop", "intent-accept", "judge-mode")
+         "scan-policy", "golden-drop", "intent-accept", "judge-mode",
+         "accept-stub", "drop-stub", "waive-property", "promote-waive")
 
 # the tool that asks each kind, for the person's agent to call once elicitation is possible
 TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_question",
@@ -42,7 +47,9 @@ TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_ques
         "evidence-policy": "choose_evidence_policy", "question": "answer_question",
         "withdraw-finding": "withdraw_finding", "scan-policy": "set_scan_policy",
         "golden-drop": "golden_approve", "intent-accept": "accept_intent_item",
-        "judge-mode": "choose_judge"}
+        "judge-mode": "choose_judge", "accept-stub": "accept_recovered",
+        "drop-stub": "drop_recovered", "waive-property": "waive_property",
+        "promote-waive": "promote_interface"}
 
 
 def _path(root: str | Path) -> Path:
@@ -139,6 +146,34 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
         if kind == "judge-mode":
             from .survey.policy import load_policy
             return load_policy(root).judge.chosen
+        if kind in ("accept-stub", "drop-stub"):   # a decided stub closes both: re-disposing asks anew
+            from .workflow.recover import load_recovered
+            want = str((about or {}).get("stub", ""))
+            return any(st.get("id") == want and st.get("status") in ("accepted", "dropped")
+                       for st in load_recovered(root).get("stubs", {}).values())
+        if kind == "waive-property":               # same predicate as carry_status:waived — keep in sync
+            from .workflow.active import content_sha, load_active, read_waivers
+            from .workflow.carry import specs_r_obligations
+            active = load_active(root)
+            if active is None:
+                return False
+            name = str((about or {}).get("property", "")).split(".")[-1]
+            obligations = specs_r_obligations(active["module"], active["cfg"], active.get("alloy"))
+            if name not in obligations:
+                return False
+            mod_sha = content_sha(active["module"])
+            alloy_sha = content_sha(active["alloy"]) if active.get("alloy") else None
+            want = alloy_sha if obligations[name].get("lang") == "alloy" else mod_sha
+            return any(str(w.get("property", "")).split(".")[-1] == name and w.get("module_sha") == want
+                       for w in read_waivers(root))
+        if kind == "promote-waive":                 # same predicate as the promotion re-check — keep in sync
+            from .workflow.active import read_waivers
+            tree = (about or {}).get("tree")
+            if not tree:
+                return False
+            return any(r.get("subject") == "recheck" and r.get("provider") == (about or {}).get("provider")
+                       and r.get("version") == (about or {}).get("version")
+                       for r in read_waivers(Path(tree)))
     except (Refusal, OSError, ValueError, KeyError):
         return False
     return False

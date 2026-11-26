@@ -270,8 +270,9 @@ separates them, an owner who is one of three approvers, and it became the questi
 
 A reading is only as fresh as the agent that wrote it. When the drafting agent starts the readers, deixon cannot
 prove they never saw the conversation, so it labels their readings "recorded, not proven fresh". When the person sets
-a reader command, deixon starts each reader itself, in an empty folder with nothing but its instructions, and only
-those readings count. On the example above, two `claude -p` readers found the same R2 difference in about 22 seconds.
+a judge command, deixon starts each reader itself, in an empty folder with nothing but its instructions, and only
+those readings count. A chosen API backend runs them the same way, one call each. On the example above, two
+`claude -p` readers found the same R2 difference in about 22 seconds.
 
 ## Judge and hand-back
 
@@ -284,6 +285,12 @@ CLI in an empty folder on their subscription; *api* calls the named provider wit
 billed per token within a per-call cap. The person is asked once whether they may answer, and a judge
 output stays a proposal — it never confirms, refutes, or drops.
 
+Keeping the agent the default is deliberate. It needs no key and no billing relationship beyond the one
+the person already has; their code goes nowhere new, which keeps air-gapped trees working unchanged; and
+the open-ended work gets better free every time agents improve. Direct backends exist for what they do
+best — enforced-independence readers, cheap repeatable narrow calls, headless runs — and every one of them
+is the person's explicit choice, recorded with its provenance.
+
 ## Gates the agent cannot open alone
 
 The done-gates hold until something other than the drafting agent agrees: a checker's verdict, or the person's answer.
@@ -294,7 +301,7 @@ is now closed or labelled:
   it are listed in the done report, for the person to check.
 - **A guard** on a step is questioned whether or not the step carries `@req`, when it writes what a tagged property
   reads.
-- **Fresh readings** count only from readers deixon ran, once a reader command is set.
+- **Fresh readings** count only from readers deixon ran, once a judge command is set or the API is chosen.
 
 The code mode had the same audit, on every line of the first-look report and on the guards. It found eight
 routes, and each is now closed:

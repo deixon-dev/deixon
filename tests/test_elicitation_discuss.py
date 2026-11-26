@@ -81,3 +81,17 @@ def test_setup_enable_pause_records_nothing(tmp_path, monkeypatch):
                 elicit=_typed("what providers work?"))
     assert out["status"] == "not_enabled" and out["paused_for_discussion"] is True
     assert not (tmp_path / ".deixon" / "asked.jsonl").exists()
+
+
+def test_free_text_dimension_pauses_instead_of_storing_garbage(tmp_path):
+    from deixon_engine.deploy.store import DeploymentStore
+    server = build_server(prerequisite_problems=[])
+    args = {"root": str(tmp_path), "service": "mylib", "profile": "library", "dimension": "threads"}
+    out = _call(server, "ask_deployment_question", args, elicit=_typed("what should threads be?"))
+    assert out["status"] == "open" and out["paused_for_discussion"] is True
+    assert out["their_question"] == {"answer": "what should threads be?"}
+    assert not DeploymentStore(tmp_path).path("mylib", "library").exists()
+    open_q = _call(server, "open_questions", {"root": str(tmp_path)})
+    assert any(q["kind"] == "library" and q["status"] == "discuss" for q in open_q["open"])
+    out = _call(server, "ask_deployment_question", args, elicit=_typed("8"))
+    assert out["status"] == "answered"

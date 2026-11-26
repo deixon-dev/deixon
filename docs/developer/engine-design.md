@@ -226,4 +226,8 @@ routes).
   weaken the comparison.
 - The routing gate is `tests/test_v2_switch_parity.py`
   (every routed tool, native vs default).
+- Judgement backends (the judge interface, `choose_judge`,
+  `judge_setup`) read `Inputs` but never alter facts; their
+  design lives in
+  [judge-backends-plan.md](judge-backends-plan.md).
 

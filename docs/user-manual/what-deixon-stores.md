@@ -12,11 +12,12 @@ present under a tree, with class, size and writer.
 | class | meaning | examples |
 |---|---|---|
 | `decision` | person-decided; reviews read it from the base | `answers.yaml`, `policy.yaml`, `deployment/`, `scenarios.jsonl` |
-| `repo` | belongs with the code | specs, `slices/`, `workflow/`, `findings.jsonl` |
+| `repo` | belongs with the code | specs, `slices/`, `workflow/`, `findings.jsonl`, `judge.jsonl` (recorded judge calls) |
 | `contract` | shared across modules or teams | `interfaces/`, `greenfield_pins.json` |
 | `cache` | rebuildable; safe to delete | `cache/` |
 
-No secrets live under a state folder. The driver private key stays where it was made.
+No secrets live under a state folder. The driver private key stays where it was made, and the judge API
+key stays in its file outside any checkout: only the choice to use it is recorded, in `policy.yaml`.
 
 ## What you can delete, move, or commit
 

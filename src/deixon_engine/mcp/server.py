@@ -52,7 +52,7 @@ from ..forge.analysis import QUESTION_KINDS, analyse_alloy, done
 from ..forge.begin import entry_prompt, has_code, route_for, run_state
 from ..forge.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
                                question_form)
-from .text_forms import elicit_text, send_form
+from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
 from ..gates import OverconstrainedModel, check_alloy, check_tla
 from ..index.concurrency import concurrency_facts as static_concurrency_facts
 from ..index.python import build_index
@@ -721,11 +721,16 @@ def _ask_record(root: str, kind: str, about: dict, question: str, outcome: str =
 
 def _paused_for_discussion(root, kind: str | None, about: dict, question: str, result, tool: str) -> dict:
     """The paused-for-discussion answer: what the person asked, quoted back, with what to do next.
-    Nothing is recorded as an answer; with a kind, the question stays open until answered."""
+    Nothing is recorded as an answer; with a kind, the question stays open until answered. Raw forms
+    carry the answer, not typed text."""
     if kind is not None:
         _ask_record(root, kind, about, question, "discuss", result.reason)
+    if hasattr(result, "typed"):
+        their_question = dict(result.typed)
+    else:
+        their_question = {"answer": result.data.answer}
     return {"paused_for_discussion": True,
-            "their_question": dict(result.typed),
+            "their_question": their_question,
             "next": f"explain the question and its options in chat, in plain words, then call {tool} again; "
                     "never answer for the person"}
 
@@ -2382,7 +2387,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         result = await elicit_text(ctx, question, YesNoAnswer)
         if result.action == "discuss":
             return {"status": "not-accepted", "reason": result.reason,
-                    **_paused_for_discussion(root, None, about, question, result, "accept_recovered")}
+                    **_paused_for_discussion(root, "accept-stub", about, question, result, "accept_recovered")}
         if result.action != "accept":
             _ask_record(root, "accept-stub", about, question, "declined", result.reason)
             return {"status": "not-accepted", "reason": result.reason}
@@ -2420,7 +2425,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         result = await elicit_text(ctx, question, YesNoAnswer)
         if result.action == "discuss":
             return {"status": "not-dropped", "reason": result.reason,
-                    **_paused_for_discussion(root, None, about, question, result, "drop_recovered")}
+                    **_paused_for_discussion(root, "drop-stub", about, question, result, "drop_recovered")}
         if result.action != "accept":
             _ask_record(root, "drop-stub", about, question, "declined", result.reason)
             return {"status": "not-dropped", "reason": result.reason}
@@ -2483,7 +2488,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         result = await elicit_text(ctx, question, YesNoAnswer)
         if result.action == "discuss":
             return {"status": "not-waived", "reason": result.reason,
-                    **_paused_for_discussion(root, None, about, question, result, "waive_property")}
+                    **_paused_for_discussion(root, "waive-property", about, question, result, "waive_property")}
         if result.action != "accept":
             _ask_record(root, "waive-property", about, question, "declined", result.reason)
             return {"status": "not-waived", "reason": result.reason}
@@ -2845,6 +2850,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 _ask_record(root, kind, about, question_text(dimension, root), "declined",
                             f"the person chose to {result.action}")
                 return {"status": "open", "reason": f"the person chose to {result.action}"}
+            if _asks_help(result.data.answer, anchored=True):
+                _ask_record(root, kind, about, question_text(dimension, root), "discuss", DISCUSS_REASON)
+                return {"status": "open", "reason": DISCUSS_REASON,
+                        **_paused_for_discussion(root, None, about, question_text(dimension, root), result,
+                                                 "ask_deployment_question")}
             answer, evidence = result.data.answer, {**_evidence(ctx, result.action), "typed": result.data.answer}
         try:
             m = DeploymentStore(root).record_answer(service, profile, dimension, answer,
@@ -3634,7 +3644,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             result = await elicit_text(ctx, question, YesNoAnswer)
             if result.action == "discuss":
                 return {"status": "kept", "reason": result.reason, "waived_so_far": waived_here,
-                        **_paused_for_discussion(root, None, about, question, result, "promote_interface")}
+                        **_paused_for_discussion(root, "promote-waive", about, question, result,
+                                                 "promote_interface")}
             if result.action != "accept" or not result.data.yes:
                 _ask_record(root, "promote-waive", about, question, "declined",
                             result.reason if result.action != "accept" else "the person said no")

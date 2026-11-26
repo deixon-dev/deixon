@@ -193,7 +193,7 @@ carries checker time.
 |---|---|---|
 | Backend order, provider, model ID, budget | `judge:` in `.deixon/policy.yaml`, counts only with `decided_by` | Person, via `choose_judge` / `judge_setup` |
 | API key | File named by `DEIXON_JUDGE_KEY` in the server's environment | Person, outside deixon |
-| Command backend | `DEIXON_JUDGE_COMMAND`; `DEIXON_READER_COMMAND` stays as the readers' alias until stage 2 migrates them | Person, in the server config |
+| Command backend | `DEIXON_JUDGE_COMMAND`; `DEIXON_READER_COMMAND` kept as the readers' alias | Person, in the server config |
 
 Rules the code enforces: the key is read from the file at call time and
 never logged, never recorded, never echoed back through any tool (a test
