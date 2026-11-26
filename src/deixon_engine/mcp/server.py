@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from mcp.server.mcpserver import Context, MCPServer
 
 from ..confirm import BRANCHES as BRANCHES_NOTE
-from .skills import INSTRUCTIONS as SKILL_INSTRUCTIONS, URI as SKILL_URI, skill_list, skill_names, skill_text, skill_title
+from .skills import INSTRUCTIONS as SKILL_INSTRUCTIONS, URI as SKILL_URI, skill_list, skill_names, skill_sha, skill_text, skill_title
 
 from ..compose.check import check_module_spec, module_complete_schedule
 from ..compose.interfaces import (
@@ -1398,12 +1398,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     def read_skill(name: str | None = None) -> dict:
         """Read one of deixon's agent skills: the rules for using its tools, which a MUST in it binds. Without
-        ``name``, lists the skills (name, title, resource uri). Read 'start' first unless the person names a task."""
+        ``name``, lists the skills (name, title, resource uri, sha256). Read 'start' first unless the person names
+        a task. Re-read skills after upgrading the package; a changed sha256 means the cached text is stale."""
         if name is None:
             return {"skills": skill_list()}
         try:
             return {"name": name, "title": skill_title(name), "uri": SKILL_URI.format(name=name),
-                    "text": skill_text(name)}
+                    "sha256": skill_sha(name), "text": skill_text(name)}
         except Refusal as exc:
             return _refusal(exc)
 

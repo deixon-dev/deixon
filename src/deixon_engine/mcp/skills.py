@@ -56,5 +56,12 @@ def skill_title(name: str) -> str:
     return name
 
 
+def skill_sha(name: str) -> str:
+    """Hex sha256 of the skill's text: compare across upgrades to detect stale cached reads."""
+    import hashlib
+    return hashlib.sha256(skill_text(name).encode()).hexdigest()
+
+
 def skill_list() -> list[dict]:
-    return [{"name": n, "title": skill_title(n), "uri": URI.format(name=n)} for n in skill_names()]
+    return [{"name": n, "title": skill_title(n), "uri": URI.format(name=n), "sha256": skill_sha(n)}
+            for n in skill_names()]

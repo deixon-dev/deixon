@@ -10,7 +10,7 @@ here is a must-do. The review tool refuses what it can check.
    `@code` symbols the diff touched, plus those `revisit` lists.
    - You MUST NOT touch any other element. `review_diff` refuses a head spec that
      changes an element the diff does not justify, and it refuses a hand-edited
-     `@origin generated` element.
+     `@origin generated` element (**checked**).
 2. If the change alters what a module promises its clients, update and republish its
    interface (`publish_module_interface`). Never leave a module spec that no longer
    refines its interface unexplained.
@@ -32,7 +32,7 @@ names another.
      when the scenario happens, citing the scenario (`in_words_owed`). Quote the claim; never invent one.
      Then call `check_review_report` with the report (`entries`: one per broken or restored property, each
      with `spec`, `property`, `effect`, `sentence`, `scenario`); fix what it lists and call again until it
-     passes (**checked**).
+     passes (**No check**: owed items are listed, never refused).
    - `claim_missing` means the spec's author wrote no claim above the property. Say so, and ask for one.
    - The counterexample is the model's. Before calling a break a bug, confirm it against the code
      (`confirm_counterexample`).
@@ -40,7 +40,7 @@ names another.
 3. **Interfaces.** Say whether the review stopped at an unchanged, still-refined
    interface. If it did not, list every client re-check and its outcome.
    - Every client listed under `out_of_clone_clients` MUST be named, with the version it
-     pins. Those re-checks are handed to whoever has those modules.
+     pins (**No check**: report prose is agent-judged). Those re-checks are handed to whoever has those modules.
 4. **Deployment changes**: what changed per profile and what re-checks found.
    - The new deployment model is UNCONFIRMED until a person confirms it through
      `confirm_deployment_model`. Say so.

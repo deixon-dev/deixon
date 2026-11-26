@@ -76,6 +76,19 @@ def test_read_skill_lists_then_reads_and_refuses_an_unknown_name():
     assert bad["refused"] == "UnknownSkill" and "start" in bad["reason"]
 
 
+def test_read_skill_reports_a_content_hash_per_skill():
+    import hashlib
+
+    async def go(c):
+        listed = json.loads((await c.call_tool("read_skill", {})).content[0].text)
+        one = json.loads((await c.call_tool("read_skill", {"name": "start"})).content[0].text)
+        return listed, one
+    listed, one = _with_client(go)
+    for s in listed["skills"]:
+        assert s["sha256"] == hashlib.sha256(skill_text(s["name"]).encode()).hexdigest()
+    assert one["sha256"] == hashlib.sha256(skill_text("start").encode()).hexdigest()
+
+
 def test_an_unknown_or_path_like_name_is_refused():
     for name in ("nope", "../GOVERNANCE", "../skills/start", "skills/start", "start.md", ""):   # ../skills/start exists
         with pytest.raises(UnknownSkill):

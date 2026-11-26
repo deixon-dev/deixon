@@ -2,7 +2,7 @@
 
 You run the first look; the deixon tools count, check and refuse. A MUST here is a
 must-do. Where an obligation can be checked, a tool also refuses work that skips it: a rule
-marked **checked** is one a tool refuses or reports when it is skipped; one marked **no check**
+marked **checked** is one a tool refuses when it is skipped; one marked **no check**
 is one nothing checks, so it is yours to get right.
 
 ## Order
@@ -20,7 +20,8 @@ is one nothing checks, so it is yours to get right.
      ruled out by the code, with the reason given. A counterexample that is never
      confirmed stays model-level.
    - Every VARIABLE of every spec MUST be classified as Python state, external state or
-     ghost, as `model-slice.md` ("Classifying variables") says. Never mark real Python or
+     ghost, as `model-slice.md` ("Classifying variables") says (**No check**: unclassified
+     leaves confirmation uncertain; nothing refuses). Never mark real Python or
      external state as a ghost: it would escape the check. A confirmation over an
      unclassified variable stays `uncertain`.
    - Every finding states the evidence it reached: model-level or statically confirmed.
@@ -35,9 +36,10 @@ is one nothing checks, so it is yours to get right.
      unsure) and the models confirm; F1 options, targets and scope stay open and are asked
      normally. On decline (or a headless refusal), use the per-question flow below instead.
      Never blanket silently: no approval, no bulk record.
-   - For every open question you MUST call `ask_deployment_question`. The tool asks the
+   - For every open question you MUST call `ask_deployment_question` (**No check**:
+     unasked surfaces as unconfirmed; nothing fails). The tool asks the
      person by elicitation. You MUST NOT answer it yourself, and there is no parameter
-     through which you could.
+     through which you could (**checked**: the tool takes no answer).
    - Then call `confirm_deployment_model` for each profile the user cares about. If the
      client cannot show elicitation prompts, the model stays unconfirmed. Say so in every
      report; do not work around it.
@@ -194,9 +196,9 @@ is one nothing checks, so it is yours to get right.
    idempotency keys, check-then-act sites, in-process state, and deployment mismatches
    per profile.
    - An `open` mismatch depends on an unanswered question or an unsure answer. You MUST name that
-     question or answer.
+     question or answer (**No check**: report prose is agent-judged).
    - Numbers are local to this clone. You MUST quote the boundary line
-     (`clone_boundary_report`) with them.
+     (`clone_boundary_report`) with them (**No check**: report prose is agent-judged).
    - Quote the boundary's `python_target`. When it says plain `2.x`, every GIL and switch-point
      verdict is about CPython 3.12-3.14, which this code cannot run on: say so. `2.x and 3.x` is
      dual-target code: the verdicts hold for its Python 3 runs. Python 2 evidence in vendored code
@@ -238,7 +240,7 @@ is one nothing checks, so it is yours to get right.
      `review_diff` and the lazy check use it as stored. A setting that reads less than the default (a screen
      number other than 50, the screen off, fewer depth slices, a cap below 3) counts only with the person's
      yes: `set_scan_policy` asks them for it, and until they agree the default is used and the report says so
-     (**checked**). Never narrow the scan by editing `policy.yaml` yourself.
+     (**No check**: declining keeps the default; nothing fails). Never narrow the scan by editing `policy.yaml` yourself.
 
      On a full read:
      - Read every scored- and pattern-track proposal with fresh subagents, at most 20 proposals each. Give them the
@@ -263,7 +265,7 @@ is one nothing checks, so it is yours to get right.
      does not show). Pass them as
      `choose_slices(..., screened=[{id, verdict, reason}])`: every verdict needs a reason, every
      proposal in the top of its track's screen needs a verdict, and depth choices MUST be screened
-     survivors. A falsified verdict with a reason counts as skipped.
+     survivors (**checked**: `choose_slices` refuses unscreened depth choices). A falsified verdict with a reason counts as skipped.
      Proposals may carry `settled`: an earlier screen falsified them. With
      `code_hash_matches: true` the code is unchanged since. Check that the recorded reason
      still holds, then give your own verdict; you may cite it, but the proposal still needs a
@@ -292,7 +294,8 @@ is one nothing checks, so it is yours to get right.
      with no cross-task sharing of the state): "probably single-threaded"
      survives.
      Proposals marked `floor` are the bottom history quartile: the screen MUST cover at least 5 of
-     each track's floor-marked proposals (or all, when fewer), even below the screen. Absence of
+     each track's floor-marked proposals (or all, when fewer), even below the screen (**checked**:
+     `choose_slices` refuses below-floor screens). Absence of
      fix-history is a reason to look, never to skip.
    - A join finding with a `trigger unconfirmed` verdict needs a trigger audit at the screen: read
      every registration the evidence names (plus the shadow count's unresolvable sites) and check
@@ -303,7 +306,7 @@ is one nothing checks, so it is yours to get right.
      of `propose_slices` states it) with
      `choose_slices(root, chosen, skipped, own)`. Slices from your own reading go under `own`. Every proposal ranked above your lowest choice MUST
      be chosen, or skipped with a reason — and so must every depth-eligible proposal below it (score at or above the threshold, or kin of one; the tool names them, and a screened-falsified verdict counts as skipped). For the eligible proposals below the screen that you did not examine, give one `below_screen_reason` instead of a skip each: each is recorded as an owed skip with that reason. It never covers a proposal inside the screen. The tool refuses otherwise, and the reasons are recorded
-     in `choices.jsonl`.
+     in `choices.jsonl` (**checked**: `choose_slices` refuses unexplained skips).
    - A reason says why this slice is less worth the budget than the ones you took: "needs session
      expiry, which the stand-in ZooKeeper cannot model" or "same race as #2, already chosen". An
      unanswered sharing question is a valid reason ("a race only if one Channel is shared across
@@ -316,7 +319,7 @@ is one nothing checks, so it is yours to get right.
      not facts. A `stop()` documented to "empty all queues" is a property to check, not permission
      to drop work.
    - A "free-threaded only" slice is real only on free-threaded Python. You may skip it for that
-     reason, and the report MUST say that you did.
+     reason, and the report MUST say that you did (**No check**: report prose is agent-judged).
    - If the result says "patterns unavailable" or "no history", quote that line. The ranking
      was made without that signal.
    - Proposals come in four tracks. The tracks are queues by evidence, not kinds of bug: a race
@@ -409,7 +412,7 @@ is one nothing checks, so it is yours to get right.
    A slice stays under `depth.owed` until a check of its spec gives a real verdict: a violation, or a
    clean result with at least one property shown able to fail. A spec the lint refused, a timeout,
    or a clean check whose every property is "NOT shown able to fail" keeps it owed, with the reason
-   (**checked**). Report an owed slice as not modelled yet, never as done.
+   (**No check**: owed is tracked status; nothing fails on it). Report an owed slice as not modelled yet, never as done.
 4. **Coverage map.** Call `coverage` and include it **last** in the report, unedited. It
    is what keeps "no findings" from reading as "clean".
    - **Refine (after a blanket).** A blanket trades precision for speed: close the loop on what
@@ -432,7 +435,7 @@ is one nothing checks, so it is yours to get right.
 4. **Coverage map.**
 
 Every verdict you quote MUST carry its bounds, profile line and neighbours as the tool
-returned them. Do not shorten "prod (UNCONFIRMED)" to "prod".
+returned them (**No check**: report prose is agent-judged). Do not shorten "prod (UNCONFIRMED)" to "prod".
 
 ## Reference: answers written before the run (`.deixon/answers.yaml`)
 
@@ -445,7 +448,8 @@ edit this file: it is the person's, like their answers by elicitation. Quote the
 label with every verdict that uses it. The file counts only when the run began with it: frozen by
 `begin_run` (call it before any other tool when the file is present) or by the person's
 `python -m deixon_engine.forge.frozen <root>`. A file written or changed after that, or read
-before any freeze, is not read at all (**checked**); `first_look_report` says why under
+before any freeze, is not read at all (**No check**: the freeze ignores a late file instead of
+refusing the write); `first_look_report` says why under
 `answers_file` and in `approvals_open`, and its questions stay open. When it is read, show the
 person `answers_file.answers`: every answer they gave through the file, none asked in this run. Schema (every section optional except `decided_by`):
 

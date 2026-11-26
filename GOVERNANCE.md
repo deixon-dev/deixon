@@ -17,13 +17,18 @@ mechanised still binds; it is stated as an obligation and labelled as having no 
 **Enforcement:** partial. The checkable obligations the skills state are refusals in the engine and the MCP
 server, as subclasses of `errors.Refusal`. For example, `check_tla` and `check_alloy` refuse a spec any lint
 rejects, and `report_finding` refuses a bug without a matching reproduction or confirmation record.
-`tests/test_change_guard_skill.py` checks that a skill names only tools and parameters the server has. No check
-pairs each MUST in `src/deixon_engine/skills/` with a refusal, so a MUST without one binds as prose only.
+`tests/test_change_guard_skill.py` checks that a skill names only tools and parameters the server has.
+`tests/test_rules.py::test_every_skill_must_is_paired_or_exempt` pairs each MUST in `src/deixon_engine/skills/`
+with its enforcing refusal, an unpassable signature, or an explicit exemption with a reason, and fails on an
+unmapped MUST, a missing marker, or a rotted pointer. MUSTs in this file, `CLAUDE.md` files and prompts have no
+such pairing and bind as prose only.
 
 ## Rule 2 — Prove a gate fires before trusting it
 
 Every check that refuses something has a negative test showing that it refuses a real violation and that the
-refusal reaches the caller. A gate never seen refusing anything is assumed, not known.
+refusal reaches the caller. A gate never seen refusing anything is assumed, not known. A refusal message states
+what was refused and why, plus the recovering action (the tool or skill section) where one exists; that last half
+is reviewed, not checked.
 
 **Enforcement:** real. `tests/test_rules.py::test_every_refusal_has_a_negative_test` fails when a function that
 raises a `Refusal` subclass is never called inside `pytest.raises`, and

@@ -17,8 +17,8 @@ scenarios and guardrails, with TLA+ and Alloy kept out of sight.
 
 `begin_run` offers the matching choice for the folder and returns the entry
 with its skill, flow, and first step. Every run MUST go through `begin_run`
-first (**checked**: `begin_run` prompts once per project and freezes the
-answers file).
+first (**No check**: tools run without a begun run; routing through it is
+agent discipline).
 
 ## Stages by entry
 
@@ -37,12 +37,12 @@ lists blocking drifts (**checked**: `workflow_done`).
 ## Stage references
 
 - S1: `refine-requirements`. Auxiliaries that exist only for checking MUST
-  carry `@ghost` (**checked**: `drift_check` skips ghost variables and the
-  scenario export drops them).
+  carry `@ghost` (**No check**: nothing detects an unmarked auxiliary; marking
+  only changes drift and export treatment).
 - S1 at E2 with stated intent but no requirements document: you MUST declare
   each intent item through `accept_intent_item` before implementing
-  (**checked**: `acceptance.decided_by`; an item the agent marks itself
-  BLOCKs `gate_change`).
+  (**No check**: `gate_change` renders BLOCK but nothing refuses; declaring
+  first is agent discipline).
 - S1 at E0: recover at the run root, then you MUST dispose every recovered
   stub through `accept_recovered` or `drop_recovered` before the first
   golden copy (**checked**: the E0 approve gate refuses with undisposed

@@ -48,7 +48,8 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    topology, partitions, survival) in the feature specs; `step_bounds` segments the tools
    could not parse go back to the person.
 2. **Model them faithfully** (skill: alloy-authoring). Every requirement MUST be carried
-   by at least one tagged element. Model what the text says, not what you think it should
+   by at least one tagged element (**checked**: `pin_feature` refuses an uncovered pair).
+   Model what the text says, not what you think it should
    say — if two requirements conflict, model both: the conflict is the finding.
 3. **Add "is this allowed?" runs** for situations the requirements neither require nor
    forbid, each tagged `@question` and `@req` with the requirements it concerns.
@@ -76,12 +77,13 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
 5. **Ask the person** (`ask_user`) about each contradiction, allowed situation,
    never-applies rule, unimplied consequence and vacuous requirement — in the person's
    domain words, with the example situation, never in Alloy. The person's answer arrives
-   by elicitation; you MUST NOT answer for them.
+   by elicitation; you MUST NOT answer for them (**checked**: `ask_user` takes no answer).
    - A `never-applies` finding on an **assert** means the assert passes only because its
      trigger cannot happen: it checks nothing. Ask what should make the trigger possible, or
      whether the requirement should go.
 5b. **An answer that does not pick exactly one reading.** Before editing anything, you MUST
-   ask a confirming follow-up through `ask_user` that shows the exact edit you would make.
+   ask a confirming follow-up through `ask_user` that shows the exact edit you would make
+   (**No check**: edits are agent actions; no pre-edit check).
    This covers:
    - an answer to a question asked with `choices` that does not name exactly one of them (a
      qualified choice, two numbers, free text): `ask_user` returns `needs_follow_up` (**checked**);
@@ -131,7 +133,8 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
 
    An `unstated-guard` is usually a place where **you** settled something the
    requirements leave open, for example "may a manager reject their own expense?". You
-   MUST put it to the person as "is this allowed?", with the steps shown. You MUST NOT
+   MUST put it to the person as "is this allowed?", with the steps shown (**No check**:
+   which question to ask is agent judgment). You MUST NOT
    keep the guard, drop it, or reword a requirement to justify it on your own. If the
    answer is "no", the requirement is edited to say so and a property is added that
    checks it.
@@ -255,12 +258,14 @@ side-by-side excerpts before showing any.
   to confuse, and treat its selection as a discussion opener (ask what confuses them,
   explain, then re-ask), never a decision. When the 280 characters have room, add one
   sentence to `details`: "Unsure? Back out and ask me first — nothing is recorded yet."
+  (**No check**: form design guidance).
 - Show the example as a short story ("Dana submits an expense, and Dana is listed as its
   approver"), not as atoms.
   - You MUST translate a finding's situation into one or two plain sentences with names, or leave
-    the example out.
+    the example out (**No check**: translation quality is agent-judged).
   - You MUST keep the whole form (question, details, example and choices together) within 280
-    characters, the largest form one agent client was seen to show whole. Shorten the
+    characters, the largest form one agent client was seen to show whole (**checked**:
+    over-long forms refused). Shorten the
     details first, then the example.
   - Never paste the trace or instance the tools return (`Reject("e2","d")`,
     `status = [e1 |-> "draft"]`, `Expense$0`).

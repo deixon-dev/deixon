@@ -45,8 +45,8 @@ A MUST here is a must-do.
    from there — never demand expertise up front.
 3. **Report outcomes, not artifacts.** Every progress report MUST be readable by someone
    who never heard of formal specs: what behavior is verified, what scenarios pass, what
-   you need from them. Spec file names appear once, when first written, as reviewable
-   artifacts — never as the substance of the report.
+   you need from them (**no check**: prose quality is agent-judged). Spec file names appear
+   once, when first written, as reviewable artifacts — never as the substance of the report.
 4. **Present the English contract for approval.** Before anything is built or changed, the
    person approves `scenarios.feature` (or the change's guardrails): given/when/then
    lines they can read. TLA+ and Alloy are the machine-checked shadow of that contract,
@@ -63,4 +63,5 @@ A MUST here is a must-do.
   a conversation cannot be mechanised).
 - Every claim about the design MUST still trace to a checked spec behind the scenes.
   Invisible is not optional: a property you report as verified MUST have passed its
-  checker, and you MUST be able to name the spec and the verdict when asked.
+  checker, and you MUST be able to name the spec and the verdict when asked (**no check**:
+  no tool compares report prose to specs).

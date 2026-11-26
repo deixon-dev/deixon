@@ -1,4 +1,4 @@
-"""GOVERNANCE.md Rule 2, as tests: every function that raises a refusal has a test that calls it inside
+"""GOVERNANCE.md Rules 1 and 2, as tests: every function that raises a refusal has a test that calls it inside
 ``pytest.raises``.
 """
 
@@ -141,3 +141,210 @@ def test_registered_tools_include_the_workflow_gates():
                  "recover_requirements", "review_diff", "review_commits", "golden_review",
                  "golden_approve", "golden_run", "forge_done", "done_check"):
         assert name in tools
+
+
+# ----------------------------------------------------------------- Rule 1: every skill MUST pairs with a refusal
+# (GOVERNANCE.md Rule 1: a MUST is a must-do, and it is also checked.)
+#
+# Each UPPERCASE-MUST sentence in src/deixon_engine/skills/ either names code
+# that fails on breach (checked_by: dotted path of a function that raises, or a
+# tool without the parameter that would express the breach) or carries an
+# explicit exemption reason. Snippets are matched verbatim: rewording a MUST
+# fails loudly until its entry moves with it. "Never"/"always" without the
+# token are style, not obligations: the MUST token is what triggers this check.
+
+SKILLS = SRC / "skills"
+
+DEFINITIONAL = "must here is a must-do"
+
+
+MUST_PAIRINGS = {
+    ('alloy-authoring', 'An assert MUST NOT restate a fact'): ("checked_by", "deixon_engine.gates.check_alloy"),
+    ('alloy-authoring', 'Every model MUST have a witness'): ("checked_by", "deixon_engine.gates.check_alloy"),
+    ('alloy-authoring', 'a violated check MUST be confirmed with `confirm_alloy_instance`'): ("checked_by", "deixon_engine.repro.FindingLog.report"),
+    ('alloy-authoring', 'code enforces — and then the fact MUST carry'): ("checked_by", "deixon_engine.gates.check_alloy"),
+    ('bot-team', 'Dev bots work headless and MUST NOT answer for the driver'): ("exempt", "agent/host behavior outside the engine's view (unsigned work is ignored, but the act itself is unobservable)"),
+    ('bot-team', 'The dev bot MUST NOT write, edit, or re-sign `driver.json`'): ("exempt", 'filesystem writes outside tool calls are invisible to the engine'),
+    ('bot-team', 'The private key MUST NOT enter the workspace'): ("exempt", "host-side hygiene outside the engine's view"),
+    ('bot-team', 'You MUST NOT decide for the driver'): ("exempt", "agent/host behavior outside the engine's view (unsigned work is ignored, but the act itself is unobservable)"),
+    ('change-guard', 'MUST pass their decision to `golden_review` exactly as they gave it'): ("exempt", "decision string trusted; no record of the person's words to compare"),
+    ('change-guard', 'You MUST NOT decide for them'): ("exempt", 'tool cannot tell who chose (prose No check)'),
+    ('change-guard', 'You MUST NOT re-approve to clear a BLOCKING or WARN item yourself'): ("exempt", 'tool cannot tell who asked (prose No check)'),
+    ('change-guard', 'You MUST NOT waive for them'): ("checked_by", "deixon_engine.workflow.waivers.record_recheck_waiver"),
+    ('change-guard', 'You MUST drop a property only when the person names it'): ("checked_by", "deixon_engine.guard.jit.approve", "golden_approve"),
+    ('first-look', 'Every VARIABLE of every spec MUST be classified'): ("exempt", 'unclassified leaves confirmation uncertain; nothing refuses'),
+    ('first-look', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
+    ('first-look', 'Every verdict you quote MUST carry its bounds'): ("exempt", 'report prose is agent-judged'),
+    ('first-look', 'For every open question you MUST call `ask_deployment_question`'): ("exempt", 'unasked surfaces as unconfirmed; nothing fails'),
+    ('first-look', 'You MUST NOT answer it yourself'): ("unexpressible", {'tool': 'ask_deployment_question', 'absent': ['answer']}),
+    ('first-look', 'You MUST NOT write or'): ("exempt", 'freeze ignores late files but nothing fails the write'),
+    ('first-look', 'You MUST name that'): ("exempt", 'report prose is agent-judged'),
+    ('first-look', 'You MUST quote the boundary line'): ("exempt", 'report prose is agent-judged'),
+    ('first-look', 'depth choices MUST be screened'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
+    ('first-look', 'the report MUST say that you did'): ("exempt", 'report prose is agent-judged'),
+    ('first-look', 'the screen MUST cover at least 5 of'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
+    ('model-slice', 'A client module MUST `INSTANCE`'): ("checked_by", "deixon_engine.compose.check.check_module_spec"),
+    ('model-slice', 'Each property you report MUST have been shown falsifiable'): ("exempt", 'unrefuted is labeled, not refused'),
+    ('model-slice', 'Every VARIABLE MUST be classified'): ("exempt", 'unclassified leaves confirmation uncertain; nothing refuses'),
+    ('model-slice', 'Every element you write or change MUST be marked'): ("exempt", 'unmarked work is silently overwritten on regen; nothing fails'),
+    ('model-slice', 'Every property definition MUST carry an English claim'): ("exempt", 'no claim check in the spec path'),
+    ('model-slice', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
+    ('model-slice', "Every thread's final `pc` label MUST be a terminal label"): ("exempt", 'unknown region yields uncertain, not refused'),
+    ('model-slice', 'Its operations MUST be tagged `@code`'): ("exempt", 'partial interfaces tolerated; missing tags recorded, not refused'),
+    ('model-slice', 'Its variables MUST be variables of the module spec'): ("checked_by", "deixon_engine.compose.interfaces.publish_interface"),
+    ('model-slice', 'MUST be classified as exactly one of three'): ("exempt", 'unclassified leaves confirmation uncertain; nothing refuses'),
+    ('model-slice', 'MUST say "branch conditions checked only in part"'): ("exempt", 'report prose is agent-judged'),
+    ('model-slice', 'MUST say so in those words'): ("exempt", 'report prose is agent-judged'),
+    ('model-slice', 'The spec MUST model every function listed under `writers`'): ("exempt", 'no gate compares spec functions to slice writers'),
+    ('model-slice', 'You MUST quote its verdict'): ("exempt", 'report prose is agent-judged'),
+    ('model-slice', 'You MUST re-read that code and update the element'): ("exempt", 'nothing blocks checking with pending revisits'),
+    ('model-slice', 'and you MUST say that you did'): ("exempt", 'report prose is agent-judged'),
+    ('model-slice', "every blocked thread's final `pc` label MUST name the action"): ("exempt", 'unknown region yields uncertain, not refused'),
+    ('model-slice', 'you MUST give its reason'): ("exempt", 'report prose is agent-judged'),
+    ('refine-requirements', 'Before editing anything, you MUST'): ("exempt", 'edits are agent actions; no pre-edit check'),
+    ('refine-requirements', 'Every requirement MUST be carried'): ("checked_by", "deixon_engine.forge.compose.pin_feature"),
+    ('refine-requirements', 'MUST NOT keep the guard, drop it, or reword a requirement'): ("exempt", 'edit choices unobservable pre-edit'),
+    ('refine-requirements', 'MUST put it to the person as'): ("exempt", 'which question to ask is agent judgment; detection is not asking'),
+    ('refine-requirements', 'You MUST ask the person about each one through `ask_user`'): ("exempt", "a silent choice is invisible by the prose's own admission"),
+    ('refine-requirements', 'You MUST keep the `canary` from each brief to yourself'): ("exempt", 'no check can prove a context was fresh (prose)'),
+    ('refine-requirements', 'You MUST keep the whole form'): ("checked_by", "deixon_engine.forge.questions.check_question_text"),
+    ('refine-requirements', 'You MUST translate a finding'): ("exempt", 'translation quality is agent-judged'),
+    ('refine-requirements', 'so you MUST build one in'): ("exempt", 'form design guidance; nothing validates forms'),
+    ('refine-requirements', 'you MUST NOT answer for them'): ("unexpressible", {'tool': 'ask_user', 'absent': ['answer']}),
+    ('report-issue', 'another upload. You MUST NOT decide for them'): ("exempt", 'tool cannot tell who chose (prose No check)'),
+    ('report-issue', 'with their own word. You MUST NOT'): ("exempt", 'tool cannot tell who chose (prose No check)'),
+    ('review-diff', 'Every client listed under `out_of_clone_clients` MUST be named'): ("exempt", 'owed-list is advisory; nothing fails an incomplete report'),
+    ('review-diff', 'For each entry you MUST write one sentence in the person'): ("exempt", 'owed-list is advisory; nothing fails an incomplete report'),
+    ('review-diff', 'You MUST NOT touch any other element'): ("checked_by", "deixon_engine.review.diff._review"),
+    ('start', 'Every claim about the design MUST still trace to a checked spec'): ("exempt", 'no tool compares report prose to specs'),
+    ('start', 'Every progress report MUST be readable by someone'): ("exempt", 'prose quality is agent-judged'),
+    ('start', 'a property you report as verified MUST have passed its checker'): ("exempt", 'no tool compares report prose to specs'),
+    ('start', 'you MUST be able to name the spec and the verdict when asked'): ("exempt", 'agent knowledge, unobservable'),
+    ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'nothing detects an unmarked auxiliary'),
+    ('workflow', 'Every run MUST go through `begin_run`'): ("exempt", 'tools are callable without a run; routing is agent discipline'),
+    ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
+    ('workflow', 'you MUST declare'): ("exempt", 'gate renders BLOCK but nothing consumes verdicts; ordering is agent discipline'),
+    ('workflow', 'you MUST dispose every recovered'): ("checked_by", "deixon_engine.workflow.carry._e0_gate", "carry_gate"),
+}
+
+
+def _units(stem):
+    """(unit_text, must_count) per list item or paragraph outside fences."""
+    import re
+    lines = (SKILLS / f"{stem}.md").read_text().splitlines()
+    units, cur, in_fence = [], [], False
+    def flush():
+        if cur:
+            units.append("\n".join(cur))
+            cur.clear()
+    for ln in lines:
+        if ln.strip().startswith("```"):
+            in_fence = not in_fence
+        if not ln.strip() or (not in_fence and re.match(r"\s*(?:[-*]|\d+[.)])\s", ln)):
+            flush()
+        if ln.strip() and not in_fence:
+            cur.append(ln)
+    flush()
+    return [(u, len(re.findall(r"\bMUST\b", u))) for u in units]
+
+
+def _norm(text):
+    import re
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def test_every_skill_must_is_paired_or_exempt():
+    import re
+    skills = sorted(p.stem for p in SKILLS.glob("*.md"))
+    assert skills, "no skills found"
+    for stem in skills:
+        text = (SKILLS / f"{stem}.md").read_text()
+        norm = _norm(re.sub(r"```.*?```", "", text, flags=re.S))
+        entries = {s: v for (sk, s), v in MUST_PAIRINGS.items() if sk == stem}
+        for snippet in entries:
+            assert norm.count(snippet) == 1, f"{stem}: snippet matches {norm.count(snippet)}x: {snippet[:60]!r}"
+        for unit, n_must in _units(stem):
+            if not n_must or DEFINITIONAL in _norm(unit).lower():
+                continue
+            unorm = _norm(unit)
+            hits = [s for s in entries if s in unorm]
+            assert len(hits) == n_must, f"{stem}: {n_must} MUST(s) but {len(hits)} entries match in: {unorm[:90]!r}"
+            for s in hits:
+                want_checked = entries[s][0] in ("checked_by", "unexpressible")
+                marked_checked = re.search(r"\*\*checked\*\*", unit, re.I) is not None
+                marked_no = re.search(r"\*\*no check", unit, re.I) is not None
+                ok = marked_checked if want_checked else marked_no
+                assert ok, f"{stem}: no {'checked' if want_checked else 'no-check'} marker for {s[:60]!r}"
+
+
+def _resolve(dotted):
+    import importlib
+    parts = dotted.split(".")
+    for i in range(len(parts), 0, -1):
+        try:
+            obj = importlib.import_module(".".join(parts[:i]))
+            break
+        except ImportError:
+            continue
+    else:
+        raise AssertionError(f"unresolvable: {dotted}")
+    for attr in parts[i:]:
+        obj = getattr(obj, attr)
+    return obj
+
+
+def _raises(func, names):
+    import ast, inspect, textwrap
+    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(func)))):
+        if isinstance(node, ast.Raise) and node.exc is not None:
+            call = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            name = call.id if isinstance(call, ast.Name) else getattr(call, "attr", "")
+            if name in names:
+                return True
+    return False
+
+
+def _refused_alongside(funcname):
+    import ast
+    for path in TESTS.rglob("test_*.py"):
+        try:
+            tree = ast.parse(path.read_text(errors="replace"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                seg = ast.get_source_segment(path.read_text(errors="replace"), node) or ""
+                if funcname in seg and '"refused"' in seg:
+                    return True
+    return False
+
+
+def test_every_pairing_points_at_real_enforcement():
+    import ast
+    server_src = (SRC / "mcp" / "server.py").read_text()
+    server_tree = ast.parse(server_src)
+    tested = set().union(*(names_tested_under_raises(p.read_text(errors="replace"))
+                           for p in TESTS.rglob("test_*.py")))
+    for (stem, snippet), entry in sorted(MUST_PAIRINGS.items()):
+        kind, payload = entry[0], entry[1]
+        via = entry[2] if len(entry) > 2 else None
+        if kind == "exempt":
+            assert payload.strip(), f"{stem}: empty exemption for {snippet[:50]!r}"
+            continue
+        if kind == "unexpressible":
+            found = [n for n in ast.walk(server_tree)
+                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == payload["tool"]]
+            assert found, f"{stem}: tool {payload['tool']} not in mcp/server.py"
+            params = {a.arg.lower() for a in found[0].args.posonlyargs + found[0].args.args
+                      + found[0].args.kwonlyargs}
+            missing = [a for a in payload["absent"] if a.lower() in params]
+            assert not missing, f"{stem}: {payload['tool']} grew {missing}"
+            continue
+        func = _resolve(payload)
+        if _raises(func, REFUSALS):
+            assert func.__name__ in tested, f"{stem}: {payload} has no negative test"
+        elif via is not None and _raises(func, {"ValueError"}) and (
+                via in tested or _refused_alongside(via)):
+            pass      # ValueError through a tested caller that surfaces refusal
+        else:
+            raise AssertionError(f"{stem}: {payload} neither raises a refusal nor a tested path")

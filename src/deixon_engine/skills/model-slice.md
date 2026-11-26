@@ -26,7 +26,7 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
     A companion group is ONE slot of the budget; `choose_slices` refuses a choice over budget unless
     you give `over_budget_reason`.
   - Every proposal ranked above your lowest choice MUST be chosen, or skipped with a reason — and so must every depth-eligible proposal below it (score at or above the threshold, or kin of one; the tool names them, and a screened-falsified verdict counts as skipped). For the eligible proposals below the screen that you did not examine, give one `below_screen_reason` instead of a skip each: each is recorded as an owed skip with that reason. It never covers a proposal inside the screen.
-    The tool refuses an unexplained skip.
+    The tool refuses an unexplained skip (**checked**: `choose_slices` refuses unscreened choices).
   - A docstring claim (`hints`, "a claim to test, not a fact") is never a reason to skip.
   - Neither is "ordering only" on a project-loop proposal, nor a sharing question that its
     `gates` field says covers only the thread signals: callbacks of one loop running in a bad
@@ -34,7 +34,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - The chosen slice's `.deixon/slices/<id>.yaml` is your brief: its properties, state,
   functions, writers and modules.
 - **Writer coverage.** The spec MUST model every function listed under `writers` for the
-  slice's state, not only the functions that triggered the signal. A writer you leave out can
+  slice's state, not only the functions that triggered the signal (**No check**: no gate
+  compares spec functions to slice writers). A writer you leave out can
   break the property without the checker ever seeing it.
   - If you leave a writer out, say which one and why: for example, it runs only before the
     object is shared, or it is dead code. Its write is then an assumption of every verdict.
@@ -112,16 +113,19 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
     refuses it (`TAG-EXTERNAL-MISPLACED`), whatever the placeholder's template line says;
   - an answer of no means: no fairness for that operation, no such failure. Quote the answer's
     "answered by" label with every verdict that rests on it.
-- Every element you write or change MUST be marked `\* @origin agent`. Unmarked elements
+- Every element you write or change MUST be marked `\* @origin agent` (**No check**:
+  unmarked work is silently overwritten on regen; nothing fails). Unmarked elements
   are overwritten the next time the skeleton is regenerated.
-- Every VARIABLE MUST be classified, as section "Classifying variables" says. The skeleton
+- Every VARIABLE MUST be classified, as section "Classifying variables" says (**No check**:
+  unclassified leaves confirmation uncertain; nothing refuses). The skeleton
   tags the ones it can and marks the rest `TODO(agent): classify`. Header lines
   `candidate variable: <name>, tagged ...` offer, without declaring, pre-tagged forms:
   `<attr>_iter` (an iteration over a declared attribute), `<attr>_tmp` (a `+=` of one) and
   `<class>_life` (a Thread, Timer, Process or Future a listed function builds). Declare one, with
   its tag, when the property needs it (section "Classifying variables", the tag forms).
 - A regeneration that lists an element under `revisit` means the code under it changed.
-  You MUST re-read that code and update the element before checking again.
+  You MUST re-read that code and update the element before checking again (**No check**:
+  nothing blocks checking with pending revisits).
 
 ## 2. Abstraction
 
@@ -157,14 +161,15 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   says so in its header.
 - Publish the module's interface with `publish_module_interface`.
   - Its variables MUST be variables of the module spec, because the refinement mapping
-    is the identity.
-  - Its operations MUST be tagged `@code` with the exported operations they model.
+    is the identity (**checked**: publish refuses non-spec variables).
+  - Its operations MUST be tagged `@code` with the exported operations they model (**No check**:
+    partial interfaces are tolerated; missing tags are recorded, not refused).
 - Check `refinement_check` after every change to the module spec. A failing refinement
   is either a bug in the module or an interface that promised too much. Say which, and
   why.
 - A client module MUST `INSTANCE` its neighbour's published interface and change the
   neighbour's state only through the interface's operators. `module_check` rejects a
-  client that writes a neighbour's variable directly.
+  client that writes a neighbour's variable directly (**checked**: direct writes refused).
   - If the client needs an operation the interface lacks, extend the provider's spec,
     never the client.
 - Call `bind_interface_client` once a client relies on an interface. That records the
@@ -189,7 +194,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   meta-pattern's `questions` are what to ask the person when the code cannot settle a
   property.
 - Each property you report MUST have been shown falsifiable: `module_check` falsifies
-  it, and an unrefuted property is listed as such. A violated property is falsifiable by its
+  it, and an unrefuted property is listed as such (**No check**: unrefuted is labeled,
+  not refused). A violated property is falsifiable by its
   violation; show also that it holds once the defect is removed (a control spec).
 - If TLC times out on a data-heavy slice, Apalache can take over: annotate the spec
   with Snowcat `@type` comments (inside the declaration blocks — above the keyword is
@@ -198,7 +204,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   budgets. Only violations are adopted, so a bounded hold never passes as exhaustive.
   Apalache needs z3.
 - Every property definition MUST carry an English claim in the `\*` comment block
-  directly above it: one plain sentence stating what must hold, in the reader's terms
+  directly above it (**No check** in the spec path; only golden-bound properties are
+  claim-checked at review): one plain sentence stating what must hold, in the reader's terms
   ("No lost update: when both threads finish, every increment is counted"), not a
   restatement of the formula. The claim is what a human reviews and approves in the
   `jit review` step; an accept decision is refused for any property whose claim is
@@ -250,7 +257,7 @@ agent's own adapter as implementer guidance; its results are not verdicts.
   - Its verdict is one of `confirmed`, `refuted`, `mismatch` (a step's writes or location do not
     match the code: fix the spec's tags or abstraction, or say why not) or `uncertain`. It does
     not check `Init`: an initial state the counterexample rests on is a premise you check by
-    reading, and you MUST say that you did.
+    reading, and you MUST say that you did (**No check**: report prose is agent-judged).
   - If every uncertain reason is an untyped-call flag (a receiver whose class the static facts
     do not know) or an unresolved-callee flag, re-check your `@at` anchors before assuming the
     flag is noise: confirm the tagged state's actual write lines fall inside the anchored
@@ -298,18 +305,19 @@ agent's own adapter as implementer guidance; its results are not verdicts.
     one of these too, with a ghost recording the exception if the property needs it) or name an
     action (its lower-case name): a label that names neither leaves the thread's last region
     unknown, and the confirmation says so and stays `uncertain` (it names the action the label
-    enables when there is one).
+    enables when there is one) (**No check**: unknown regions yield uncertain verdicts, not refusals).
   - For a deadlock, every blocked thread's final `pc` label MUST name the action whose `@at` is
     the blocking line (lower-case action name); a park inside a library call that blocks
-    (`join`, `Executor.shutdown(wait=True)`, `Queue.get`) counts.
+    (`join`, `Executor.shutdown(wait=True)`, `Queue.get`) counts (**No check**: unknown regions
+    yield uncertain verdicts, not refusals).
   - You MUST quote its verdict (`confirmed`, `refuted`, `mismatch` or `uncertain`) with every reason,
     every assumption and every open question it lists (`depends_on`), and you MUST say
-    "branch conditions checked only in part" with it. A runtime or sharing question it lists goes to
+    "branch conditions checked only in part" with it (**No check**: report prose is agent-judged). A runtime or sharing question it lists goes to
     the person through `ask_deployment_question` (`python_runtime`) or
     `answer_sharing_question`; never answer it yourself.
   - Only a `confirmed` result reaches "statically confirmed": cite its id as
     `report_finding(..., confirmation_id=...)`. A `refuted` result is a model-level finding
-    the code rules out, and you MUST give its reason; `uncertain` stays model-level.
+    the code rules out, and you MUST give its reason (**No check**: report prose is agent-judged); `uncertain` stays model-level.
 - Never write a harness and never call `reproduce_counterexample` (or its composition
   twin): both are retired with running code. If a counterexample cannot be confirmed
   statically, it stays a model-level finding: say so in those words.
@@ -364,7 +372,7 @@ agent's own adapter as implementer guidance; its results are not verdicts.
   a race keeps its one id: re-record under the same id and let the newer record carry the
   stronger claim (the supersede pattern with one id); withdrawals still name findings by index.
 - Everything else is a model-level finding, possibly an abstraction artefact, and you
-  MUST say so in those words.
+  MUST say so in those words (**No check**: report prose is agent-judged).
 
 ## One event loop (asyncio tasks)
 
@@ -670,7 +678,7 @@ Wait == /\ pc[Waiter] = "wait" /\ flag
 ## Classifying variables
 
 Every variable in a TLA+ spec's `VARIABLES` block MUST be classified as exactly one of three
-kinds. You classify a variable with one tag in a comment line directly above its name in the
+kinds (**No check**: unclassified leaves confirmation uncertain; nothing refuses). You classify a variable with one tag in a comment line directly above its name in the
 `VARIABLES` block. The tag tells the checker what in the real program the variable stands for.
 A variable with no kind is "unclassified", and every static confirmation of the spec then stays
 `uncertain`.

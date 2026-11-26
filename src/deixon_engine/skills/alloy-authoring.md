@@ -8,8 +8,9 @@ it — so a model that "passes" only because a rule was skipped will not get a v
 
 1. **Facts are what must hold**: in requirements mode, a requirement rule; in code mode, what the
    code enforces — and then the fact MUST carry `-- @code <symbol>` naming the enforcing
-   schema constraint, validator or type.
-2. **Asserts are what should follow** from the facts. An assert MUST NOT restate a fact.
+   schema constraint, validator or type (**checked**: `check_alloy` refuses an unsourced fact).
+2. **Asserts are what should follow** from the facts. An assert MUST NOT restate a fact
+   (**checked**: `check_alloy` refuses a restating assert).
 3. **Predicates are scenarios or uncertain constraints.** A predicate becomes a fact only
    through `promote_to_fact` with an enforcing source; the tool refuses a promotion that
    would make a checked assert circular.
@@ -35,7 +36,8 @@ it — so a model that "passes" only because a rule was skipped will not get a v
 ## Commands
 
 - Every model MUST have a witness `run` (for example `run Witness { some Loan } for 3`)
-  that exercises the core sigs. It must be satisfiable; if it is not, the tool reports
+  that exercises the core sigs (**checked**: `check_alloy` refuses a model with none).
+  It must be satisfiable; if it is not, the tool reports
   which facts contradict — that is a finding, not something to fix by deleting a fact.
 - Small scopes (`for 3` or `for 4`); exact scopes only where the design fixes a
   cardinality. A requirement with a number ("at most two") needs a scope that can exceed

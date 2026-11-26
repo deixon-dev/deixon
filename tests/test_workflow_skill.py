@@ -1,5 +1,9 @@
 """The workflow skill is served, names every entry and stage, and every
-must-do sentence in it sorts into a category that names its check (the skill lint)."""
+must-do sentence in it is marked checked or no-check (the skill lint).
+
+A must-do with no enforcing refusal must say so honestly; claiming a check
+that does not fail is an overclaim (see the MUST registry in test_rules.py),
+so this test forbids unmarked must-dos but allows no-check admissions."""
 
 import sys
 from pathlib import Path
@@ -18,12 +22,11 @@ def test_workflow_skill_is_served():
     assert "deixon workflow" in skill_text("workflow").lower()
 
 
-def test_every_must_do_sentence_names_its_check():
+def test_every_must_do_sentence_is_marked():
     hits = L.lint_text(SKILL.read_text(), str(SKILL))
-    bad = [(h.category, h.text) for h in hits
-           if h.category in ("unmarked-unprompted", "unmarked-prompted", "no-check")]
+    bad = [(h.category, h.text) for h in hits if h.category in L.UNMARKED]
     assert not bad, bad
-    assert hits, "the skill should state at least one checked must-do"
+    assert hits, "the skill should state at least one must-do"
 
 
 def test_skill_names_every_entry_stage_and_stage_skill():
