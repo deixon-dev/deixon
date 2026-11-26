@@ -10,8 +10,8 @@ import mcp.types as mt
 import pytest
 from mcp.client import Client
 
-from deixon_engine.mcp.server import (Confirm, EvidenceChoice, ProgressAnswer, SharingAnswer, StartMethodAnswer,
-                                         build_server)
+from deixon_engine.mcp.server import (Confirm, EvidenceChoice, OptionAnswer, ProgressAnswer, SharingAnswer,
+                                         StartMethodAnswer, build_server)
 from deixon_engine.mcp.text_forms import TextAnswer, elicit_text, parse_choice
 from deixon_engine.sharing import SharingAnswers
 
@@ -83,6 +83,33 @@ def test_an_unclear_or_declined_answer_fills_nothing():
     assert r.action == "unclear" and r.data is None and "names none of: Yes, No" in r.reason
     r = _run(_Ctx(action="decline"), "Is it right?", Confirm)
     assert r.action == "decline" and r.data is None and r.reason == "the person chose to decline"
+
+
+@pytest.mark.parametrize("typed", ["?", "what does hand-back mean?", "why?", "help", "help me decide",
+                                   "explain the options", "I don't understand", "I'm not sure",
+                                   "not sure", "confused", "options", "tell me more", "how do I choose?"])
+def test_a_question_shaped_answer_pauses_for_discussion(typed):
+    r = _run(_Ctx(typed), "Is it right?", Confirm)
+    assert r.action == "discuss" and r.data is None
+    assert r.typed == {"confirmed": typed} and "explanation" in r.reason
+
+
+def test_an_answer_with_a_choice_in_it_still_accepts():
+    r = _run(_Ctx("yes, why not?"), "Is it right?", Confirm)
+    assert r.action == "accept" and (r.data.confirmed, r.data.corrections) == (True, "why not?")
+
+
+def test_values_that_start_like_questions_stay_literal():
+    r = _run(_Ctx("How-staging", "none"), "Which test environment?", OptionAnswer)
+    assert r.action == "accept" and r.data.value == "How-staging"
+    r = _run(_Ctx("50", "none"), "Set NS_AUTOCLEAN?", OptionAnswer)
+    assert r.action == "accept" and r.data.value == "50"
+
+
+def test_a_pause_keeps_earlier_answers_typed():
+    r = _run(_Ctx("no", "what does run_test_env do?"), "How may deixon gather evidence?", EvidenceChoice)
+    assert r.action == "discuss" and r.data is None
+    assert r.typed == {"run_local": "no", "run_test_env": "what does run_test_env do?"}
 
 
 # ---------------------------------------------------------------- through the MCP tools

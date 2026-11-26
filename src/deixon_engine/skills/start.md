@@ -58,6 +58,9 @@ A MUST here is a must-do.
   a report, or chat. The tools refuse it in forms; you refuse it everywhere else.
 - Never re-ask the entry question in a project with run state. `begin_run` reports
   returning state; carry on from it.
+- When a tool returns `paused_for_discussion`, explain the question and its options in chat, answer the
+  question quoted in `their_question`, then call the tool again. Never answer for the person (**no check**:
+  a conversation cannot be mechanised).
 - Every claim about the design MUST still trace to a checked spec behind the scenes.
   Invisible is not optional: a property you report as verified MUST have passed its
   checker, and you MUST be able to name the spec and the verdict when asked.

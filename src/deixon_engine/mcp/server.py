@@ -719,6 +719,17 @@ def _ask_record(root: str, kind: str, about: dict, question: str, outcome: str =
         pass
 
 
+def _paused_for_discussion(root, kind: str | None, about: dict, question: str, result, tool: str) -> dict:
+    """The paused-for-discussion answer: what the person asked, quoted back, with what to do next.
+    Nothing is recorded as an answer; with a kind, the question stays open until answered."""
+    if kind is not None:
+        _ask_record(root, kind, about, question, "discuss", result.reason)
+    return {"paused_for_discussion": True,
+            "their_question": dict(result.typed),
+            "next": f"explain the question and its options in chat, in plain words, then call {tool} again; "
+                    "never answer for the person"}
+
+
 def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]:
     """Record the questions a refused elicitation tool would have asked, as open questions, at the time of
     the refusal (the shell CLI refuses every tool that asks the person). Returns what was recorded."""
@@ -1480,6 +1491,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"status": "kept", "reason": why, "withdrawal_proposed": rec, "recorded_as_open": True}
         _ask_record(root, "withdraw-finding", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "kept", "reason": result.reason,
+                    **_paused_for_discussion(root, "withdraw-finding", about, question, result,
+                                             "withdraw_finding")}
         if result.action != "accept":
             _ask_record(root, "withdraw-finding", about, question, "declined", result.reason)
             rec = log.propose_withdrawal(i, reason, "declined", result.reason)
@@ -1563,6 +1578,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     f"yes, and they cannot be asked: {why}", "recorded_as_open": True}
         _ask_record(where, "intent-accept", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not accepted", "reason": result.reason,
+                    **_paused_for_discussion(where, "intent-accept", about, question, result,
+                                             "accept_intent_item")}
         if result.action != "accept":
             _ask_record(where, "intent-accept", about, question, "declined", result.reason)
             return {"status": "not accepted", "reason": result.reason}
@@ -1786,6 +1805,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                         f"yes, and they cannot be asked: {why}", "recorded_as_open": True}
             _ask_record(repo, "golden-drop", about, question)
             result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action == "discuss":
+                return {"status": "kept", "reason": result.reason,
+                        **_paused_for_discussion(repo, "golden-drop", about, question, result,
+                                                 "golden_approve")}
             if result.action != "accept":
                 _ask_record(repo, "golden-drop", about, question, "declined", result.reason)
                 return {"status": "kept", "reason": result.reason}
@@ -2357,6 +2380,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     "recorded_as_open": True}
         _ask_record(root, "accept-stub", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not-accepted", "reason": result.reason,
+                    **_paused_for_discussion(root, None, about, question, result, "accept_recovered")}
         if result.action != "accept":
             _ask_record(root, "accept-stub", about, question, "declined", result.reason)
             return {"status": "not-accepted", "reason": result.reason}
@@ -2392,6 +2418,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     "recorded_as_open": True}
         _ask_record(root, "drop-stub", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not-dropped", "reason": result.reason,
+                    **_paused_for_discussion(root, None, about, question, result, "drop_recovered")}
         if result.action != "accept":
             _ask_record(root, "drop-stub", about, question, "declined", result.reason)
             return {"status": "not-dropped", "reason": result.reason}
@@ -2452,6 +2481,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     "recorded_as_open": True}
         _ask_record(root, "waive-property", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not-waived", "reason": result.reason,
+                    **_paused_for_discussion(root, None, about, question, result, "waive_property")}
         if result.action != "accept":
             _ask_record(root, "waive-property", about, question, "declined", result.reason)
             return {"status": "not-waived", "reason": result.reason}
@@ -2795,6 +2827,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if dimension in CHOICE_DIMENSIONS:              # numbered choices, asked again when unclear
             schema, name, text = CHOICE_DIMENSIONS[dimension]
             chosen = await elicit_text(ctx, f"{service} ({profile}): {text}", schema)
+            if chosen.action == "discuss":
+                return {"status": "open", "reason": chosen.reason,
+                        **_paused_for_discussion(root, kind, about, question_text(dimension, root), chosen,
+                                                 "ask_deployment_question")}
             if chosen.action != "accept":
                 _ask_record(root, kind, about, question_text(dimension, root), "declined", chosen.reason)
                 return {"status": "open", "reason": chosen.reason}
@@ -2846,6 +2882,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         confirmed, fixes, typed, pages = True, [], [], confirmation_pages(m)
         for page in pages:
             result = await elicit_text(ctx, page, Confirm)              # text forms only
+            if result.action == "discuss":
+                return {"status": "unconfirmed", "reason": result.reason,
+                        **_paused_for_discussion(root, None, {}, page, result, "confirm_deployment_model")}
             if result.action != "accept":
                 return {"status": "unconfirmed", "reason": result.reason}
             typed.append(result.typed)
@@ -2919,6 +2958,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     "reason": f"{why}; ask per-question instead (each records itself open)",
                     "subjects": len(plan["subjects"]), "models": len(plan["deployment"])}
         result = await elicit_text(ctx, approval_message(plan), YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "open", "reason": result.reason,
+                    **_paused_for_discussion(root, None, {}, approval_message(plan), result,
+                                             "assume_worst_case")}
         if result.action != "accept":
             return {"status": "open", "reason": result.reason}
         if not result.data.yes:
@@ -2944,6 +2987,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION)
         result = await elicit_text(ctx, EVIDENCE_QUESTION, EvidenceChoice,     # text forms only
                                    checks={"observations": lambda t: missing_observation(root, t)})
+        if result.action == "discuss":
+            return {"status": "unchosen", "reason": result.reason,
+                    **_paused_for_discussion(root, "evidence-policy", {}, EVIDENCE_QUESTION, result,
+                                             "choose_evidence_policy")}
         if result.action != "accept":
             _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "declined", result.reason)
             return {"status": "unchosen", "reason": result.reason}
@@ -2976,6 +3023,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     "recorded_as_open": True}
         _ask_record(root, "judge-mode", {}, JUDGE_QUESTION)
         result = await elicit_text(ctx, JUDGE_QUESTION, YesNoAnswer)     # text forms only
+        if result.action == "discuss":
+            return {"status": "unchosen", "reason": result.reason,
+                    **_paused_for_discussion(root, "judge-mode", {}, JUDGE_QUESTION, result, "choose_judge")}
         if result.action != "accept":
             _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "declined", result.reason)
             if result.action not in ("decline", "cancel"):
@@ -3040,6 +3090,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         result = await elicit_text(ctx, JUDGE_SETUP_MESSAGE, JudgeSetupAnswer,
                                    checks={"model": _nonempty_note, "other_provider": _nonempty_note,
                                            "budget_tokens": _budget_note})
+        if result.action == "discuss":
+            return {"status": "not_enabled", "reason": result.reason,
+                    **_paused_for_discussion(root, None, {}, JUDGE_SETUP_MESSAGE, result, "judge_setup")}
         if result.action != "accept":
             return {"status": "not_enabled", "reason": result.reason}
         d = result.data
@@ -3297,6 +3350,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 return written(write_first_look(root, **keys), "not in force", reason=why, recorded_as_open=True)
             _ask_record(root, "scan-policy", about, question)
             result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action == "discuss":
+                return written(write_first_look(root, **keys), "not in force", reason=result.reason,
+                               **_paused_for_discussion(root, "scan-policy", about, question, result,
+                                                        "set_scan_policy"))
             if result.action != "accept":
                 _ask_record(root, "scan-policy", about, question, "declined", result.reason)
                 return written(write_first_look(root, **keys), "not in force", reason=result.reason)
@@ -3575,6 +3632,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                         "recorded_as_open": True, "waived_so_far": waived_here}
             _ask_record(root, "promote-waive", about, question)
             result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action == "discuss":
+                return {"status": "kept", "reason": result.reason, "waived_so_far": waived_here,
+                        **_paused_for_discussion(root, None, about, question, result, "promote_interface")}
             if result.action != "accept" or not result.data.yes:
                 _ask_record(root, "promote-waive", about, question, "declined",
                             result.reason if result.action != "accept" else "the person said no")
@@ -4041,6 +4101,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"status": "open", "reason": why, "recorded_as_open": True}
         _ask_record(root, "sharing", {"owner": owner}, text)
         result = await elicit_text(ctx, text, SharingAnswer)              # text forms only
+        if result.action == "discuss":
+            return {"status": "open", "reason": result.reason,
+                    **_paused_for_discussion(root, "sharing", {"owner": owner}, text, result,
+                                             "answer_sharing_question")}
         if result.action != "accept":
             _ask_record(root, "sharing", {"owner": owner}, text, "declined", result.reason)
             return {"status": "open", "reason": result.reason}
@@ -4084,6 +4148,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         _ask_record(root, "question", about, text)
         schema, value_of = _typed_schema(kind, subject)
         result = await elicit_text(ctx, text, schema)                     # text forms only
+        if result.action == "discuss":
+            return {"status": "open", "subject": subject, "reason": result.reason,
+                    **_paused_for_discussion(root, "question", about, text, result, "answer_question")}
         if result.action != "accept":
             _ask_record(root, "question", about, text, "declined", result.reason)
             return {"status": "open", "subject": subject, "reason": result.reason}

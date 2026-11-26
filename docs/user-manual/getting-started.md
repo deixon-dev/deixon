@@ -100,6 +100,8 @@ before implementing, and keep the spec as the regression artifact. Flow:
 
 - The agent asks you questions through forms (one question, short details, offered
   answers). Proposed answers are guesses awaiting your approval, never silent defaults.
+- Confused by a form? Reply with your question instead of an answer: nothing is recorded, the agent
+  explains in chat, and then asks you again.
 - The agent asks once whether deixon may call a model directly for small judgement steps
   (screening, triage, fresh readers); answering no — the default — changes nothing, and
   you can turn it on later.

@@ -12,6 +12,8 @@ through compact text forms and returns the filled schema, so a tool's recording 
 - a choice is the whole answer, or the part before the first ``,`` ``;`` ``:`` `` - `` or `` — ``, naming one option
   by its text or number (``match_choice``); the rest is the comment. An answer naming none is ``unclear``: nothing
   is filled, and the tool records nothing.
+- a question-shaped answer (a "?", help, what/why, don't-understand) pauses with ``discuss`` instead of
+  filling or retrying: nothing is recorded, and the tool tells the agent to explain in chat and ask again.
 
 Every form any tool sends goes through ``send_form``, which refuses a text over ``FORM_LIMIT`` characters
 (the largest seen to render in 2.1.220) before the client sees it; ``elicit_text`` then returns ``too_long``.
@@ -40,10 +42,26 @@ class TextAnswer(BaseModel):
 
 @dataclass
 class TextResult:
-    action: str                      # accept | decline | cancel | unclear | too_long
+    action: str                      # accept | decline | cancel | unclear | too_long | discuss
     data: BaseModel | None = None
     typed: dict = field(default_factory=dict)
     reason: str = ""
+
+
+_HELP_WORDS = (r"\?|help\b|explain\b|what\b|why\b|how\s|i(\s+am|'m)?\s+(not\s+|confused)"
+               r"|i\s+don'?t\s+(understand|know)|not\s+sure\b|confused\b|options\??|tell\s+me\s+more")
+_HELP_ANCHORED = re.compile(rf"^\s*(?:{_HELP_WORDS})", re.I)
+_HELP_ANYWHERE = re.compile(_HELP_WORDS, re.I)
+
+
+def _asks_help(text: str, *, anchored: bool) -> bool:
+    """Whether ``text`` asks for an explanation instead of answering: a question or help request
+    where the field starts (free text, which anything would fill) or anywhere in it (a choice or
+    number that filled nothing — an answer with a choice in it already accepted). A value that
+    merely starts like a question ("How-staging") stays literal: only "how" plus a space counts.
+    Theoretical gap, accepted: a literal answer starting with a help word ("what-db" as an
+    environment name) pauses every time it is typed; no field takes such values today."""
+    return bool((_HELP_ANCHORED if anchored else _HELP_ANYWHERE).search(text or ""))
 
 
 @dataclass
@@ -217,6 +235,9 @@ async def elicit_text(ctx, message: str, schema: type[BaseModel], checks: dict |
             if f.name in typed:
                 typed.setdefault(f"{f.name}:earlier", []).append(typed[f.name])
             typed[f.name] = text
+            if f.kind == "text" and _asks_help(text, anchored=True):
+                return TextResult("discuss", typed=typed,
+                                  reason="the person asked for an explanation first: explain it in chat, then ask again")
             filled, why = _read(f, text)
             note = _note(f, text) if why else None
             if why is None and f.name in checks and (note := checks[f.name](text)):
@@ -224,6 +245,9 @@ async def elicit_text(ctx, message: str, schema: type[BaseModel], checks: dict |
             if why is None:
                 values.update(filled)
                 break
+            if f.kind != "text" and _asks_help(text, anchored=False):
+                return TextResult("discuss", typed=typed,
+                                  reason="the person asked for an explanation first: explain it in chat, then ask again")
             if attempt == TRIES:
                 return TextResult("unclear", typed=typed, reason=f"{why}, after {TRIES} tries; ask again later")
             shown = _again(form, bare, lead, note, attempt + 1)

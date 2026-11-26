@@ -269,11 +269,12 @@ def _deploy(root, dimension, *typed):
 
 def test_the_python_runtime_and_gil_questions_are_numbered_choices_asked_again_when_unclear(tmp_path):
     # a manual check: "why do you care?" was stored as the Python runtime, and the dimension counted
-    # as answered though the engine read it as unknown
-    out, seen = _deploy(tmp_path, "python_runtime", "why do you care?", "1")
+    # as answered though the engine read it as unknown. (A question-shaped answer now pauses for
+    # discussion instead of retrying; "maybe" keeps the retry path exercised.)
+    out, seen = _deploy(tmp_path, "python_runtime", "maybe", "1")
     assert out["status"] == "answered" and "python_runtime" not in out["still_unknown"], out
     assert "1) cpython-gil; 2) cpython-free-threaded; 3) pypy; 4) cpython2-gil; 5) unknown" in seen[0]
-    assert seen[1].startswith("Try 2 of 3: 'why do you care?' is not one of the answers.")
+    assert seen[1].startswith("Try 2 of 3: 'maybe' is not one of the answers.")
     m = DeploymentStore(tmp_path).load("mylib", "library")
     assert m.get("python_runtime") == "cpython-gil"
     assert m.values["python_runtime"].status == "answered"
@@ -284,7 +285,7 @@ def test_the_python_runtime_and_gil_questions_are_numbered_choices_asked_again_w
 
 
 def test_three_unclear_runtime_answers_record_nothing(tmp_path):
-    out, seen = _deploy(tmp_path, "python_runtime", "can you find out yourself?")
+    out, seen = _deploy(tmp_path, "python_runtime", "maybe")
     assert out["status"] == "open" and "after 3 tries" in out["reason"] and len(seen) == 3, out
     _, again = _deploy(tmp_path, "python_runtime", "2")              # still asked: nothing was recorded
     assert len(again) == 1
