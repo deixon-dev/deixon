@@ -78,7 +78,7 @@ def test_missing_jar_is_backend_unavailable(monkeypatch, tmp_path):
     monkeypatch.setattr(fetch, "package_tools", lambda: tmp_path)
     monkeypatch.setattr(fetch, "cache_dir", lambda: tmp_path / "cache")
 
-    def _offline(url, dest, sha256):
+    def _offline(url, dest, sha256, *, auth=False):
         raise BackendUnavailable("offline")
     monkeypatch.setattr(fetch, "download", _offline)
     with pytest.raises(BackendUnavailable):
