@@ -149,8 +149,10 @@ LOOP = "loop:pkg.loop.hub.Hub"
 
 
 def _pkg(root):
+    from deixon_engine.forge.begin import note_stateless
     pkg = root / "qapp"
     pkg.mkdir(parents=True)
+    note_stateless(str(root), "typed-question tests run outside a run")
     (pkg / "__init__.py").write_text('"""typed questions."""\n')
     (pkg / "cases.py").write_text(textwrap.dedent(CASES))
     return root
@@ -245,6 +247,8 @@ def test_lock_answer_changes_the_rank_and_note_and_drops_the_question(tmp_path, 
 
 
 def _loop_root(root):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "typed-question tests run outside a run")
     for rel, text in {"pkg/__init__.py": "", "pkg/loop/__init__.py": "", "pkg/transport/__init__.py": "",
                       "pkg/loop/hub.py": HUB, "pkg/transport/redis.py": TRANSPORT}.items():
         p = root / rel

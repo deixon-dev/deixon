@@ -133,11 +133,13 @@ FILES = {
 
 @pytest.fixture(scope="module")
 def root(tmp_path_factory):
+    from deixon_engine.forge.begin import note_stateless
     r = tmp_path_factory.mktemp("q2") / "q2"
     for rel, text in FILES.items():
         p = r / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(textwrap.dedent(text))
+    note_stateless(str(r), "options tests run outside a run")
     return r
 
 

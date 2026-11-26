@@ -262,7 +262,7 @@ side-by-side excerpts before showing any.
 - Show the example as a short story ("Dana submits an expense, and Dana is listed as its
   approver"), not as atoms.
   - You MUST translate a finding's situation into one or two plain sentences with names, or leave
-    the example out (**No check**: translation quality is agent-judged).
+    the example out (**No check**: submit the draft to `check_report_draft`).
   - You MUST keep the whole form (question, details, example and choices together) within 280
     characters, the largest form one agent client was seen to show whole (**checked**:
     over-long forms refused). Shorten the

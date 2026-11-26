@@ -9,7 +9,9 @@ Run with ``python -m deixon_engine.mcp`` (stdio).
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -49,7 +51,7 @@ from ..errors import Refusal
 from .. import progress
 from ..progress import ProgressMiddleware
 from ..forge.analysis import QUESTION_KINDS, analyse_alloy, done
-from ..forge.begin import entry_prompt, has_code, route_for, run_state
+from ..forge.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, require_run, route_for, run_state
 from ..forge.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
                                question_form)
 from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
@@ -1371,12 +1373,53 @@ def _refusal(exc: Refusal) -> dict:
     return out
 
 
+def _needs_run(param: str = "root"):
+    """Gate a tool on a begun (or bypassed) run at its path argument. The refusal keeps the
+    {"refused": ...} shape; functools.wraps preserves the signature the tool schema is built
+    from. A None path skips the gate (the tool resolves its own context)."""
+    def deco(func):
+        sig = inspect.signature(func)
+
+        def _path(args, kwargs):
+            try:
+                return sig.bind_partial(*args, **kwargs).arguments.get(param)
+            except TypeError:
+                return None
+
+        if inspect.iscoroutinefunction(func):
+            @functools.wraps(func)
+            async def aw(*args, **kwargs):
+                path = _path(args, kwargs)
+                if path is not None:
+                    try:
+                        require_run(path)
+                    except Refusal as exc:
+                        return _refusal(exc)
+                return await func(*args, **kwargs)
+            return aw
+
+        @functools.wraps(func)
+        def sw(*args, **kwargs):
+            path = _path(args, kwargs)
+            if path is not None:
+                try:
+                    require_run(path)
+                except Refusal as exc:
+                    return _refusal(exc)
+            return func(*args, **kwargs)
+        return sw
+    return deco
+
+
 # tools that only read or write the finding/question records, never running a checker: they are
 # registered even when the prerequisites fail, so a finding can still be recorded without Java
 ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "withdraw_finding", "open_questions", "hunt_symptoms",
                                            "gate_change", "mine_history", "gate_hook", "collect_issue_bundle",
                                            "redact_issue_bundle", "review_issue_bundle", "file_issue",
                                            "driver_envelope_info", "accept_intent_item",   # the gate's companion
+                                           "note_stateless",   # the session bypass needs no checker
+                                           "override_block",   # the BLOCK override needs no checker
+                                           "check_report_draft",   # the prose gate needs no checker
                                            "read_skill"})   # the skills need no checker
 
 
@@ -1422,12 +1465,23 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                       description=f"Load the deixon skill: {skill_title(_name)}")(_served)
 
     @server.tool()
+    def note_stateless(root: str, reason: str) -> dict:
+        """Record that this root is used for one-shot calls with no run: the explicit bypass
+        around the session gate (stateful tools refuse where no run began). Needs no checkers.
+        A later begin_run supersedes the bypass; a bypassed run can never complete."""
+        try:
+            return record_stateless(root, reason)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
     def prerequisites() -> dict:
         """Report whether Java and Python meet the minimum versions. Checking tools exist only if they do;
         the always-available tools (findings, questions, hunt, gate, miner, issue reporting) need no checkers."""
         return {"ok": not problems, "problems": problems}
 
     @server.tool()
+    @_needs_run()
     def report_finding(root: str, title: str, status: str, subject: str, property: str, catalogue: str,
                        reproduction_id: str | None = None, profile: str = "none",
                        confirmation_id: str | None = None, supersedes: str | None = None) -> dict:
@@ -1465,6 +1519,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def withdraw_finding(root: str, finding: str, reason: str, ctx: Context = None) -> dict:
         """Withdraw a recorded finding that no longer stands (a spec corrected after the finding, a claim refuted
         on reading). ``finding`` is its index (0-based, as listed with the findings) or its title when one
@@ -1516,6 +1571,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def open_questions(root: str) -> dict:
         """Every question asked of the person that has no answer yet: requirements questions (ask_user), and
         every question code mode asked by elicitation — deployment and library questions, deployment
@@ -1543,6 +1599,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return envelope_info(root)
 
     @server.tool()
+    @_needs_run()
     def hunt_symptoms(root: str, store: str, top: int = 10) -> dict:
         """Survey a tree for temporal/structural symptoms, freeze the ranked slices as a baseline
         snapshot, and report counts plus the top slices. The offered initial run: no diff or
@@ -1553,6 +1610,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return hunt(root, SpecStore(store), top=top)
 
     @server.tool()
+    @_needs_run()
     async def accept_intent_item(intent_path: str, item: str, root: str | None = None,
                                  ctx: Context = None) -> dict:
         """Ask the person to accept one intent item without grounding, and record their answer in the intent file.
@@ -1605,23 +1663,33 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "accepted", "item": it}
 
     @server.tool()
+    @_needs_run()
     def gate_change(store: str, baseline: str, root: str, diff_path: str, intent_path: str | None = None,
                     overlay: str | None = None) -> dict:
         """Gate a change against a frozen baseline: resolves the diff to affected slices, fired
         change-shape bundles, and intent grounding, and renders PASS/BLOCK with the guardrail
-        set to discharge. Returns the full report; the caller decides. Needs no checkers."""
+        set to discharge. A BLOCK is recorded and stands until a later PASS over the same diff
+        or the person's override (override_block); workflow_done refuses while one stands.
+        Needs no checkers."""
+        from ..workflow.blocks import record as record_verdict
         if not Path(root).is_dir():
             return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
         for label, path in (("diff", diff_path), ("intent", intent_path), ("overlay", overlay)):
             if path is not None and not Path(path).is_file():
                 return {"refused": "InvalidPath", "reason": f"{label} is not a file: {path}"}
         try:
-            return gate(store=SpecStore(store), baseline=baseline, root=root,
-                        diff=Path(diff_path).read_text(), intent_path=intent_path, overlay=overlay)
+            diff_text = Path(diff_path).read_text()
+            out = gate(store=SpecStore(store), baseline=baseline, root=root,
+                       diff=diff_text, intent_path=intent_path, overlay=overlay)
         except (GateError, BundleError) as exc:
             return _refusal(exc)
+        sha = hashlib.sha256(diff_text.encode()).hexdigest()
+        out["standing_blocks"] = record_verdict(root, sha, out["verdict"],
+                                                out.get("reasons", []), baseline)["standing"]
+        return out
 
     @server.tool()
+    @_needs_run()
     def mine_history(root: str, store: str | None = None, max_commits: int | None = None,
                      top_idioms: int = 25) -> dict:
         """Mine a repo's fix history into bundle co-occurrence, trigger-idiom candidates,
@@ -1633,6 +1701,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     max_commits=max_commits)
 
     @server.tool()
+    @_needs_run()
     def gate_hook(store: str, baseline: str, root: str, intent: str, base_commit: str | None = None,
                   overlay: str | None = None, golden_store: str | None = None,
                   golden_pkg: str | None = None, service: str | None = None,
@@ -1649,6 +1718,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def collect_issue_bundle(root: str, tool: str, error: str, spec_paths: list[str] | None = None,
                              extra_files: list[str] | None = None, args: dict | None = None,
                              note: str = "") -> dict:
@@ -1695,6 +1765,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     from ..diagnostics.github import DEFAULT_REPO as _ISSUE_REPO
 
     @server.tool()
+    @_needs_run("repo")
     def file_issue(bundle: str, title: str = "", body_extra: str = "",
                    repo: str = _ISSUE_REPO, decision: str | None = None) -> dict:
         """File the issue on GitHub. Omit ``decision`` to preview (title, body, zip listing,
@@ -1712,6 +1783,59 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _file(bundle, repo, title, body_extra, decision)
         except Refusal as exc:
             return _refusal(exc)
+
+    @server.tool()
+    @_needs_run()
+    async def override_block(root: str, reason: str, ctx: Context = None) -> dict:
+        """Override the standing merge-gate BLOCKs: elicitation only. The person's yes
+        records the override with its reason; without it nothing is written, and the
+        question stays open. Needs no checkers."""
+        from ..workflow.blocks import BlockRefused, override, standing
+        held = standing(root)
+        if not held:
+            return {"refused": "BlockRefused", "reason": "no BLOCK stands here: nothing to override"}
+        if not str(reason).strip():
+            return {"refused": "BlockRefused",
+                    "reason": "an override needs a reason: why the BLOCKs stand down"}
+        shas = [h.get("diff_sha", "") for h in held]
+        first = (held[0].get("reasons") or ["no reason recorded"])[0]
+        question = (f"Let {len(held)} merge-gate BLOCK(s) stand down ({', '.join(s[:12] for s in shas)})? "
+                    f"First: {first} {reason}")
+        about = {"shas": shas, "reason": reason}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "override-block", about, question, "refused", why)
+            return {"refused": "OverrideNeedsThePerson",
+                    "reason": f"an override needs the person's yes, and they cannot be asked: {why}",
+                    "recorded_as_open": True}
+        _ask_record(root, "override-block", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not-overridden", "reason": result.reason,
+                    **_paused_for_discussion(root, "override-block", about, question, result, "override_block")}
+        if result.action != "accept":
+            _ask_record(root, "override-block", about, question, "declined", result.reason)
+            return {"status": "not-overridden", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "not-overridden", "reason": "the person said no"}
+        decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        try:
+            rec = override(root, reason, decided)
+        except BlockRefused as exc:
+            return _refusal(exc)
+        return {"status": "overridden", "override": rec}
+
+    @server.tool()
+    @_needs_run()
+    def check_report_draft(root: str, kind: str, text: str,
+                           must_contain: list[str] | None = None,
+                           quotes: list[dict] | None = None) -> dict:
+        """Check a report draft before the person reads it: no solver syntax leaks, every
+        exact phrase the skill owes (``must_contain``) is present, and every quoted finding
+        (``quotes``: {"finding", "status"}) matches a finding in force. A pass is recorded.
+        Needs no checkers."""
+        from ..review.prose import check_draft
+        return check_draft(root, kind, text, must_contain, quotes)
 
     if problems:
         return server
@@ -1732,6 +1856,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run("repo")
     def golden_review(repo: str, pkg: str, store: str, properties: list[str] | None = None,
                       alloy_properties: list[str] | None = None, decision: str | None = None,
                       ref: str = "HEAD") -> dict:
@@ -1761,6 +1886,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"sheet": sheet, "records": records}
 
     @server.tool()
+    @_needs_run("repo")
     async def golden_approve(repo: str, pkg: str, store: str, ref: str = "HEAD",
                              properties: list[str] | None = None, alloy_properties: list[str] | None = None,
                              temporal_limit: int | None = None, structural_limit: int | None = None,
@@ -1843,6 +1969,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 **({"dropped": d["dropped"]} if d.get("dropped") else {})}
 
     @server.tool()
+    @_needs_run("repo")
     def golden_run(repo: str, pkg: str, store: str, base: str, head: str = "HEAD",
                    gate: bool = False) -> dict:
         """The just-in-time change guard over base..head: regenerates modelled slices on both
@@ -1915,6 +2042,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 "falsified": sorted(report.alloy_falsified)}
 
     @server.tool()
+    @_needs_run()
     async def ask_user(root: str, kind: str, question: str, requirement_ids: list[str],
                        scenario: list[str] | None = None, details: str | None = None,
                        choices: list[str] | None = None, ctx: Context = None) -> dict:
@@ -1986,6 +2114,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def integration_status(root: str, peer_tools: list[str] | None = None) -> dict:
         """Detect optional complementary integrations: SDD spec directories in the repo (Spec Kit,
         Kiro, OpenSpec), Petra's solver tools in the calling agent's tool list, and the Elephant-Goldfish Model
@@ -1999,6 +2128,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def set_integration(root: str, name: str, enabled: bool, options: dict | None = None) -> dict:
         """Record the person's choice for an optional integration (``sdd``, ``petra``, ``egm``,
         ``fresh-readers``), and that the offer was made. ``egm`` takes ``options`` ``{"upstream": bool,
@@ -2010,6 +2140,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def read_egm_source(root: str, path: str | None = None) -> dict:
         """EGM upstream: read the Elephant-Goldfish Model's design docs (or one, ``path``) as requirements input,
         each section labelled what / how / unsure. Number only the 'what'. Records the files' hashes, so
@@ -2021,6 +2152,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def export_for_egm(root: str, requirements: str, model: str | None = None, scenarios: str | None = None,
                        out_dir: str | None = None) -> dict:
         """EGM downstream: write deixon-constraints.md into EGM's artifact directory for its reviewers: per
@@ -2033,6 +2165,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def reader_brief(root: str, kind: str, requirements: str, model: str | None = None,
                      items: list[dict] | None = None) -> dict:
         """After EGM's Goldfish: the whole prompt for a NEW subagent that never saw this conversation.
@@ -2047,6 +2180,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def compare_readings(root: str, model: str, requirements: str, readings: list[str]) -> dict:
         """Alloy compares your model with each fresh reader's facts (and the readers with each other),
         requirement by requirement. A requirement whose readings allow different situations is ambiguous: each
@@ -2059,6 +2193,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def record_reading(root: str, requirements: str, reading: dict | str) -> dict:
         """Record a fresh reader's ``restate`` or ``stories`` answer (its JSON). Returns the items it marked
         unclear, to ask (kind ``unclear`` or ``story-unclear``). Refused when it answers no brief, an earlier
@@ -2070,6 +2205,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2) -> dict:
         """The engine runs the fresh readers. With an engine-run backend configured (a judge command in the
         server's environment — ``DEIXON_JUDGE_COMMAND``, e.g. ``claude -p`` (``DEIXON_READER_COMMAND`` still
@@ -2085,6 +2221,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def read_sdd_source(root: str, kind: str) -> dict:
         """Read one SDD source (``spec-kit``, ``kiro``, ``openspec``) into labeled markdown text for
         numbering into requirements. Refused when the marker directory holds no specs."""
@@ -2111,6 +2248,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             if state is not None:
                 return {"status": "returning", **state,
                         "hint": "a run is already active here; call begin_run with fresh=true to start over"}
+        clear_stateless(root)   # a real run supersedes one-shot use
         code = has_code(root)
         question, details, choices, goals = entry_prompt(code)
         try:
@@ -2165,6 +2303,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"id": q.id, "status": "started", **route_for(goals[q.choices.index(picked)])}
 
     @server.tool()
+    @_needs_run()
     def tutorial_spec(root: str, module: str | None = None, cfg: str | None = None,
                       model: str | None = None, slice: str | None = None,
                       requirements: str | None = None, side_by_side: bool = False) -> dict:
@@ -2195,6 +2334,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     # ---------------------------------------------------------------- deixon TLA+
 
     @server.tool()
+    @_needs_run()
     def analyse_behaviour(module: str, cfg: str, requirements: str, root: str | None = None) -> dict:
         """deixon on the TLA+ spec of a requirements document: states that can get stuck, requests
         that may never be served, requirements that interact badly — each with its story — and which
@@ -2240,6 +2380,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"scenarios": [s.id for s in sc], "feature": str(out / "scenarios.feature")}
 
     @server.tool()
+    @_needs_run()
     def export_handoff(root: str, requirements: str, module: str, cfg: str,
                        out_dir: str | None = None, alloy_model: str | None = None) -> dict:
         """Write the hand-off package for a coding agent: the refined requirements,
@@ -2263,6 +2404,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def check_binding(root: str, module: str, cfg: str, alloy_model: str | None = None) -> dict:
         """Check specs-R's @code/@at binding against the code: bound and unbound
         actions, per-action coverage and unbound code. Refuses on any tag that does not
@@ -2279,6 +2421,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def drift_check(root: str, module: str, cfg: str, service: str | None = None,
                     profile: str | None = None, alloy_model: str | None = None) -> dict:
         """Check the code against a bound specs-R for drift: guard, write
@@ -2296,6 +2439,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def split_skeleton(root: str, module: str, cfg: str, action: str) -> dict:
         """Write the mechanical split of one splittable specs-R action: its
         read and write steps over two threads with a per-thread pc and read temps. The
@@ -2308,6 +2452,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def check_split(root: str, module: str, cfg: str, split_module: str,
                     service: str | None = None, profile: str | None = None) -> dict:
         """Run specs-R's safety properties against a split (split_skeleton's). A violation
@@ -2323,6 +2468,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def check_grounding(root: str, feature: str, module: str, cfg: str,
                         store: str | None = None, requirements: str | None = None) -> dict:
         """Verify a feature's grounding: every ``@grounded`` target
@@ -2340,6 +2486,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def property_fails_on_golden(root: str, bundle: str, module: str, cfg: str,
                                  service: str | None = None,
                                  profile: str | None = None) -> dict:
@@ -2352,6 +2499,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                                                             profile))
 
     @server.tool()
+    @_needs_run()
     def recover_requirements(root: str) -> dict:
         """Draft numbered requirement stubs from confirmed code-mode properties
         (adopting an existing system): each ``bug`` / ``deterministic defect`` finding
@@ -2364,6 +2512,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def accept_recovered(root: str, stub: str, wording: str, ctx: Context = None) -> dict:
         """Accept one recovered requirement stub, worded in the person's words:
         elicitation only. Without their yes nothing is written, and the question stays open."""
@@ -2402,6 +2551,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "accepted", "stub": rec}
 
     @server.tool()
+    @_needs_run()
     async def drop_recovered(root: str, stub: str, reason: str, ctx: Context = None) -> dict:
         """Drop one recovered requirement stub with its reason: elicitation only.
         A dropped stub needs no guarding property. Without their yes nothing is
@@ -2440,6 +2590,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "dropped", "stub": rec}
 
     @server.tool()
+    @_needs_run()
     def workflow_done(root: str, service: str | None = None,
                       profile: str | None = None) -> dict:
         """The done-gate over the active specs-R: blocking drifts,
@@ -2452,6 +2603,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def carry_properties(root: str, specs_r_module: str, specs_r_cfg: str, specs_i_root: str,
                          alloy_model: str | None = None) -> dict:
         """List every @req property of specs-R with its carry status into specs-I:
@@ -2464,6 +2616,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def waive_property(root: str, property: str, reason: str, ctx: Context = None) -> dict:
         """Waive one @req property from carry-over: elicitation only. The
         person's yes records the waiver with its reason; without it nothing is written,
@@ -2503,6 +2656,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "waived", "waiver": rec}
 
     @server.tool()
+    @_needs_run()
     def archive_specs_r(root: str, entry: str) -> dict:
         """Archive specs-R after the golden approval: move the model files under
         .deixon/archive/<date>-<entry>/ and consume the active and approval records.
@@ -2514,6 +2668,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def accept_scenarios(root: str, module: str, cfg: str, ctx: Context = None) -> dict:
         """Show each scenario not yet accepted to the person and record their answer: by MCP
         elicitation, from the headless answers file's accepted scenario digests (owner
@@ -2576,6 +2731,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def design_slice_status(root: str, requirements: str, models: list[str] | None = None) -> dict:
         """Monitor design-slice creation on a greenfield run: the ``## Feature`` slices, functional
         requirements in no slice, per-slice @req coverage from the given model files, and whether the
@@ -2594,6 +2750,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def forge_done(root: str, module: str, cfg: str, requirements: str,
                    alloy_model: str | None = None) -> dict:
         """Is the requirements refinement done on the TLA+ side? Lists every reason it is not. ``inputs`` is what
@@ -2635,6 +2792,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def model_derived_tests(module: str, cfg: str, adapter: str, root: str | None = None) -> dict:
         """Run the spec's behaviours against the code through the adapter: every transition (positive) and
         every forbidden step in reachable states (negative), plus the acceptance scenarios."""
@@ -2738,6 +2896,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 "F5": f5_question(failure_guesses(index), done("failure:"))}
 
     @server.tool()
+    @_needs_run()
     def propose_deployment_model(root: str, service: str, questions: bool = True) -> dict:
         """Infer a deployment model per profile from manifests and configuration, store it UNCONFIRMED,
         and list the questions a person must answer. Answers and confirmation come only by elicitation.
@@ -2803,6 +2962,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return res
 
     @server.tool()
+    @_needs_run()
     async def ask_deployment_question(root: str, service: str, profile: str, dimension: str,
                                       ctx: Context = None) -> dict:
         """Ask the person one open deployment question. The answer comes by elicitation, never from the agent.
@@ -2865,6 +3025,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "answered", "label": m.label(), "still_unknown": m.unknown()}
 
     @server.tool()
+    @_needs_run()
     async def confirm_deployment_model(root: str, service: str, profile: str, ctx: Context = None) -> dict:
         """Show the person the stored deployment model and record their confirmation, by elicitation only.
         When the person does not confirm, their ``corrections`` are read: '<dimension>: <value>' lines (or ';'-
@@ -2936,6 +3097,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "confirmed", "label": m.label()}
 
     @server.tool()
+    @_needs_run()
     def preview_worst_case(root: str, service: str) -> dict:
         """Show the worst-case blanket for a first look without asking anything: every open
         question that takes an unsure answer, grouped with its worst-case value, already-answered, and what has
@@ -2948,6 +3110,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def assume_worst_case(root: str, service: str, ctx: Context = None) -> dict:
         """Assume the worst case for every open question that takes an unsure answer, with one approval: deployment
         dims ('worst case' / 'unknown'), sharing, usage, lifecycle, loop-thread, progress, failure,
@@ -2983,6 +3146,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def choose_evidence_policy(root: str, ctx: Context = None) -> dict:
         """Ask the person how deixon may gather evidence (static only, run the code locally, run against a
         named test environment, read logs or traces) and what a bug must reach. By elicitation only: an agent
@@ -3019,6 +3183,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "chosen", "evidence": asdict(ev)}
 
     @server.tool()
+    @_needs_run()
     async def choose_judge(root: str, ctx: Context = None) -> dict:
         """Ask the person whether deixon may call a model directly for small judgement steps (screening,
         triage, fresh readers). By elicitation only: an agent cannot choose. The default is no (the agent
@@ -3056,6 +3221,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "chosen", "judge": asdict(j)}
 
     @server.tool()
+    @_needs_run()
     def judge_status(root: str) -> dict:
         """The judge choice and spend so far: whether the person chose, whether direct calls are on, the
         backend order, and recorded calls with their token counts. Never asks; needs no checker."""
@@ -3072,6 +3238,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                          "no choice recorded yet: call choose_judge(root) to ask the person")}
 
     @server.tool()
+    @_needs_run()
     async def judge_setup(root: str, action: str = "status", ctx: Context = None) -> dict:
         """Set up direct-model judge backends, guided. ``status`` (default) reports what exists — the
         command, the key file, the judge extra, the recorded choice — with per-provider key steps; it
@@ -3127,6 +3294,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                           "tokens. The judge-setup skill walks through it.")}
 
     @server.tool()
+    @_needs_run()
     def census_report(root: str, service: str | None = None) -> dict:
         """Layer 1 of the first look: counted structural weaknesses and deployment mismatches (not bugs). On a Java
         tree the census comes from the extractor's facts, and ``not_detected`` names the kinds Java has no
@@ -3159,6 +3327,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return json.loads(c.to_json())
 
     @server.tool()
+    @_needs_run()
     def concurrency_facts(root: str, bundle: str | None = None, detail: bool = False) -> dict:
         """Static concurrency facts, read from the code without running it: execution contexts (threads,
         callbacks, asyncio tasks, greenlets, the user's caller threads), race candidates with their locksets and
@@ -3182,6 +3351,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return json.loads(facts.to_json(detail=detail))
 
     @server.tool()
+    @_needs_run()
     def bug_patterns(root: str) -> dict:
         """Static bug-pattern hits, read from the code without running it: a condition wait with no re-check
         loop, a closure in a loop that captures the loop variable, something created and not cleaned up on an
@@ -3191,6 +3361,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"patterns": [asdict(p) for p in find(build_index(root))]}
 
     @server.tool()
+    @_needs_run()
     def coverage(root: str, service: str | None = None) -> dict:
         """The coverage map: examined (census only / partial spec), present but unexamined, not in this clone,
         and not indexed (unparsed): each file the index could not parse, even through its Python 2 rewrite, in a
@@ -3210,6 +3381,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @progress.tracked("propose_slices", progress.propose_slices_stages)
+    @_needs_run()
     def propose_slices(root: str, limit: int | None = 20, view: str = "evidence") -> dict:
         """Ranked slice proposals for the depth stage, read statically: race candidates (with their GIL
         verdict and sharing questions) and static bug patterns, weighted by function-level git history and a
@@ -3251,6 +3423,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def choose_slices(root: str, chosen: list[str], skipped: list[dict] | None = None,
                       own: list[dict] | None = None, companions: list[list[str]] | None = None,
                       over_budget_reason: str | None = None, screened: list[dict] | None = None,
@@ -3315,6 +3488,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def set_scan_policy(root: str, screen_slices: int | str | None = None, depth_fraction: float | None = None,
                               depth_max: int | None = None, reserved_severity_slot: bool | None = None,
                               clear: list[str] | None = None, ctx: Context = None) -> dict:
@@ -3378,6 +3552,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def clone_boundary_report(root: str) -> dict:
         """What this clone holds and lacks: absent imports, shallow/sparse/partial clone, the denominator."""
         java = _java_inputs(root)
@@ -3388,11 +3563,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def state_inventory(root: str) -> dict:
         """What deixon has stored under a tree: state kinds present with class, size and writer."""
         return _layout_state_inventory(root)
 
     @server.tool()
+    @_needs_run()
     def generate_skeleton(root: str, bundle: str, service: str | None = None, profile: str | None = None,
                           write: bool = False, functions: list[str] | None = None,
                           module: str | None = None, slice: str | None = None) -> dict:
@@ -3504,6 +3681,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def module_check(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
                      profile: str | None = None, touched: list[str] | None = None,
                      backend: str | None = None, apalache_length: int | None = None,
@@ -3556,6 +3734,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return _with_warnings(_with_trace(out, v, run, module), run, module, cfg)
 
     @server.tool()
+    @_needs_run()
     def publish_module_interface(root: str, bundle: str, interface: str, module_spec: str) -> dict:
         """Publish a module's interface (refused for absent modules and assumed interfaces)."""
         index = build_index(root)
@@ -3573,6 +3752,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def refinement_check(root: str, module: str, cfg: str, interface: str, service: str | None = None,
                          profile: str | None = None, bundle: str | None = None) -> dict:
         """Does the module spec imply its published interface? Checked by TLC as a PROPERTY. The module's
@@ -3591,6 +3771,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return _verdict(v)
 
     @server.tool()
+    @_needs_run()
     def bind_interface_client(root: str, provider: str, client: str) -> dict:
         """Record that a client bundle relies on a provider's interface, pinning its version."""
         try:
@@ -3599,11 +3780,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def dependants(root: str, provider: str) -> dict:
         """Who pins a provider's interface: clients with their pinned versions."""
         return {"provider": provider, "dependants": _dependants(root, provider)}
 
     @server.tool()
+    @_needs_run()
     def recheck_plan(root: str, provider: str, version: str) -> dict:
         """The checks to run in this client tree against provider@version."""
         try:
@@ -3612,6 +3795,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     async def promote_interface(root: str, provider: str, version: str,
                                 client_trees: dict | None = None, waive: list[str] | None = None,
                                 ctx: Context = None) -> dict:
@@ -3666,6 +3850,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def reproduce_counterexample(root: str, bundle: str, module: str, cfg: str, harness: str,
                                  service: str | None = None, profile: str | None = None,
                                  touched: list[str] | None = None, control: list | None = None) -> dict:
@@ -3747,6 +3932,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return _reproduction(rep, v, rep.harness or harness, root)
 
     @server.tool()
+    @_needs_run()
     def reproduce_composition_counterexample(root: str, spec: str, cfg: str, harness: str,
                                              control: list | None = None) -> dict:
         """reproduce_counterexample for a composition spec: run it over the published interfaces and replay
@@ -3822,6 +4008,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def generate_alloy_skeleton(root: str, class_ref: str, pattern: str, module: str | None = None,
                                 write: bool = False) -> dict:
         """The structural (Alloy) skeleton of one class, Python, Java or Node, under a structural
@@ -3851,6 +4038,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run("base_root")
     def lazy_check(base_root: str, head_root: str, budget: int = 3, proposal: str | None = None) -> dict:
         """The lazy check: for the slice proposals a change touches (base -> head, as review_diff's
         touched_proposals, which flags the proposals new with the change too), the first ``budget`` unscreened ones
@@ -3909,6 +4097,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                         "head_root, base_model, head_model, proposal)"}
 
     @server.tool()
+    @_needs_run("base_root")
     def alloy_on_both(base_root: str, head_root: str, base_model: str, head_model: str,
                       proposal: str | None = None) -> dict:
         """A structural lazy check's verdict: alloy_check (mode "code") on the base tree's model and on the head
@@ -3935,6 +4124,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 "head": sides["head"], "base": sides["base"], "recorded": str(rec)}
 
     @server.tool()
+    @_needs_run("base_root")
     def confirm_on_both(base_root: str, head_root: str, bundle: str, spec: str, cfg: str,
                         proposal: str | None = None) -> dict:
         """The lazy check's verdict: confirm one spec's counterexample statically on the head tree and on the
@@ -3972,6 +4162,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"class": cls, "head": sides["head"], "base": sides["base"], "recorded": str(rec), "base_copy": copied}
 
     @server.tool()
+    @_needs_run()
     def confirm_counterexample(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
                                profile: str | None = None) -> dict:
         """Statically confirm a module spec's counterexample against the code, without running anything:
@@ -4032,6 +4223,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def confirm_composition_counterexample(root: str, spec: str, cfg: str, service: str | None = None,
                                            profile: str | None = None) -> dict:
         """confirm_counterexample for a composition spec: run it over the published interfaces, then check its
@@ -4059,6 +4251,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def confirm_alloy_instance(root: str, model: str, check: str) -> dict:
         """Statically confirm an Alloy code-model's counterexample against the code, without running anything:
         runs the model through alloy_check (mode "code") to get the violating check's instance, then maps every
@@ -4090,6 +4283,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     async def answer_sharing_question(root: str, question_id: str, ctx: Context = None) -> dict:
         """Ask the person one sharing question — is one object of this class used by several threads at once?
         — by elicitation, and record the answer for static confirmations. ``question_id`` is a concurrency
@@ -4129,6 +4323,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "answered", "about": owner, "question": text, "shared": rec["shared"]}
 
     @server.tool()
+    @_needs_run()
     async def answer_question(root: str, question_id: str, ctx: Context = None) -> dict:
         """Ask the person one typed question by elicitation and store the answer, keyed by its stable subject (never
         by the facts' question number). ``question_id``:
@@ -4175,6 +4370,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": rec["answer"]}
 
     @server.tool()
+    @_needs_run()
     def option_checklist(root: str, functions: list[str] | None = None, limit: int = 40) -> dict:
         """F1, the options checklist: behaviour-changing options read statically -- keyword defaults of public entry
         points (constructors included), command-line flags (argparse, click), environment variables, settings
@@ -4234,6 +4430,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def usage_questions(root: str) -> dict:
         """F2, the usage and lifecycle contract: the sharing questions grouped by the public object a user holds
         (a Pool, a Connection, a Server), not by internal class. Per object: (a) ``usage:<object>``: is one used from
@@ -4289,6 +4486,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def temporal_questions(root: str) -> dict:
         """F4 and F5, the temporal questions (deployment questions, step 3). F4, progress and timeouts: the public
         operations that wait or end work (close, stop, join, result ..., or a ``timeout`` defaulting to None), each
@@ -4313,6 +4511,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def nfr_questions(root: str, service: str = "system", profile: str = "default",
                       language: str = "python") -> dict:
         """Greenfield spec-shaping assumptions owed to the person (requirements mode, NFR pass). Creates the
@@ -4346,6 +4545,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                        "then ask_deployment_question; the person's answer (approval or correction) is recorded."}
 
     @server.tool()
+    @_needs_run()
     def data_model_check(root: str) -> dict:
         """Layer 2: generate the Alloy data model from the schema (facts cite their sources) and check what
         the code assumes: dangling references, unenforced cardinalities, schema/code contradictions."""
@@ -4356,6 +4556,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def first_look_report(root: str, service: str | None = None, profile: str | None = None) -> dict:
         """The first look within the budget in .deixon/policy.yaml: bugs, model-level findings,
         structural weaknesses, coverage map — in that order. Its checker time covers the checks run inside
@@ -4377,6 +4578,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def next_sweep_modules(root: str) -> dict:
         """Which modules the periodic budgeted sweep should examine next, and why."""
         from ..survey.report import next_sweep
@@ -4386,24 +4588,32 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run("base_root")
     def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None) -> dict:
         """Review a change between two trees: spec diff in plain words, re-checks under the profile, the
         implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
         scenario, the code it runs through, a NOT EXECUTED test outline), the
         interface-stability stop rule, client re-checks, drift, unmodelled change, deployment changes.
-        Refused when the head specs change elements the diff does not justify."""
+        The review is recorded under the base root; workflow_done refuses while no passing
+        report covers it (check_review_report). Refused when the head specs change elements
+        the diff does not justify."""
         from ..review.diff import review
+        from ..review.report import record_review, review_id
         try:
-            return review(base_root, head_root, service=service, profile=profile)
+            out = review(base_root, head_root, service=service, profile=profile)
         except Refusal as exc:
             return _refusal(exc)
+        out["review_id"] = record_review(base_root, out)["id"]
+        return out
 
     @server.tool()
+    @_needs_run("base_root")
     def check_review_report(base_root: str, head_root: str, service: str, report: dict,
                             profile: str | None = None) -> dict:
         """Gate the review's plain-words report: re-runs the review from the roots and checks that every
         property it breaks or restores has exactly one sentence citing its scenario, quoting its claim
-        (or saying no claim was written). Refused when the review itself is refused."""
+        (or saying no claim was written), and that every out-of-clone client is named with a sentence.
+        A passing report is recorded against the review. Refused when the review itself is refused."""
         from ..review.report import check_review_report
         try:
             return check_review_report(base_root, head_root, service, report, profile=profile)
@@ -4411,6 +4621,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run("repo")
     def review_commits(repo: str, base_ref: str, head_ref: str, service: str, profile: str | None = None,
                        subdir: str = "") -> dict:
         """review_diff for two commits of a git repository (exported with git archive, no worktree)."""
@@ -4421,6 +4632,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def composition_check(root: str, spec: str, cfg: str, client: str | None = None) -> dict:
         """Check a composition spec: published interfaces only, and the properties no single module owns."""
         from ..compose.composition import check_composition
@@ -4445,6 +4657,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"implied": ok, "counterexample": [] if ok else render_trace(run)}
 
     @server.tool()
+    @_needs_run()
     def done_check(model: str, requirements: str, root: str) -> dict:
         """Is the requirements refinement done? Lists every reason it is not. ``requirement-removed``: a
         requirement a gate saw in this document is gone; ask the exact ``ask_user`` call it gives, unchanged.
@@ -4473,6 +4686,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return out
 
     @server.tool()
+    @_needs_run()
     def pin_feature(root: str, feature: str, model: str, requirements: str) -> dict:
         """Pin a done greenfield feature's (model, requirements) pair as its regression golden. Refused unless
         the pair passes the Alloy done-gate now (open questions are global, so they are not counted here).
@@ -4484,6 +4698,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
     def check_pins(root: str) -> dict:
         """Re-run every pinned feature's done-gate: a later feature that breaks an earlier one fails here with
         the offending feature. Pins whose files changed but still pass are reported under ``moved`` (re-pin to

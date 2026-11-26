@@ -21,8 +21,10 @@ def tools():
 
 @pytest.fixture()
 def tree(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "locks"
     shutil.copytree(FIX, root)
+    note_stateless(str(root), "go dispatch tests run outside a run")
     return str(root)
 
 

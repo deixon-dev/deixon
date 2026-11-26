@@ -59,9 +59,11 @@ def test_java_a_rename_beside_a_modelled_index_is_flagged(tmp_path):
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX / "java" / "stale" / "base", base)
     shutil.copytree(FIX / "java" / "stale" / "head", head)
+    from deixon_engine.forge.begin import note_stateless
     for r in (base, head):
         (r / ".deixon").mkdir()
         shutil.copy(FIX / "java" / "stale" / "UsersStruct.als", r / ".deixon")
+    note_stateless(str(base), "stale-model tests run outside a run")
     rv = TOOLS["review_diff"].fn(base_root=str(base), head_root=str(head), service="s3", profile="library")
     got = [(x["model"], x["function"], x["writes"]) for x in rv["stale_models"]["models"]]
     assert got == [(".deixon/UsersStruct.als", "s3.Users.rename", ["s3.Users.nameOf"])]
@@ -71,9 +73,11 @@ def test_python_a_rename_beside_a_modelled_index_is_flagged(tmp_path):
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX / "python" / "stale" / "base", base)
     shutil.copytree(FIX / "python" / "stale" / "head", head)
+    from deixon_engine.forge.begin import note_stateless
     for r in (base, head):
         (r / "acct" / ".deixon").mkdir()
         shutil.copy(FIX / "python" / "stale" / "UsersIndex.tla", r / "acct" / ".deixon")
+    note_stateless(str(base), "stale-model tests run outside a run")
     rv = TOOLS["review_diff"].fn(base_root=str(base), head_root=str(head), service="acct", profile="library")
     got = [(x["model"], x["function"], x["writes"]) for x in rv["stale_models"]["models"]]
     assert got == [("acct/.deixon/UsersIndex.tla", "acct.users.Users.rename", ["acct.users.Users.by_id"])]

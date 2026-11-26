@@ -43,8 +43,10 @@ def key(monkeypatch):
 
 @pytest.fixture
 def root(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     r = tmp_path / "ws"
     r.mkdir()
+    note_stateless(str(r), "driver tests run outside a run")
     return r
 
 

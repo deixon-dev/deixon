@@ -338,6 +338,8 @@ def _tool(name: str):
 
 def test_P1_set_scan_policy_cannot_turn_the_screen_off_without_the_person(tmp_path):
     """Once a hatch; now closed (tests/test_scan_policy.py has the person's yes, no and decline)."""
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "hatch tests run outside a run")
     out = asyncio.run(_tool("set_scan_policy")(root=str(tmp_path), screen_slices=0, ctx=None))
     assert out["status"] == "not in force" and out["recorded_as_open"]
     assert load_policy(tmp_path).screen_slices == 50                         # the default is used
@@ -386,6 +388,8 @@ def test_G1_golden_approve_will_not_drop_an_accepted_property_without_the_person
     finally:
         sys.path.pop(0)
     repo, store = _two_accepted(tmp_path)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(repo), "hatch tests run outside a run")
     before = store.read_text()
     out = asyncio.run(_tool("golden_approve")(repo=str(repo), pkg="pkg", store=str(store),
                                               drop_alloy_properties=["Pool2.als:NoBoth"], ctx=None))
@@ -394,8 +398,10 @@ def test_G1_golden_approve_will_not_drop_an_accepted_property_without_the_person
 
 
 def _gate_fixture(tmp_path: Path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "proj"
     (root / "pkg").mkdir(parents=True)
+    note_stateless(str(root), "hatch tests run outside a run")
     (root / "pkg" / "__init__.py").write_text("")
     (root / "pkg" / "m.py").write_text("def f():\n    return 1\n")
     diff = tmp_path / "d.diff"

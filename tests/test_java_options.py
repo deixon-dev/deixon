@@ -56,8 +56,10 @@ class Other {
 
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path_factory.mktemp("jo1") / "tree"
     (root / "src" / "main" / "java" / "o").mkdir(parents=True)
+    note_stateless(str(root), "options tests run outside a run")
     (root / "src" / "main" / "java" / "o" / "Sched.java").write_text(SRC)
     # added after the comparison with the count: a default with parentheses, and a constant name two classes share
     return root

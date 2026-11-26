@@ -205,10 +205,12 @@ def test_without_acks_late_delivery_stays_unknown(tmp_path):
 
 
 def test_s1_the_lost_update_slice_skeleton_instantiates_the_database_platform(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     root = tmp_path / "t"
     shutil.copytree(FIXTURE, root)
+    note_stateless(str(root), "django tests run outside a run")
     tools["propose_deployment_model"].fn(root=str(root), service="django_orm", questions=False)
     sk = tools["generate_skeleton"].fn(root=str(root), bundle="tickets", service="django_orm", profile="default",
                                        functions=["tickets.services.reserve", "tickets.services.hold"])

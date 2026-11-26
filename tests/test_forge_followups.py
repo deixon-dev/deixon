@@ -104,6 +104,11 @@ def test_vacuity_uses_the_models_own_scope(tmp_path):
 
 
 def _ask(root, args, answer):
+    from pathlib import Path as _P
+
+    from deixon_engine.forge.begin import note_stateless
+    if _P(root).is_dir():
+        note_stateless(str(root), "followup tests run outside a run")
     seen = {}
 
     async def person(ctx, params):

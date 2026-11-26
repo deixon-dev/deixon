@@ -427,6 +427,8 @@ def test_the_reproduce_tool_passes_the_spec_so_a_needed_negative_stays_free_thre
     from deixon_engine.mcp.server import build_server
     root = tmp_path / "srv"
     shutil.copytree(app, root)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "negative tests run outside a run")
     policy = Path(__file__).parent / "fixtures" / "defects_compose" / "counterapp" / ".deixon" / "policy.yaml"
     (root / ".deixon").mkdir(exist_ok=True)
     shutil.copyfile(policy, root / ".deixon" / "policy.yaml")

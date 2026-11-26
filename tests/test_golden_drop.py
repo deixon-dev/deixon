@@ -48,11 +48,15 @@ def tools():
 
 
 def _drop(tools, repo, store, ctx):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(repo), "golden-drop tests run outside a run")
     return asyncio.run(tools["golden_approve"].fn(repo=str(repo), pkg="pkg", store=str(store),
                                                   drop_alloy_properties=["Pool2.als:NoBoth"], ctx=ctx))
 
 
 def _open(tools, repo):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(repo), "golden-drop tests run outside a run")
     return [q for q in tools["open_questions"].fn(str(repo))["open"] if q.get("kind") == "golden-drop"]
 
 

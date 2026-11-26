@@ -45,7 +45,7 @@ A MUST here is a must-do.
    from there — never demand expertise up front.
 3. **Report outcomes, not artifacts.** Every progress report MUST be readable by someone
    who never heard of formal specs: what behavior is verified, what scenarios pass, what
-   you need from them (**no check**: prose quality is agent-judged). Spec file names appear
+   you need from them (**no check**: submit the draft to `check_report_draft`). Spec file names appear
    once, when first written, as reviewable artifacts — never as the substance of the report.
 4. **Present the English contract for approval.** Before anything is built or changed, the
    person approves `scenarios.feature` (or the change's guardrails): given/when/then

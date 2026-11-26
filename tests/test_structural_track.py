@@ -94,8 +94,10 @@ def test_hints_exclude_invariant_matching_claims():
 
 
 def test_scored_track_orders_by_score_with_fixed_order_ties(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "t"
     shutil.copytree(PY, root)
+    note_stateless(str(root), "structural tests run outside a run")
     d = TOOLS["propose_slices"].fn(root=str(root), limit=None)
     st = d["structural_proposals"]
     by_cls = {p["structure"]["class"]: p for p in st}
@@ -110,8 +112,10 @@ def test_scored_track_orders_by_score_with_fixed_order_ties(tmp_path):
 
 
 def test_the_track_is_returned_whole_and_reads_nothing_the_others_read(tmp_path, monkeypatch):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "t"
     shutil.copytree(PY, root)
+    note_stateless(str(root), "structural tests run outside a run")
     d = TOOLS["propose_slices"].fn(root=str(root), limit=None)
     st = d["structural_proposals"]
     assert [p["rank"] for p in st] == list(range(1, len(st) + 1)) and {p["track"] for p in st} == {"structural"}
@@ -146,6 +150,9 @@ def test_a_new_outside_caller_of_a_writer_is_flagged_by_the_review(tmp_path):
     shutil.copytree(JAVA, base)
     shutil.copytree(JAVA, head)
     (head / "src/main/java/st/Importer.java").write_text(IMPORTER)
+    from deixon_engine.forge.begin import note_stateless
+    for r in (base, head):
+        note_stateless(str(r), "structural tests run outside a run")
     d = TOOLS["propose_slices"].fn(root=str(head), limit=None)
     tiers = next(p for p in d["structural_proposals"] if p["structure"]["class"] == "st.Tiers")
     assert tiers["container_callers"] == {"st.Tiers.reparent": ["st.Importer.apply"]}

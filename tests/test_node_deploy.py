@@ -21,8 +21,18 @@ def _cache_off(monkeypatch):
     monkeypatch.setenv("DX_NODE_CACHE", "0")
 
 
-def test_node_library_is_asked_node_runtime_and_worker_usage(tools):
-    out = tools["propose_deployment_model"].fn(root=str(FIX / "lib"), service="dlib")
+def _work(tmp_path, *parts):
+    """A bypassed tmp copy of a committed fixture (tools need a writable run/bypass)."""
+    import shutil
+
+    from deixon_engine.forge.begin import note_stateless
+    root = tmp_path / "work" / "_".join(parts)
+    shutil.copytree(Path(__file__).parent / "fixtures" / "node" / "deploy" / Path(*parts), root)
+    note_stateless(str(root), "node deploy tests run outside a run")
+    return root
+
+def test_node_library_is_asked_node_runtime_and_worker_usage(tools, tmp_path):
+    out = tools["propose_deployment_model"].fn(root=str(_work(tmp_path, "lib")), service="dlib")
     assert [(q["dimension"], q["question"]) for q in out["questions"]] == [
         ("node_runtime", out["questions"][0]["question"]),
         ("library_usage", out["questions"][1]["question"])]
@@ -45,15 +55,15 @@ def test_node_library_reading_names_packages_and_runtime_floor():
         (">=20", "package.json")
 
 
-def test_node_server_model_reads_entry_and_loop(tools):
-    out = tools["propose_deployment_model"].fn(root=str(FIX / "srv"), service="dsrv")
+def test_node_server_model_reads_entry_and_loop(tools, tmp_path):
+    out = tools["propose_deployment_model"].fn(root=str(_work(tmp_path, "srv")), service="dsrv")
     model = out["server"]["model"]
     assert "starts one server process" in model and "server.listen(" in model
     assert "one Node process" in model and "the event loop is one thread" in model
 
 
-def test_f1_is_skipped_on_node_with_a_verdict(tools):
-    out = tools["option_checklist"].fn(root=str(FIX / "lib"))
+def test_f1_is_skipped_on_node_with_a_verdict(tools, tmp_path):
+    out = tools["option_checklist"].fn(root=str(_work(tmp_path, "lib")))
     from deixon_engine.deploy.options import NODE_F1_VERDICT
     assert out["options"] == [] and out["verdict"] == NODE_F1_VERDICT
 
@@ -70,8 +80,8 @@ def test_node_families_group_public_objects():
     assert "src.index.createPool" not in fam["user_reach"]()
 
 
-def test_usage_questions_runs_empty_on_node(tools):
-    out = tools["usage_questions"].fn(root=str(FIX / "lib"))
+def test_usage_questions_runs_empty_on_node(tools, tmp_path):
+    out = tools["usage_questions"].fn(root=str(_work(tmp_path, "lib")))
     assert out["objects"] == [] and out["residual"] == []
 
 
@@ -138,7 +148,10 @@ def test_node_tla_consumes_progress_and_failure_answers(tmp_path, monkeypatch):
 
 
 def test_temporal_questions_runs_on_node_trees(tools, tmp_path, monkeypatch):
-    out = tools["temporal_questions"].fn(root=_temporal_tree(tmp_path, monkeypatch))
+    from deixon_engine.forge.begin import note_stateless
+    root = _temporal_tree(tmp_path, monkeypatch)
+    note_stateless(root, "node deploy tests run outside a run")
+    out = tools["temporal_questions"].fn(root=root)
     assert [c["op"] for c in out["F4"]["operations"]] == ["src.index.Pool.close", "src.index.Pool.destroy"]
     by_kind = {f["kind"]: f for f in out["F5"]["failures"]}
     assert by_kind["hostile_peer"]["best_guess"] == "yes"

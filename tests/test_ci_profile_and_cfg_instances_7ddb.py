@@ -159,8 +159,10 @@ def test_control_a_slice_whose_code_runs_sql_gets_the_database_platform(storage)
 
 @pytest.fixture
 def counterapp(tmp_path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     dest = tmp_path / "counterapp"
     shutil.copytree(FIX / "defects_compose" / "counterapp", dest)
+    note_stateless(str(dest), "ci-profile tests run outside a run")
     spec = dest / "counterapp" / ".deixon" / "Counter.tla"
     spec.write_text(spec.read_text().replace("VARIABLES val, pc", "CONSTANT Instances\n\nVARIABLES val, pc"))
     # an unconfirmed default profile: instances unknown, so the profile alone would check 2 copies
@@ -169,6 +171,8 @@ def counterapp(tmp_path) -> Path:
 
 
 def _check(root: Path, cfg_text: str) -> dict:
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "ci-profile tests run outside a run")
     d = root / "counterapp" / ".deixon"
     (d / "Counter.cfg").write_text(cfg_text)
     return _tool("module_check")(root=str(root), bundle="counterapp", module=str(d / "Counter.tla"),

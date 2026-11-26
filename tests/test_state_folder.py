@@ -28,9 +28,11 @@ CODE = textwrap.dedent('''
 
 
 def tree(tmp: Path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     (tmp / "pkg").mkdir(parents=True)
     (tmp / "pkg" / "__init__.py").write_text("")
     (tmp / "pkg" / "work.py").write_text(CODE)
+    note_stateless(str(tmp), "state-folder tests run outside a run")
     return tmp
 
 

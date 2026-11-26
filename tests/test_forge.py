@@ -177,6 +177,8 @@ def _json(result):
 
 
 def test_server_answer_comes_from_the_person_through_elicitation(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "elicitation tests run outside a run")
     async def person(ctx, params):
         return mt.ElicitResult(action="accept", content={"answer": "Yes, two at most."})
     out = _json(_call(build_server(prerequisite_problems=[]), "ask_user",
@@ -188,6 +190,8 @@ def test_server_answer_comes_from_the_person_through_elicitation(tmp_path):
 
 
 def test_declined_elicitation_leaves_the_question_open(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "elicitation tests run outside a run")
     async def person(ctx, params):
         return mt.ElicitResult(action="decline")
     out = _json(_call(build_server(prerequisite_problems=[]), "ask_user",
@@ -197,6 +201,8 @@ def test_declined_elicitation_leaves_the_question_open(tmp_path):
 
 
 def test_client_without_elicitation_cannot_answer(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "elicitation tests run outside a run")
     out = _json(_call(build_server(prerequisite_problems=[]), "ask_user",
                       {"root": str(tmp_path), "kind": "allowed", "question": "Two loans?", "requirement_ids": ["R3"]}))
     assert out["status"] == "open" and "does not support MCP elicitation" in out["reason"]
@@ -208,13 +214,17 @@ def test_server_with_unmet_prerequisites_exposes_no_checking_tools():
             return [t.name for t in (await c.list_tools()).tools]
     # the always-available tools stay (findings, questions, hunt, gate, miner, issue reporting,
     # driver envelope state); checking tools (incl. verify_issue_repro) do not
-    assert sorted(asyncio.run(go())) == ["accept_intent_item", "collect_issue_bundle", "driver_envelope_info", "file_issue", "gate_change",
-                                         "gate_hook", "hunt_symptoms", "mine_history", "open_questions",
-                                         "prerequisites", "read_skill", "redact_issue_bundle", "report_finding",
-                                         "review_issue_bundle", "withdraw_finding"]
+    assert sorted(asyncio.run(go())) == ["accept_intent_item", "check_report_draft", "collect_issue_bundle",
+                                         "driver_envelope_info", "file_issue", "gate_change",
+                                         "gate_hook", "hunt_symptoms", "mine_history", "note_stateless",
+                                         "open_questions", "override_block", "prerequisites", "read_skill",
+                                         "redact_issue_bundle", "report_finding", "review_issue_bundle",
+                                         "withdraw_finding"]
 
 
 def test_server_done_check(library):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(library), "done_check runs outside a run in tests")
     out = _json(_call(build_server(prerequisite_problems=[]), "done_check",
                       {"model": str(library / "library.als"), "requirements": str(library / "library.md"),
                        "root": str(library)}))

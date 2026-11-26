@@ -58,7 +58,9 @@ def test_slices_only_approve_needs_no_review(tmp_path):
 
 
 def test_mcp_tool_returns_approve_refused(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     repo = _repo(tmp_path, FIXED)
+    note_stateless(str(repo), "approve tests run outside a run")
     fn = build_server(prerequisite_problems=[])._tool_manager._tools["golden_approve"].fn
     import asyncio
     out = asyncio.run(fn(repo=str(repo), pkg="pkg", store=str(repo / "golden.json"),

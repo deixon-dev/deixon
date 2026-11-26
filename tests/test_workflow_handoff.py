@@ -31,8 +31,10 @@ REQUIRED_SENTENCES = ["Build to the requirements", "Run the scenarios",
 
 @pytest.fixture()
 def run(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     for f in ("requirements.md", "Vault.tla", "Vault.cfg", "vault.py"):
         shutil.copy(FIX / f, tmp_path / f)
+    note_stateless(str(tmp_path), "handoff tests run outside a run")
     return tmp_path
 
 

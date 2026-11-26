@@ -107,6 +107,8 @@ def test_mcp_tool_and_cli_take_the_drop_arguments(tmp_path):
                                                       name="scripted", version="0"))),
                           request_id="scripted-1", elicit=elicit)
     repo, store = _two_accepted(tmp_path)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(repo), "approve tests run outside a run")
     fn = build_server(prerequisite_problems=[])._tool_manager._tools["golden_approve"].fn
     out = asyncio.run(fn(repo=str(repo), pkg="pkg", store=str(store), drop_alloy_properties=["Pool2.als:NoBoth"],
                          ctx=ctx))                                         # the person said yes

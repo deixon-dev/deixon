@@ -17,8 +17,8 @@ scenarios and guardrails, with TLA+ and Alloy kept out of sight.
 
 `begin_run` offers the matching choice for the folder and returns the entry
 with its skill, flow, and first step. Every run MUST go through `begin_run`
-first (**No check**: tools run without a begun run; routing through it is
-agent discipline).
+first (**checked**: stateful tools refuse where no run began; `note_stateless`
+records a one-shot bypass, which can never complete).
 
 ## Stages by entry
 
@@ -41,8 +41,8 @@ lists blocking drifts (**checked**: `workflow_done`).
   only changes drift and export treatment).
 - S1 at E2 with stated intent but no requirements document: you MUST declare
   each intent item through `accept_intent_item` before implementing
-  (**No check**: `gate_change` renders BLOCK but nothing refuses; declaring
-  first is agent discipline).
+  (**No check**: declaring first is agent discipline; a standing BLOCK refuses
+  completion only once `gate_change` has run).
 - S1 at E0: recover at the run root, then you MUST dispose every recovered
   stub through `accept_recovered` or `drop_recovered` before the first
   golden copy (**checked**: the E0 approve gate refuses with undisposed

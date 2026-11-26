@@ -14,15 +14,33 @@ or restored there; the scenario quotes the implication's counterexample scenario
 a present claim is quoted in the sentence, and a missing one is said to be missing. An
 empty scenario quotes empty (Alloy breaks carry no scenario until item 6 closes that
 hole); the gate cannot demand what the review does not produce.
+
+Out-of-clone clients are owed the same way: ``check_report`` also verifies that every
+client the review lists under ``out_of_clone_clients`` is named in the report's
+``clients`` with a non-empty sentence. ``record_review``/``record_pass`` persist the
+review and its passing report in ``reviews.jsonl`` under the base root; ``unpassed``
+lists the reviews no passing report covers, which ``workflow_done`` refuses.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import time
 from pathlib import Path
+
+from ..layout import state_path
 
 
 def _key(e: dict) -> tuple:
     return (e.get("spec"), e.get("property"), e.get("effect"))
+
+
+def _client_name(entry: str) -> str:
+    """The client an out-of-clone line names: the text before " (pins ". The review
+    writes these lines (diff.py), so the shape is ours; an unshaped line names itself."""
+    name, sep, _ = str(entry).partition(" (pins ")
+    return name.strip() if sep else str(entry).strip()
 
 
 def check_report(review_output: dict, report: dict) -> dict:
@@ -58,6 +76,21 @@ def check_report(review_output: dict, report: dict) -> dict:
                 reasons.append(f"{k}: no claim was written; say so")
         elif (impl.get("claim") or "") not in sentence:
             reasons.append(f"{k}: sentence does not quote the claim")
+    want_clients = {_client_name(c) for c in review_output.get("out_of_clone_clients", [])}
+    got_clients = {}
+    for c in report.get("clients", []):
+        name = str(c.get("client", "")).strip()
+        if name in got_clients:
+            reasons.append(f"client {name}: reported twice")
+        got_clients[name] = c
+    for name in sorted(want_clients):
+        if name not in got_clients:
+            reasons.append(f"client {name}: out of this clone with no sentence")
+        elif not str(got_clients[name].get("sentence", "")).strip():
+            reasons.append(f"client {name}: empty sentence")
+    for name in sorted(got_clients):
+        if name not in want_clients:
+            reasons.append(f"client {name}: sentence for a client the review does not list")
     return {"pass": not reasons, "reasons": reasons}
 
 
@@ -71,9 +104,78 @@ def report_template(review_output: dict) -> dict:
 
 def check_review_report(base_root: str | Path, head_root: str | Path, service: str,
                         report: dict, profile: str | None = None) -> dict:
-    """The gate: re-run the review from the roots and check the report against it."""
+    """The gate: re-run the review from the roots and check the report against it. A
+    passing report is recorded against the review, which ``unpassed`` then covers."""
     from .diff import review
     out = review(base_root, head_root, service=service, profile=profile)
     checked = check_report(out, report)
     checked["reviewed"] = {"breaks": out.get("breaks", []), "restores": out.get("restores", [])}
+    if checked["pass"]:
+        record_pass(base_root, review_id(out))
     return checked
+
+
+def review_id(review_output: dict) -> str:
+    """The review's identity: a hash of what the report owes (implications, breaks,
+    restores, out-of-clone clients). A changed tree re-reviews to a new id."""
+    owed = {"implications": [(_key(e), (e.get("counterexample") or {}).get("scenario") or "",
+                              e.get("claim") or "", bool(e.get("claim_missing")))
+                             for e in review_output.get("implications", [])],
+            "breaks": review_output.get("breaks", []), "restores": review_output.get("restores", []),
+            "out_of_clone_clients": review_output.get("out_of_clone_clients", [])}
+    return hashlib.sha256(json.dumps(owed, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _read(root: str | Path) -> list[dict]:
+    try:
+        text = state_path(root, "reviews.jsonl").read_text()
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        if line.strip():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(rec, dict):
+                out.append(rec)
+    return out
+
+
+def record_review(root: str | Path, review_output: dict) -> dict:
+    """Record that a review ran here: its id and what it owes. One record per review id."""
+    rid = review_id(review_output)
+    if any(r.get("record") == "review" and r.get("id") == rid for r in _read(root)):
+        return {"id": rid, "recorded": False}
+    path = state_path(root, "reviews.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(json.dumps({"record": "review", "id": rid,
+                            "breaks": review_output.get("breaks", []),
+                            "restores": review_output.get("restores", []),
+                            "owed": len(review_output.get("implications", [])),
+                            "clients": len(review_output.get("out_of_clone_clients", [])),
+                            "at": time.time()}, sort_keys=True) + "\n")
+    return {"id": rid, "recorded": True}
+
+
+def record_pass(root: str | Path, rid: str) -> dict:
+    """Record that a report passed the gate for review ``rid``."""
+    path = state_path(root, "reviews.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(json.dumps({"record": "pass", "id": rid, "at": time.time()},
+                           sort_keys=True) + "\n")
+    return {"id": rid, "passed": True}
+
+
+def unpassed(root: str | Path) -> list[dict]:
+    """The recorded reviews no passing report covers, oldest first."""
+    reviews, passes = {}, set()
+    for rec in _read(root):
+        if rec.get("record") == "review":
+            reviews.setdefault(rec.get("id", ""), rec)
+        elif rec.get("record") == "pass":
+            passes.add(rec.get("id", ""))
+    return [reviews[k] for k in sorted(reviews) if k not in passes]

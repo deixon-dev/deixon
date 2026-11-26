@@ -97,10 +97,12 @@ def _tool(name):
 
 @pytest.fixture(scope="module")
 def gate(tmp_path_factory):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path_factory.mktemp("tx1") / "gate"
     src = root / "src" / "main" / "java" / "org" / "example" / "gate"
     src.mkdir(parents=True)
     (src / "Gate.java").write_text(GATE)
+    note_stateless(str(root), "text-fix tests run outside a run")
     return root
 
 

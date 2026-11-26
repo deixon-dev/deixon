@@ -71,7 +71,9 @@ def test_check_pins_reports_moved_but_passing_bytes(pair):
 
 
 def test_pin_tools_round_trip_through_the_server(pair):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
+    note_stateless(str(pair), "compose tests run outside a run")
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     out = tools["pin_feature"].fn(root=str(pair), feature="loans", model=str(pair / "library.als"),
                                   requirements=str(pair / "library.md"))

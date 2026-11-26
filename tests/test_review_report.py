@@ -11,7 +11,8 @@ import shutil
 from pathlib import Path
 
 from deixon_engine.review.diff import review
-from deixon_engine.review.report import check_report, check_review_report, report_template
+from deixon_engine.review.report import (check_report, check_review_report, record_pass, record_review,
+                                         report_template, review_id, unpassed)
 
 from test_change_review import FIX, IFACE, INV, _edit, _fix_the_lost_update
 
@@ -108,3 +109,43 @@ def test_template_lists_every_implication(tmp_path):
     t = report_template(r)
     assert [(e["spec"], e["property"], e["effect"]) for e in t["entries"]] == [(INV, "NoOversell", "breaks")]
     assert t["entries"][0]["sentence"] == ""
+
+
+def _review_with_client():
+    return {"implications": [], "breaks": [], "restores": [],
+            "out_of_clone_clients": ["shop.billing (pins NoOversell) is not in this clone and needs re-checking"]}
+
+
+def test_every_out_of_clone_client_must_be_named():
+    r = _review_with_client()
+    assert check_report(r, {"entries": [], "clients": [
+        {"client": "shop.billing", "sentence": "Billing re-checks the oversell guard."}]}) == {
+            "pass": True, "reasons": []}
+    missing = check_report(r, {"entries": []})
+    assert missing["pass"] is False
+    assert any("shop.billing" in x and "no sentence" in x for x in missing["reasons"])
+    empty = check_report(r, {"entries": [], "clients": [{"client": "shop.billing", "sentence": "  "}]})
+    assert any("empty sentence" in x for x in empty["reasons"])
+    strange = check_report(r, {"entries": [], "clients": [
+        {"client": "shop.billing", "sentence": "Billing re-checks the oversell guard."},
+        {"client": "shop.unknown", "sentence": "Nobody asked for this."}]})
+    assert any("does not list" in x for x in strange["reasons"])
+
+
+def test_review_pass_covers_the_review(tmp_path):
+    r = _review_with_client()
+    rid = review_id(r)
+    assert record_review(tmp_path, r) == {"id": rid, "recorded": True}
+    assert record_review(tmp_path, r) == {"id": rid, "recorded": False}
+    assert [u["id"] for u in unpassed(tmp_path)] == [rid]
+    assert record_pass(tmp_path, rid) == {"id": rid, "passed": True}
+    assert unpassed(tmp_path) == []
+
+
+def test_workflow_done_refuses_a_review_without_a_passing_report(tmp_path):
+    import pytest
+
+    from deixon_engine.workflow.resolution import WorkflowRefused, workflow_done
+    record_review(tmp_path, _review_with_client())
+    with pytest.raises(WorkflowRefused, match="no passing report"):
+        workflow_done(tmp_path)

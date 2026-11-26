@@ -58,6 +58,9 @@ def test_a_scenario_with_spec_syntax_or_too_long_is_refused():
 
 def _accept(tmp_path, answers, monkeypatch=None, scenarios=None):
     import shutil
+
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "scenario tests run outside a run")
     for f in ("Loans.tla", "Loans.cfg"):
         shutil.copy(EXP / f, tmp_path)
     seen = []

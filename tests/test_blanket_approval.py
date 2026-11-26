@@ -111,6 +111,9 @@ def test_preview_lists_process_questions_with_unknown(tmp_path):
 
 
 def _call(root, service, typed, seen):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "blanket tests run outside a run")
+
     async def person(ctx, params):
         seen["message"] = params.message
         seen.setdefault("forms", []).append(params.message)
@@ -147,8 +150,10 @@ def test_approve_records_all_confirms_models_and_writes_the_blanket_record(tmp_p
 def test_decline_records_nothing(tmp_path):
     import shutil
     from deixon_engine.deploy.answers import QuestionAnswers
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "shop"
     shutil.copytree(FIX / "shop/shop", root)
+    note_stateless(str(root), "blanket tests run outside a run")
 
     async def person(ctx, params):
         return mt.ElicitResult(action="decline", content={"answer": ""})
@@ -192,8 +197,10 @@ def test_approve_never_overwrites_person_answers(tmp_path):
 
 def test_approve_without_a_client_is_refused(tmp_path):
     import shutil
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "shop"
     shutil.copytree(FIX / "shop/shop", root)
+    note_stateless(str(root), "blanket tests run outside a run")
     fn = build_server(prerequisite_problems=[])._tool_manager._tools["assume_worst_case"].fn
     out = asyncio.run(fn(str(root), "shop", ctx=None))
     assert out["status"] == "open" and "cannot be asked" in out["reason"]

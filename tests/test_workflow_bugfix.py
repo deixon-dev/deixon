@@ -24,10 +24,12 @@ def _call(tool, args):
 
 
 def _stage(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     for f in ("requirements.md", "report.md", "buggy.py", "fixed.py",
               "VaultIBuggy.tla", "VaultIBuggy.cfg",
               "VaultIFixed.tla", "VaultIFixed.cfg"):
         shutil.copy(FIX / f, tmp_path / f)
+    note_stateless(str(tmp_path), "bugfix flow tests run outside a run")
     return tmp_path
 
 

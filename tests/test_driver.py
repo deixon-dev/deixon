@@ -37,8 +37,10 @@ def _tool(name):
 
 
 def _root(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     proj = tmp_path / "proj"
     (proj / "src").mkdir(parents=True)
+    note_stateless(str(proj), "driver tests run outside a run")
     return proj
 
 
@@ -529,8 +531,10 @@ def test_driver_envelope_info_tool_never_refuses(tmp_path, monkeypatch):
 
 def test_accept_scenarios_applies_driver_digests_without_elicitation(tmp_path, monkeypatch):
     import shutil
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.forge.scenarios import export_scenarios
     from mcp.client import Client
+    note_stateless(str(tmp_path), "driver tests run outside a run")
     priv, _, kid = _keys(monkeypatch)
     exp = Path(__file__).resolve().parent / "fixtures" / "loans"
     for f in ("Loans.tla", "Loans.cfg"):

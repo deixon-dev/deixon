@@ -32,6 +32,8 @@ def _activate(run):
 
 
 def test_hook_text_names_both_calls(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "hook tool runs outside a run in tests")
     text = hook_text(store=SpecStore(tmp_path / "store"), baseline="fp", root=str(tmp_path),
                      intent="intent.json", base_commit="abc123", golden_store="gs",
                      golden_pkg="gp", service="vault", profile="none")

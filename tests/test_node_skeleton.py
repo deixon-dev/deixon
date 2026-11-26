@@ -18,17 +18,21 @@ def tools():
 
 @pytest.fixture()
 def access(tmp_path, monkeypatch):
+    from deixon_engine.forge.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     root = tmp_path / "access"
     shutil.copytree(FIX / "access", root)
+    note_stateless(str(root), "node skeleton tests run outside a run")
     return str(root)
 
 
 @pytest.fixture()
 def classes(tmp_path, monkeypatch):
+    from deixon_engine.forge.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     root = tmp_path / "classes"
     shutil.copytree(FIX / "classes", root)
+    note_stateless(str(root), "node skeleton tests run outside a run")
     return str(root)
 
 

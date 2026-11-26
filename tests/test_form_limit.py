@@ -14,6 +14,7 @@ from mcp.client import Client
 
 from deixon_engine.deploy.model import DIMENSIONS, QUESTIONS, DeploymentModel, Value
 from deixon_engine.deploy.store import DeploymentStore
+from deixon_engine.forge.begin import note_stateless
 from deixon_engine.forge.questions import FORM_LIMIT, QuestionRefused, check_form, check_question_text
 from deixon_engine.mcp.server import (EVIDENCE_QUESTION, Confirm, EvidenceChoice, build_server,
                                          confirmation_pages)
@@ -60,6 +61,8 @@ def test_a_question_is_limited_as_a_whole_form():
 
 
 def _call(root, tool, args, *typed):
+    if Path(root).is_dir():
+        note_stateless(str(root), "elicitation-form tests run outside a run")
     queue, seen = list(typed), []
 
     async def person(ctx, params):

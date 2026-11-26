@@ -86,6 +86,8 @@ def _tool(name):
 
 @pytest.fixture
 def repo(tmp_path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "record tests run outside a run")
     (tmp_path / "rq").mkdir()
     (tmp_path / "rq" / "__init__.py").write_text("")
     (tmp_path / "rq" / "jobs.py").write_text(JOBS)

@@ -26,8 +26,11 @@ ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": 
 
 @pytest.fixture()
 def trees(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     shutil.copytree(F / "base", tmp_path / "base")
     shutil.copytree(F / "head", tmp_path / "head")
+    for v in ("base", "head"):
+        note_stateless(str(tmp_path / v), "proposal tests run outside a run")
     return tmp_path / "base", tmp_path / "head"
 
 

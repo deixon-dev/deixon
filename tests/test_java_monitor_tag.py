@@ -104,10 +104,12 @@ def test_the_coverage_map_does_not_call_the_tag_stale(tmp_path):
 
 
 def test_module_check_accepts_the_tagged_spec(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     root = tmp_path / "monitor"
     shutil.copytree(ROOT, root)
-    (root / ".deixon").mkdir()
+    note_stateless(str(root), "tag tests run outside a run")
+    (root / ".deixon").mkdir(exist_ok=True)
     (root / ".deixon" / "Hold.tla").write_text(SPEC)
     (root / ".deixon" / "Hold.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT SawFree\n"
                                                    "INVARIANT Kept\n")

@@ -42,6 +42,8 @@ def trees(tmp: Path, src: Path, base_body: str | None, head_body: str, rel: str 
     if base_body is not None:
         (base / rel).write_text(IMPORTER % base_body)
     (head / rel).write_text(IMPORTER % head_body)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(base), "precondition tests run outside a run")
     return base, head
 
 
@@ -71,10 +73,12 @@ def test_a_function_calling_itself_is_not_flagged():
 
 
 def test_python_lifecycle_precondition(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     src = FIX / "python" / "precond"
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(src, base)
     shutil.copytree(src, head)
+    note_stateless(str(base), "precondition tests run outside a run")
     (head / "svc" / "app.py").write_text("from svc.conn import Conn\n\n\ndef run(c: Conn):\n    c.start()\n"
                                          "    c.send(b'x')\n    c.ping()\n")
     calls = review(base, head, "svc")["precondition_calls"]["calls"]

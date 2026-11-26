@@ -220,8 +220,10 @@ def test_done_refuses_without_active(run):
 
 
 def test_done_tool_registers(run):
+    from deixon_engine.forge.questions import QuestionLog
     _copy("faithful", run)
     _activate(run)
+    QuestionLog(str(run)).ask("begin", "What are we doing?", [])   # a begun run, not a bypass
     tools = srv.build_server()._tool_manager._tools
     assert "workflow_done" in tools
     out = tools["workflow_done"].fn(root=str(run), service="vault", profile="none")

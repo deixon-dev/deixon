@@ -53,9 +53,11 @@ else:
 
 @pytest.fixture
 def proj(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     (tmp_path / "req.md").write_text(REQ)
     (tmp_path / "m.als").write_text(MODEL)
     set_choice(tmp_path, "fresh-readers", True)
+    note_stateless(str(tmp_path), "readings tests run outside a run")
     return tmp_path
 
 

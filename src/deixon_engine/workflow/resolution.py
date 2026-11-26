@@ -59,12 +59,28 @@ def workflow_done(root: str | Path, service: str | None = None,
                   profile: str | None = None) -> dict:
     """The S4 done-gate over the active specs-R. Refuses with no active specs-R (E0's
     property confirmation is a different gate)."""
+    from ..forge.begin import stateless
     from ..forge.ledger import check as removals
     from ..forge.questions import QuestionLog
     from ..forge.requirements import load_requirements
     from .active import load_active
     from .drift import drift_check
     root = Path(root)
+    if stateless(root) is not None:
+        raise WorkflowRefused("this root is bypassed for one-shot use (note_stateless): a bypassed "
+                              "run can never complete; begin a real run with begin_run")
+    from .blocks import standing
+    held = standing(root)
+    if held:
+        shas = ", ".join("diff " + h.get("diff_sha", "")[:12] for h in held)
+        raise WorkflowRefused(f"a merge-gate BLOCK stands here ({shas}): re-run gate_change on the "
+                              "current diff, or override with the person's yes (override_block)")
+    from ..review.report import unpassed
+    naked = unpassed(root)
+    if naked:
+        ids = ", ".join("review " + r.get("id", "")[:12] for r in naked)
+        raise WorkflowRefused(f"a review has no passing report here ({ids}): submit the plain-words "
+                              "report to check_review_report first")
     active = load_active(root)
     if active is None:
         raise WorkflowRefused("no active specs-R: hand off (S2) before completing (S4)")

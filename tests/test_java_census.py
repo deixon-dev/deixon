@@ -19,8 +19,10 @@ pytestmark = pytest.mark.skipif(shutil.which("java") is None or not JAR.exists()
 
 
 def _census(tmp_path, name):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / name
     shutil.copytree(FX / name, root)
+    note_stateless(str(root), "census tests run outside a run")
     return build_server(prerequisite_problems=[])._tool_manager._tools["census_report"].fn(root=str(root)), root
 
 
@@ -49,8 +51,10 @@ def test_the_report_says_what_java_cannot_count_and_keeps_the_proposer_s_prior(t
 
 
 def test_a_constructor_write_does_not_make_a_second_writer(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     src = tmp_path / "cw" / "src" / "main" / "java" / "cw"
     src.mkdir(parents=True)
+    note_stateless(str(tmp_path / "cw"), "census tests run outside a run")
     (src / "Cell.java").write_text("package cw;\n\npublic class Cell {\n    private int x;\n\n    public Cell() {\n"
                                    "        x = 1;\n    }\n\n    public void set() {\n        x = 2;\n    }\n\n"
                                    "    public void reset() {\n        x = 0;\n    }\n}\n")

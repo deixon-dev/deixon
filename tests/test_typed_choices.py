@@ -27,6 +27,11 @@ def test_anything_else_names_no_choice(typed):
 
 
 def _ask(root, typed, choices=CHOICES):
+    from pathlib import Path as _P
+
+    from deixon_engine.forge.begin import note_stateless
+    if _P(root).is_dir():
+        note_stateless(str(root), "typed-choice tests run outside a run")
     seen = {}
 
     async def person(ctx, params):

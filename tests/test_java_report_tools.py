@@ -65,14 +65,16 @@ def _tool(name):
 
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path_factory.mktemp("jr1") / "rmw"
     shutil.copytree(FIX / "java" / "rmw", root)
+    note_stateless(str(root), "report-tool tests run outside a run")
     other = root / "src" / "main" / "java" / "other"
     other.mkdir(parents=True)
     (other / "Idle.java").write_text("package other;\n\npublic class Idle {\n    int n;\n\n    public void bump() {\n"
                                      "        n = n + 1;\n    }\n\n    public void reset() {\n        n = 0;\n    }\n}\n")
     state = root / ".deixon"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     (state / "Lost.tla").write_text(SPEC)
     (state / "Lost.cfg").write_text(CFG)
     return str(root)
@@ -125,8 +127,10 @@ def test_option_checklist_reads_java_and_keeps_the_question(tree):
 
 
 def test_the_python_path_is_unchanged(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "shop"
     shutil.copytree(FIX / "shop", root)
+    note_stateless(str(root), "report-tool tests run outside a run")
     index = build_index(root)
     c = census(index, [], load_shared(root))
     assert _tool("coverage")(str(root)) == {"modules": [asdict(r) for r in coverage_map(index, c)],

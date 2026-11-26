@@ -475,6 +475,8 @@ def _call(server, tool, args, *, elicit=None):
 def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmation(app, tmp_path):
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "confirm tests run outside a run")
     d = root / "confapp" / ".deixon"
     args = {"root": str(root), "bundle": "confapp", "module": str(d / "Service.tla"), "cfg": str(d / "Service.cfg")}
     assert cli.main(["confirm_counterexample", json.dumps(args)]) == 0      # the shell may run it: nothing executes
@@ -500,8 +502,10 @@ def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmati
 
 
 def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
+    note_stateless(str(root), "confirm tests run outside a run")
     d = root / "confapp" / ".deixon"
     (d / "Clean.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
     shutil.copyfile(d / "Service.tla", d / "Clean.tla")
@@ -514,6 +518,8 @@ def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path):
 def test_a_composition_counterexample_is_confirmed_through_its_tool(tmp_path):
     root = tmp_path / "counterapp"
     shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "defects_compose" / "counterapp", root)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "confirm tests run outside a run")
     comp = root / ".deixon" / "compositions"
     (comp / "Counting.points.json").write_text(json.dumps({
         "cread": {"file": "counterapp/counter.py", "fragment": "v = self.val"},
@@ -529,6 +535,8 @@ def test_a_composition_counterexample_is_confirmed_through_its_tool(tmp_path):
 def test_sharing_answers_come_only_from_the_person(app, tmp_path):
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "confirm tests run outside a run")
     args = {"root": str(root), "question_id": "sharing:confapp.counters.Counter"}
     assert cli.main(["answer_sharing_question", json.dumps(args)]) == 2     # a shell cannot reach the person
     server = build_server(prerequisite_problems=[])
@@ -616,6 +624,8 @@ def test_the_skills_send_a_static_only_agent_to_confirm_counterexample():
 def test_a_deadlock_is_confirmed_only_where_the_blocked_thread_waits_on_a_blocking_call(tmp_path):
     root = tmp_path / "waitapp"
     shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "defects_compose" / "waitapp", root)
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "confirm tests run outside a run")
     d = root / "waitapp" / ".deixon"
     pts = {"set": {"file": "waitapp/result.py", "fragment": "with self._cond:", "within": "Result.set"},
            "wait": {"file": "waitapp/result.py", "fragment": "with self._cond:", "within": "Result.wait"},

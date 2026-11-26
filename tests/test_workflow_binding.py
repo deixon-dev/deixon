@@ -123,6 +123,8 @@ def test_binding_alloy_bad_code_and_at_refused(faithful):
 
 
 def test_binding_tool_registers(faithful):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(faithful), "binding tool runs outside a run in tests")
     tools = srv.build_server()._tool_manager._tools
     assert "check_binding" in tools
     out = tools["check_binding"].fn(root=str(faithful), module=str(faithful / "Vault.tla"),

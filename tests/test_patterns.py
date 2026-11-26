@@ -626,8 +626,14 @@ def test_unmutated_copy_passes(index):
     assert failures(load_mutant(SRC.read_text()).bug_patterns(index)) == []
 
 
-def test_the_bug_patterns_tool_returns_the_hits():
+def test_the_bug_patterns_tool_returns_the_hits(tmp_path):
+    import shutil
+
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
+    work = tmp_path / "basic"
+    shutil.copytree(FIX, work)
+    note_stateless(str(work), "pattern tests run outside a run")
     tool = build_server(prerequisite_problems=[])._tool_manager._tools["bug_patterns"].fn
-    out = tool(root=str(FIX))
+    out = tool(root=str(work))
     assert out["patterns"] and {"kind", "function", "file", "line", "state", "property", "evidence"} <= set(out["patterns"][0])

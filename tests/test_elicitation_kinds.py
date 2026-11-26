@@ -107,6 +107,11 @@ def test_promote_waive_answers_when_the_client_tree_records_it(tmp_path):
 
 
 def _call(server, tool, args, *typed):
+    from pathlib import Path as _P
+
+    from deixon_engine.forge.begin import note_stateless
+    if isinstance(args.get("root"), str) and _P(args["root"]).is_dir():
+        note_stateless(args["root"], "elicitation tests run outside a run")
     queue = list(typed)
 
     async def person(ctx, params):

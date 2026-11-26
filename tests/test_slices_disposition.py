@@ -123,8 +123,10 @@ def test_unknown_view_is_refused():
 def test_view_sorts_without_moving_ranks(tmp_path):
     # the intent fixture, copied so the tool can write beside it
     import shutil
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "iv"
     shutil.copytree(IV, root)
+    note_stateless(str(root), "disposition tests run outside a run")
     ev = _tool("propose_slices")(root=str(root), limit=None, view="eval")
     fx = _tool("propose_slices")(root=str(root), limit=None, view="fix")
     assert [p["eval_rank"] for p in ev["scored_proposals"]] == \

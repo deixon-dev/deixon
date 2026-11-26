@@ -405,7 +405,9 @@ def test_itf_to_trace_expands_instance_frames(tmp_path):
 
 
 def test_module_check_refuses_unknown_backend(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
+    note_stateless(str(tmp_path), "backend tests run outside a run")
     fn = build_server(prerequisite_problems=[])._tool_manager._tools["module_check"].fn
     out = fn(root=str(tmp_path), bundle="b", module="M", cfg="C", backend="bogus")
     assert out["refused"] == "Refusal" and "backend must be" in out["reason"]

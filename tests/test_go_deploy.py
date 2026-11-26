@@ -19,8 +19,17 @@ def tools():
     return build_server(prerequisite_problems=[])._tool_manager._tools
 
 
-def test_go_library_is_asked_go_runtime_and_goroutine_usage(tools):
-    out = tools["propose_deployment_model"].fn(root=str(FIX / "lib"), service="dlib")
+def _work(tmp_path, *parts):
+    """A bypassed tmp copy of a committed fixture (tools need a writable run/bypass)."""
+    from deixon_engine.forge.begin import note_stateless
+    src = Path(__file__).parent / "fixtures" / "go" / "deploy"
+    root = tmp_path / "work" / "_".join(parts)
+    shutil.copytree(src.joinpath(*parts), root)
+    note_stateless(str(root), "go deploy tests run outside a run")
+    return root
+
+def test_go_library_is_asked_go_runtime_and_goroutine_usage(tools, tmp_path):
+    out = tools["propose_deployment_model"].fn(root=str(_work(tmp_path, "lib")), service="dlib")
     assert [(q["dimension"], q["question"]) for q in out["questions"]] == [
         ("go_runtime", out["questions"][0]["question"]),
         ("library_usage", out["questions"][1]["question"])]
@@ -37,8 +46,8 @@ def test_go_library_reading_names_go_mod_and_no_main():
     assert infer.library_reading(FIX / "srv") is None
 
 
-def test_go_server_proposes_with_evidence(tools):
-    out = tools["propose_deployment_model"].fn(root=str(FIX / "srv"), service="dsrv")
+def test_go_server_proposes_with_evidence(tools, tmp_path):
+    out = tools["propose_deployment_model"].fn(root=str(_work(tmp_path, "srv")), service="dsrv")
     assert "server" in out
     assert "ListenAndServe" in out["server"]["model"]
     assert "goroutine" in out["server"]["model"]
@@ -60,16 +69,21 @@ def test_go_runtime_facts_and_compiled_for(tmp_path):
     assert gb.compiled_for(root, skip=_infer._SKIP, example_dir=_infer._example_dir) == ("1.22", "go.mod")
 
 
-def test_f1_on_go_is_the_skip_verdict(tools):
-    out = tools["option_checklist"].fn(root=str(FIX / "lib"))
+def test_f1_on_go_is_the_skip_verdict(tools, tmp_path):
+    lib = _work(tmp_path, "lib")
+    out = tools["option_checklist"].fn(root=str(lib))
     assert out["options"] == [] and "F1 is not asked on Go trees" in out["verdict"]
     assert "F1 is not asked on Go trees" in out["question"]["question"]
-    prop = tools["propose_deployment_model"].fn(root=str(FIX / "lib"), service="dlib")
+    prop = tools["propose_deployment_model"].fn(root=str(lib), service="dlib")
     assert "F1 is not asked on Go trees" in prop["first_look_questions"]["F1"]["question"]
 
 
-def test_f2_groups_go_sharing_by_exported_struct(tools):
-    out = tools["usage_questions"].fn(root=str(Path(__file__).parent / "fixtures" / "go" / "confirm"))
+def test_f2_groups_go_sharing_by_exported_struct(tools, tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    confirm = tmp_path / "confirm"
+    shutil.copytree(Path(__file__).parent / "fixtures" / "go" / "confirm", confirm)
+    note_stateless(str(confirm), "go deploy tests run outside a run")
+    out = tools["usage_questions"].fn(root=str(confirm))
     objs = {o["object"]: o for o in out["objects"]}
     assert "Counter" in objs and objs["Counter"]["covers"] == ["Q1"]
     subs = [q["subject"] for q in objs["Counter"]["questions"]]
@@ -78,16 +92,16 @@ def test_f2_groups_go_sharing_by_exported_struct(tools):
     assert "event loop" not in __import__("json").dumps(out)
 
 
-def test_f4_lists_exported_wait_ops_with_go_guesses(tools):
-    out = tools["temporal_questions"].fn(root=str(FIX / "lib"))
+def test_f4_lists_exported_wait_ops_with_go_guesses(tools, tmp_path):
+    out = tools["temporal_questions"].fn(root=str(_work(tmp_path, "lib")))
     ops = {o["op"]: o for o in out["F4"]["operations"]}
     assert "Pool.Close" in ops and ops["Pool.Close"]["subject"] == "progress:Pool.Close"
     assert "goroutines" in ops["Pool.Close"]["best_guess"]
     assert "Take" not in "".join(ops) and "NewPool" not in "".join(ops)
 
 
-def test_f5_guesses_hostile_peer_on_a_listener(tools):
-    out = tools["temporal_questions"].fn(root=str(FIX / "srv"))
+def test_f5_guesses_hostile_peer_on_a_listener(tools, tmp_path):
+    out = tools["temporal_questions"].fn(root=str(_work(tmp_path, "srv")))
     fails = {f["kind"]: f for f in out["F5"]["failures"]}
     assert fails["hostile_peer"]["best_guess"] == "yes"
     assert "main.go" in fails["hostile_peer"].get("at", "")

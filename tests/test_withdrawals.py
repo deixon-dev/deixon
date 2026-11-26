@@ -62,10 +62,14 @@ def _model_level(root, title="maybe") -> int:
 
 
 def _withdraw(tools, root, i, reason, ctx):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "withdrawal tests run outside a run")
     return asyncio.run(tools["withdraw_finding"].fn(str(root), str(i), reason, ctx=ctx))
 
 
 def _open(tools, root):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "withdrawal tests run outside a run")
     return [q for q in tools["open_questions"].fn(str(root))["open"] if q.get("kind") == "withdraw-finding"]
 
 
@@ -168,7 +172,9 @@ def test_an_empty_reason_is_still_refused(tmp_path, tools):
 
 def test_the_shell_cli_withdraws_a_model_level_finding_and_keeps_a_bug(tmp_path):
     """withdraw_finding is async; the shell CLI runs it with no client instead of refusing it."""
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp import cli
+    note_stateless(str(tmp_path), "withdrawal tests run outside a run")
     j = _model_level(tmp_path)
     code, out = cli._call(["withdraw_finding", json.dumps({"root": str(tmp_path), "finding": str(j),
                                                            "reason": "retracted"})])

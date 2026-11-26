@@ -381,6 +381,8 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         return "  no parent: nothing to review"
     svc = service or Path(repo).resolve().name
     name = f"{commit[:12]}-review.json"
+    from ..forge.begin import note_stateless
+    note_stateless(str(Path(repo).resolve()), "post-commit hook one-shot review")
     args = {"repo": str(Path(repo).resolve()), "base_ref": parent, "head_ref": commit,
             "service": svc}
     env = dict(os.environ)

@@ -257,7 +257,7 @@ agent's own adapter as implementer guidance; its results are not verdicts.
   - Its verdict is one of `confirmed`, `refuted`, `mismatch` (a step's writes or location do not
     match the code: fix the spec's tags or abstraction, or say why not) or `uncertain`. It does
     not check `Init`: an initial state the counterexample rests on is a premise you check by
-    reading, and you MUST say that you did (**No check**: report prose is agent-judged).
+    reading, and you MUST say that you did (**No check**: submit the draft to `check_report_draft`).
   - If every uncertain reason is an untyped-call flag (a receiver whose class the static facts
     do not know) or an unresolved-callee flag, re-check your `@at` anchors before assuming the
     flag is noise: confirm the tagged state's actual write lines fall inside the anchored
@@ -312,12 +312,12 @@ agent's own adapter as implementer guidance; its results are not verdicts.
     yield uncertain verdicts, not refusals).
   - You MUST quote its verdict (`confirmed`, `refuted`, `mismatch` or `uncertain`) with every reason,
     every assumption and every open question it lists (`depends_on`), and you MUST say
-    "branch conditions checked only in part" with it (**No check**: report prose is agent-judged). A runtime or sharing question it lists goes to
+    "branch conditions checked only in part" with it (**No check**: submit the draft to `check_report_draft`). A runtime or sharing question it lists goes to
     the person through `ask_deployment_question` (`python_runtime`) or
     `answer_sharing_question`; never answer it yourself.
   - Only a `confirmed` result reaches "statically confirmed": cite its id as
     `report_finding(..., confirmation_id=...)`. A `refuted` result is a model-level finding
-    the code rules out, and you MUST give its reason (**No check**: report prose is agent-judged); `uncertain` stays model-level.
+    the code rules out, and you MUST give its reason (**No check**: submit the draft to `check_report_draft`); `uncertain` stays model-level.
 - Never write a harness and never call `reproduce_counterexample` (or its composition
   twin): both are retired with running code. If a counterexample cannot be confirmed
   statically, it stays a model-level finding: say so in those words.
@@ -372,7 +372,7 @@ agent's own adapter as implementer guidance; its results are not verdicts.
   a race keeps its one id: re-record under the same id and let the newer record carry the
   stronger claim (the supersede pattern with one id); withdrawals still name findings by index.
 - Everything else is a model-level finding, possibly an abstraction artefact, and you
-  MUST say so in those words (**No check**: report prose is agent-judged).
+  MUST say so in those words (**No check**: submit the draft to `check_report_draft`).
 
 ## One event loop (asyncio tasks)
 

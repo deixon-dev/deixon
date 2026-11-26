@@ -196,9 +196,9 @@ is one nothing checks, so it is yours to get right.
    idempotency keys, check-then-act sites, in-process state, and deployment mismatches
    per profile.
    - An `open` mismatch depends on an unanswered question or an unsure answer. You MUST name that
-     question or answer (**No check**: report prose is agent-judged).
+     question or answer (**No check**: submit the draft to `check_report_draft`).
    - Numbers are local to this clone. You MUST quote the boundary line
-     (`clone_boundary_report`) with them (**No check**: report prose is agent-judged).
+     (`clone_boundary_report`) with them (**No check**: submit the draft to `check_report_draft`).
    - Quote the boundary's `python_target`. When it says plain `2.x`, every GIL and switch-point
      verdict is about CPython 3.12-3.14, which this code cannot run on: say so. `2.x and 3.x` is
      dual-target code: the verdicts hold for its Python 3 runs. Python 2 evidence in vendored code
@@ -319,7 +319,7 @@ is one nothing checks, so it is yours to get right.
      not facts. A `stop()` documented to "empty all queues" is a property to check, not permission
      to drop work.
    - A "free-threaded only" slice is real only on free-threaded Python. You may skip it for that
-     reason, and the report MUST say that you did (**No check**: report prose is agent-judged).
+     reason, and the report MUST say that you did (**No check**: submit the draft to `check_report_draft`).
    - If the result says "patterns unavailable" or "no history", quote that line. The ranking
      was made without that signal.
    - Proposals come in four tracks. The tracks are queues by evidence, not kinds of bug: a race
@@ -435,7 +435,7 @@ is one nothing checks, so it is yours to get right.
 4. **Coverage map.**
 
 Every verdict you quote MUST carry its bounds, profile line and neighbours as the tool
-returned them (**No check**: report prose is agent-judged). Do not shorten "prod (UNCONFIRMED)" to "prod".
+returned them (**No check**: submit the draft to `check_report_draft`). Do not shorten "prod (UNCONFIRMED)" to "prod".
 
 ## Reference: answers written before the run (`.deixon/answers.yaml`)
 

@@ -37,19 +37,25 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-async def _list_and_call():
+async def _list_and_call(root):
     make_client, ClientSession = _session()
     async with make_client as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
             tools = await s.list_tools()
             names = {t.name: t for t in tools.tools}
-            out = await s.call_tool("clone_boundary_report", {"root": str(FIX)})
+            out = await s.call_tool("clone_boundary_report", {"root": str(root)})
             return names, out
 
 
-def test_stdio_lists_tools_with_schemas_and_calls_one():
-    names, out = _run(_list_and_call())
+def test_stdio_lists_tools_with_schemas_and_calls_one(tmp_path):
+    import shutil
+
+    from deixon_engine.forge.begin import note_stateless
+    work = tmp_path / "shop"
+    shutil.copytree(FIX, work)
+    note_stateless(str(work), "stdio smoke test runs outside a run")
+    names, out = _run(_list_and_call(work))
     assert "clone_boundary_report" in names and "generate_skeleton" in names
     schema = names["clone_boundary_report"].input_schema
     assert "root" in schema.get("properties", {})

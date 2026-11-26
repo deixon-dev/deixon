@@ -62,8 +62,10 @@ def test_ask_user_non_choice_answer_needs_follow_up(tmp_path, tools):
 
 
 def test_deployment_question_records_through_the_loop(tmp_path, tools):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "svc"
     root.mkdir()
+    note_stateless(str(root), "elicitation tests run outside a run")
     out = asyncio.run(tools["ask_deployment_question"].fn(str(root), "svc", "library", "python_runtime",
                                                           ctx=_ctx("cpython-gil")))
     assert out["status"] == "answered" and "cpython-gil" in out["label"], out
@@ -73,8 +75,10 @@ def test_deployment_question_records_through_the_loop(tmp_path, tools):
 
 
 def test_deployment_non_choice_stays_open_after_retries(tmp_path, tools):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "svc"
     root.mkdir()
+    note_stateless(str(root), "elicitation tests run outside a run")
     out = asyncio.run(tools["ask_deployment_question"].fn(str(root), "svc", "library", "python_runtime",
                                                           ctx=_ctx("3.12")))
     assert out["status"] == "open" and "names none of" in out["reason"], out

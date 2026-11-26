@@ -25,7 +25,13 @@ def tools():
 
 
 def _skel(tools, fns):
-    return tools["generate_skeleton"].fn(root=str(ROOT), bundle="ct", functions=fns)
+    import tempfile
+
+    from deixon_engine.forge.begin import note_stateless
+    work = Path(tempfile.mkdtemp(prefix="ct-")) / "container"
+    shutil.copytree(ROOT, work)
+    note_stateless(str(work), "container tests run outside a run")
+    return tools["generate_skeleton"].fn(root=str(work), bundle="ct", functions=fns)
 
 
 def _actions(text: str) -> dict[str, list[str]]:

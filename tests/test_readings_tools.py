@@ -31,6 +31,8 @@ def test_open_questions_carry_origin_and_group_by_requirement(tmp_path):
 
 
 def test_set_integration_takes_egm_options_and_refuses_unknown_ones(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "readings tests run outside a run")
     rec = _tool("set_integration")(str(tmp_path), "egm", True, {"upstream": True, "downstream": True})
     assert rec["options"]["egm"] == {"upstream": True, "downstream": True}
     assert "refused" in _tool("set_integration")(str(tmp_path), "egm", True, {"bogus": True})
@@ -38,6 +40,8 @@ def test_set_integration_takes_egm_options_and_refuses_unknown_ones(tmp_path):
 
 
 def test_done_check_holds_on_owed_fresh_readings_only_when_chosen(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "readings tests run outside a run")
     (tmp_path / "req.md").write_text(REQ)
     (tmp_path / "m.als").write_text(MODEL)
     done = _tool("done_check")

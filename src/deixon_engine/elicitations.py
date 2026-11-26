@@ -25,6 +25,7 @@ asked; whether it is answered is read from where the answer lives, never from th
     scan-policy           each weaker first-look setting is backed by the person's yes, or no longer asked for
     golden-drop           each guard property drop is logged with the person's yes, or they said keep it
     intent-accept         the intent item carries the person's yes, or they blocked it
+    override-block        no asked BLOCK stands (overridden, or PASSed since)
 
 No answer is ever taken from this log: answers still arrive only by elicitation, through the
 stores above.
@@ -39,7 +40,7 @@ from .layout import state_path
 
 KINDS = ("deployment", "library", "confirm-deployment", "sharing", "evidence-policy", "question", "withdraw-finding",
          "scan-policy", "golden-drop", "intent-accept", "judge-mode",
-         "accept-stub", "drop-stub", "waive-property", "promote-waive")
+         "accept-stub", "drop-stub", "waive-property", "promote-waive", "override-block")
 
 # the tool that asks each kind, for the person's agent to call once elicitation is possible
 TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_question",
@@ -49,7 +50,7 @@ TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_ques
         "golden-drop": "golden_approve", "intent-accept": "accept_intent_item",
         "judge-mode": "choose_judge", "accept-stub": "accept_recovered",
         "drop-stub": "drop_recovered", "waive-property": "waive_property",
-        "promote-waive": "promote_interface"}
+        "promote-waive": "promote_interface", "override-block": "override_block"}
 
 
 def _path(root: str | Path) -> Path:
@@ -175,6 +176,11 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
             return any(r.get("subject") == "recheck" and r.get("provider") == (about or {}).get("provider")
                        and r.get("version") == (about or {}).get("version")
                        for r in read_waivers(Path(tree)))
+        if kind == "override-block":      # none of the asked BLOCKs stands (overridden, or PASSed since)
+            from .workflow.blocks import standing
+            held = {h.get("diff_sha", "") for h in standing(root)}
+            asked = set((about or {}).get("shas") or [])
+            return bool(asked) and not (held & asked)
     except (Refusal, OSError, ValueError, KeyError):
         return False
     return False

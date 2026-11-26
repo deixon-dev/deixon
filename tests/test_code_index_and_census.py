@@ -40,8 +40,10 @@ ELICITED = {"action": "accept", "request_id": "7", "client": "test"}
 
 @pytest.fixture
 def shop(tmp_path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     dest = tmp_path / "shop"
     shutil.copytree(FIX / "shop", dest)
+    note_stateless(str(dest), "census tests run outside a run")
     return dest
 
 

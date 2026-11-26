@@ -95,6 +95,8 @@ def _server(root: Path, *, meta: str = "pyproject", init: str = "", extra: str =
     elif meta == "setup.py":
         (root / "setup.py").write_text("from setuptools import setup\nsetup(name='srv', entry_points="
                                        "{'console_scripts': ['srv = srv.cli:main']})\n")
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(root), "profile tests run outside a run")
     return root
 
 

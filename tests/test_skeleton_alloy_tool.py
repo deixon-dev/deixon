@@ -34,9 +34,11 @@ def _tool(name):
 
 
 def _venue(tmp_path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "tix"
     src = root / "src/main/java/com/example/tix"
     src.mkdir(parents=True)
+    note_stateless(str(root), "skeleton tests run outside a run")
     (root / "pom.xml").write_text(POM)
     shutil.copy(W / "java" / "Venue.v1.java", src / "Venue.java")
     return root
@@ -78,6 +80,8 @@ def test_write_puts_it_in_the_bundle_spec_directory(tmp_path):
 
 
 def test_a_python_dict_is_a_function_and_a_set_a_relation(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "skeleton tests run outside a run")
     (tmp_path / "led").mkdir()
     (tmp_path / "led" / "__init__.py").write_text("")
     (tmp_path / "led" / "ledger.py").write_text(PY)

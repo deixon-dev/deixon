@@ -230,7 +230,9 @@ def test_an_uncovered_requirement_clears_when_the_agent_deletes_it(tmp_path):
 
 
 def test_since_rl1_the_gate_asks_the_person_about_a_deleted_requirement(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
+    note_stateless(str(tmp_path), "done-gate tests run outside a run")
     done_check = build_server(prerequisite_problems=[])._tool_manager._tools["done_check"].fn
     (tmp_path / "m.als").write_text(READ_MODEL.replace("-- @req R1\n", ""))
     (tmp_path / "req.md").write_text(READ_REQ)

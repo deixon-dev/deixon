@@ -73,8 +73,10 @@ ANSWERS = """\
 
 
 def _pkg(root: Path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     pkg = root / "ppkg"
     pkg.mkdir(parents=True)
+    note_stateless(str(root), "typed-question tests run outside a run")
     (pkg / "__init__.py").write_text('"""ppkg."""\n')
     (pkg / "pool.py").write_text(textwrap.dedent(POOL))
     return root

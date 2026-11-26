@@ -19,8 +19,14 @@ def test_lists_the_server_tools():
     assert code == 0 and "generate_skeleton:" in out and "composition_check:" in out
 
 
-def test_a_tool_runs_with_json_arguments():
-    code, out = _cli("clone_boundary_report", json.dumps({"root": str(ROOT / "tests/fixtures/shop")}))
+def test_a_tool_runs_with_json_arguments(tmp_path):
+    import shutil
+
+    from deixon_engine.forge.begin import note_stateless
+    work = tmp_path / "shop"
+    shutil.copytree(ROOT / "tests/fixtures/shop", work)
+    note_stateless(str(work), "cli smoke test runs outside a run")
+    code, out = _cli("clone_boundary_report", json.dumps({"root": str(work)}))
     assert code == 0 and "unparsed_files" in json.loads(out)
 
 

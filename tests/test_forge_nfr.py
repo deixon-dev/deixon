@@ -109,7 +109,9 @@ def test_render_nfr_marks_owed_and_unparsed():
 
 
 def test_nfr_questions_tool_lists_owed_with_impact(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     from deixon_engine.mcp.server import build_server
+    note_stateless(str(tmp_path), "nfr tests run outside a run")
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     out = tools["nfr_questions"].fn(root=str(tmp_path))
     assert out["service"] == "system" and not out["confirmed"]

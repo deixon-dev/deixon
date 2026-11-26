@@ -22,9 +22,12 @@ def tools():
 
 @pytest.fixture()
 def pair(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX, base)
     shutil.copytree(FIX, head)
+    for r in (base, head):
+        note_stateless(str(r), "go review tests run outside a run")
     return base, head
 
 
@@ -66,8 +69,10 @@ def _git(repo: Path, *args):
 
 @pytest.fixture()
 def repo(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     repo = tmp_path / "repo"
     (repo / "pkg").mkdir(parents=True)
+    note_stateless(str(repo), "go review tests run outside a run")
     shutil.copy(FIX / "go.mod", repo / "pkg" / "go.mod")
     shutil.copy(FIX / "counter.go", repo / "pkg" / "counter.go")
     _git(repo, "init", "-q")

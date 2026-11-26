@@ -156,8 +156,10 @@ def tools():
 
 
 def test_mcp_confirm_counterexample_on_a_java_tree(tools, tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "v0"
     shutil.copytree(FIX, root)
+    note_stateless(str(root), "confirm tests run outside a run")
     d = root / ".deixon"
     d.mkdir(parents=True, exist_ok=True)
     (d / "LostUpdate.tla").write_text(TEMPLATE.format(name="LostUpdate", xtag="\\* @code fx.Volatiles.Counter.x",

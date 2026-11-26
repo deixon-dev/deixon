@@ -118,6 +118,8 @@ def _tools():
 
 def test_done_check_holds_when_a_seen_requirement_is_deleted(tmp_path):
     # the hatch: R1 is uncovered, so the agent deletes it. done_check now asks the person instead of passing.
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "ledger tests run outside a run")
     (tmp_path / "m.als").write_text(MODEL)
     p, _ = _doc(tmp_path)
     done_check = _tools()["done_check"].fn
@@ -155,6 +157,8 @@ TypeOK == n \in 0..2
 
 
 def test_forge_done_holds_and_analyse_behaviour_records(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "ledger tests run outside a run")
     (tmp_path / "Counter.tla").write_text(COUNTER)
     (tmp_path / "Counter.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
     p, _ = _doc(tmp_path, "R1. The counter counts to two.\nR2. The counter starts at zero.\n")

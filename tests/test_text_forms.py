@@ -115,6 +115,11 @@ def test_a_pause_keeps_earlier_answers_typed():
 # ---------------------------------------------------------------- through the MCP tools
 
 def _call(root, tool, args, *typed):
+    from pathlib import Path as _P
+
+    from deixon_engine.forge.begin import note_stateless
+    if _P(root).is_dir():
+        note_stateless(str(root), "text-form tests run outside a run")
     queue, seen = list(typed), []
 
     async def person(ctx, params):

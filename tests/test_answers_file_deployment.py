@@ -59,8 +59,10 @@ def _lib(runtime: str, profile: str = "library", extra: str = "") -> str:
 
 @pytest.fixture()
 def app(tmp_path) -> Path:
+    from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "confapp"
     shutil.copytree(FIX, root)
+    note_stateless(str(root), "answers-deployment tests run outside a run")
     d = root / "confapp" / ".deixon"
     text = (d / "Counter.tla").read_text().replace("MODULE Counter", "MODULE TightCounter").replace(
         "Counter.", "TightCounter.")
@@ -459,7 +461,7 @@ def _typed_mod():
 def qroot(tmp_path) -> Path:
     tq = _typed_mod()
     root = tq._loop_root(tq._pkg(tmp_path / "q"))
-    (root / ".deixon").mkdir()
+    (root / ".deixon").mkdir(exist_ok=True)
     srv._TABLES.clear()
     srv._FACTS_CACHE.clear()
     return root

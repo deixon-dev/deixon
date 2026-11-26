@@ -12,10 +12,17 @@ acceptance scenarios are the contract they read.
 
 from __future__ import annotations
 
+import json
+import time
 from pathlib import Path
 
+from ..errors import Refusal
 from ..layout import STATE, state_path
 from .questions import QuestionLog
+
+
+class RunNotBegun(Refusal):
+    """A stateful tool was called where no run began and no bypass was recorded."""
 
 SOURCE_SUFFIXES = frozenset({".py", ".java"})
 PROJECT_MARKERS = frozenset({"pyproject.toml", "setup.py", "setup.cfg", "pom.xml", "build.gradle",
@@ -110,6 +117,56 @@ def run_state(root: str | Path) -> dict | None:
     asked = len(questions)
     answered = sum(1 for q in questions.values() if q.status == "answered")
     return {"questions_asked": asked, "questions_answered": answered, "answers_file": answers_file}
+
+
+def note_stateless(root: str | Path, reason: str) -> dict:
+    """Record that ``root`` is used for one-shot calls with no run: the explicit
+    bypass around ``require_run``. Refuses an empty reason. A later ``begin_run``
+    supersedes the bypass (a bypassed run can never complete)."""
+    if not str(reason).strip():
+        raise RunNotBegun("a stateless bypass needs a reason: why this work needs no run")
+    root = Path(root)
+    if not root.is_dir():
+        raise RunNotBegun(f"not a directory: {root}")
+    state = state_path(root, "stateless.json")
+    state.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"reason": str(reason).strip(), "at": time.time()}
+    state.write_text(json.dumps(rec, sort_keys=True) + "\n")
+    return {"stateless": True, **rec}
+
+
+def stateless(root: str | Path) -> dict | None:
+    """The recorded bypass, or None when this root was never bypassed."""
+    try:
+        text = state_path(root, "stateless.json").read_text()
+    except OSError:
+        return None
+    try:
+        rec = json.loads(text)
+    except ValueError:
+        return None
+    return rec if isinstance(rec, dict) and rec.get("reason") else None
+
+
+def clear_stateless(root: str | Path) -> None:
+    """Drop the bypass: a real run supersedes one-shot use. Never raises."""
+    try:
+        state_path(root, "stateless.json").unlink()
+    except OSError:
+        pass
+
+
+def require_run(root: str | Path) -> None:
+    """Refuse stateful work where no run began: no questions asked, no answers
+    file, and no recorded bypass. The agent either begins a run (entry routing,
+    the skill, the flow) or records why this work needs none. A missing directory
+    passes: path validation stays the tool's (InvalidPath), not the gate's."""
+    if not Path(root).is_dir():
+        return
+    if run_state(root) is None and stateless(root) is None:
+        raise RunNotBegun(
+            "no run began here: call begin_run first (it routes the work to its skill "
+            "and flow), or record why this work needs no run with note_stateless")
 
 
 def entry_prompt(code: bool) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:

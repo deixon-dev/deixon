@@ -19,9 +19,11 @@ def tools():
 
 @pytest.fixture()
 def tree(tmp_path, monkeypatch):
+    from deixon_engine.forge.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     root = tmp_path / "access"
     shutil.copytree(FIX, root)
+    note_stateless(str(root), "node dispatch tests run outside a run")
     return str(root)
 
 

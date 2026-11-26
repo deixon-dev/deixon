@@ -23,10 +23,13 @@ def tools():
 
 @pytest.fixture()
 def pair(tmp_path, monkeypatch):
+    from deixon_engine.forge.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX, base)
     shutil.copytree(FIX, head)
+    for r in (base, head):
+        note_stateless(str(r), "node review tests run outside a run")
     return base, head
 
 
@@ -86,8 +89,10 @@ def _git(repo: Path, *args):
 
 @pytest.fixture()
 def repo(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     repo = tmp_path / "repo"
     (repo / "pkg").mkdir(parents=True)
+    note_stateless(str(repo), "node review tests run outside a run")
     shutil.copy(FIX / "package.json", repo / "pkg" / "package.json")
     shutil.copy(FIX / "counter.js", repo / "pkg" / "counter.js")
     _git(repo, "init", "-q")

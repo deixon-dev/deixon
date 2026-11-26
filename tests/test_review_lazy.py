@@ -27,8 +27,10 @@ def tools():
 
 @pytest.fixture
 def trees(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
     for v in ("base", "head"):
         shutil.copytree(FIX / v, tmp_path / v)
+        note_stateless(str(tmp_path / v), "lazy tests run outside a run")
     sd = tmp_path / "head" / "cnt" / ".deixon"
     sd.mkdir()
     for f in ("CounterLost.tla", "CounterLost.cfg"):

@@ -20,7 +20,9 @@ def test_guard_core_importable_from_engine():
 
 def test_golden_tools_end_to_end(tmp_path):
     from test_golden_jit import FIXED
+    from deixon_engine.forge.begin import note_stateless
     repo = _repo(tmp_path, FIXED)
+    note_stateless(str(repo), "guard tests run outside a run")
     store = str(repo / "golden.json")
     review = _tool("golden_review")(repo=str(repo), pkg="pkg", store=store,
                                     properties=["Counter.tla:Counter.cfg"])

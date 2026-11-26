@@ -54,8 +54,10 @@ def unknown_method():
 
 
 def _lib(root):
+    from deixon_engine.forge.begin import note_stateless
     pkg = root / "qlib"
     pkg.mkdir(parents=True)
+    note_stateless(str(root), "answers-file tests run outside a run")
     (pkg / "__init__.py").write_text('"""qlib."""\n')
     (pkg / "core.py").write_text(textwrap.dedent(LIB))
     return root
@@ -182,6 +184,8 @@ def _known_model(root):
 
 
 def test_corrections_are_read(tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    note_stateless(str(tmp_path), "answers-file tests run outside a run")
     _known_model(tmp_path)
     server = build_server(prerequisite_problems=[])
 
