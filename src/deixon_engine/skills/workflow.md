@@ -37,8 +37,8 @@ lists blocking drifts (**checked**: `workflow_done`).
 ## Stage references
 
 - S1: `refine-requirements`. Auxiliaries that exist only for checking MUST
-  carry `@ghost` (**No check**: nothing detects an unmarked auxiliary; marking
-  only changes drift and export treatment).
+  carry `@ghost` (**No check**: confirm refusals flag checking-only variables,
+  but the marking itself is agent action).
 - S1 at E2 with stated intent but no requirements document: you MUST declare
   each intent item through `accept_intent_item` before implementing
   (**No check**: declaring first is agent discipline; a standing BLOCK refuses

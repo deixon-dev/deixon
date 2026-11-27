@@ -2334,11 +2334,12 @@ class ClassificationRefused(Refusal):
     mark each genuinely unclassifiable one ``@unclassifiable`` with a reason)."""
 
 
-def require_classified(module: str | Path) -> None:
+def require_classified(module: str | Path, cfg: str | Path | None = None) -> None:
     """Refuse confirmation of a spec whose skeleton TODOs are unanswered: every
     VARIABLE carrying a ``TODO(agent)`` classify marker must be classified
     (@code/@external/@ghost) or excused with a reasoned ``@unclassifiable``.
-    Hand-written specs without the marker are grandfathered (no TODO, no refusal)."""
+    Hand-written specs without the marker are grandfathered (no TODO, no refusal).
+    With ``cfg``, the refusal names variables that look checking-only (mark @ghost)."""
     try:
         text = Path(module).read_text()
     except OSError:
@@ -2366,10 +2367,21 @@ def require_classified(module: str | Path) -> None:
         pending.append(var)
     if pending:
         names = ", ".join(sorted(pending))
+        hints = ""
+        if cfg is not None:
+            try:
+                from ..tla.cfg import load_cfg
+                from ..tla.text import ghost_candidates
+                cands = ghost_candidates(text, load_cfg(cfg))
+                flagged = [f"{v} ({cands[v]})" for v in sorted(pending) if v in cands]
+                if flagged:
+                    hints = "; looks checking-only, mark @ghost: " + "; ".join(flagged)
+            except Exception:  # noqa: BLE001 - hints never break the guard
+                pass
         raise ClassificationRefused(
             f"cannot confirm with TODO-marked unclassified variables ({names}): classify each "
             "(@code/@external/@ghost), or mark the genuinely unclassifiable ones "
-            "`@unclassifiable` with a reason")
+            f"`@unclassifiable` with a reason{hints}")
 
 
 class ScopeRefused(Refusal):

@@ -221,7 +221,7 @@ MUST_PAIRINGS = {
     ('start', 'Every progress report MUST be readable by someone'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('start', 'a property you report as verified MUST have passed its checker'): ("exempt", 'no tool compares report prose to specs'),
     ('start', 'you MUST be able to name the spec and the verdict when asked'): ("exempt", 'agent knowledge, unobservable'),
-    ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'nothing detects an unmarked auxiliary'),
+    ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'detected in confirm refusals as guidance; marking is agent action'),
     ('workflow', 'Every run MUST go through `begin_run`'): ("checked_by", "deixon_engine.forge.begin.require_run"),
     ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
     ('workflow', 'you MUST declare'): ("exempt", 'ordering is agent discipline; a standing BLOCK refuses completion only once gate_change has run'),

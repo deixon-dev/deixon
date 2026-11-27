@@ -371,3 +371,65 @@ def test_unclassifiable_tag_parses_and_lints_clean():
     assert parse_tags("\\* @unclassifiable: held elsewhere").unclassifiable == ["held elsewhere"]
     mod = read_module(TODO_SPEC.replace("    x\n", "    \\* @unclassifiable: held elsewhere\n    x\n"))
     assert [f for f in lint_tags(mod, TlcConfig()) if "unclassifiable" in f.code.lower()] == []
+
+
+# ------------------------------------------------------------------ ghost detector
+
+
+GHOST_SPEC = """---- MODULE G ----
+EXTENDS Naturals
+VARIABLES
+    \\* TODO(agent): classify this variable
+    h
+    \\* TODO(agent): classify this variable
+    n
+Init == h = 0 /\\ n = 0
+Next == h' = n /\\ n' = n + 1
+Inv == h >= 0
+====
+"""
+
+GHOST_CFG = "SPECIFICATION Spec\nINIT Init\nNEXT Next\nINVARIANT Inv\n"
+
+
+def _ghost_pair(tmp_path):
+    spec = tmp_path / "G.tla"
+    cfg = tmp_path / "G.cfg"
+    spec.write_text(GHOST_SPEC)
+    cfg.write_text(GHOST_CFG)
+    return spec, cfg
+
+
+def test_ghost_detector_flags_history_variables(tmp_path):
+    from deixon_engine.tla.cfg import load_cfg
+    from deixon_engine.tla.text import ghost_candidates
+    spec, cfg = _ghost_pair(tmp_path)
+    cands = ghost_candidates(spec.read_text(), load_cfg(cfg))
+    assert set(cands) == {"h"}
+    assert "Next" in cands["h"] and "Inv" in cands["h"]
+
+
+def test_ghost_detector_skips_classified_and_real_state(tmp_path):
+    from deixon_engine.tla.cfg import load_cfg
+    from deixon_engine.tla.text import ghost_candidates
+    spec, cfg = _ghost_pair(tmp_path)
+    coded = GHOST_SPEC.replace("    h\n", "    \\* @code pkg.mod.attr\n    h\n", 1)
+    spec.write_text(coded)
+    assert ghost_candidates(spec.read_text(), load_cfg(cfg)) == {}
+
+
+def test_ghost_detector_conservative_on_binder_shadowing(tmp_path):
+    from deixon_engine.tla.cfg import load_cfg
+    from deixon_engine.tla.text import ghost_candidates
+    spec, cfg = _ghost_pair(tmp_path)
+    shadowed = GHOST_SPEC.replace("Next == h' = n /\\ n' = n + 1",
+                                  "Next == (\\E h \\in {1} : h > 0) /\\ h' = n /\\ n' = n + 1")
+    spec.write_text(shadowed)
+    assert ghost_candidates(spec.read_text(), load_cfg(cfg)) == {}
+
+
+def test_require_classified_hints_checking_only(tmp_path):
+    from deixon_engine.skeleton.tla import ClassificationRefused, require_classified
+    spec, cfg = _ghost_pair(tmp_path)
+    with pytest.raises(ClassificationRefused, match="looks checking-only.*@ghost"):
+        require_classified(spec, cfg)

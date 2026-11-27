@@ -306,3 +306,37 @@ def identifiers(expr: str) -> set[str]:
 def primed_variables(expr: str) -> set[str]:
     """Variables assigned a next-state value (``x'``), excluding those only in UNCHANGED."""
     return set(re.findall(r"\b([A-Za-z_]\w*)'", expr))
+
+
+def _reads_unprimed(body: str, var: str) -> bool:
+    """Whether ``var`` is read (not primed, not a record field) in ``body``. Binder
+    shadowing (``\\E x``) and parameters read as reads: conservative, toward fewer flags."""
+    return re.search(rf"(?<![\w'.]){re.escape(var)}(?![\w'])", body) is not None
+
+
+def ghost_candidates(text: str, cfg) -> dict[str, str]:
+    """Variables that look checking-only: unclassified, primed in a behavior action,
+    read unprimed only in checking definitions (the cfg's invariants/properties).
+    Conservative by construction (see ``_reads_unprimed``): a flag means mark
+    ``@ghost`` or classify — never silently trusted. {var: reason}."""
+    mod = read_module(text)
+    checking = {n for n in list(cfg.invariants) + list(cfg.properties) if n in mod.definitions}
+    behavior = [n for n in mod.definitions if n not in checking]
+    init = cfg.init or "Init"         # initial predicates constrain, never read
+    kinds = mod.variable_kinds()
+    out = {}
+    for var in mod.variables:
+        if kinds.get(var):
+            continue
+        bodies = {n: mod.definitions[n].body for n in behavior}
+        reads = {n: b for n, b in bodies.items() if n != init}
+        primed_in = sorted(n for n, b in bodies.items() if var in primed_variables(b))
+        read_in_behavior = [n for n, b in reads.items() if _reads_unprimed(b, var)]
+        if not primed_in or read_in_behavior:
+            continue
+        read_in_checking = sorted(n for n in checking if _reads_unprimed(mod.definitions[n].body, var))
+        if not read_in_checking:
+            continue                      # dead or write-only: not an auxiliary
+        out[var] = (f"written in {', '.join(primed_in)}; "
+                    f"read only in {', '.join(read_in_checking)}")
+    return out
