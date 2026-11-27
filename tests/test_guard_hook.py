@@ -38,6 +38,17 @@ def _wait_for(path, seconds=90):
     return None
 
 
+def _wait_for_content(path, expected, seconds=90):
+    """Poll until the background hook finishes writing: it writes the per-commit report and
+    latest.txt separately, so a single read races the second write."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if path.exists() and path.read_text() == expected:
+            return path.read_text()
+        time.sleep(0.2)
+    return path.read_text() if path.exists() else None
+
+
 def _store(repo):
     store = repo / "golden.json"
     jit.approve(str(repo), "HEAD", "pkg", store)
@@ -97,7 +108,8 @@ def test_a_commit_never_waits_for_the_guard(tmp_path):
     report = _wait_for(out / f"{sha[:12]}.txt")
     assert report is not None, "no report after the lock was released"
     assert f"commit:  {sha}" in report and "no temporal or structural change in modelled slices" in report
-    assert (out / "latest.txt").read_text() == report
+    latest = _wait_for_content(out / "latest.txt", report)
+    assert latest == report, "latest.txt never caught up with the report"
 
 
 def test_the_guard_can_be_turned_off_for_one_commit(tmp_path):
