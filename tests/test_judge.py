@@ -66,7 +66,8 @@ def test_the_call_is_recorded_hash_keyed_without_key_material(tmp_path):
     (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
     assert set(rec) == {"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash", "backend",
                         "model", "input", "schema", "output", "usage", "cost_usd", "budget_tokens",
-                        "attempts", "skipped", "duration_s", "at", "provenance", "consensus"}
+                        "attempts", "skipped", "duration_s", "at", "provenance", "consensus",
+                        "temperature", "seed"}
     assert rec["consensus"] == {"agree": 1, "runs": 1, "verdict": "agreed"} == out["consensus"]
     assert rec["attempts"] == 1 and out["attempts"] == 1
     assert [s["backend"] for s in rec["skipped"]] == ["command"]   # unconfigured, reported
@@ -651,11 +652,13 @@ def test_old_records_replay_as_single_agreed_runs(tmp_path):
 
 def test_probe_api_records_a_successful_probe(tmp_path, monkeypatch):
     from deixon_engine.judge import probe_api
-    _stub_litellm(monkeypatch)
+    calls = _stub_litellm(monkeypatch)
     out = probe_api(tmp_path, "anthropic", "claude-x", "sk-test")
     assert out["status"] == "ok" and out["provenance"]["model"] == "anthropic/claude-x"
+    assert calls[0]["temperature"] == 0.0 and "seed" not in calls[0]   # verification wants determinism
     (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
     assert rec["prompt_version"] == "judge-probe-v1" and rec["output"] == {"items": []}
+    assert rec["temperature"] == 0.0 and rec["seed"] is None
 
 
 def test_probe_api_refuses_an_unusable_answer(tmp_path, monkeypatch):
@@ -664,3 +667,51 @@ def test_probe_api_refuses_an_unusable_answer(tmp_path, monkeypatch):
                                         "model": "m"}])
     with pytest.raises(JudgeRefused, match="no usable answer"):
         probe_api(tmp_path, "anthropic", "claude-x", "sk-test")
+
+
+# ---------------------------------------------------------------- sampling controls
+
+@pytest.mark.parametrize("kw, message", [
+    ({"temperature": "hot"}, "temperature"),
+    ({"temperature": True}, "temperature"),
+    ({"seed": 1.5}, "seed"),
+    ({"seed": True}, "seed"),
+    ({"seed": -1}, "seed"),
+])
+def test_sampling_settings_are_validated(tmp_path, kw, message):
+    with pytest.raises(JudgeRefused, match=message):
+        judge(tmp_path, _call(**kw))
+
+
+def test_api_passes_sampling_controls_and_omits_unset(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    judge(tmp_path, _call(schema=JUDGE_SCHEMA, temperature=0.2, seed=7), only=("api",))
+    assert calls[0]["temperature"] == 0.2 and calls[0]["seed"] == 7
+    judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}, schema=JUDGE_SCHEMA), only=("api",))
+    assert "temperature" not in calls[1] and "seed" not in calls[1]
+
+
+def test_sampling_controls_join_replay_identity_and_record(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    base = dict(schema=JUDGE_SCHEMA, temperature=0.2, seed=7)
+    assert judge(tmp_path, _call(**base), only=("api",))["status"] == "ok"
+    other_temp = _call(call_id="c2", schema=JUDGE_SCHEMA, temperature=0.9, seed=7)
+    assert judge(tmp_path, other_temp, only=("api",))["status"] == "ok"
+    same = _call(call_id="c3", schema=JUDGE_SCHEMA, temperature=0.2, seed=7)
+    assert judge(tmp_path, same, only=("api",))["status"] == "replayed"
+    other_seed = _call(call_id="c4", schema=JUDGE_SCHEMA, temperature=0.2, seed=8)
+    assert judge(tmp_path, other_seed, only=("api",))["status"] == "ok"
+    recs = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert [(r["temperature"], r["seed"]) for r in recs] == [(0.2, 7), (0.9, 7), (0.2, 8)]
+
+
+def test_command_backend_ignores_sampling_but_records_it(tmp_path, monkeypatch):
+    monkeypatch.setenv(JUDGE_ENV, f"{sys.executable} -c 'print(1)'")
+    out = judge(tmp_path, _call(schema=None, temperature=0.0, seed=1), only=("command",))
+    assert out["status"] == "ok" and out["output"] == {"text": "1\n"}
+    (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert rec["temperature"] == 0.0 and rec["seed"] == 1

@@ -17,6 +17,12 @@ Spending rules, enforced here: the api backend never answers without an explicit
 (a key alone is not consent); every attempt shares the call's token budget (refused
 before a call it cannot afford); the key is read fresh per call and never logged,
 recorded or echoed.
+
+Sampling controls (``temperature``, ``seed``) ride on the call: the api backend passes
+set values through and omits unset ones (provider default); the command backend cannot
+honor them (the caller's command owns sampling). Both join replay identity and the record.
+Sampling is per-call only, deliberately: variance is each caller's tactic (the probe pins 0,
+readers keep the default), not a project constraint, so there are no policy defaults.
 """
 
 from __future__ import annotations
@@ -77,8 +83,8 @@ JUDGE_LOG = "judge.jsonl"
 _RECORD_KEYS = frozenset({"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash",
                           "backend", "model", "input", "schema", "output", "usage", "cost_usd",
                           "budget_tokens", "attempts", "skipped", "duration_s", "at", "provenance",
-                          "consensus"})
-_RECORD_REQUIRED = _RECORD_KEYS - {"consensus"}
+                          "consensus", "temperature", "seed"})
+_RECORD_REQUIRED = _RECORD_KEYS - {"consensus", "temperature", "seed"}
 
 
 class JudgeRefused(Refusal):
@@ -95,7 +101,8 @@ class JudgeCall:
     budget and time. ``prompt_version`` pins the prompt text (fixed in the engine); ``call_id`` names
     the call. A ``None`` schema means a text answer (no JSON validation). ``agree``/``max_runs``
     ask for consensus (that many matching answers within that many runs, stopping early); ``compare``
-    decides what matching means (equality by default)."""
+    decides what matching means (equality by default). ``temperature``/``seed`` pass to the api
+    backend when set (provider default when not); the command backend cannot honor them."""
     call_id: str
     prompt_version: str
     prompt: str
@@ -106,6 +113,8 @@ class JudgeCall:
     agree: int = 1
     max_runs: int = 1
     compare: Callable[[dict, dict], bool] | None = None
+    temperature: float | None = None
+    seed: int | None = None
 
 
 def _canonical(obj) -> bytes:
@@ -238,13 +247,21 @@ def _run_command(command: list[str], prompt: str, *, timeout: float) -> str:
     return r.stdout
 
 
-def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float):
+def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float,
+             temperature: float | None = None, seed: int | None = None):
     """One provider call through the judge extra: (text, usage, cost or None). Provider errors
-    fail fast, unretried; an unusable cost lookup degrades to None, never fails the call."""
+    fail fast, unretried; an unusable cost lookup degrades to None, never fails the call.
+    Sampling controls pass through only when set, so an unset call sends exactly the
+    long-standing kwargs."""
     llm = _litellm()
+    kwargs: dict = {"model": f"{provider}/{model}", "messages": [{"role": "user", "content": prompt}],
+                    "api_key": key, "timeout": timeout, "max_tokens": MAX_API_OUTPUT_TOKENS}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if seed is not None:
+        kwargs["seed"] = seed
     try:
-        resp = llm.completion(model=f"{provider}/{model}", messages=[{"role": "user", "content": prompt}],
-                              api_key=key, timeout=timeout, max_tokens=MAX_API_OUTPUT_TOKENS)
+        resp = llm.completion(**kwargs)
     except Exception as exc:
         scrubbed = str(exc).replace(key, "[key withheld]") if key else str(exc)
         raise JudgeRefused(f"the {provider} call failed: {scrubbed}")
@@ -263,15 +280,17 @@ def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float
 
 def probe_api(root: str | Path, provider: str, model: str, key: str, *, timeout: float = 60.0) -> dict:
     """Verify a provider key and model with one tiny call (recorded like any call). Refused when
-    the call fails or answers nothing usable."""
+    the call fails or answers nothing usable. Pinned to temperature 0: verification wants the
+    model's most determined answer, since small models ramble refusals at default temperature."""
     t0 = time.monotonic()
-    text, usage, cost = _run_api(provider, model, key, "Reply with exactly: {}", timeout=timeout)
+    text, usage, cost = _run_api(provider, model, key, "Reply with exactly: {}", timeout=timeout,
+                                 temperature=0.0)
     obj = _extract_json(text)
     if obj is None:
         raise JudgeRefused(f"the {provider} probe got no usable answer (key, model, or account problem?)")
     call = JudgeCall(call_id=f"probe-{int(t0 * 1000)}", prompt_version="judge-probe-v1",
                      prompt="Reply with exactly: {}", schema={"type": "object"}, input={},
-                     budget_tokens=DEFAULT_BUDGET_TOKENS)
+                     budget_tokens=DEFAULT_BUDGET_TOKENS, temperature=0.0)
     return _record(root, call, DEFAULT_BUDGET_TOKENS, _hash(call.prompt), _hash(call.input),
                    _hash(call.schema), t0, obj, usage, cost, "api", f"{provider}/{model}", 1, [],
                    dict(_SINGLE_CONSENSUS))
@@ -388,13 +407,14 @@ def _fresh_forced() -> bool:
     return bool(os.environ.get("DEIXON_JUDGE_FRESH", "").strip())
 
 
-def _replay(records: list[dict], *, prompt_version: str, input_hash: str, backend: str,
-            model: str | None) -> dict | None:
-    """The latest record an identical call left (same prompt version, input, backend and
-    model), or None. A replayed run answers from the record instead of calling again."""
+def _replay(records: list[dict], *, prompt_version: str, input_hash: str, backend: str, model: str | None,
+            temperature: float | None, seed: int | None) -> dict | None:
+    """The latest record an identical call left (same prompt version, input, backend, model, and
+    sampling controls), or None. A replayed run answers from the record instead of calling again."""
     for r in reversed(records):
-        if (r["prompt_version"], r["input_hash"], r["backend"], r["model"]) == \
-                (prompt_version, input_hash, backend, model):
+        if (r["prompt_version"], r["input_hash"], r["backend"], r["model"],
+                r.get("temperature"), r.get("seed")) == \
+                (prompt_version, input_hash, backend, model, temperature, seed):
             return r
     return None
 
@@ -459,6 +479,12 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
         raise JudgeRefused(f"agree ({agree}) exceeds max_runs ({max_runs}): unsatisfiable")
     if call.compare is not None and not callable(call.compare):
         raise JudgeRefused(f"compare must be a callable or None, got {call.compare!r}")
+    if call.temperature is not None and (isinstance(call.temperature, bool)
+                                         or not isinstance(call.temperature, (int, float))):
+        raise JudgeRefused(f"temperature must be a number or None, got {call.temperature!r}")
+    if call.seed is not None and (isinstance(call.seed, bool) or not isinstance(call.seed, int)
+                                  or call.seed < 0):
+        raise JudgeRefused(f"seed must be a non-negative integer or None, got {call.seed!r}")
     from .survey.policy import load_policy
     pol = load_policy(root).judge
     policy_order = effective_order(pol.chosen, pol.enabled, pol.backends)
@@ -482,7 +508,8 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
         records = _records(root)
         for backend in order:
             rec = _replay(records, prompt_version=call.prompt_version, input_hash=input_hash,
-                          backend=backend, model=_model_for(pol, backend))
+                          backend=backend, model=_model_for(pol, backend),
+                          temperature=call.temperature, seed=call.seed)
             if rec is not None:
                 return {"status": "replayed", "call_id": call.call_id, "output": rec["output"],
                         "usage": rec["usage"], "provenance": {**rec["provenance"], "replayed": True},
@@ -516,7 +543,8 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             check_budget(remaining, estimate)
             if runnable == "api":
                 assert key is not None
-                raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait)
+                raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait,
+                                            temperature=call.temperature, seed=call.seed)
             else:
                 assert argv is not None
                 raw = _run_command(argv, call.prompt, timeout=wait)
@@ -586,8 +614,8 @@ def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output
               "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,
               "cost_usd": cost, "budget_tokens": budget, "attempts": attempts, "skipped": skipped,
-              "consensus": consensus, "duration_s": time.monotonic() - t0,
-              "at": provenance["at"], "provenance": provenance}
+              "consensus": consensus, "temperature": call.temperature, "seed": call.seed,
+              "duration_s": time.monotonic() - t0, "at": provenance["at"], "provenance": provenance}
     p = state_path(root, JUDGE_LOG)
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("a") as f:

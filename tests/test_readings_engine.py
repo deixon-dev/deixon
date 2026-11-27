@@ -198,6 +198,8 @@ def test_api_backend_readers_are_proven_fresh(proj, monkeypatch, tmp_path):
     assert out["proven_fresh"] and out["compared"]["agree"]
     assert rd.done_reasons(proj, proj / "req.md") == []
     assert rd.proof(proj, proj / "req.md") == "proven fresh: run by the engine"
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    assert recs and all(r["temperature"] is None and r["seed"] is None for r in recs)
 
 
 def test_an_explicit_no_keeps_agent_readings_advisory(proj, monkeypatch):

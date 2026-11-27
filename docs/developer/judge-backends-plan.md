@@ -73,11 +73,16 @@ finding, one question). Typical calls: "is this slice proposal plausible?",
 "does this reading match the model?", "triage this marker".
 
 ```text
-judge(call_id, prompt_version, schema, input, budget) -> {
+judge(call_id, prompt_version, schema, input, budget, temperature=None, seed=None) -> {
     output,                 # schema-validated JSON
     provenance: {backend, model, prompt_hash, input_hash, at},
 }
 ```
+
+Sampling controls ride on the call: set them to pin small models' exact formats (unset means
+the provider default). The command backend cannot honor them. Both join replay identity and the record.
+Sampling is per-call only (no policy defaults): variance is each caller's tactic — the probe pins
+temperature 0, readers keep the default — not a project constraint.
 
 Backends, tried in the person's configured order:
 
