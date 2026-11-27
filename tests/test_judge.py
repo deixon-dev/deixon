@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from deixon_engine import judge as jd
 from deixon_engine.errors import Refusal
 from deixon_engine.judge import (
     BACKENDS,
@@ -763,3 +764,90 @@ def test_replay_matches_prompt_and_schema_bytes(tmp_path, monkeypatch):
     assert judge(tmp_path, other_schema, only=("api",))["status"] == "ok"
     same = _call(call_id="c4", **base)
     assert judge(tmp_path, same, only=("api",))["status"] == "replayed"
+
+
+def _table(screen, **kw):
+    entry = {"calibrated": [], "refuted": []}
+    entry.update(kw)
+    return {"version": 1, "judgments": {screen: entry}}
+
+
+def test_api_skipped_when_model_not_calibrated_falls_through_to_hand_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", calibrated=[{"model": "anthropic/claude-y", "measured": "2026-11-27",
+                                               "bar": "screens slices like the readers"}]))
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api", "hand-back"))
+    assert calls == []                                     # the api backend never ran
+    assert out["provenance"]["backend"] == "hand-back"
+    skipped = {s["backend"]: s["reason"] for s in out["skipped"]}
+    assert "anthropic/claude-x" in skipped["api"] and "screen-v1" in skipped["api"]
+
+
+def test_a_refuted_model_is_skipped_with_its_result_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", refuted=[{"model": "anthropic/claude-x", "measured": "2026-11-27",
+                                            "result": "invented findings"}]))
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api", "hand-back"))
+    assert calls == [] and out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "refuted" in reason and "invented findings" in reason
+
+
+def test_an_unknown_prompt_version_answers_but_flags_provenance(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {}})
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",))
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["uncalibrated-judgment"] is True
+
+
+def test_a_calibrated_model_answers_with_no_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", calibrated=[{"model": "anthropic/claude-x", "measured": "2026-11-27",
+                                               "bar": "screens slices like the readers"}]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",))
+    assert out["provenance"]["backend"] == "api"
+    assert "uncalibrated-judgment" not in out["provenance"]
+
+
+def test_a_broken_calibration_table_refuses_the_api_backend(tmp_path, monkeypatch):
+    bad = tmp_path / "calibrated.json"
+    bad.write_text("not json")
+    with pytest.raises(JudgeRefused, match="calibration"):
+        jd._read_table(bad)
+    with pytest.raises(JudgeRefused, match="not JSON"):
+        jd._parse_table("not json", "test-table")
+    bad.write_text(json.dumps({"version": 2, "judgments": {}}))
+    with pytest.raises(JudgeRefused, match="calibration"):
+        jd._read_table(bad)
+
+    import importlib.resources as _res
+
+    class _Missing:
+        def joinpath(self, name):
+            raise OSError("no table here")
+
+    monkeypatch.setattr(_res, "files", lambda pkg: _Missing())
+    with pytest.raises(JudgeRefused, match="unreadable"):
+        jd._calibration_table()
+
+    def broken():
+        raise JudgeRefused("the shipped judge calibration table is unreadable: boom")
+
+    monkeypatch.setattr(jd, "_calibration_table", broken)
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused, match="calibration"):
+        judge(tmp_path, _call(), only=("api",))

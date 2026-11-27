@@ -40,6 +40,8 @@ def test_wheel_ships_jar_skills_shim_and_catalogue(tmp_path):
     assert "deixon_engine/tools/dx-java-extract.jar" in names
     assert "deixon_engine/skills/first-look.md" in names
     assert "deixon_engine/catalogue/meta_patterns.yaml" in names
+    assert "deixon_engine/judge/__init__.py" in names
+    assert "deixon_engine/judge/calibrated.json" in names
     assert any(n.startswith("dxshim/") and n.endswith("__init__.py") for n in names)
 
 

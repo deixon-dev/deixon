@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -40,8 +41,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import Refusal
-from .layout import state_path
+from ..errors import Refusal
+from ..layout import state_path
 
 #: backends a call may name (``survey/policy.py`` validates the order against these).
 BACKENDS = ("api", "command", "hand-back")
@@ -249,6 +250,78 @@ def _run_command(command: list[str], prompt: str, *, timeout: float) -> str:
     if r.returncode != 0:
         raise JudgeRefused(f"the judge command exited {r.returncode}: {(r.stderr or r.stdout)[:300]}")
     return r.stdout
+
+
+#: the calibration table's version: the loader refuses anything else (fail closed: a gate it cannot
+#: read must not silently pass).
+CALIBRATION_VERSION = 1
+
+
+def _parse_table(raw: str, where: str) -> dict:
+    """The parsed calibration table, validated and normalized (missing entry lists default to empty).
+    Refused when unparsable, the wrong version, or structurally wrong."""
+    try:
+        table = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise JudgeRefused(f"the judge calibration table is not JSON ({where}): {exc}") from exc
+    if not isinstance(table, dict):
+        raise JudgeRefused(f"the judge calibration table ({where}) is not an object: refusing the "
+                           "api backend")
+    version, judgments = table.get("version"), table.get("judgments")
+    if isinstance(version, bool) or version != CALIBRATION_VERSION \
+            or not isinstance(judgments, dict):
+        raise JudgeRefused(f"the judge calibration table ({where}) is not a version-"
+                           f"{CALIBRATION_VERSION} table: refusing the api backend")
+    for prompt_version, entry in judgments.items():
+        if not isinstance(entry, dict):
+            raise JudgeRefused(f"the judge calibration table ({where}) has a non-object entry for "
+                               f"{prompt_version}: refusing the api backend")
+        for key in ("calibrated", "refuted"):
+            items = entry.setdefault(key, [])
+            if not isinstance(items, list) or any(not isinstance(i, dict)
+                                                  or not isinstance(i.get("model"), str)
+                                                  for i in items):
+                raise JudgeRefused(f"the judge calibration table ({where}) has a malformed {key} list "
+                                   f"for {prompt_version}: refusing the api backend")
+    return table
+
+
+def _read_table(path) -> dict:
+    """The calibration table at ``path`` (the file form; the shipped table comes from resources)."""
+    try:
+        raw = Path(path).read_text()
+    except OSError as exc:
+        raise JudgeRefused(f"the judge calibration table is unreadable ({path}): {exc}") from exc
+    return _parse_table(raw, str(path))
+
+
+def _calibration_table() -> dict:
+    """The shipped calibration table (``calibrated.json`` beside this module): which api models
+    demonstrated which judgments' bar, and which were refuted. Read fresh per call: the file is
+    tiny, and judge calls are rare and heavy."""
+    from importlib.resources import files
+    try:
+        raw = files(__name__).joinpath("calibrated.json").read_text()
+    except OSError as exc:
+        raise JudgeRefused(f"the shipped judge calibration table is unreadable: {exc}") from exc
+    return _parse_table(raw, "the shipped judge calibration table")
+
+
+def _calibration_gate(prompt_version: str, model_id: str) -> tuple[str | None, bool]:
+    """The api backend's calibration verdict for one judgment type and model: a skip reason (or None),
+    and whether the version is unknown and the record must flag it. A tabled version answers only on
+    a calibrated model — refuted models name their result and are never silently re-enabled — while an
+    unknown version answers but flags, so novelty stays auditable without breaking new callers."""
+    entry = _calibration_table()["judgments"].get(prompt_version)
+    if entry is None:
+        return None, True
+    if any(c["model"] == model_id for c in entry["calibrated"]):
+        return None, False
+    for ref in entry["refuted"]:
+        if ref["model"] == model_id:
+            return (f"{model_id} is not calibrated for {prompt_version} (refuted {ref.get('measured')}: "
+                    f"{ref.get('result')})", False)
+    return f"{model_id} is not calibrated for {prompt_version}", False
 
 
 def _response_format(schema: dict, name: str) -> dict:
@@ -504,7 +577,7 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if call.seed is not None and (isinstance(call.seed, bool) or not isinstance(call.seed, int)
                                   or call.seed < 0):
         raise JudgeRefused(f"seed must be a non-negative integer or None, got {call.seed!r}")
-    from .survey.policy import load_policy
+    from ..survey.policy import load_policy
     pol = load_policy(root).judge
     policy_order = effective_order(pol.chosen, pol.enabled, pol.backends)
     order = [b for b in (only if only is not None else policy_order) if b in set(policy_order)]
@@ -535,6 +608,19 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
                         "usage": rec["usage"], "provenance": {**rec["provenance"], "replayed": True},
                         "attempts": rec["attempts"], "skipped": [],
                         "consensus": rec.get("consensus", dict(_SINGLE_CONSENSUS))}
+    if runnable == "api" and not (pol.provider and pol.model):
+        raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
+                           "(judge_setup writes them)")
+    uncalibrated = False
+    if runnable == "api":
+        reason, uncalibrated = _calibration_gate(call.prompt_version, f"{pol.provider}/{pol.model}")
+        if reason is not None:
+            skipped.append({"backend": "api", "reason": reason})
+            rest = order[order.index("api") + 1:]
+            runnable = next((b for b in rest if st[b]["configured"]), None)
+            if runnable is None:
+                raise JudgeRefused("no judge backend can answer: "
+                                   + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
     if runnable == "hand-back":
         if agree > 1:
             raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")
@@ -542,9 +628,6 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
                        {"brief": call.prompt, "input": call.input, "schema": call.schema},
                        {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped,
                        dict(_SINGLE_CONSENSUS), None)
-    if runnable == "api" and not (pol.provider and pol.model):
-        raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
-                           "(judge_setup writes them)")
     rf = (_response_format(call.schema, call.prompt_version)
           if runnable == "api" and call.schema is not None else None)
     if runnable == "api":
@@ -608,10 +691,12 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if agreed is None:
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
                        usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                       {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split")
+                       {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split",
+                       uncalibrated=uncalibrated)
     return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
                    usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                   {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf)
+                   {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf,
+                   uncalibrated=uncalibrated)
 
 
 def _model_for(pol, backend: str) -> str | None:
@@ -629,10 +714,13 @@ def _model_for(pol, backend: str) -> str | None:
 
 
 def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
-            backend, model, attempts, skipped, consensus, response_format, status: str = "ok") -> dict:
+            backend, model, attempts, skipped, consensus, response_format, status: str = "ok",
+            uncalibrated: bool = False) -> dict:
     """Append one call's record and return the result shaped for the caller."""
     provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
                   "input_hash": input_hash, "at": time.time()}
+    if uncalibrated:
+        provenance["uncalibrated-judgment"] = True
     record = {"call_id": call.call_id, "prompt_version": call.prompt_version, "prompt_hash": prompt_hash,
               "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,

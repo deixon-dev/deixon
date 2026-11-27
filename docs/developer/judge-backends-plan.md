@@ -96,6 +96,17 @@ Backends, tried in the person's configured order:
    agent answer. Always available, so nothing breaks. This is the default
    backend, and the only one configured out of the box.
 
+**Calibration gating (landed).** The engine ships a table
+(`judge/calibrated.json`) keyed by prompt version: which api models
+demonstrated a judgment's bar, and which were refuted. When api would
+answer a tabled version on an unlisted model, it skips with a reason naming
+the model and version (a refuted model names its result) and the call falls
+through to the next backend; routing only ever narrows, never widens. A
+version the table never heard of answers but flags the record's provenance
+(`uncalibrated-judgment`), so novelty stays auditable without breaking new
+callers. The table holds only behavioral bars and results — no benchmark
+packets, labels, or scores (§11).
+
 Whichever backend answers, the engine owns the same things: the prompt
 version, the schema, validation with retry on unparseable output, a
 recorded hash-keyed response, and the provenance label. The interface is
