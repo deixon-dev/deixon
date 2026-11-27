@@ -635,83 +635,115 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             if runnable is None:
                 raise JudgeRefused("no judge backend can answer: "
                                    + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
-    if runnable == "hand-back":
-        if agree > 1:
-            raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")
-        return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0,
-                       {"brief": call.prompt, "input": call.input, "schema": call.schema},
-                       {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped,
-                       dict(_SINGLE_CONSENSUS), None)
-    rf = (_response_format(call.schema, call.prompt_version)
-          if runnable == "api" and call.schema is not None else None)
-    if runnable == "api":
-        key = read_key()
-        argv: list[str] | None = None
-        model_id: str | None = f"{pol.provider}/{pol.model}"
-    else:
-        key = None
-        found = judge_command()
-        argv = found[1] if found else None
-        model_id = os.path.basename(argv[0]) if argv else None
-    wait = timeout if timeout is not None else (API_TIMEOUT if runnable == "api" else COMMAND_TIMEOUT)
-    estimate = (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if runnable == "api" else 0
-    check_budget(budget, max_runs * estimate)   # the worst case, before spending anything
-    remaining, tin, tout, costs, executions, outs = budget, 0, 0, [], 0, []
-    for _ in range(max_runs):
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            check_budget(remaining, estimate)
-            if runnable == "api":
-                assert key is not None
-                raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait,
-                                            temperature=call.temperature, seed=call.seed,
-                                            response_format=rf)
+    if runnable == "hand-back" and agree > 1:
+        raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")
+    candidates = [b for b in order[order.index(runnable):] if st[b]["configured"]]
+    remaining, tin, tout, costs, executions = budget, 0, 0, [], 0
+    first_error: JudgeRefused | None = None
+    key: str | None = None
+    argv: list[str] | None = None
+    model_id: str | None = None
+    for backend in candidates:
+        if backend == "hand-back":
+            if agree > 1:
+                skipped.append({"backend": "hand-back",
+                                "reason": "hand-back answers are identical: consensus needs a model backend"})
+                continue
+            return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0,
+                           {"brief": call.prompt, "input": call.input, "schema": call.schema},
+                           {"tokens_in": tin, "tokens_out": tout},
+                           sum(costs) if costs else None, "hand-back", None, executions + 1,
+                           skipped, dict(_SINGLE_CONSENSUS), None)
+        rf = (_response_format(call.schema, call.prompt_version)
+              if backend == "api" and call.schema is not None else None)
+        outs: list = []
+        try:
+            if backend == "api":
+                key = read_key()
+                if key is None:
+                    raise JudgeRefused("the api key is no longer available")
+                model_id = f"{pol.provider}/{pol.model}"
+                argv = None
             else:
-                assert argv is not None
-                raw = _run_command(argv, call.prompt, timeout=wait)
-                usage, cost = {"tokens_in": 0, "tokens_out": 0}, None
-            executions += 1
-            tin += usage["tokens_in"]
-            tout += usage["tokens_out"]
-            remaining -= usage["tokens_in"] + usage["tokens_out"]
-            if cost is not None:
-                costs.append(cost)
-            if len(raw.encode()) > MAX_OUTPUT_BYTES:
-                raise JudgeRefused(f"the {runnable} answer is {len(raw.encode())} bytes, over the "
-                                   f"{MAX_OUTPUT_BYTES}-byte record cap")
-            if not raw.strip():
-                last_error = "empty answer"
-                continue
-            if call.schema is None:
-                output = {"text": raw}
-                break
-            obj = _extract_json(raw)
-            if obj is None:
-                last_error = "no JSON object in the answer"
-                continue
-            err = _schema_error(call.schema, obj)
-            if err is None:
-                output = obj
-                break
-            last_error = err
-        else:
-            raise JudgeRefused(f"the {runnable} answer was not usable after {MAX_ATTEMPTS} tries: {last_error}")
-        outs.append(output)
-        agreed = _agreement(outs, agree, call.compare)
-        if agreed is not None:
-            break
-    else:
-        agreed = None
-    usage = {"tokens_in": tin, "tokens_out": tout}
-    source = allow_source if calibration_flag == "uncalibrated-model" else None
-    if agreed is None:
-        return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
-                       usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                       {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split",
+                key = None
+                found = judge_command()
+                argv = found[1] if found else None
+                if argv is None:
+                    raise JudgeRefused("the judge command is no longer configured")
+                model_id = os.path.basename(argv[0])
+            wait = timeout if timeout is not None else (API_TIMEOUT if backend == "api"
+                                                        else COMMAND_TIMEOUT)
+            estimate = (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if backend == "api" else 0
+            check_budget(remaining, max_runs * estimate)   # the worst case, before spending anything
+            for _ in range(max_runs):
+                for attempt in range(1, MAX_ATTEMPTS + 1):
+                    check_budget(remaining, estimate)
+                    if backend == "api":
+                        assert key is not None
+                        raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt,
+                                                    timeout=wait, temperature=call.temperature,
+                                                    seed=call.seed, response_format=rf)
+                    else:
+                        assert argv is not None
+                        raw = _run_command(argv, call.prompt, timeout=wait)
+                        usage, cost = {"tokens_in": 0, "tokens_out": 0}, None
+                    executions += 1
+                    tin += usage["tokens_in"]
+                    tout += usage["tokens_out"]
+                    remaining -= usage["tokens_in"] + usage["tokens_out"]
+                    if cost is not None:
+                        costs.append(cost)
+                    if len(raw.encode()) > MAX_OUTPUT_BYTES:
+                        raise JudgeRefused(f"the {backend} answer is {len(raw.encode())} bytes, over the "
+                                           f"{MAX_OUTPUT_BYTES}-byte record cap")
+                    if not raw.strip():
+                        last_error = "empty answer"
+                        continue
+                    if call.schema is None:
+                        output = {"text": raw}
+                        break
+                    obj = _extract_json(raw)
+                    if obj is None:
+                        last_error = "no JSON object in the answer"
+                        continue
+                    err = _schema_error(call.schema, obj)
+                    if err is None:
+                        output = obj
+                        break
+                    last_error = err
+                else:
+                    raise JudgeRefused(f"the {backend} answer was not usable after {MAX_ATTEMPTS} "
+                                       f"tries: {last_error}")
+                outs.append(output)
+                agreed = _agreement(outs, agree, call.compare)
+                if agreed is not None:
+                    break
+            else:
+                agreed = None
+        except JudgeRefused as exc:
+            if first_error is None:
+                first_error = exc
+            note = f"{backend} failed: {exc}"
+            if outs:
+                note += f"; {len(outs)} partial output{'s' if len(outs) > 1 else ''} dropped"
+            skipped.append({"backend": backend, "reason": note})
+            calibration_flag = None
+            continue
+        usage = {"tokens_in": tin, "tokens_out": tout}
+        source = allow_source if calibration_flag == "uncalibrated-model" else None
+        if agreed is None:
+            return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
+                           usage, sum(costs) if costs else None, backend, model_id, executions, skipped,
+                           {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split",
+                           calibration_flag=calibration_flag, allow_source=source)
+        return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
+                       usage, sum(costs) if costs else None, backend, model_id, executions, skipped,
+                       {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf,
                        calibration_flag=calibration_flag, allow_source=source)
-    return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
-                   usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                   {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf,
-                   calibration_flag=calibration_flag, allow_source=source)
+    assert first_error is not None      # candidates tried at least one backend: it failed or returned
+    trail = "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped)
+    raise type(first_error)(f"no judge backend could answer: {first_error} "
+                            f"(tried: {trail}; {tin + tout} tokens spent)")
 
 
 def _model_for(pol, backend: str) -> str | None:

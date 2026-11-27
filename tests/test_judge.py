@@ -906,3 +906,67 @@ def test_refuted_stays_hard_under_allow(tmp_path, monkeypatch):
 def test_call_allow_is_validated(tmp_path, kw, message):
     with pytest.raises(JudgeRefused, match=message):
         judge(tmp_path, _call(**kw))
+
+
+# ------------------------------------------------- stage 3b: failure fallthrough
+
+def test_api_failure_falls_through_to_hand_back(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch, script=[Exception("boom")])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api", "hand-back"))
+    assert out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "boom" in reason
+    assert out["usage"] == {"tokens_in": 0, "tokens_out": 0} and out["attempts"] == 1
+
+
+def test_unusable_api_output_falls_through_after_retries_carrying_spend(tmp_path, monkeypatch):
+    bad = {"content": "not json", "prompt_tokens": 10, "completion_tokens": 5,
+           "model": "anthropic/claude-x"}
+    _stub_litellm(monkeypatch, script=[dict(bad) for _ in range(3)])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api", "hand-back"))
+    assert out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "not usable after 3 tries" in reason
+    assert out["usage"] == {"tokens_in": 30, "tokens_out": 15} and out["attempts"] == 4
+
+
+def test_budget_exhausted_on_api_falls_through_to_free_hand_back(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(budget_tokens=5), only=("api", "hand-back"))
+    assert calls == []                                     # the worst-case check fires first
+    assert out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "over budget" in reason
+
+
+def test_all_backends_failing_surfaces_first_error_with_spend_and_trail(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch, script=[Exception("boom")])
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused) as ei:
+        judge(tmp_path, _call(), only=("api",))
+    assert "could answer" in str(ei.value) and "boom" in str(ei.value)
+    assert "0 tokens spent" in str(ei.value) and "api" in str(ei.value)
+
+
+def test_fallthrough_restarts_consensus_and_notes_dropped_partials(tmp_path, monkeypatch):
+    good = {"content": '{"items": []}', "prompt_tokens": 10, "completion_tokens": 5,
+            "model": "anthropic/claude-x"}
+    _stub_litellm(monkeypatch, script=[good, Exception("boom")])
+    cmd, log = _counting_wrapper(tmp_path, monkeypatch, 'print(json.dumps({"items": [1]}))')
+    monkeypatch.setenv(JUDGE_ENV, " ".join(cmd))
+    _api_policy(tmp_path, backends=("api", "command", "hand-back"))
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(schema=JUDGE_SCHEMA, agree=2, max_runs=3), only=("api", "command"))
+    assert out["provenance"]["backend"] == "command"
+    assert out["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
+    assert out["output"] == {"items": [1]} and _runs(log) == 2
+    assert out["usage"] == {"tokens_in": 10, "tokens_out": 5} and out["attempts"] == 3
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "boom" in reason and "1 partial output dropped" in reason

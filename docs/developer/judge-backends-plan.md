@@ -113,6 +113,11 @@ The person may explicitly allow untested models anyway (`allow_uncalibrated`, of
 provenance. Refuted models stay hard-skipped with or without the override: re-enabling one takes
 a new measurement, not a flag.
 
+A backend that fails (provider error, unusable output after retries, over budget, over the byte
+cap) no longer aborts the call: its failure joins `skipped` with its reason and the call continues
+on the next backend, spend carried and consensus restarted per backend. If none answers, the
+first error surfaces with the full trail and the spend so far.
+
 Whichever backend answers, the engine owns the same things: the prompt
 version, the schema, validation with retry on unparseable output, a
 recorded hash-keyed response, and the provenance label. The interface is
