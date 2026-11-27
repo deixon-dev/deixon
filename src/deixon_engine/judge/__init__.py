@@ -107,7 +107,9 @@ class JudgeCall:
     the call. A ``None`` schema means a text answer (no JSON validation). ``agree``/``max_runs``
     ask for consensus (that many matching answers within that many runs, stopping early); ``compare``
     decides what matching means (equality by default). ``temperature``/``seed`` pass to the api
-    backend when set (provider default when not); the command backend cannot honor them."""
+    backend when set (provider default when not); the command backend cannot honor them.
+    ``allow_uncalibrated`` (None: the policy's) lets a tabled version answer on an unlisted model,
+    flagged; it never bypasses a refuted model."""
     call_id: str
     prompt_version: str
     prompt: str
@@ -120,6 +122,7 @@ class JudgeCall:
     compare: Callable[[dict, dict], bool] | None = None
     temperature: float | None = None
     seed: int | None = None
+    allow_uncalibrated: bool | None = None
 
 
 def _canonical(obj) -> bytes:
@@ -307,21 +310,26 @@ def _calibration_table() -> dict:
     return _parse_table(raw, "the shipped judge calibration table")
 
 
-def _calibration_gate(prompt_version: str, model_id: str) -> tuple[str | None, bool]:
+def _calibration_gate(prompt_version: str, model_id: str, allow: bool = False,
+                      ) -> tuple[str | None, str | None]:
     """The api backend's calibration verdict for one judgment type and model: a skip reason (or None),
-    and whether the version is unknown and the record must flag it. A tabled version answers only on
-    a calibrated model — refuted models name their result and are never silently re-enabled — while an
-    unknown version answers but flags, so novelty stays auditable without breaking new callers."""
+    and the provenance flag the record must carry (or None). A tabled version answers only on a
+    calibrated model — refuted models name their result and are never re-enabled, with or without
+    the override — while an unknown version answers but flags, so novelty stays auditable without
+    breaking new callers. ``allow`` (the person's explicit override) answers an unlisted model with
+    the uncalibrated-model flag."""
     entry = _calibration_table()["judgments"].get(prompt_version)
     if entry is None:
-        return None, True
+        return None, "uncalibrated-judgment"
     if any(c["model"] == model_id for c in entry["calibrated"]):
-        return None, False
+        return None, None
     for ref in entry["refuted"]:
         if ref["model"] == model_id:
             return (f"{model_id} is not calibrated for {prompt_version} (refuted {ref.get('measured')}: "
-                    f"{ref.get('result')})", False)
-    return f"{model_id} is not calibrated for {prompt_version}", False
+                    f"{ref.get('result')})", None)
+    if allow:
+        return None, "uncalibrated-model"
+    return f"{model_id} is not calibrated for {prompt_version}", None
 
 
 def _response_format(schema: dict, name: str) -> dict:
@@ -577,6 +585,9 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if call.seed is not None and (isinstance(call.seed, bool) or not isinstance(call.seed, int)
                                   or call.seed < 0):
         raise JudgeRefused(f"seed must be a non-negative integer or None, got {call.seed!r}")
+    if call.allow_uncalibrated is not None and not isinstance(call.allow_uncalibrated, bool):
+        raise JudgeRefused(f"allow_uncalibrated must be true, false, or None, "
+                           f"got {call.allow_uncalibrated!r}")
     from ..survey.policy import load_policy
     pol = load_policy(root).judge
     policy_order = effective_order(pol.chosen, pol.enabled, pol.backends)
@@ -611,9 +622,12 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if runnable == "api" and not (pol.provider and pol.model):
         raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
                            "(judge_setup writes them)")
-    uncalibrated = False
+    allow = call.allow_uncalibrated if call.allow_uncalibrated is not None else pol.allow_uncalibrated
+    allow_source = "call" if call.allow_uncalibrated is not None else "policy"
+    calibration_flag = None
     if runnable == "api":
-        reason, uncalibrated = _calibration_gate(call.prompt_version, f"{pol.provider}/{pol.model}")
+        reason, calibration_flag = _calibration_gate(call.prompt_version, f"{pol.provider}/{pol.model}",
+                                                     allow)
         if reason is not None:
             skipped.append({"backend": "api", "reason": reason})
             rest = order[order.index("api") + 1:]
@@ -688,15 +702,16 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     else:
         agreed = None
     usage = {"tokens_in": tin, "tokens_out": tout}
+    source = allow_source if calibration_flag == "uncalibrated-model" else None
     if agreed is None:
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
                        usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
                        {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split",
-                       uncalibrated=uncalibrated)
+                       calibration_flag=calibration_flag, allow_source=source)
     return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
                    usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
                    {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf,
-                   uncalibrated=uncalibrated)
+                   calibration_flag=calibration_flag, allow_source=source)
 
 
 def _model_for(pol, backend: str) -> str | None:
@@ -715,12 +730,14 @@ def _model_for(pol, backend: str) -> str | None:
 
 def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
             backend, model, attempts, skipped, consensus, response_format, status: str = "ok",
-            uncalibrated: bool = False) -> dict:
+            calibration_flag: str | None = None, allow_source: str | None = None) -> dict:
     """Append one call's record and return the result shaped for the caller."""
     provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
                   "input_hash": input_hash, "at": time.time()}
-    if uncalibrated:
-        provenance["uncalibrated-judgment"] = True
+    if calibration_flag is not None:
+        provenance[calibration_flag] = True
+    if allow_source is not None:
+        provenance["allow_source"] = allow_source
     record = {"call_id": call.call_id, "prompt_version": call.prompt_version, "prompt_hash": prompt_hash,
               "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,

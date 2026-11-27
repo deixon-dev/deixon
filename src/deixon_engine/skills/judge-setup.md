@@ -18,7 +18,8 @@ confidently on hand-back. A MUST here is a must-do.
    status line carries it), so anything showing it did not come from deixon. Never ask to see the key
    either (**no check**).
 3. **Enable and verify.** Call `judge_setup(root, action="enable")`: it verifies the key with one tiny probe
-   call and records provider, model, and token budget. On `need_key`, go back to step 2; on `probe_failed`,
+   call and records provider, model, token budget, and whether untested models may answer anyway (flagged).
+   On `need_key`, go back to step 2; on `probe_failed`,
    read the reason (a bad key, an unknown model, no quota) and fix that, never retry blindly; if it names the
    missing extra, install with the exact command from step 0 and call enable again.
 4. **Prove it before depending on it.** Run one narrow step both ways on the person's tree — engine-run

@@ -431,9 +431,11 @@ def _stub_litellm(monkeypatch, script=None, version="1.111.0", cost=0.002):
     return calls
 
 
-def _api_policy(root, provider="anthropic", model="claude-x", backends=("api", "hand-back")):
+def _api_policy(root, provider="anthropic", model="claude-x", backends=("api", "hand-back"),
+                allow=False):
     return _write_policy(root, {"enabled": True, "backends": list(backends), "provider": provider,
-                                "model": model, "decided_by": dict(DECIDED)})
+                                "model": model, "allow_uncalibrated": allow,
+                                "decided_by": dict(DECIDED)})
 
 
 def _key_file(tmp_path, monkeypatch, content="sk-test"):
@@ -851,3 +853,56 @@ def test_a_broken_calibration_table_refuses_the_api_backend(tmp_path, monkeypatc
     _key_file(tmp_path, monkeypatch)
     with pytest.raises(JudgeRefused, match="calibration"):
         judge(tmp_path, _call(), only=("api",))
+
+
+# ------------------------------------------------------- stage 3a: the override
+
+OTHER = {"model": "anthropic/claude-y", "measured": "2026-11-27", "bar": "screens like the readers"}
+
+
+def test_policy_allow_answers_an_unlisted_model_flagged_with_its_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table("screen-v1", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path, allow=True)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",))
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["uncalibrated-model"] is True
+    assert out["provenance"]["allow_source"] == "policy"
+
+
+def test_call_allow_widens_and_call_deny_narrows_one_call(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table("screen-v1", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(allow_uncalibrated=True), only=("api",), replay=False)
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["allow_source"] == "call"
+    _api_policy(tmp_path, allow=True)
+    out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}, allow_uncalibrated=False),
+                only=("api", "hand-back"), replay=False)
+    assert out["provenance"]["backend"] == "hand-back"
+    assert [s["backend"] for s in out["skipped"]] == ["api"]
+
+
+def test_refuted_stays_hard_under_allow(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", refuted=[{"model": "anthropic/claude-x", "measured": "2026-11-27",
+                                            "result": "invented findings"}]))
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path, allow=True)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(allow_uncalibrated=True), only=("api", "hand-back"))
+    assert calls == [] and out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "refuted" in reason
+
+
+@pytest.mark.parametrize("kw, message", [
+    ({"allow_uncalibrated": "yes"}, "allow_uncalibrated"),
+    ({"allow_uncalibrated": 1}, "allow_uncalibrated"),
+])
+def test_call_allow_is_validated(tmp_path, kw, message):
+    with pytest.raises(JudgeRefused, match=message):
+        judge(tmp_path, _call(**kw))

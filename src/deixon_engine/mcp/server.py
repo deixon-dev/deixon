@@ -196,6 +196,9 @@ class JudgeSetupAnswer(BaseModel):
                                 json_schema_extra={"only_if": "provider=other", "words": True})
     model: str = Field(description="The model id, as the provider names it", json_schema_extra={"words": True})
     budget_tokens: float = Field(default=50000, description="Per-call token cap")
+    allow_uncalibrated: Literal["yes", "no"] = Field(
+        default="no", description="A model with no calibration record on a measured judgment: allow it "
+                                  "anyway (its answers are flagged)?")
 
 
 class SharingAnswer(BaseModel):
@@ -384,7 +387,8 @@ EVIDENCE_QUESTION = ("How may deixon gather evidence? It may always read your co
                      "against production.")      # the detail is in the five short forms
 JUDGE_QUESTION = ("May deixon call a model directly for small judgement steps (screening, triage, fresh "
                   "readers)? Default no: your agent does them as today. You can turn this on later.")
-JUDGE_SETUP_MESSAGE = "Whose API answers judge calls, which model, and the per-call token cap?"
+JUDGE_SETUP_MESSAGE = ("Whose API answers judge calls, which model, the per-call token cap, and "
+                         "whether untested models may answer?")
 _JUDGE_KEY_STEPS = {
     "anthropic": ("Create an API key at https://console.anthropic.com/ (API keys) and save it — nothing "
                   "else — in a file only you can read, e.g. /path/to/judge.key."),
@@ -3288,6 +3292,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         return {"chosen": j.chosen, "enabled": j.enabled, "backends": list(j.backends),
+                "allow_uncalibrated": j.allow_uncalibrated,
                 "effective_order": list(effective_order(j.chosen, j.enabled, j.backends)),
                 "decided_by": j.decided_by, "available_backends": list(BACKENDS),
                 "backend_status": backend_status(), "spend": spend(root),
@@ -3341,6 +3346,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         try:
             j = write_judge(root, {"enabled": True, "backends": backends, "provider": provider,
                                    "model": d.model.strip(), "budget_tokens": int(d.budget_tokens),
+                                   "allow_uncalibrated": d.allow_uncalibrated == "yes",
                                    "decided_by": {**_evidence(ctx, "accept"), "typed": result.typed}})
         except Refusal as exc:
             return {"status": "unusable", "reason": f"the answer was not usable: {exc}"}

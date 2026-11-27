@@ -107,10 +107,11 @@ def test_enable_writes_the_choice_after_a_probe(tmp_path, monkeypatch):
     _key_file(tmp_path, monkeypatch)
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
-                elicit=_typed("anthropic", "claude-x", "7000"))
+                elicit=_typed("anthropic", "claude-x", "7000", "no"))
     assert out["status"] == "enabled" and out["probe"]["model"] == "anthropic/claude-x"
     j = load_policy(tmp_path).judge
     assert j.chosen and j.enabled and (j.provider, j.model, j.budget_tokens) == ("anthropic", "claude-x", 7000)
+    assert j.allow_uncalibrated is False
     assert j.backends == ("api", "hand-back") and j.decided_by["action"] == "accept"
     assert "prove" in out and len(out["prove"]) > 20
     recs = (tmp_path / ".deixon" / "judge.jsonl").read_text().splitlines()
@@ -124,7 +125,7 @@ def test_enable_includes_a_configured_command(tmp_path, monkeypatch):
     monkeypatch.setenv(jd.JUDGE_ENV, f"{sys.executable} -c 'print(1)'")
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
-                elicit=_typed("openai", "g", "50000"))
+                elicit=_typed("openai", "g", "50000", "no"))
     assert out["status"] == "enabled"
     assert load_policy(tmp_path).judge.backends == ("api", "command", "hand-back")
 
@@ -145,7 +146,7 @@ def test_enable_probe_failure_writes_nothing_and_scrubs_the_key(tmp_path, monkey
     _stub_litellm(monkeypatch, script=[Exception("key sk-live-9x-reject-me rejected")])
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
-                elicit=_typed("anthropic", "claude-x", "7000"))
+                elicit=_typed("anthropic", "claude-x", "7000", "no"))
     assert out["status"] == "probe_failed" and "[key withheld]" in out["reason"]
     assert "sk-live-9x-reject-me" not in json.dumps(out)
     assert not load_policy(tmp_path).judge.chosen
@@ -157,7 +158,7 @@ def test_enable_reasks_a_bad_budget(tmp_path, monkeypatch):
     _key_file(tmp_path, monkeypatch)
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
-                elicit=_typed("anthropic", "claude-x", "50k", "7000"))
+                elicit=_typed("anthropic", "claude-x", "50k", "7000", "no"))
     assert out["status"] == "enabled"
     assert load_policy(tmp_path).judge.budget_tokens == 7000
 
@@ -173,3 +174,14 @@ def test_enable_without_elicitation_points_at_the_answers_file(tmp_path, monkeyp
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"})
     assert out["status"] == "unusable" and "answers.yaml" in out["reason"]
+
+
+def test_enable_records_the_uncalibrated_override_when_allowed(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch)
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("anthropic", "claude-x", "7000", "yes"))
+    assert out["status"] == "enabled"
+    assert load_policy(tmp_path).judge.allow_uncalibrated is True

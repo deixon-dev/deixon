@@ -107,6 +107,12 @@ version the table never heard of answers but flags the record's provenance
 callers. The table holds only behavioral bars and results — no benchmark
 packets, labels, or scores (§11).
 
+The person may explicitly allow untested models anyway (`allow_uncalibrated`, off by default, in
+`judge_setup` or per call): a tabled version then answers on an unlisted model with the
+`uncalibrated-model` flag and its permission source (`allow_source`: policy or call) in
+provenance. Refuted models stay hard-skipped with or without the override: re-enabling one takes
+a new measurement, not a flag.
+
 Whichever backend answers, the engine owns the same things: the prompt
 version, the schema, validation with retry on unparseable output, a
 recorded hash-keyed response, and the provenance label. The interface is

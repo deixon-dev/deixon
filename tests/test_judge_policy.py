@@ -39,6 +39,7 @@ def test_a_persons_no_is_read_and_never_asked_again(tmp_path):
 
 @pytest.mark.parametrize("section, message", [
     ({"enabled": "yes"}, "must be true or false"),
+    ({"enabled": True, "allow_uncalibrated": "yes"}, "must be true or false"),
     ({"enabled": True, "backends": []}, "non-empty list"),
     ({"enabled": True, "backends": "hand-back"}, "non-empty list"),
     ({"enabled": True, "backends": ["nope"]}, "unknown backend"),
@@ -110,6 +111,15 @@ def test_a_full_choice_round_trips(tmp_path):
                            "budget_tokens": 100, "decided_by": DECIDED})
     j = load_policy(tmp_path).judge
     assert j.chosen and j.backends == ("api",) and j.budget_tokens == 100
+
+
+# ------------------------------------------------------- stage 3a: the override
+
+def test_allow_uncalibrated_defaults_off_and_is_read(tmp_path):
+    assert _write(tmp_path, {"enabled": True, "decided_by": DECIDED}).judge.allow_uncalibrated is False
+    j = _write(tmp_path, {"enabled": True, "allow_uncalibrated": True,
+                          "decided_by": DECIDED}).judge
+    assert j.allow_uncalibrated is True
 
 
 # ---------------------------------------------------------------- through the server
@@ -248,6 +258,7 @@ def test_judge_status_reports_choice_and_spend(tmp_path):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_status", {"root": str(tmp_path)})
     assert out["chosen"] is False and out["backends"] == ["hand-back"]
+    assert out["allow_uncalibrated"] is False
     assert out["spend"] == {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": None}
     assert "choose_judge" in out["note"]
     _call(server, "choose_judge", {"root": str(tmp_path)}, elicit=_typed("yes"))
