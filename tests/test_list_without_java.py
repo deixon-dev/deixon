@@ -34,8 +34,8 @@ def test_a_gated_server_lists_the_record_only_tools_but_no_checking_tools():
     assert names == ["accept_intent_item", "check_report_draft", "collect_issue_bundle", "driver_envelope_info",
                        "file_issue", "gate_change",
                        "gate_hook", "hunt_symptoms", "mine_history", "note_stateless", "open_questions",
-                       "override_block", "prerequisites", "read_skill", "redact_issue_bundle", "report_finding",
-                       "review_issue_bundle", "withdraw_finding"]
+                       "override_block", "override_regen", "prerequisites", "read_skill",
+                       "redact_issue_bundle", "report_finding", "review_issue_bundle", "withdraw_finding"]
     assert "tla_check" not in names and "confirm_counterexample" not in names
     assert "verify_issue_repro" not in names
 
@@ -68,7 +68,7 @@ def test_list_without_java_names_every_tool_with_the_reason(monkeypatch):
     assert out.splitlines()[0].startswith("checking tools unavailable: Java 17 or later is required: ")
     assert ("always-available tools still run: accept_intent_item, check_report_draft, collect_issue_bundle, "
             "driver_envelope_info, file_issue, "
-            "gate_change, gate_hook, hunt_symptoms, mine_history, note_stateless, open_questions, override_block, "
+            "gate_change, gate_hook, hunt_symptoms, mine_history, note_stateless, open_questions, override_block, override_regen, "
             "read_skill, redact_issue_bundle, report_finding, review_issue_bundle, "
             "withdraw_finding") in out.splitlines()[0]
     by_name = {l.split(":")[0]: l for l in out.splitlines()[1:] if not l.startswith(" ")}

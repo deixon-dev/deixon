@@ -179,7 +179,7 @@ def _declaration_tags(code: str, comments) -> tuple[dict[str, tuple[int, Tags]],
                 used.add(c[0])
                 at, name = next(((s, n) for s, n in names if s >= c[1]), names[-1])
                 tags = tla_tags(c[2])
-                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare:
+                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare or tags.unclassifiable:
                     if name in out:           # several comment lines on one declaration: all their tags
                         out[name] = (out[name][0], out[name][1].merged(tags))
                     else:

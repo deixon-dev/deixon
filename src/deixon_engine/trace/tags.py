@@ -38,9 +38,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from)\b"
+_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable)\b"
                   r"([^@\n]*)")
-_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from)\b"
+_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
 # ``Class.method$lambda#56:24`` (an ``@`` would end the tag)
 _CODE_REF = re.compile(r"[A-Za-z_](?:[\w./:#$-]*\w)?")
@@ -73,6 +73,7 @@ class Tags:
     unknown: list[str] = field(default_factory=list)             # the @input names an @unknown step models
     inputs: list[tuple[str, str]] = field(default_factory=list)  # (word, why) per @inputs tag; "none" is valid
     local: list[str] = field(default_factory=list)               # the why of each @local tag
+    unclassifiable: list[str] = field(default_factory=list)    # the why of each @unclassifiable tag
     carried_from: list[str] = field(default_factory=list)        # specs-R elements this def carries (S5)
     grounded: list[str] = field(default_factory=list)            # grounding targets: Interface:op or golden:prop
 
@@ -190,6 +191,11 @@ def parse_tags(comment: str) -> Tags:
             # "@local: why", only where the tag leads its line; the lint refuses an empty or long why
             if _leads_line(comment, m.start()):
                 t.local.append(" ".join(rest.strip().removeprefix(":").split()))
+        elif kind == "unclassifiable":
+            # "@unclassifiable: why", only where the tag leads its line; the confirm guard
+            # excuses TODO-marked variables carrying one with a non-empty why
+            if _leads_line(comment, m.start()):
+                t.unclassifiable.append(" ".join(rest.strip().removeprefix(":").split()))
         elif kind == "carried-from":
             if _leads_line(comment, m.start()):
                 t.carried_from.extend(words)

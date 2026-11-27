@@ -118,6 +118,55 @@ def test_override_tool_person_no_keeps_the_block(tmp_path):
     assert len(standing(args["root"])) == 1
 
 
+def test_begin_run_records_the_entry(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\n")
+    out = _call("begin_run", {"root": str(tmp_path)}, elicit=_person("1"))
+    assert out["status"] == "started", out
+    import json as _json
+    entry = _json.loads((tmp_path / ".deixon" / "entry.json").read_text())
+    assert (entry["goal"], entry["entry"]) == ("capability", "E2")
+
+
+def test_e2_completion_needs_a_gate_verdict(tmp_path):
+    from deixon_engine.forge.begin import record_entry
+    record_entry(str(tmp_path), "capability", "E2", "workflow")
+    with pytest.raises(WorkflowRefused, match="never gated"):
+        workflow_done(str(tmp_path))
+    record(str(tmp_path), "c" * 64, "PASS", [], "base1")
+    with pytest.raises(WorkflowRefused, match="no active specs-R"):
+        workflow_done(str(tmp_path))
+
+
+def test_non_e2_runs_need_no_gate_verdict(tmp_path):
+    from deixon_engine.forge.begin import record_entry
+    record_entry(str(tmp_path), "new-system", "E1", "workflow")
+    with pytest.raises(WorkflowRefused, match="no active specs-R"):
+        workflow_done(str(tmp_path))
+
+
+def test_gate_requirement_waived_by_the_person(tmp_path):
+    from deixon_engine.forge.begin import record_entry
+    from deixon_engine.workflow.blocks import gate_waived
+    record_entry(str(tmp_path), "bugfix", "E2", "workflow")
+    rec = override(str(tmp_path), "docs-only change", {"action": "accept"})
+    assert rec["waived_gate"] is True
+    assert gate_waived(str(tmp_path)) is True
+    with pytest.raises(WorkflowRefused, match="no active specs-R"):
+        workflow_done(str(tmp_path))
+
+
+def test_waiver_tool_asks_and_closes(tmp_path):
+    from deixon_engine.forge.begin import note_stateless, record_entry
+    note_stateless(str(tmp_path), "one-shot gate in a test")
+    record_entry(str(tmp_path), "feature", "E2", "workflow")
+    out = _call("override_block", {"root": str(tmp_path), "reason": "trivial change"},
+                elicit=_yes_no(True))
+    assert out["status"] == "overridden", out
+    assert out["override"]["waived_gate"] is True
+    kinds = [q["kind"] for q in open_questions(str(tmp_path))]
+    assert "override-block" not in kinds
+
+
 def test_override_ask_without_a_client_stays_open(tmp_path):
     args = _blocked(tmp_path)
     out = asyncio.run(_fn("override_block")(root=args["root"], reason="accepted risk"))

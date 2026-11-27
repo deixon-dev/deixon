@@ -43,6 +43,9 @@ lists blocking drifts (**checked**: `workflow_done`).
   each intent item through `accept_intent_item` before implementing
   (**No check**: declaring first is agent discipline; a standing BLOCK refuses
   completion only once `gate_change` has run).
+- You MUST run `gate_change` on the change before completing an E2 flow
+  (**checked**: completion refuses an E2 run with no gate verdict on record,
+  unless the person waived the gate).
 - S1 at E0: recover at the run root, then you MUST dispose every recovered
   stub through `accept_recovered` or `drop_recovered` before the first
   golden copy (**checked**: the E0 approve gate refuses with undisposed

@@ -501,6 +501,21 @@ def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmati
     assert out["finding_kind"].startswith("model-level finding")
 
 
+def test_confirm_refuses_todo_marked_unclassified(app, tmp_path):
+    from deixon_engine.forge.begin import note_stateless
+    root = tmp_path / "confapp"
+    shutil.copytree(app, root)
+    note_stateless(str(root), "confirm tests run outside a run")
+    d = root / "confapp" / ".deixon"
+    p = d / "Service.tla"
+    text = p.read_text()
+    anchor = next(ln for ln in text.splitlines() if ln.startswith("VARIABLE"))
+    p.write_text(text.replace(anchor, "\\* TODO(agent): classify this variable\n" + anchor, 1))
+    out = _tool("confirm_counterexample")(root=str(root), bundle="confapp", module=str(p),
+                                          cfg=str(d / "Service.cfg"))
+    assert out["refused"] == "ClassificationRefused" and "TODO-marked" in out["reason"], out
+
+
 def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path):
     from deixon_engine.forge.begin import note_stateless
     root = tmp_path / "confapp"

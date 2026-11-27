@@ -319,3 +319,55 @@ def test_the_skeleton_marks_a_variable_it_cannot_tag_for_classification(tmp_path
     block = text[text.index("VARIABLES"):text.index(f"    {v}")]
     assert block.rstrip().endswith('classify this variable as Python state, external state or ghost '
                                    '(deixon_engine/skills/model-slice.md, "Classifying variables")')
+
+
+# ------------------------------------------------------------------ confirm guard
+
+
+TODO_SPEC = """---- MODULE Todo ----
+EXTENDS Naturals
+VARIABLES
+    \\* TODO(agent): classify this variable as Python state, external state or ghost
+    x
+Init == x = 0
+Next == x' = x + 1
+====
+"""
+
+
+def _spec(tmp_path, text=TODO_SPEC):
+    p = tmp_path / "Todo.tla"
+    p.write_text(text)
+    return p
+
+
+def test_confirm_refuses_todo_marked_unclassified(tmp_path):
+    from deixon_engine.skeleton.tla import ClassificationRefused, require_classified
+    with pytest.raises(ClassificationRefused, match="\\bx\\b"):
+        require_classified(_spec(tmp_path))
+
+
+def test_confirm_passes_classified_and_excused(tmp_path):
+    from deixon_engine.skeleton.tla import require_classified
+    coded = TODO_SPEC.replace("    x\n", "    \\* @code pkg.mod.attr\n    x\n")
+    require_classified(_spec(tmp_path, coded))
+    excused = TODO_SPEC.replace("    x\n", "    \\* @unclassifiable: value held in another system\n    x\n")
+    require_classified(_spec(tmp_path, excused))
+
+
+def test_confirm_refuses_empty_excuse_and_ignores_handwritten(tmp_path):
+    from deixon_engine.skeleton.tla import ClassificationRefused, require_classified
+    empty = TODO_SPEC.replace("    x\n", "    \\* @unclassifiable:\n    x\n")
+    with pytest.raises(ClassificationRefused, match="\\bx\\b"):
+        require_classified(_spec(tmp_path, empty))
+    handwritten = TODO_SPEC.replace("    \\* TODO(agent): classify this variable as Python state, external state or ghost\n", "")
+    require_classified(_spec(tmp_path, handwritten))   # no TODO: grandfathered
+
+
+def test_unclassifiable_tag_parses_and_lints_clean():
+    from deixon_engine.lints.tla import lint_tags
+    from deixon_engine.tla.cfg import TlcConfig
+    from deixon_engine.trace.tags import parse_tags
+    assert parse_tags("\\* @unclassifiable: held elsewhere").unclassifiable == ["held elsewhere"]
+    mod = read_module(TODO_SPEC.replace("    x\n", "    \\* @unclassifiable: held elsewhere\n    x\n"))
+    assert [f for f in lint_tags(mod, TlcConfig()) if "unclassifiable" in f.code.lower()] == []

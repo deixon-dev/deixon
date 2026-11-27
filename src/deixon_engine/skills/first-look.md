@@ -20,8 +20,8 @@ is one nothing checks, so it is yours to get right.
      ruled out by the code, with the reason given. A counterexample that is never
      confirmed stays model-level.
    - Every VARIABLE of every spec MUST be classified as Python state, external state or
-     ghost, as `model-slice.md` ("Classifying variables") says (**No check**: unclassified
-     leaves confirmation uncertain; nothing refuses). Never mark real Python or
+     ghost, as `model-slice.md` ("Classifying variables") says (**No check**: triage
+     reports unclassified; confirmation refuses TODO-marked ones). Never mark real Python or
      external state as a ghost: it would escape the check. A confirmation over an
      unclassified variable stays `uncertain`.
    - Every finding states the evidence it reached: model-level or statically confirmed.

@@ -207,6 +207,17 @@ def test_a_profile_that_states_its_instances_still_raises_the_cfg_and_says_so(co
         "(deploy/k8s.yaml#Deployment.spec.replicas); checked with the profile's 2, not the cfg's 1")
 
 
+def test_module_check_refuses_todo_marked_unclassified(counterapp):
+    d = counterapp / "counterapp" / ".deixon"
+    p = d / "Counter.tla"
+    text = p.read_text()
+    anchor = next(ln for ln in text.splitlines() if ln.startswith("VARIABLE"))
+    p.write_text(text.replace(anchor, "\\* TODO(agent): classify this variable\n" + anchor, 1))
+    out = _tool("module_check")(root=str(counterapp), bundle="counterapp", module=str(d / "Counter.tla"),
+                                cfg=str(d / "Counter.cfg"))
+    assert out["refused"] == "ClassificationRefused" and "TODO-marked" in out["reason"], out
+
+
 def test_control_a_cfg_without_instances_or_agreeing_takes_the_profiles_count_silently(counterapp):
     out = _check(counterapp, "SPECIFICATION Spec\nINVARIANT TypeOK\n")
     assert out.get("outcome") == "clean", out

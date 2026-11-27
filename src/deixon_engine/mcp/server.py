@@ -51,7 +51,7 @@ from ..errors import Refusal
 from .. import progress
 from ..progress import ProgressMiddleware
 from ..forge.analysis import QUESTION_KINDS, analyse_alloy, done
-from ..forge.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, require_run, route_for, run_state
+from ..forge.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, route_for, run_state
 from ..forge.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
                                question_form)
 from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
@@ -1420,6 +1420,7 @@ ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "withdraw_finding", "open_
                                            "note_stateless",   # the session bypass needs no checker
                                            "override_block",   # the BLOCK override needs no checker
                                            "check_report_draft",   # the prose gate needs no checker
+                                           "override_regen",   # the regen waiver needs no checker
                                            "read_skill"})   # the skills need no checker
 
 
@@ -1787,21 +1788,28 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     async def override_block(root: str, reason: str, ctx: Context = None) -> dict:
-        """Override the standing merge-gate BLOCKs: elicitation only. The person's yes
-        records the override with its reason; without it nothing is written, and the
-        question stays open. Needs no checkers."""
-        from ..workflow.blocks import BlockRefused, override, standing
+        """Override the standing merge-gate BLOCKs — or waive the gate requirement on an
+        E2 run the gate never ran on: elicitation only. The person's yes records the
+        override with its reason; without it nothing is written, and the question
+        stays open. Needs no checkers."""
+        from ..workflow.blocks import BlockRefused, gate_waived, has_verdicts, override, standing
         held = standing(root)
-        if not held:
+        waive_gate = not held and (read_entry(root) or {}).get("entry") == "E2" \
+            and not has_verdicts(root) and not gate_waived(root)
+        if not held and not waive_gate:
             return {"refused": "BlockRefused", "reason": "no BLOCK stands here: nothing to override"}
         if not str(reason).strip():
             return {"refused": "BlockRefused",
                     "reason": "an override needs a reason: why the BLOCKs stand down"}
         shas = [h.get("diff_sha", "") for h in held]
-        first = (held[0].get("reasons") or ["no reason recorded"])[0]
-        question = (f"Let {len(held)} merge-gate BLOCK(s) stand down ({', '.join(s[:12] for s in shas)})? "
-                    f"First: {first} {reason}")
-        about = {"shas": shas, "reason": reason}
+        if waive_gate:
+            question = (f"Let this E2 run complete without ever gating its diff? {reason}")
+            about = {"shas": shas, "reason": reason, "waive_gate": True}
+        else:
+            first = (held[0].get("reasons") or ["no reason recorded"])[0]
+            question = (f"Let {len(held)} merge-gate BLOCK(s) stand down ({', '.join(s[:12] for s in shas)})? "
+                        f"First: {first} {reason}")
+            about = {"shas": shas, "reason": reason}
         why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
         if why:
             _ask_record(root, "override-block", about, question, "refused", why)
@@ -1836,6 +1844,51 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         Needs no checkers."""
         from ..review.prose import check_draft
         return check_draft(root, kind, text, must_contain, quotes)
+
+    @server.tool()
+    @_needs_run()
+    async def override_regen(root: str, path: str, reason: str, ctx: Context = None) -> dict:
+        """Waive this exact spec state for one regen: elicitation only. The person's yes
+        records the waiver with its reason; without it nothing is written, and the
+        question stays open. The waiver spends itself: later edits need marking or a
+        new waiver. Needs no checkers."""
+        import hashlib
+        from ..skeleton.regen import RegenRefused, deltas, record_waiver
+        spec = Path(path)
+        if not spec.is_file():
+            return {"refused": "RegenRefused", "reason": f"not a file: {path}"}
+        current = spec.read_text()
+        found = deltas(root, spec, current)
+        if not found:
+            return {"refused": "RegenRefused", "reason": "no unmarked deltas here: nothing to waive"}
+        if not str(reason).strip():
+            return {"refused": "RegenRefused",
+                    "reason": "a regen waiver needs a reason: why this state may go"}
+        sha = hashlib.sha256(current.encode()).hexdigest()
+        question = (f"Let the next regen of {spec.name} destroy unmarked work ({'; '.join(found)})? {reason}")
+        about = {"path": str(spec), "reason": reason}
+        why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+        if why:
+            _ask_record(root, "override-regen", about, question, "refused", why)
+            return {"refused": "RegenNeedsThePerson",
+                    "reason": f"a regen waiver needs the person's yes, and they cannot be asked: {why}",
+                    "recorded_as_open": True}
+        _ask_record(root, "override-regen", about, question)
+        result = await elicit_text(ctx, question, YesNoAnswer)
+        if result.action == "discuss":
+            return {"status": "not-overridden", "reason": result.reason,
+                    **_paused_for_discussion(root, "override-regen", about, question, result, "override_regen")}
+        if result.action != "accept":
+            _ask_record(root, "override-regen", about, question, "declined", result.reason)
+            return {"status": "not-overridden", "reason": result.reason}
+        if not result.data.yes:
+            return {"status": "not-overridden", "reason": "the person said no"}
+        decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+        try:
+            rec = record_waiver(root, spec, sha, reason, decided)
+        except RegenRefused as exc:
+            return _refusal(exc)
+        return {"status": "overridden", "override": rec}
 
     if problems:
         return server
@@ -2271,7 +2324,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 return {"id": q.id, "status": "answered", "answer": q.answer,
                         "needs_follow_up": "the recorded answer names no offered choice: confirm what it means "
                                            "before routing anywhere"}
-            return {"id": q.id, "status": "started", **route_for(goals[list(choices).index(picked)])}
+            route = route_for(goals[list(choices).index(picked)])
+            record_entry(root, route["goal"], route["entry"], route["skill"])
+            return {"id": q.id, "status": "started", **route}
         from ..driver.backing import pinned
         if pinned() is not None:                # the driver answers; the agent must not pick for it
             return {"id": q.id, "status": "open", "question": question, "details": details,
@@ -2300,7 +2355,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"id": q.id, "status": "answered", "answer": q.answer,
                     "needs_follow_up": "the answer names no offered choice: confirm what it means with a "
                                        "follow-up, before routing anywhere"}
-        return {"id": q.id, "status": "started", **route_for(goals[q.choices.index(picked)])}
+        route = route_for(goals[q.choices.index(picked)])
+        record_entry(root, route["goal"], route["entry"], route["skill"])
+        return {"id": q.id, "status": "started", **route}
 
     @server.tool()
     @_needs_run()
@@ -3665,18 +3722,25 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             out["note"] = ("one skeleton for the whole bundle; for a slice pass slice= (or functions= and module=): "
                            "one spec per slice")
         if write:
+            from ..skeleton.regen import require_preserved, write_snapshot
             path = module_spec_dir(index, b) / f"{sk.name}.tla"
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
                 import json
+                try:
+                    require_preserved(root, path)
+                except Refusal as exc:
+                    return _refusal(exc)
                 mp = path.parent / "mapping.json"
                 res = merge(path.read_text(), sk.text, index, json.loads(mp.read_text()) if mp.exists() else None,
                             canonical=facts.canonical if facts is not None else None)
                 path.write_text(res.text)
+                write_snapshot(root, path, res.text)
                 out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
                            skipped=res.skipped)
             else:
                 path.write_text(sk.text)
+                write_snapshot(root, path, sk.text)
             out["path"] = str(path)
         return out
 
@@ -3718,6 +3782,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         try:
             b = _bundle(index, bundle)
             module, cfg = _paths(root, index, b, module, cfg)
+            from ..skeleton.tla import require_classified
+            require_classified(module)
             model, basis = _model_basis(root, service, profile, index)
             model, difference = _cfg_bound(model, cfg)
             v, run, notes = check_module_spec(index, b, module, cfg, model, touched=touched or [],
@@ -4030,11 +4096,19 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         out = {"module": sk.name, "text": sk.text, "fields": sk.elements["fields"],
                "operations": sk.elements["operations"], "omitted": list(sk.skipped)}
         if write:
+            from ..skeleton.regen import require_preserved, write_snapshot
             sym = index.resolve(class_ref)
             d = module_spec_dir(index, (sym.module,))
             d.mkdir(parents=True, exist_ok=True)
-            (d / f"{sk.name}.als").write_text(sk.text)
-            out["path"] = str(d / f"{sk.name}.als")
+            path = d / f"{sk.name}.als"
+            if path.exists():
+                try:
+                    require_preserved(root, path)
+                except Refusal as exc:
+                    return _refusal(exc)
+            path.write_text(sk.text)
+            write_snapshot(root, path, sk.text)
+            out["path"] = str(path)
         return out
 
     @server.tool()
@@ -4187,6 +4261,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             model, basis = _model_basis(root, service, profile, index)
             b = _bundle(index, bundle)
             module, cfg = _paths(root, index, b, module, cfg)
+            from ..skeleton.tla import require_classified
+            require_classified(module)
             model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it
             v, run, _ = check_module_spec(index, b, module, cfg, model, falsify=False)
             if lang == "java":              # Java's checks, through the query interface

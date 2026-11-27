@@ -156,6 +156,29 @@ def clear_stateless(root: str | Path) -> None:
         pass
 
 
+def record_entry(root: str | Path, goal: str, entry: str, skill: str) -> dict:
+    """Record where the run entered (goal, entry, skill): completion gates read it
+    (an E2 run completes only over a gated diff). Overwrites on re-entry."""
+    rec = {"goal": goal, "entry": entry, "skill": skill, "at": time.time()}
+    state = state_path(root, "entry.json")
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
+def read_entry(root: str | Path) -> dict | None:
+    """The recorded entry, or None (runs begun before entries were recorded)."""
+    try:
+        text = state_path(root, "entry.json").read_text()
+    except OSError:
+        return None
+    try:
+        rec = json.loads(text)
+    except ValueError:
+        return None
+    return rec if isinstance(rec, dict) and rec.get("entry") else None
+
+
 def require_run(root: str | Path) -> None:
     """Refuse stateful work where no run began: no questions asked, no answers
     file, and no recorded bypass. The agent either begins a run (entry routing,

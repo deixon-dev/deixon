@@ -69,12 +69,17 @@ def workflow_done(root: str | Path, service: str | None = None,
     if stateless(root) is not None:
         raise WorkflowRefused("this root is bypassed for one-shot use (note_stateless): a bypassed "
                               "run can never complete; begin a real run with begin_run")
-    from .blocks import standing
+    from .blocks import gate_waived, has_verdicts, standing
     held = standing(root)
     if held:
         shas = ", ".join("diff " + h.get("diff_sha", "")[:12] for h in held)
         raise WorkflowRefused(f"a merge-gate BLOCK stands here ({shas}): re-run gate_change on the "
                               "current diff, or override with the person's yes (override_block)")
+    from ..forge.begin import read_entry
+    if (read_entry(root) or {}).get("entry") == "E2" and not has_verdicts(root) \
+            and not gate_waived(root):
+        raise WorkflowRefused("this E2 run never gated its diff: run gate_change on it, or override "
+                              "with the person's yes (override_block)")
     from ..review.report import unpassed
     naked = unpassed(root)
     if naked:

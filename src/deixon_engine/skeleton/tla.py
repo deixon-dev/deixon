@@ -93,6 +93,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..deploy.model import DB_ISOLATION_MODULE, DeploymentModel
+from ..errors import Refusal
 from ..index.python import CodeIndex, Site, bundle_name
 from ..tla.text import identifiers, read_module
 from ..trace.tags import parse_tags
@@ -2324,6 +2325,83 @@ def _define_before_use(text: str, rounds: int = 200) -> str:
         if not moved:
             return text
     return text
+
+
+class ClassificationRefused(Refusal):
+    """Confirming a spec with TODO-marked unclassified variables (classify them, or
+    mark each genuinely unclassifiable one ``@unclassifiable`` with a reason)."""
+
+
+def require_classified(module: str | Path) -> None:
+    """Refuse confirmation of a spec whose skeleton TODOs are unanswered: every
+    VARIABLE carrying a ``TODO(agent)`` classify marker must be classified
+    (@code/@external/@ghost) or excused with a reasoned ``@unclassifiable``.
+    Hand-written specs without the marker are grandfathered (no TODO, no refusal)."""
+    try:
+        text = Path(module).read_text()
+    except OSError:
+        return                          # unreadable paths are the caller's error
+    try:
+        mod = read_module(text)
+    except Exception:  # noqa: BLE001 - unparseable specs are the lint's error
+        return
+    kinds = mod.variable_kinds()
+    comments: dict[str, list[str]] = {}
+    for kind, name, lines in _declarations(text):
+        if kind == "VARIABLE":
+            comments.setdefault(name, []).extend(lines)
+    pending = []
+    for var in mod.variables:
+        if kinds.get(var):
+            continue
+        blob = "\n".join(comments.get(var, []))
+        if "TODO(agent)" not in blob or "classify" not in blob:
+            continue
+        tags = mod.declaration_tags.get(var, (0, None))[1]
+        why = getattr(tags, "unclassifiable", []) or []
+        if any(w.strip() for w in why):
+            continue
+        pending.append(var)
+    if pending:
+        names = ", ".join(sorted(pending))
+        raise ClassificationRefused(
+            f"cannot confirm with TODO-marked unclassified variables ({names}): classify each "
+            "(@code/@external/@ghost), or mark the genuinely unclassifiable ones "
+            "`@unclassifiable` with a reason")
+
+
+def _agent_marked(comments: list[str]) -> bool:
+    return any(parse_tags(c).origin == "agent" for c in comments)
+
+
+def unmarked_deltas(existing: str, snapshot: str) -> list[str]:
+    """Unmarked work a regen would destroy, as human fragments. A definition present
+    in both whose block changed without an ``@origin agent`` marker (in-place edits
+    to generated blocks are replaced), and a declaration added since the snapshot
+    without one (unmarked additions are dropped by the merge). Marked elements,
+    added definitions (kept by the merge), and deletions (skill-sanctioned) are
+    never deltas. Empty: regen is safe."""
+    deltas = []
+    try:
+        old_spans, new_spans = _def_spans(snapshot), _def_spans(existing)
+    except Exception:  # noqa: BLE001 - unparseable text is the merge's error, not a delta
+        return []
+    try:
+        old_decls = {(k, n) for k, n, _ in _declarations(snapshot)}
+        new_decls = _declarations(existing)
+    except Exception:  # noqa: BLE001 - unparseable text is the merge's error, not a delta
+        old_decls, new_decls = set(), []
+    for name in sorted(set(old_spans) & set(new_spans)):
+        if old_spans[name][2] == new_spans[name][2]:
+            continue
+        comments = [ln for ln in new_spans[name][2].splitlines() if ln.lstrip().startswith("\\*")]
+        if not _agent_marked(comments):
+            deltas.append(f"definition {name} edited")
+    for kind, name, comments in new_decls:
+        if (kind, name) in old_decls or _agent_marked(comments):
+            continue
+        deltas.append(f"{kind} {name} added")
+    return deltas
 
 
 def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | None = None,
