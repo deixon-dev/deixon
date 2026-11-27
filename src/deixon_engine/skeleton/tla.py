@@ -1430,7 +1430,7 @@ def _require_unique(variables: list[tuple[str, str]], constants: list[tuple[str,
 
 def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel | None = None, *,
              functions: list[str] | None = None, module: str | None = None, state: list[str] | None = None,
-             facts=None, temporal: dict[str, dict] | None = None) -> Skeleton:
+             facts=None, temporal: dict[str, dict] | None = None, slice_id: str | None = None) -> Skeleton:
     """The skeleton of ``bundle``; with ``functions``, of those functions only (a per-slice skeleton),
     named ``module`` when given. Without either, one skeleton per bundle over its exported operations.
 
@@ -1838,6 +1838,8 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
         # the review gate regenerates this slice, not the whole bundle, from these arguments
         lines.append("\\* regenerate with: functions=" + ",".join(requested[0])
                      + (" state=" + ",".join(requested[1]) if requested[1] else ""))
+        if slice_id:
+            lines.append(f"\\* slice: {slice_id}")
         for ref, fns in sl.not_declared.items():
             extra = ""
             if ref in sl.untyped:
@@ -2368,6 +2370,110 @@ def require_classified(module: str | Path) -> None:
             f"cannot confirm with TODO-marked unclassified variables ({names}): classify each "
             "(@code/@external/@ghost), or mark the genuinely unclassifiable ones "
             "`@unclassifiable` with a reason")
+
+
+class ScopeRefused(Refusal):
+    """A clean verdict over slice writers the spec does not model (model them, or
+    declare the narrow scope in the spec)."""
+
+
+_NARROW_SCOPE = re.compile(r"^\s*\\\*\s*narrow-scope:\s*(\S.*)$")
+_SLICE_ID = re.compile(r"^\\\*\s*slice:\s*(\S+)\s*$", re.M)
+
+
+def _slice_writers(root, slice_id):
+    """The slice record's writer functions (union over items), or None (no record)."""
+    import json
+
+    import yaml
+
+    from ..layout import state_path
+    d = state_path(root, "slices")
+    rec = None
+    y = d / f"{slice_id}.yaml"
+    if y.is_file():
+        loaded = yaml.safe_load(y.read_text()) or {}
+        if isinstance(loaded, dict):
+            rec = loaded
+    if rec is None:
+        p = d / "proposals.json"
+        if p.is_file():
+            data = json.loads(p.read_text())
+            recs = data if isinstance(data, list) else data.get("scored", data.get("proposals", []))
+            rec = next((r for r in recs if isinstance(r, dict) and r.get("id") == slice_id), None)
+    if rec is None:
+        return None
+    writers = rec.get("writers") or {}
+    if isinstance(writers, dict):
+        return sorted({w for ws in writers.values() for w in (ws or [])})
+    return sorted(writers or [])
+
+
+def scope_gap(root, module, index) -> dict | None:
+    """Slice-linked scope state, or None (no slice link). ``unmodelled``: writers no
+    @code tag resolves to; ``narrow``: a reasoned narrow-scope declaration. Writers
+    that resolve nowhere are noted, never required."""
+    try:
+        text = Path(module).read_text()
+    except OSError:
+        return None                           # unreadable paths are the caller's error
+    m = _SLICE_ID.search(text)
+    if not m:
+        return None
+    try:
+        mod = read_module(text)
+    except Exception:  # noqa: BLE001 - unparseable specs are the lint's error
+        return None
+    narrow = any(_NARROW_SCOPE.match(ln) for _, _, c in mod.comments for ln in c.splitlines())
+    writers = _slice_writers(root, m.group(1))
+    if writers is None:
+        return {"slice": m.group(1), "writers": [], "unmodelled": [], "narrow": narrow,
+                "record": "missing"}
+    modelled = set()
+    for d in mod.definitions.values():
+        modelled.update(d.tags.code)
+    for _, tags in mod.declaration_tags.values():
+        modelled.update(tags.code)
+    resolved = set()
+    for ref in modelled:
+        try:
+            sym = index.resolve(ref)
+        except Exception:  # noqa: BLE001 - resolution failure reads as unmodelled below
+            sym = None
+        if sym is not None:
+            resolved.add(sym.name)
+    unmodelled, unresolved = [], []
+    for w in writers:
+        try:
+            sym = index.resolve(w)
+        except Exception:  # noqa: BLE001 - an unresolvable writer is noted, never required
+            sym = None
+        if sym is None:
+            unresolved.append(w)
+        elif sym.name not in resolved:
+            unmodelled.append(w)
+    return {"slice": m.group(1), "writers": writers, "unmodelled": sorted(unmodelled),
+            "narrow": narrow, "unresolved_writers": sorted(unresolved)}
+
+
+def require_scope_covered(root, module, index, outcome) -> dict | None:
+    """Refuse a clean verdict over unmodelled slice writers (model them, or declare
+    the narrow scope with a reason). Violations flow (a found bug reports); unsliced
+    specs and missing records without a link pass untouched — a missing record
+    *with* a link fails closed unless narrowed. Returns the scope info for the
+    verdict (None when inapplicable)."""
+    gap = scope_gap(root, module, index)
+    if gap is None:
+        return None
+    if gap.get("record") == "missing" and not gap["narrow"]:
+        raise ScopeRefused(f"cannot claim clean: slice {gap['slice']!r} names no record "
+                           f"({gap.get('slice')}.yaml or proposals.json): re-choose the slice, or "
+                           "declare the narrow scope")
+    if outcome == "clean" and gap["unmodelled"] and not gap["narrow"]:
+        missing = ", ".join(gap["unmodelled"])
+        raise ScopeRefused(f"cannot claim clean: slice writers not modelled by the spec ({missing}): "
+                           "model them, or declare `narrow-scope: <why>` in the spec")
+    return gap
 
 
 def _agent_marked(comments: list[str]) -> bool:

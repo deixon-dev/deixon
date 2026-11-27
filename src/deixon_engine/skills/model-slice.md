@@ -34,9 +34,11 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - The chosen slice's `.deixon/slices/<id>.yaml` is your brief: its properties, state,
   functions, writers and modules.
 - **Writer coverage.** The spec MUST model every function listed under `writers` for the
-  slice's state, not only the functions that triggered the signal (**No check**: no gate
-  compares spec functions to slice writers). A writer you leave out can
-  break the property without the checker ever seeing it.
+  slice's state, not only the functions that triggered the signal (**checked**: a clean
+  verdict with unmodelled writers is refused). A writer you leave out can
+  break the property without the checker ever seeing it. Deliberately narrow
+  specs stay legal: declare `\* narrow-scope: <why>` in the spec and the clean
+  verdict carries its scope instead.
   - If you leave a writer out, say which one and why: for example, it runs only before the
     object is shared, or it is dead code. Its write is then an assumption of every verdict.
 - `needs_composition: true` means the property spans bundles. Write each module's spec, then

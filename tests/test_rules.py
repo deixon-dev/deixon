@@ -196,7 +196,7 @@ MUST_PAIRINGS = {
     ('model-slice', 'MUST be classified as exactly one of three'): ("checked_by", "deixon_engine.skeleton.tla.require_classified"),
     ('model-slice', 'MUST say "branch conditions checked only in part"'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', 'MUST say so in those words'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
-    ('model-slice', 'The spec MUST model every function listed under `writers`'): ("exempt", 'no gate compares spec functions to slice writers'),
+    ('model-slice', 'The spec MUST model every function listed under `writers`'): ("checked_by", "deixon_engine.skeleton.tla.require_scope_covered"),
     ('model-slice', 'You MUST quote its verdict'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', 'You MUST re-read that code and update the element'): ("exempt", 'nothing blocks checking with pending revisits'),
     ('model-slice', 'and you MUST say that you did'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),

@@ -3688,7 +3688,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 facts = None
             temporal, file_refused = _temporal_answers(root)
             sk = generate(index, b, _model(root, service, profile, index), functions=functions or None, module=module,
-                          state=state, facts=facts, temporal=temporal or None)
+                          state=state, facts=facts, temporal=temporal or None, slice_id=slice)
         except Refusal as exc:
             return _refusal(exc)
         out = {"module": sk.name, "text": sk.text, "spec_dir": str(module_spec_dir(index, b))}
@@ -3751,7 +3751,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                      backend: str | None = None, apalache_length: int | None = None,
                      apalache_timeout: float | None = None) -> dict:
         """Check a module spec under a deployment profile, against its neighbours' interfaces. A violated
-        property or a deadlock comes with TLC's counterexample under ``trace``, one line per state.
+        property or a deadlock comes with TLC's counterexample under ``trace``, one line per state. A clean
+        verdict over a slice-linked spec with unmodelled writers is refused (model them, or declare
+        ``narrow-scope: <why>`` in the spec); the verdict carries its ``scope``.
         ``backend`` selects the checker: "tlc" (default behaviour), "apalache" (symbolic, bounded;
         needs Snowcat ``@type`` annotations in the spec), or omitted/"auto" (TLC first, with automatic
         escalation to Apalache when TLC times out on an annotated spec; only violations are adopted,
@@ -3789,9 +3791,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             v, run, notes = check_module_spec(index, b, module, cfg, model, touched=touched or [],
                                               backend=backend, apalache_length=apalache_length or 10,
                                               apalache_timeout=apalache_timeout)
+            from ..skeleton.tla import require_scope_covered
+            scope = require_scope_covered(root, module, index, v.outcome)
         except Refusal as exc:
             return _refusal(exc)
         out = {**_verdict(v), "notes": notes}
+        if scope is not None:
+            out["scope"] = scope
         if basis is not None and basis.get("how") != "passed":
             out["deployment_model"] = basis       # chosen without service/profile (or why none was)
         if difference:
