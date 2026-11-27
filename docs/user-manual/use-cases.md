@@ -339,10 +339,11 @@ change-shape bundles** (`new-thread`, `new-callback`, `new-lock`, … — each
 bundle names the guardrails its shape historically needs, mined from real
 bug history), and attaches the resulting properties to the change. The
 gate (`gate_change`) reports PASS or BLOCK with the guardrails the change
-still has to discharge. It runs no checker itself, and nothing blocks a
-merge: you or your agent check the guardrails on the new code (`golden_run`,
-`confirm_on_both`) and decide. `gate_hook` prints a pre-push hook that only
-warns.
+still has to discharge. It runs no checker itself; a BLOCK stands until a
+later PASS over the same diff or your explicit override, and completion
+refuses while one stands. You or your agent check the guardrails on the
+new code (`golden_run`, `confirm_on_both`) and decide. `gate_hook` prints
+a pre-push hook that only warns.
 
 ### Walkthrough
 

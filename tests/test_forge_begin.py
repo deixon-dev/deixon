@@ -231,4 +231,5 @@ def test_greenfield_ends_in_implementation_conformance_not_specs():
 def test_getting_started_promises_the_entry_question_not_a_skill_choice():
     text = (Path(__file__).resolve().parent.parent / "docs/user-manual/getting-started.md").read_text()
     assert "what are we\ndoing" in text and "deixon install" not in text
-    assert "pip install /path/to/deixon" in text and "not on PyPI yet" in text
+    assert "pip install deixon-engine" in text and "pip install /path/to/deixon" in text
+    assert "not on PyPI yet" not in text
