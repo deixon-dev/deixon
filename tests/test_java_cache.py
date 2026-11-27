@@ -80,6 +80,19 @@ def _entry(root: Path, name: str) -> Path:
     return root / ".deixon" / "cache" / name
 
 
+def _without_timing(payload):
+    """Parsed dump minus every `seconds`: each build times its own work, so byte equality flaked."""
+
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(x) for k, x in v.items() if k != "seconds"}
+        if isinstance(v, list):
+            return [strip(x) for x in v]
+        return v
+
+    return strip(json.loads(payload))
+
+
 def test_a_warm_call_runs_neither_the_extractor_nor_the_build(tmp_path, runs, builds):
     root = _tree(tmp_path / "t")
     cold = java_inputs(root)
@@ -87,7 +100,7 @@ def test_a_warm_call_runs_neither_the_extractor_nor_the_build(tmp_path, runs, bu
     assert _entry(root, java_cache.RAW).is_file() and _entry(root, java_cache.INPUTS).is_file()
     warm = java_inputs(root)
     assert len(runs) == 1 and len(builds) == 1
-    assert dumps(warm) == dumps(cold)
+    assert _without_timing(dumps(warm)) == _without_timing(dumps(cold))
     assert extract(root) == extract(root) and len(runs) == 1
 
 
@@ -142,15 +155,15 @@ def test_a_moved_tree_reuses_its_raw_facts_and_rebuilds_its_inputs(tmp_path, run
 @pytest.mark.parametrize("damage", ["truncate", "garbage", "other key"])
 def test_a_damaged_entry_is_a_miss_and_is_rewritten(tmp_path, runs, builds, damage):
     root = _tree(tmp_path / "t")
-    first = dumps(java_inputs(root))
+    first = _without_timing(dumps(java_inputs(root)))
     for name in (java_cache.RAW, java_cache.INPUTS):
         p = _entry(root, name)
         data = p.read_bytes()
         p.write_bytes({"truncate": data[: len(data) // 2], "garbage": b"not gzip",
                        "other key": gzip.compress(b'{"key":"x","value":{}}')}[damage])
-    assert dumps(java_inputs(root)) == first
+    assert _without_timing(dumps(java_inputs(root))) == first
     assert len(runs) == 2 and len(builds) == 2
-    assert dumps(java_inputs(root)) == first and len(runs) == 2 and len(builds) == 2     # rewritten, and read
+    assert _without_timing(dumps(java_inputs(root))) == first and len(runs) == 2 and len(builds) == 2  # rewritten, read
 
 
 def test_the_cache_can_be_turned_off(tmp_path, monkeypatch, runs, builds):
@@ -172,7 +185,7 @@ def test_a_tree_that_cannot_be_written_is_read_uncached(tmp_path, runs, builds):
         a, b = java_inputs(root), java_inputs(root)
     finally:
         state.chmod(stat.S_IRWXU)
-    assert dumps(a) == dumps(b) and len(runs) == 2 and len(builds) == 2
+    assert _without_timing(dumps(a)) == _without_timing(dumps(b)) and len(runs) == 2 and len(builds) == 2
     assert not (state / "cache").exists()
 
 
@@ -204,19 +217,6 @@ def counted(cmd, **kw):
 process.run = counted
 sys.stdout.write(dumps(java_inputs(sys.argv[1])))
 """
-
-
-def _without_timing(payload: bytes):
-    """Parsed dump minus `seconds`: each process times its own work, so byte equality flaked."""
-
-    def strip(v):
-        if isinstance(v, dict):
-            return {k: strip(x) for k, x in v.items() if k != "seconds"}
-        if isinstance(v, list):
-            return [strip(x) for x in v]
-        return v
-
-    return strip(json.loads(payload))
 
 
 def test_two_processes_on_a_cold_tree_run_the_extractor_once(tmp_path):
