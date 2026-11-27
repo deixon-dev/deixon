@@ -297,14 +297,97 @@ def _resolve(dotted):
 
 
 def _raises(func, names):
+    """Whether calling ``func`` can raise one of ``names``. A raise counts only on a
+    reachable path: nothing terminal (return/raise/break/continue) precedes it in its
+    block, no constant-false condition guards it, and it is not inside a nested
+    definition (its own flow). Conservative toward reachable otherwise (loop bodies
+    count): this trips visible dead raises, not full control-flow analysis."""
     import ast, inspect, textwrap
-    for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(func)))):
-        if isinstance(node, ast.Raise) and node.exc is not None:
-            call = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-            name = call.id if isinstance(call, ast.Name) else getattr(call, "attr", "")
-            if name in names:
-                return True
-    return False
+    tree = ast.parse(textwrap.dedent(inspect.getsource(func)))
+    func_node = next(n for n in ast.walk(tree)
+                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
+
+    def _named(node):
+        call = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+        name = call.id if isinstance(call, ast.Name) else getattr(call, "attr", "")
+        return name in names
+
+    def _const(test):
+        try:
+            return bool(ast.literal_eval(test))
+        except Exception:
+            return None                       # unknown: both branches live
+
+    def _scan(stmts):
+        for stmt in stmts:
+            if isinstance(stmt, ast.Raise):
+                if stmt.exc is not None and _named(stmt):
+                    return True
+            elif isinstance(stmt, ast.If):
+                c = _const(stmt.test)
+                if c is not False and _scan(stmt.body):
+                    return True
+                if c is not True and _scan(stmt.orelse):
+                    return True
+            elif isinstance(stmt, ast.While):
+                if _const(stmt.test) is not False and _scan(stmt.body):
+                    return True
+                if _scan(stmt.orelse):
+                    return True
+            elif isinstance(stmt, ast.For):
+                if _scan(stmt.body) or _scan(stmt.orelse):
+                    return True
+            elif isinstance(stmt, ast.With):
+                if _scan(stmt.body):
+                    return True
+            elif isinstance(stmt, ast.Try):
+                if _scan(stmt.body):
+                    return True
+                for handler in stmt.handlers:
+                    if _scan(handler.body):
+                        return True
+                if _scan(stmt.orelse) or _scan(stmt.finalbody):
+                    return True
+            elif isinstance(stmt, ast.Match):
+                for case in stmt.cases:
+                    if _scan(case.body):
+                        return True
+            elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue                      # nested scope: its own flow
+            if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                return False                  # the rest of this block is dead
+        return False
+
+    return _scan(func_node.body)
+
+
+def _raises_live(x):
+    if x:
+        raise ValueError("live")
+
+
+def _raises_dead_after_return(x):
+    return x
+    raise ValueError("dead")                  # noqa: B018 - deliberate dead raise
+
+
+def _raises_dead_under_false(x):
+    if False:
+        raise ValueError("dead")
+    return x
+
+
+def _raises_nested(x):
+    def inner():
+        raise ValueError("another flow")
+    return x
+
+
+def test_raises_counts_only_reachable_paths():
+    assert _raises(_raises_live, {"ValueError"}) is True
+    assert _raises(_raises_dead_after_return, {"ValueError"}) is False
+    assert _raises(_raises_dead_under_false, {"ValueError"}) is False
+    assert _raises(_raises_nested, {"ValueError"}) is False
 
 
 def _refused_alongside(funcname):
