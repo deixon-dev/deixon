@@ -23,11 +23,29 @@
    }
   ],
   "timeout": 120,
-  "max_tokens": 8000
+  "max_tokens": 8000,
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "screen-v1",
+    "schema": {
+     "type": "object",
+     "required": [
+      "items"
+     ],
+     "properties": {
+      "items": {
+       "type": "array"
+      }
+     }
+    },
+    "strict": true
+   }
+  }
  },
  "response": {
-  "id": "chatcmpl-897d916a-28da-4a4e-9c60-9818ec34990e",
-  "created": 1795708980,
+  "id": "chatcmpl-0e8ddc97-c0bb-40ec-b73d-6909740e754b",
+  "created": 1795801106,
   "model": "ollama/qwen2.5-coder:7b",
   "object": "chat.completion",
   "choices": [
@@ -56,6 +74,6 @@
   "tokens_out": 6
  },
  "cost": 0.0,
- "prose_text": "A thread pool is a collection of pre-initialized threads that are available to execute tasks concurrently, helping to improve performance and reduce the overhead of creating and destroying threads.",
+ "prose_text": "A thread pool is a collection of pre-initialized threads that are available to execute tasks concurrently, reducing the overhead of creating and destroying threads frequently.",
  "exact_text": "{\"items\": []}"
 }

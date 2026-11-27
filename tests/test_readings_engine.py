@@ -137,7 +137,8 @@ def test_refusals(proj, monkeypatch, tmp_path):
 def test_extract_finds_the_reading_in_a_chatty_answer():
     out = "Sure.\n```alloy\n-- @reading 0123456789ab\nfact F { }\n```\nDone."
     assert rd._extract_formalize(out).startswith("-- @reading 0123456789ab")
-    assert rd._extract_formalize("no reading here") == "no reading here"
+    with pytest.raises(rd.ReadingRefused, match="fenced block"):
+        rd._extract_formalize("no reading here")
 
 
 def test_the_gates_report_whether_readings_are_proven_fresh(proj, monkeypatch):
@@ -173,8 +174,8 @@ def _api_choice(root):
 def _formalize_answer(prompt):
     import re
     n = re.search(r"@reading ([0-9a-f]{12})", prompt).group(1)
-    return {"content": f"-- @reading {n}\n-- @req R1\nfact O {{ all e: Expense | one e.owner }}\n"
-                       f"-- @req R2\nfact A {{ all e: Expense | no e.approver & e.owner }}\n",
+    return {"content": f"```alloy\n-- @reading {n}\n-- @req R1\nfact O {{ all e: Expense | one e.owner }}\n"
+                       f"-- @req R2\nfact A {{ all e: Expense | no e.approver & e.owner }}\n```",
             "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
 
 
@@ -270,3 +271,22 @@ def test_restate_split_refuses_with_per_run_flags(proj, monkeypatch, tmp_path):
 ])
 def test_restate_agreement_ignores_prose_and_order(a, b, agrees):
     assert rd._restate_agrees(a, b) is agrees and rd._restate_agrees(b, a) is agrees
+
+
+def test_formalize_brief_demands_one_fenced_block_and_shows_an_example(proj):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
+    assert "inside one ```alloy fenced block" in b["brief"]
+    assert "fact Owned { all b: Book | one b.owner }" in b["brief"]
+
+
+def test_extract_refuses_an_answer_with_no_fenced_block():
+    with pytest.raises(rd.ReadingRefused, match="fenced block"):
+        rd._extract_formalize("-- @reading 0123456789ab\nfact F { }\n")
+
+
+def test_formalize_reader_records_version_2(proj, reader):
+    rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    formalize = [r for r in recs if r["prompt_version"].startswith("readings-formalize-")]
+    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v2"
+                                       for r in formalize)

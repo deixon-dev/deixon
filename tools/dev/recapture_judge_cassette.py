@@ -21,7 +21,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import litellm  # noqa: E402
@@ -47,17 +47,21 @@ def main() -> None:
 
     litellm.completion = spy
 
-    def one(prompt):
-        text, usage, cost = J._run_api("ollama", a.model, "sk-test-cassette", prompt, timeout=120)
+    rf = J._response_format({"type": "object", "required": ["items"],
+                                     "properties": {"items": {"type": "array"}}}, "screen-v1")
+
+    def one(prompt, response_format=None):
+        text, usage, cost = J._run_api("ollama", a.model, "sk-test-cassette", prompt, timeout=120,
+                                       response_format=response_format)
         kw = dict(calls[-1])
         assert kw.pop("api_key") == "sk-test-cassette"
         return text, usage, cost, kw
 
     prose = one("In one sentence: what is a thread pool?")
-    exact = one('Reply with exactly: {"items": []}')
+    exact = one('Reply with exactly: {"items": []}', response_format=rf)
     resp = orig(model=f"ollama/{a.model}",
                 messages=[{"role": "user", "content": 'Reply with exactly: {"items": []}'}],
-                api_key="sk-test-cassette", timeout=120, max_tokens=8000)
+                api_key="sk-test-cassette", timeout=120, max_tokens=8000, response_format=rf)
     try:
         litellm.telemetry = False
         telemetry_ok = True

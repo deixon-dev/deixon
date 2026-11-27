@@ -131,6 +131,7 @@ def test_replay_answers_and_records_real_usage_cost_and_kwargs(tmp_path, monkeyp
         assert calls[0][k] == v, k                             # kwargs a real call accepted
     assert calls[0]["messages"] == [{"role": "user", "content": "Is this slice plausible?"}]
     assert calls[0]["api_key"] == "sk-test"
+    assert set(calls[0]) == set(data["request"]) | {"api_key"}   # no kwarg the cassette never saw
     rec = _recorded(tmp_path)
     assert rec["usage"] == out["usage"] and rec["cost_usd"] == data["cost"]
 

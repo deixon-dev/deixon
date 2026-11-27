@@ -233,7 +233,13 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
                 "- Helper `pred` and `fun` are allowed. Write no `run`, `check` or `assert`.\n"
                 "- Model what the text says. Where it can be read two ways, take the reading you think the writer "
                 "meant, and write `-- unclear <id>: <why>` above that fact.\n"
-                f"- {_CANARY_RULE} Put it as a `--` comment.\n- Return the file's content only.\n\n"
+                f"- {_CANARY_RULE} Put it as a `--` comment.\n"
+                "- Return the file's content only, inside one ```alloy fenced block: no prose before the "
+                "block or after it.\n\n"
+                "Example: with vocabulary `sig Book { owner: set Member }` and requirement `1. Every book "
+                "has one owner.`, the answer is one fenced block (your file starts with the `-- @reading` "
+                "line from the rule above):\n```alloy\n-- @req 1\n"
+                "fact Owned { all b: Book | one b.owner }\n```\n\n"
                 f"Vocabulary:\n{vocab.text}\nRequirements:\n{doc}\n")
     elif kind == "restate":
         body = (f"{_FRESH}\n\nTask: for each numbered requirement below, say in your own words what it requires, so "
@@ -576,12 +582,13 @@ def _restate_agrees(a: dict, b: dict) -> bool:
 
 
 def _extract_formalize(out: str) -> str:
-    """The reading inside a formalize answer: the fenced block holding the ``@reading`` line, else the
-    whole answer (compare_readings then refuses it for answering no brief)."""
+    """The reading inside a formalize answer: the fenced block holding the ``@reading`` line. Refused with
+    no fenced block: the brief demands one, so a prose answer fails here instead of reaching Alloy."""
     for f in re.findall(r"```[A-Za-z]*\n(.*?)```", out, re.S):
         if _READING.search(f):
             return f
-    return out
+    raise ReadingRefused("the reader answered outside one ```alloy fenced block: re-run the reader, or hand "
+                         "the brief to a fresh subagent")
 
 
 def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
@@ -610,7 +617,7 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
     for _ in range(readers):
         b = brief(root, "formalize", requirements, model)
         try:
-            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v1",
+            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v2",
                                         prompt=b["brief"], schema=None,
                                         input={"requirements": req_text, "model": model_text},
                                         timeout_s=timeout),

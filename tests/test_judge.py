@@ -67,7 +67,7 @@ def test_the_call_is_recorded_hash_keyed_without_key_material(tmp_path):
     assert set(rec) == {"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash", "backend",
                         "model", "input", "schema", "output", "usage", "cost_usd", "budget_tokens",
                         "attempts", "skipped", "duration_s", "at", "provenance", "consensus",
-                        "temperature", "seed"}
+                        "temperature", "seed", "response_format"}
     assert rec["consensus"] == {"agree": 1, "runs": 1, "verdict": "agreed"} == out["consensus"]
     assert rec["attempts"] == 1 and out["attempts"] == 1
     assert [s["backend"] for s in rec["skipped"]] == ["command"]   # unconfigured, reported
@@ -715,3 +715,51 @@ def test_command_backend_ignores_sampling_but_records_it(tmp_path, monkeypatch):
     assert out["status"] == "ok" and out["output"] == {"text": "1\n"}
     (rec,) = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
     assert rec["temperature"] == 0.0 and rec["seed"] == 1
+
+
+# ---------------------------------------------------------------- constrained decoding
+
+def test_response_format_sent_iff_schema_present(tmp_path, monkeypatch):
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("api",))
+    rf = calls[0].get("response_format")
+    assert rf["type"] == "json_schema" and rf["json_schema"]["strict"] is True
+    assert rf["json_schema"]["name"] == "screen-v1" and rf["json_schema"]["schema"] == JUDGE_SCHEMA
+    judge(tmp_path, _call(call_id="c2", schema=None, input={"s": "x"}), only=("api",))
+    assert "response_format" not in calls[1]
+
+
+def test_record_reflects_response_format(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    judge(tmp_path, _call(schema=JUDGE_SCHEMA), only=("api",))
+    judge(tmp_path, _call(call_id="c2", schema=None, input={"s": "x"}), only=("api",))
+    recs = [json.loads(ln) for ln in state_path(tmp_path, "judge.jsonl").read_text().splitlines()]
+    assert recs[0]["response_format"]["json_schema"]["strict"] is True
+    assert recs[1]["response_format"] is None
+    assert "response_format" in recs[0]
+
+
+def test_probe_sends_response_format(tmp_path, monkeypatch):
+    from deixon_engine.judge import probe_api
+    calls = _stub_litellm(monkeypatch)
+    probe_api(tmp_path, "anthropic", "claude-x", "sk-test")
+    rf = calls[0].get("response_format")
+    assert rf["json_schema"] == {"name": "judge-probe-v1", "schema": {"type": "object"}, "strict": True}
+
+
+def test_replay_matches_prompt_and_schema_bytes(tmp_path, monkeypatch):
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    base = dict(schema=JUDGE_SCHEMA)
+    assert judge(tmp_path, _call(**base), only=("api",))["status"] == "ok"
+    other_prompt = _call(call_id="c2", prompt="Something else?", **base)
+    assert judge(tmp_path, other_prompt, only=("api",))["status"] == "ok"
+    other_schema = _call(call_id="c3", schema={"type": "object"})
+    assert judge(tmp_path, other_schema, only=("api",))["status"] == "ok"
+    same = _call(call_id="c4", **base)
+    assert judge(tmp_path, same, only=("api",))["status"] == "replayed"

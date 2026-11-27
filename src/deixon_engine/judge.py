@@ -61,6 +61,10 @@ MAX_ATTEMPTS = 3
 #: one api answer may use this many output tokens (narrow schema-bound answers; bigger
 #: work is chunked by the caller).
 MAX_API_OUTPUT_TOKENS = 8000
+
+#: constrained decoding is strict: providers that cannot enforce the schema refuse loudly
+#: instead of answering unconstrained (a silent fallback would reintroduce the failure class).
+STRICT_JSON_SCHEMA = True
 #: a model answer bigger than this is refused, never truncated (hand-back is engine-built
 #: from the validated input, so bounded by construction and exempt).
 MAX_OUTPUT_BYTES = 100_000
@@ -83,8 +87,8 @@ JUDGE_LOG = "judge.jsonl"
 _RECORD_KEYS = frozenset({"call_id", "prompt_version", "prompt_hash", "input_hash", "schema_hash",
                           "backend", "model", "input", "schema", "output", "usage", "cost_usd",
                           "budget_tokens", "attempts", "skipped", "duration_s", "at", "provenance",
-                          "consensus", "temperature", "seed"})
-_RECORD_REQUIRED = _RECORD_KEYS - {"consensus", "temperature", "seed"}
+                          "consensus", "temperature", "seed", "response_format"})
+_RECORD_REQUIRED = _RECORD_KEYS - {"consensus", "temperature", "seed", "response_format"}
 
 
 class JudgeRefused(Refusal):
@@ -247,8 +251,17 @@ def _run_command(command: list[str], prompt: str, *, timeout: float) -> str:
     return r.stdout
 
 
+def _response_format(schema: dict, name: str) -> dict:
+    """The OpenAI-compatible constrained-decoding envelope for one output schema (strict).
+    Provider-agnostic: litellm translates it per provider, and a provider that cannot
+    enforce it refuses loudly instead of answering unconstrained."""
+    return {"type": "json_schema",
+            "json_schema": {"name": name, "schema": schema, "strict": STRICT_JSON_SCHEMA}}
+
+
 def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float,
-             temperature: float | None = None, seed: int | None = None):
+             temperature: float | None = None, seed: int | None = None,
+             response_format: dict | None = None):
     """One provider call through the judge extra: (text, usage, cost or None). Provider errors
     fail fast, unretried; an unusable cost lookup degrades to None, never fails the call.
     Sampling controls pass through only when set, so an unset call sends exactly the
@@ -260,6 +273,8 @@ def _run_api(provider: str, model: str, key: str, prompt: str, *, timeout: float
         kwargs["temperature"] = temperature
     if seed is not None:
         kwargs["seed"] = seed
+    if response_format is not None:
+        kwargs["response_format"] = response_format
     try:
         resp = llm.completion(**kwargs)
     except Exception as exc:
@@ -283,17 +298,18 @@ def probe_api(root: str | Path, provider: str, model: str, key: str, *, timeout:
     the call fails or answers nothing usable. Pinned to temperature 0: verification wants the
     model's most determined answer, since small models ramble refusals at default temperature."""
     t0 = time.monotonic()
-    text, usage, cost = _run_api(provider, model, key, "Reply with exactly: {}", timeout=timeout,
-                                 temperature=0.0)
-    obj = _extract_json(text)
-    if obj is None:
-        raise JudgeRefused(f"the {provider} probe got no usable answer (key, model, or account problem?)")
     call = JudgeCall(call_id=f"probe-{int(t0 * 1000)}", prompt_version="judge-probe-v1",
                      prompt="Reply with exactly: {}", schema={"type": "object"}, input={},
                      budget_tokens=DEFAULT_BUDGET_TOKENS, temperature=0.0)
+    rf = _response_format(call.schema, call.prompt_version)
+    text, usage, cost = _run_api(provider, model, key, call.prompt, timeout=timeout,
+                                 temperature=call.temperature, response_format=rf)
+    obj = _extract_json(text)
+    if obj is None:
+        raise JudgeRefused(f"the {provider} probe got no usable answer (key, model, or account problem?)")
     return _record(root, call, DEFAULT_BUDGET_TOKENS, _hash(call.prompt), _hash(call.input),
                    _hash(call.schema), t0, obj, usage, cost, "api", f"{provider}/{model}", 1, [],
-                   dict(_SINGLE_CONSENSUS))
+                   dict(_SINGLE_CONSENSUS), rf)
 
 
 def _extract_json(text: str) -> dict | None:
@@ -407,14 +423,17 @@ def _fresh_forced() -> bool:
     return bool(os.environ.get("DEIXON_JUDGE_FRESH", "").strip())
 
 
-def _replay(records: list[dict], *, prompt_version: str, input_hash: str, backend: str, model: str | None,
+def _replay(records: list[dict], *, prompt_version: str, prompt_hash: str, input_hash: str,
+            schema_hash: str, backend: str, model: str | None,
             temperature: float | None, seed: int | None) -> dict | None:
-    """The latest record an identical call left (same prompt version, input, backend, model, and
-    sampling controls), or None. A replayed run answers from the record instead of calling again."""
+    """The latest record an identical call left (same version, prompt and schema bytes, input,
+    backend, model, and sampling controls), or None. A replayed run answers from the record
+    instead of calling again."""
     for r in reversed(records):
-        if (r["prompt_version"], r["input_hash"], r["backend"], r["model"],
-                r.get("temperature"), r.get("seed")) == \
-                (prompt_version, input_hash, backend, model, temperature, seed):
+        if (r["prompt_version"], r["prompt_hash"], r["input_hash"], r["schema_hash"],
+                r["backend"], r["model"], r.get("temperature"), r.get("seed")) == \
+                (prompt_version, prompt_hash, input_hash, schema_hash,
+                 backend, model, temperature, seed):
             return r
     return None
 
@@ -509,6 +528,7 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
         for backend in order:
             rec = _replay(records, prompt_version=call.prompt_version, input_hash=input_hash,
                           backend=backend, model=_model_for(pol, backend),
+                          prompt_hash=prompt_hash, schema_hash=schema_hash,
                           temperature=call.temperature, seed=call.seed)
             if rec is not None:
                 return {"status": "replayed", "call_id": call.call_id, "output": rec["output"],
@@ -521,10 +541,12 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0,
                        {"brief": call.prompt, "input": call.input, "schema": call.schema},
                        {"tokens_in": 0, "tokens_out": 0}, None, "hand-back", None, 1, skipped,
-                       dict(_SINGLE_CONSENSUS))
+                       dict(_SINGLE_CONSENSUS), None)
     if runnable == "api" and not (pol.provider and pol.model):
         raise JudgeRefused("the api backend needs provider and model in the judge: policy section "
                            "(judge_setup writes them)")
+    rf = (_response_format(call.schema, call.prompt_version)
+          if runnable == "api" and call.schema is not None else None)
     if runnable == "api":
         key = read_key()
         argv: list[str] | None = None
@@ -544,7 +566,8 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             if runnable == "api":
                 assert key is not None
                 raw, usage, cost = _run_api(pol.provider, pol.model, key, call.prompt, timeout=wait,
-                                            temperature=call.temperature, seed=call.seed)
+                                            temperature=call.temperature, seed=call.seed,
+                                            response_format=rf)
             else:
                 assert argv is not None
                 raw = _run_command(argv, call.prompt, timeout=wait)
@@ -585,10 +608,10 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
     if agreed is None:
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
                        usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                       {"agree": agree, "runs": len(outs), "verdict": "split"}, status="split")
+                       {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split")
     return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
                    usage, sum(costs) if costs else None, runnable, model_id, executions, skipped,
-                   {"agree": agree, "runs": len(outs), "verdict": "agreed"})
+                   {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf)
 
 
 def _model_for(pol, backend: str) -> str | None:
@@ -606,7 +629,7 @@ def _model_for(pol, backend: str) -> str | None:
 
 
 def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
-            backend, model, attempts, skipped, consensus, status: str = "ok") -> dict:
+            backend, model, attempts, skipped, consensus, response_format, status: str = "ok") -> dict:
     """Append one call's record and return the result shaped for the caller."""
     provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
                   "input_hash": input_hash, "at": time.time()}
@@ -615,6 +638,7 @@ def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,
               "cost_usd": cost, "budget_tokens": budget, "attempts": attempts, "skipped": skipped,
               "consensus": consensus, "temperature": call.temperature, "seed": call.seed,
+              "response_format": response_format,
               "duration_s": time.monotonic() - t0, "at": provenance["at"], "provenance": provenance}
     p = state_path(root, JUDGE_LOG)
     p.parent.mkdir(parents=True, exist_ok=True)
