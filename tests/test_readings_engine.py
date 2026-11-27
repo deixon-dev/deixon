@@ -171,6 +171,16 @@ def _api_choice(root):
         "  decided_by: {action: accept, request_id: '7', client: test}\n")
 
 
+def _calibrated_formalize(monkeypatch):
+    """A calibration table for the readings machinery tests: they drive formalize-v2 through the api
+    backend as anthropic/claude-x, which the shipped table (rightly) no longer lets answer."""
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {
+        "version": 1, "judgments": {"readings-formalize-v2": {
+            "calibrated": [{"model": "anthropic/claude-x", "measured": "2026-11-27",
+                            "bar": "test double: readings machinery, not calibration"}],
+            "refuted": []}}})
+
+
 def _formalize_answer(prompt):
     import re
     n = re.search(r"@reading ([0-9a-f]{12})", prompt).group(1)
@@ -192,6 +202,7 @@ def test_api_backend_readers_are_proven_fresh(proj, monkeypatch, tmp_path):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_answer,
                                        _restate_answer])
+    _calibrated_formalize(monkeypatch)
     _api_choice(proj)
     (tmp_path / "k.key").write_text("sk-test")
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
@@ -246,6 +257,7 @@ def test_restate_split_refuses_with_per_run_flags(proj, monkeypatch, tmp_path):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, _restate_variant("R2"),
                                        _restate_variant(), _restate_variant("R1", "R2")])
+    _calibrated_formalize(monkeypatch)
     _api_choice(proj)
     (tmp_path / "k.key").write_text("sk-test")
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
