@@ -192,7 +192,6 @@ MUST_PAIRINGS = {
     ('model-slice', 'Every property definition MUST carry an English claim'): ("exempt", 'no claim check in the spec path'),
     ('model-slice', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
     ('model-slice', "Every thread's final `pc` label MUST be a terminal label"): ("exempt", 'unknown region yields uncertain, not refused'),
-    ('model-slice', 'Its operations MUST be tagged `@code`'): ("exempt", 'partial interfaces tolerated; missing tags recorded, not refused'),
     ('model-slice', 'Its variables MUST be variables of the module spec'): ("checked_by", "deixon_engine.compose.interfaces.publish_interface"),
     ('model-slice', 'MUST be classified as exactly one of three'): ("checked_by", "deixon_engine.skeleton.tla.require_classified"),
     ('model-slice', 'MUST say "branch conditions checked only in part"'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),

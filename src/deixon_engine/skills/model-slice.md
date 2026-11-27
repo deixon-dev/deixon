@@ -163,8 +163,9 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - Publish the module's interface with `publish_module_interface`.
   - Its variables MUST be variables of the module spec, because the refinement mapping
     is the identity (**checked**: publish refuses non-spec variables).
-  - Its operations MUST be tagged `@code` with the exported operations they model (**No check**:
-    partial interfaces are tolerated; missing tags are recorded, not refused).
+  - Tag its operations `@code` with the exported operations they model. Partial interfaces are
+    allowed: missing tags are recorded on the interface, surfaced where it is used, and review
+    flags unmodelled change — but tag everything the interface promises.
 - Check `refinement_check` after every change to the module spec. A failing refinement
   is either a bug in the module or an interface that promised too much. Say which, and
   why.
