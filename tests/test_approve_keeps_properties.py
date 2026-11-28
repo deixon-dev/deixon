@@ -97,7 +97,7 @@ def test_a_kept_property_whose_file_is_gone_is_refused_until_dropped(tmp_path):
                               drop_decided_by=PERSON)) == [P1]
 
 
-def test_mcp_tool_and_cli_take_the_drop_arguments(tmp_path):
+def test_mcp_tool_takes_the_drop_arguments_and_refuses_without_the_person(tmp_path):
     import asyncio
     from types import SimpleNamespace
 
@@ -116,10 +116,7 @@ def test_mcp_tool_and_cli_take_the_drop_arguments(tmp_path):
                          ctx=ctx))                                         # the person said yes
     assert [p["spec"] for p in out["properties"]] == ["Pool.als"]
     before = store.read_text()
-    cli = subprocess.run([sys.executable, "-m", "deixon_engine.guard.jit", "approve",
-                          "--repo", str(repo), "--pkg", "pkg", "--store", str(store),
-                          "--drop-alloy-property", "Pool.als:NoBoth"],
-                         capture_output=True, text=True,
-                         env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
-    assert cli.returncode != 0 and "without the person's yes" in cli.stdout + cli.stderr   # no one to ask
+    out = asyncio.run(fn(repo=str(repo), pkg="pkg", store=str(store),
+                         drop_alloy_properties=["Pool.als:NoBoth"], ctx=None))   # no one to ask
+    assert out["refused"] == "DropNeedsThePerson" and out["recorded_as_open"] is True
     assert store.read_text() == before

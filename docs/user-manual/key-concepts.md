@@ -305,8 +305,8 @@ is now closed or labelled:
 
 The code mode had the same audit, on every line of the first-look report and on the guards. It found eight
 routes, and each is now closed:
-- **The answers file** counts only if the run began with it, frozen by `begin_run` or by the person's
-  `python -m deixon_engine.refine.frozen <root>`. The report lists every answer it gave.
+- **The answers file** counts only if the run began with it, frozen by `begin_run`.
+  The report lists every answer it gave.
 - **A confirmed bug** leaves the report only with the person's yes. Until then it stays, marked "withdrawal
   proposed", and every withdrawal is listed.
 - **A control marker** explains a failure only when a real check sits beside it. A spec's only check marked

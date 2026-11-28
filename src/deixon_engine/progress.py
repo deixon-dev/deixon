@@ -8,7 +8,7 @@ notifications (for agent clients). Same engine code drives both channels:
 
 - the MCP server installs :class:`ProgressMiddleware`, which binds the request's
   session to a context variable the engine reads from any thread;
-- the shell CLI binds a stderr-only sink around each tool call;
+- a stderr-only sink (``Sink(stderr=True)``) is available to any caller that binds it;
 - with no sink bound (plain library use) everything is silent.
 
 Percent is plan progress (completed predicted seconds over the original total:

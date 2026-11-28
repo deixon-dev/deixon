@@ -16,19 +16,14 @@ new-thread set exactly like the core bundle, and counted separately as context.
 
 ``root`` is the Python tree to index; it may be a subdirectory of the git work
 tree (git history is read from the enclosing repo). Point it at the package
-(e.g. ``pkg/``), not at a repo root whose ``src/`` is firmware.
-
-    python -m deixon_engine.survey.miner --root DIR --store DIR --out FILE
-    python -m deixon_engine.survey.miner --compare OLD.json NEW.json
+(e.g. ``pkg/``), not at a repo root whose ``src/`` is firmware. Reached through
+the ``mine_history`` MCP tool.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import keyword
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 
@@ -169,49 +164,3 @@ def compare_reports(old: dict, new: dict, limit: int = 20) -> dict:
             "cooccurrence": co, "idioms_new": sorted(set(rn) - set(ro))[:limit],
             "idioms_dropped": sorted(set(ro) - set(rn))[:limit], "idioms_moved": moved,
             "census_changes": changed[:limit]}
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Mine fix history into candidates + calibration inputs.")
-    ap.add_argument("--root")
-    ap.add_argument("--store")
-    ap.add_argument("--out")
-    ap.add_argument("--repos", nargs="*", default=[])
-    ap.add_argument("--max-commits", type=int, default=None)
-    ap.add_argument("--top-idioms", type=int, default=25)
-    ap.add_argument("--compare", nargs=2, metavar=("OLD", "NEW"))
-    args = ap.parse_args(argv)
-    if args.compare:
-        try:
-            old = json.loads(Path(args.compare[0]).read_text())
-            new = json.loads(Path(args.compare[1]).read_text())
-        except (OSError, json.JSONDecodeError) as e:
-            print(f"deixon miner: cannot read compare inputs: {e}", file=sys.stderr)
-            return 2
-        print(json.dumps(compare_reports(old, new), indent=2, sort_keys=True))
-        return 0
-    if args.repos:
-        pairs = []
-        for r in args.repos:
-            if "=" not in r:
-                print(f"deixon miner: --repos entries are NAME=PATH, got {r!r}", file=sys.stderr)
-                return 2
-            pairs.append(tuple(r.split("=", 1)))
-        report = survey(pairs, args.store, top_idioms=args.top_idioms, max_commits=args.max_commits)
-    elif args.root:
-        store = SpecStore(args.store) if args.store else None
-        report = mine(args.root, store, top_idioms=args.top_idioms, max_commits=args.max_commits)
-    else:
-        print("deixon miner: --root, --repos, or --compare required", file=sys.stderr)
-        return 2
-    if args.out:
-        Path(args.out).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    else:
-        print(json.dumps(report, indent=2, sort_keys=True))
-    if not args.compare and not args.repos and report["status"].startswith("no history"):
-        return 2
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

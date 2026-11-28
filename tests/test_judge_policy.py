@@ -251,15 +251,14 @@ def test_the_answers_file_defaults_backends_to_everything(tmp_path):
     assert load_policy(tmp_path).judge.backends == ("api", "command", "hand-back")
 
 
-def test_the_shell_cannot_choose_for_the_person(tmp_path):
-    import subprocess
-    import sys
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "choose_judge",
-                        json.dumps({"root": str(tmp_path)})],
-                       capture_output=True, text=True, env={**__import__("os").environ,
-                                                           "PYTHONPATH": str(FIX.parent.parent / "src")})
-    assert r.returncode == 2 and "elicitation" in json.loads(r.stdout)["refused"]
-    assert json.loads(r.stdout)["recorded_as_open"][0]["kind"] == "judge-mode"
+def test_the_headless_client_cannot_choose_for_the_person(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(tmp_path), "judge tests run outside a run")
+    out = call_tool("choose_judge", {"root": str(tmp_path)})
+    assert out["status"] == "unchosen" and out["recorded_as_open"] is True, out
+    from deixon_engine.elicitations import open_questions
+    assert [q["kind"] for q in open_questions(tmp_path)] == ["judge-mode"]
 
 
 def test_judge_status_reports_choice_and_spend(tmp_path):

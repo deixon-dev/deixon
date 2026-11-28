@@ -108,8 +108,8 @@ def test_refusals(tmp_path, tools):
     assert out["refused"] == "UnknownItem"
 
 
-def test_the_shell_cli_refuses_and_records_the_question(tmp_path):
-    from deixon_engine.mcp import cli
+def test_the_headless_client_refuses_and_records_the_question(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
     p = _intent(tmp_path, {"status": "blocked", "reason": "r"})
-    code, out = cli._call(["accept_intent_item", json.dumps({"intent_path": str(p), "item": "i1"})])
-    assert code == 2 and out["refused"] == "AcceptNeedsThePerson" and out["recorded_as_open"]
+    out = call_tool("accept_intent_item", {"intent_path": str(p), "item": "i1"})
+    assert out["refused"] == "AcceptNeedsThePerson" and out["recorded_as_open"]

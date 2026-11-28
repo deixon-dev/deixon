@@ -13,10 +13,10 @@ first start of a run. A later ``begin_run``, ``fresh`` included, does not record
 re-freeze a file it has written.
 
 The code mode reads the
-file only when it counts (``file_counts``), through ``deploy.answers.load_answers_file``. The freeze is ``begin_run``'s
-or the person's own command (``python -m deixon_engine.refine.frozen <root>``, which a harness calls
-when it places the file). A read of the file before any freeze records a non-counting entry (``first_read``), so a
-later ``begin_run`` cannot freeze a file the agent wrote first. ``why_not`` says why a present file is not read.
+file only when it counts (``file_counts``), through ``deploy.answers.load_answers_file``. The freeze is ``begin_run``'s,
+or a harness's: a harness placing the file calls ``freeze`` directly. A read of the file before any freeze records
+a non-counting entry (``first_read``), so a later ``begin_run`` cannot freeze a file the agent wrote first.
+``why_not`` says why a present file is not read.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ FIRST_READ = "first-read"
 
 def freeze(root: str | Path, source: str = "begin_run") -> dict:
     """Record the answers file's hash at the run's first start; an existing record is kept, never replaced.
-    ``source``: ``begin_run``, or ``person`` for the freeze command."""
+    ``source``: ``begin_run``, or ``person`` for a harness-placed file."""
     rec = record(root)
     if rec is not None:
         return rec
@@ -81,8 +81,8 @@ def why_not(root: str | Path) -> str | None:
         return None
     rec = record(root)
     if rec is None:
-        return ("not frozen when the run began: call begin_run before any other tool, or the person runs "
-                "python -m deixon_engine.refine.frozen <root> when placing the file")
+        return ("not frozen when the run began: call begin_run before any other tool (a harness placing "
+                "the file calls refine.frozen.freeze directly)")
     if rec.get("source") == FIRST_READ:
         return ("deixon read it before any freeze (no begin_run, no freeze command), so it is not the file the "
                 "run began with")
@@ -98,18 +98,3 @@ def late(root: str | Path, provenance: dict | None) -> bool | None:
     if rec is None:
         return None
     return (provenance or {}).get("sha256") != rec.get("sha256") or rec.get("sha256") is None
-
-
-def main(argv: list[str]) -> int:
-    """The person's freeze command: record the answers file as the one this run begins with."""
-    if len(argv) != 1:
-        print("usage: python -m deixon_engine.refine.frozen <project-root>")
-        return 2
-    rec = freeze(argv[0], source="person")
-    print(json.dumps(rec, sort_keys=True))
-    return 0
-
-
-if __name__ == "__main__":
-    import sys
-    sys.exit(main(sys.argv[1:]))

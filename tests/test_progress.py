@@ -1,8 +1,8 @@
 """Progress estimates with refinement for long engine tools.
 
 Each long tool call reports an upfront estimate from tree size, then periodic
-updates with a refined ETA as stages complete -- on stderr (JSON lines, shell
-callers) and as MCP progress notifications (agent clients). Same engine code
+updates with a refined ETA as stages complete -- on stderr (JSON lines, when a
+sink is bound) and as MCP progress notifications (agent clients). Same engine code
 drives both channels; with no sink active everything is silent.
 """
 
@@ -280,21 +280,18 @@ def test_unknown_stage_names_are_ignored():
     assert out[-1]["pct"] == 100.0
 
 
-def test_cli_binds_a_stderr_sink_around_tool_calls(monkeypatch, capsys):
-    import types
-
-    import deixon_engine.mcp.cli as cli
-
+def test_an_explicit_stderr_sink_sees_tool_progress(monkeypatch, capsys):
     def tiny():
         with P.track("tiny", [("s", 100.0)]):
             pass
         return {"ok": True}
 
-    fake = types.SimpleNamespace(_tool_manager=types.SimpleNamespace(
-        _tools={"tiny": types.SimpleNamespace(fn=tiny)}))
-    monkeypatch.setattr(cli, "build_server", lambda **kw: fake)
     monkeypatch.setenv("DX_PROGRESS", "1")
-    assert cli._call(["tiny", "{}"]) == (0, {"ok": True})
+    token = P.current_sink.set(P.Sink(stderr=True))
+    try:
+        assert tiny() == {"ok": True}
+    finally:
+        P.current_sink.reset(token)
     assert '"progress"' in capsys.readouterr().err
 
 

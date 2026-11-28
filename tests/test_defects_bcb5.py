@@ -20,7 +20,7 @@ from deixon_engine.checker.tlc import run_sany
 from deixon_engine.elicitations import open_questions
 from deixon_engine.index.python import build_index
 from deixon_engine.lints.tla import lint_orphan_definitions, sibling_cfgs
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool
 from deixon_engine.mcp.server import PathRefused, _model, build_server, resolve_spec_path
 from deixon_engine.repro import FindingLog
 from deixon_engine.skeleton.tla import generate, merge
@@ -374,9 +374,10 @@ def test_refused_elicitations_are_open_questions_until_answered(lib):
                        ("choose_evidence_policy", {})):
         out = _call(tool, {"root": str(lib), **args})
         assert out.get("recorded_as_open") is True, out
-    # the shell CLI refuses every elicitation tool before running it; the question is recorded too
-    assert cli.main(["ask_deployment_question", json.dumps({"root": str(lib), "service": "lib", "profile": "none",
-                                                            "dimension": "library_usage"})]) == 2
+    # the headless path refuses every elicitation tool before running it; the question is recorded too
+    out = call_tool("ask_deployment_question", {"root": str(lib), "service": "lib", "profile": "none",
+                                                "dimension": "library_usage"})
+    assert out.get("recorded_as_open") is True or out.get("status") == "open", out
     got = _tool("open_questions")(root=str(lib))["open"]
     assert sorted((q["kind"], q["tool"]) for q in got) == [
         ("evidence-policy", "choose_evidence_policy"), ("library", "ask_deployment_question"),

@@ -12,10 +12,7 @@ strict freeze plus a list of what was read. Mechanism:
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -49,11 +46,8 @@ def _write(root: Path, body: dict = DEV) -> None:
 
 
 def _person_freezes(root: Path) -> dict:
-    """The person's freeze command, as a harness runs it when it places the file."""
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.refine.frozen", str(root)], capture_output=True,
-                       text=True, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
-    assert r.returncode == 0, r.stderr
-    return json.loads(r.stdout)
+    """The person's freeze, as a harness applies it when it places the file."""
+    return F.freeze(root, source="person")
 
 
 def _look(root: Path) -> dict:
@@ -156,7 +150,6 @@ def test_scenario_acceptance_still_reads_the_file_unfrozen(tmp_path):
     assert load_answers_file(tmp_path, frozen=False)["decided_by"]["client"] == "client-v1"   # audited
 
 
-def test_the_freeze_command_refuses_without_a_root():
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.refine.frozen"], capture_output=True, text=True,
-                       env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
-    assert r.returncode == 2 and "usage" in r.stdout
+def test_freeze_needs_a_root():
+    with pytest.raises(TypeError):
+        F.freeze()

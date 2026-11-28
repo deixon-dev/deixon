@@ -296,25 +296,17 @@ def test_an_unknown_bundle_is_refused(index):
 # ----------------------------------------------------------------------------- the MCP tool and the census
 
 def test_the_mcp_tool_returns_plain_data(tmp_path):
-    import os
     import shutil
-    import subprocess
 
+    from deixon_engine.mcp.headless import call_tool
     from deixon_engine.refine.begin import note_stateless
-    root = Path(__file__).resolve().parents[1]
     work = tmp_path / "basic"
     shutil.copytree(FIX, work)
-    note_stateless(str(work), "cli smoke test runs outside a run")
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "concurrency_facts",
-                        json.dumps({"root": str(work), "bundle": "conc"})], cwd=root, capture_output=True, text=True,
-                       env={**os.environ, "PYTHONPATH": str(root / "src")}, timeout=120)
-    assert r.returncode == 0, r.stderr
-    out = json.loads(r.stdout)
+    note_stateless(str(work), "headless smoke test runs outside a run")
+    out = call_tool("concurrency_facts", {"root": str(work), "bundle": "conc"})
     assert out["counts"]["candidates"] > 0 and "functions" not in out
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "concurrency_facts",
-                        json.dumps({"root": str(work), "bundle": "nope"})], cwd=root, capture_output=True, text=True,
-                       env={**os.environ, "PYTHONPATH": str(root / "src")}, timeout=120)
-    assert "no module or bundle named" in json.loads(r.stdout)["reason"]
+    out = call_tool("concurrency_facts", {"root": str(work), "bundle": "nope"})
+    assert "no module or bundle named" in out["reason"]
 
 
 def test_the_census_counts_the_concurrency_facts(index, facts):

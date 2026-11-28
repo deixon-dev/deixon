@@ -29,7 +29,7 @@ from deixon_engine.deploy.store import DeploymentStore
 from deixon_engine.errors import Refusal
 from deixon_engine.index.concurrency import concurrency_facts
 from deixon_engine.index.python import build_index
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool
 from deixon_engine.mcp import server as srv
 from deixon_engine.mcp.server import build_server
 
@@ -195,10 +195,9 @@ def test_the_files_profile_corrects_a_proposed_one(tmp_path):
     assert out["label"].endswith(f"; profile corrected by {CLIENT}, was server (proposed) (answers.yaml)"), out
     assert "pass profile='library'" in out["note"]
     assert st.load_stored("svc", "library").confirmed and not st.load_stored("svc", "server").confirmed
-    # the CLI returns it too, instead of refusing
-    assert cli._call(["confirm_deployment_model", json.dumps({"root": str(tmp_path), "service": "svc",
-                                                              "profile": "server"})])[1]["profile_correction"] \
-        == "library"
+    # headless returns it too, instead of refusing
+    assert call_tool("confirm_deployment_model", {"root": str(tmp_path), "service": "svc",
+                                                  "profile": "server"})["profile_correction"] == "library"
     # and a confirmation without service/profile now uses the file's profile
     m, basis = srv._model_basis(str(tmp_path), None, None)
     assert (m.profile, basis["how"]) == ("library", "answers-file")
@@ -492,13 +491,18 @@ def test_fast_resolution_equals_the_facts_resolution(qroot):
 
 
 def test_subjects_never_build_the_index(qroot, monkeypatch):
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(qroot), "answers-file tests run outside a run")
+
     def boom(*a, **k):
         raise AssertionError("the index was built")
     monkeypatch.setattr(srv, "build_index", boom)
     for qid in ("option:x", "usage:pkg.loop.hub.Hub", "progress:a.b", "bogus"):
         _either(srv.resolve_typed_fast, str(qroot), qid)
-    code, out = cli._call(["answer_question", json.dumps({"root": str(qroot), "question_id": "option:x"})])
-    assert code == 2 and out["recorded_as_open"][0]["about"] == {"subject": "option:x"}
+    out = call_tool("answer_question", {"root": str(qroot), "question_id": "option:x"})
+    assert out["recorded_as_open"] is True
+    from deixon_engine.elicitations import open_questions
+    assert open_questions(str(qroot))[0]["about"] == {"subject": "option:x"}
 
 
 def test_a_new_process_reads_the_table_from_disk(qroot, monkeypatch):

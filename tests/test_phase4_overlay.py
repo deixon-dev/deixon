@@ -1,11 +1,8 @@
-"""Phase 4 overlay (survey/overlay.py + gate --overlay): checked extensions fire
+"""Phase 4 overlay (survey/overlay.py + gate overlay support): checked extensions fire
 alongside core, collisions/weights/invalid bundles refuse loudly, the hook
 bakes the overlay path."""
 
 import json
-import os
-import subprocess
-import sys
 import textwrap
 from pathlib import Path
 
@@ -17,7 +14,6 @@ from deixon_engine.survey.gate import gate, hook_text
 from deixon_engine.survey.overlay import load_overlay, with_overlay
 from deixon_engine.survey.store import SpecStore
 
-ROOT = Path(__file__).resolve().parent.parent
 
 F_PY = """import threading
 
@@ -120,19 +116,11 @@ def test_gate_overlay_surfaces_overlay_bundles(tmp_path):
     assert [b["id"] for b in plain["guardrails"]["bundles"]] == ["new-thread"]
 
 
-def test_cli_overlay_and_hook_bake_overlay(tmp_path):
+def test_overlay_and_hook_bake_overlay(tmp_path):
     overlay = _overlay_file(tmp_path)
     args = _gate_args(tmp_path, overlay)
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"),
-               PATH="/opt/homebrew/opt/openjdk/bin:" + os.environ.get("PATH", ""))
-    diff = tmp_path / "change.diff"
-    diff.write_text(DIFF)
-    cli = [sys.executable, "-m", "deixon_engine.survey.gate", "--store", str(tmp_path / "store"),
-           "--baseline", args["baseline"], "--root", str(tmp_path), "--diff", str(diff),
-           "--intent", str(args["intent_path"]), "--overlay", str(overlay)]
-    r = subprocess.run(cli, capture_output=True, text=True, cwd=ROOT, env=env, timeout=300)
-    assert r.returncode == 0
-    assert [b["id"] for b in json.loads(r.stdout)["guardrails"]["bundles"]] == ["new-thread", "new-flag"]
+    report = gate(**args)
+    assert [b["id"] for b in report["guardrails"]["bundles"]] == ["new-thread", "new-flag"]
     text = hook_text(store=args["store"], baseline=args["baseline"], root=str(tmp_path),
                      intent=str(args["intent_path"]), base_commit="abc", overlay=str(overlay))
     assert f'OVERLAY="{overlay}"' in text and '--overlay "$OVERLAY"' in text

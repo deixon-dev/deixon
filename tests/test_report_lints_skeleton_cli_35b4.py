@@ -18,7 +18,7 @@ import pytest
 from deixon_engine.index.python import build_index
 from deixon_engine.lints.tla import (_module_ctypes_globals, is_ctypes_target, lint_deadlock_check,
                                         lint_static, lint_variable_kinds, run_warnings)
-from deixon_engine.mcp import cli
+
 from deixon_engine.mcp.server import build_server
 from deixon_engine.repro import FindingLog
 from deixon_engine.skeleton.tla import generate
@@ -331,20 +331,3 @@ def test_a_method_called_on_a_project_object_is_not_a_variable_and_tags_name_att
                 assert rest in ("@origin generated",), line
             if rest.startswith("@code"):
                 assert len(rest.split()) == 2, line
-
-
-# ================================================================ CLI help
-
-def test_cli_tool_help_lists_parameters_and_the_description():
-    code, text = cli._call(["first_look_report", "--help"])
-    assert code == 0 and isinstance(text, str)
-    assert text.splitlines()[0] == "first_look_report(root, service=None, profile=None)"
-    assert "root" in text and "(required)" in text and "str | None" in text and "The first look" in text
-    code, listing = cli._call(["--list"])
-    assert code == 0 and "first_look_report: The first look" in listing
-    assert "\n    first_look_report(root, service=None, profile=None)\n" in listing
-    code, err = cli._call(["first_look_report", "{not json"])
-    assert code == 2 and "--help" in err["error"]
-    code, err = cli._call(["first_look_report", json.dumps({"root": "x", "bogus": 1})])
-    assert code == 2 and "bogus" in err["error"] and {p["name"] for p in err["parameters"]} == {"root", "service",
-                                                                                                "profile"}

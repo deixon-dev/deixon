@@ -1,10 +1,9 @@
-"""Phase 3 gate (survey/gate.py, survey/hunt.py): gate PASS/BLOCK matrix, block/warn
-exit codes, hook script generation, and hunt baseline freezing + reporting."""
+"""Phase 3 gate (survey/gate.py, survey/hunt.py): gate PASS/BLOCK matrix,
+hook script generation, and hunt baseline freezing + reporting."""
 
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -14,7 +13,6 @@ from deixon_engine.survey.gate import GateError, gate, hook_text
 from deixon_engine.survey.hunt import git_commit, hunt
 from deixon_engine.survey.store import SpecStore, tree_fingerprint
 
-ROOT = Path(__file__).resolve().parent.parent
 
 T_PY = """import threading
 
@@ -151,51 +149,53 @@ def test_hook_text_bakes_args_and_needs_a_base(tmp_path):
         hook_text(store=store, baseline=fp, root=str(tmp_path), intent="intent.json")
 
 
-# ---------------------------------------------------------------- CLI exit codes
+# ---------------------------------------------------------------- gate verdicts via the function
 
 
-def _run_cli(*args: str) -> subprocess.CompletedProcess:
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"),
-               PATH="/opt/homebrew/opt/openjdk/bin:" + os.environ.get("PATH", ""))
-    return subprocess.run([sys.executable, "-m", "deixon_engine.survey.gate", *args],
-                          capture_output=True, text=True, cwd=ROOT, env=env, timeout=300)
-
-
-def _cli_setup(tmp_path: Path, items: list) -> list[str]:
+def _gate_setup(tmp_path: Path, items: list) -> dict:
     index = _tree(tmp_path)
     store = SpecStore(tmp_path / "store")
     fp = _baseline(store, tmp_path, index)
-    diff = tmp_path / "change.diff"
-    diff.write_text(DIFF)
-    return ["--store", str(tmp_path / "store"), "--baseline", fp, "--root", str(tmp_path),
-            "--diff", str(diff), "--intent", str(_intent_file(tmp_path, items))]
+    return {"store": store, "baseline": fp, "root": tmp_path, "diff": DIFF,
+            "intent_path": _intent_file(tmp_path, items)}
 
 
-def test_cli_block_mode_exits_1_on_block_0_on_pass(tmp_path):
-    blocked = _run_cli(*_cli_setup(tmp_path, [_grounded("consensus")]))
-    assert blocked.returncode == 1
-    assert json.loads(blocked.stdout)["verdict"] == "BLOCK"
-    passed = _run_cli(*_cli_setup(tmp_path, [_grounded("mutual-exclusion")]))
-    assert passed.returncode == 0
-    assert json.loads(passed.stdout)["verdict"] == "PASS"
+def test_gate_blocks_and_passes(tmp_path):
+    assert gate(**_gate_setup(tmp_path, [_grounded("consensus")]))["verdict"] == "BLOCK"
+    assert gate(**_gate_setup(tmp_path, [_grounded("mutual-exclusion")]))["verdict"] == "PASS"
 
 
-def test_cli_warn_mode_always_zero_with_verdict_on_stderr(tmp_path):
-    warn = _run_cli(*_cli_setup(tmp_path, [_grounded("consensus")]), "--mode", "warn")
-    assert warn.returncode == 0
-    assert "BLOCK" in warn.stderr
-
-
-def test_cli_print_hook_and_usage_errors(tmp_path):
+def test_gate_hook_text_and_usage_errors(tmp_path):
     index = _tree(tmp_path)
     store = SpecStore(tmp_path / "store")
     fp = _baseline(store, tmp_path, index)
-    hook = _run_cli("--store", str(tmp_path / "store"), "--baseline", fp, "--root", "R",
-                    "--intent", "I", "--print-hook", "--base-commit", "abc123")
-    assert hook.returncode == 0 and hook.stdout.startswith("#!/bin/sh")
-    missing = _run_cli("--store", str(tmp_path / "store"), "--baseline", "0" * 64,
-                       "--root", str(tmp_path), "--diff", str(tmp_path / "pkg" / "t.py"))
-    assert missing.returncode == 2
+    text = hook_text(store=store, baseline=fp, root="R", intent="I", base_commit="abc123")
+    assert text.startswith("#!/bin/sh")
+    with pytest.raises(GateError):
+        gate(store=store, baseline="0" * 64, root=tmp_path, diff=DIFF,
+             intent_path=_intent_file(tmp_path, [_grounded("consensus")]))
+
+
+def test_gate_main_modes_and_exit_codes(tmp_path, monkeypatch, capsys):
+    from deixon_engine.mcp import headless
+    from deixon_engine.survey.gate import main
+    seen = {}
+
+    def fake(tool, args, timeout):
+        seen.update(tool=tool, **args)
+        return {"verdict": "BLOCK", "reasons": ["r1"]}
+    monkeypatch.setattr(headless, "call_tool", fake)
+    base = ["--store", "s", "--baseline", "b", "--root", str(tmp_path), "--diff", "d"]
+    assert main([*base, "--mode", "block"]) == 1
+    assert seen["tool"] == "gate_change" and seen["root"] == str(tmp_path)
+    assert json.loads(capsys.readouterr().out)["verdict"] == "BLOCK"
+    assert main([*base, "--mode", "warn"]) == 0
+    assert "deixon gate: BLOCK" in capsys.readouterr().err
+    monkeypatch.setattr(headless, "call_tool",
+                        lambda *a, **k: {"verdict": "PASS", "reasons": []})
+    assert main(base) == 0
+    assert main(["--store", "s", "--baseline", "b", "--root", str(tmp_path / "nope"),
+                 "--diff", "d"]) == 2
 
 
 # ---------------------------------------------------------------- hunt

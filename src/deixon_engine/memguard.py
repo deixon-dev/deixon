@@ -3,8 +3,8 @@
 Several engine processes of 8+ GB each can exhaust a 16 GB host. macOS enforces neither ``RLIMIT_AS``
 nor ``RLIMIT_RSS``, so this is a watchdog thread: it reads the process's peak RSS and, above
 ``DX_MEM_LIMIT_MB`` (default 4,096; ``0`` disables), writes one line of JSON refusal and exits the process
-with code 2 instead of growing. Started by ``mcp/cli.py`` ``main`` (with the CLI's original stdout) and by
-``mcp/server.py`` ``main`` (stderr only: the server's stdout carries the MCP protocol). Long loops also call
+with code 2 instead of growing. Started by ``mcp/server.py`` ``main`` (stderr only: the server's
+stdout carries the MCP protocol), which covers the engine however it is reached. Long loops also call
 :func:`check` on the main thread, which raises :class:`MemoryLimitExceeded` past the same ceiling.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ class MemoryLimitExceeded(BaseException):
     """The main thread found the process above its ceiling (the watchdog
     thread alone cannot be relied on: a process can grow to tens of GB without it firing). A BaseException, so no broad ``except Exception``
     in the analysis can swallow it the way ``_fire``'s ``os._exit`` cannot be swallowed. Callers that can
-    still report (``mcp/cli.py``) catch it and answer :func:`refusal` with exit 2."""
+    still report catch it and answer :func:`refusal`."""
 
     def __init__(self, peak: float, limit: int):
         self.peak = peak
@@ -86,8 +86,8 @@ def file_budget() -> int | None:
 
 class TreeTooLarge(MemoryLimitExceeded):
     """The tree holds more indexable files than the ceiling's pre-flight budget: refusing in under a
-    second instead of grinding into ``MemoryLimit``. A ``MemoryLimitExceeded``, so the CLI answers it
-    through the same path (and the server treats it the same way); ``kind``/``reason`` say what it is."""
+    second instead of grinding into ``MemoryLimit``. A ``MemoryLimitExceeded``, so it travels
+    the same refusal path; ``kind``/``reason`` say what it is."""
 
     kind = "TreeTooLarge"
 
@@ -130,8 +130,8 @@ def _fire(out_fd: int | None, err_fd: int, peak: float, limit: int) -> None:
 
 
 def start(out=None, interval: float = INTERVAL_S) -> threading.Thread | None:
-    """Start the watchdog thread (daemon, ``deixon-memguard``), or None when disabled. ``out`` is the stream
-    the JSON refusal is also written to (the CLI's original stdout); the server passes none. Never raises."""
+    """Start the watchdog thread (daemon, ``deixon-memguard``), or None when disabled. ``out`` is an extra
+    stream the JSON refusal is also written to; the server passes none. Never raises."""
     try:
         limit = limit_mb()
         if limit <= 0:

@@ -11,8 +11,6 @@ when its reader stops early; S10 a helper only listed functions call is inlined.
 
 from __future__ import annotations
 
-import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -369,26 +367,6 @@ def test_s8_state_inside_a_library_base_class_is_never_a_refused_tag(pkg):
     cited = {r for d in mod.definitions.values() for r in d.tags.code} | refs
     assert all(index.resolve(r) is not None for r in cited)
     assert lint_tags(mod, read_cfg(""), code_symbols=cited) == []
-
-
-# ---------------------------------------------------------------- the CLI's exit status
-
-def test_s9_the_cli_exits_0_when_its_reader_stops_early(pkg, monkeypatch):
-    from deixon_engine.mcp import cli
-    r, w = os.pipe()
-    os.close(r)                                          # the reader is gone, as after `| head`
-    out = os.fdopen(w, "w")
-    monkeypatch.setattr(sys, "stdout", out)
-    args = '{"root": "%s", "bundle": "wpkg", "functions": ["wpkg.pool.Pool.stop"], "module": "Stop", ' \
-           '"write": true}' % pkg
-    code = cli.main(["generate_skeleton", args])
-    assert code == 0
-    assert (module_spec_dir(build_index(pkg), ("wpkg",)) / "Stop.tla").exists()
-    monkeypatch.undo()
-    try:
-        out.close()
-    except OSError:
-        pass
 
 
 # ---------------------------------------------------------------- helpers

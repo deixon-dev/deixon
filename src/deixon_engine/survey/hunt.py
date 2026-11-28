@@ -2,18 +2,13 @@
 
 The offered initial run: no diff, no intent needed. Builds the index, runs
 ``propose_slices``, saves the snapshot to the store (recording the git commit
-when available), and reports counts plus the top slices. Always exits 0 with
-JSON on stdout: a hunt offers findings, it never blocks.
-
-    python -m deixon_engine.survey.hunt --root DIR --store DIR [--top N]
+when available), and reports counts plus the top slices. Reached through the
+``hunt_symptoms`` MCP tool: a hunt offers findings, it never blocks.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import subprocess
-import sys
 from pathlib import Path
 
 from ..index.python import build_index
@@ -58,22 +53,3 @@ def hunt(root: str | Path, store: SpecStore, *, top: int = 10, patterns="default
     return {"fingerprint": record["fingerprint"], "engine_version": record["engine_version"],
             "git_commit": record["meta"].get("git_commit"), "total": snap.get("total", len(shown)),
             "by_track": by_track, "by_disposition": by_disposition, "top": shown}
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Survey a tree, freeze a baseline, report slices.")
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--store", required=True)
-    ap.add_argument("--top", type=int, default=10)
-    ap.add_argument("--no-patterns", action="store_true")
-    ap.add_argument("--no-history", action="store_true")
-    args = ap.parse_args(argv)
-    report = hunt(args.root, SpecStore(args.store), top=args.top,
-                  patterns=None if args.no_patterns else "default",
-                  history=not args.no_history)
-    print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

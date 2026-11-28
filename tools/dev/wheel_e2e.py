@@ -155,7 +155,10 @@ def main() -> int:
             payload["limit"] = None if args.limit is None else int(args.limit)
         print(f"--- {tool} ...", flush=True)
         t = time.time()
-        r = _run([str(vpy), "-m", "deixon_engine.mcp.cli", tool, json.dumps(payload)], env=env)
+        r = _run([str(vpy), "-c",
+                  "import json, sys; from deixon_engine.mcp.headless import call_tool; "
+                  "json.dump(call_tool(sys.argv[1], json.loads(sys.argv[2])), sys.stdout)",
+                  tool, json.dumps(payload)], env=env)
         secs = time.time() - t
         try:
             doc = json.loads(r.stdout) if r.stdout.strip() else {}

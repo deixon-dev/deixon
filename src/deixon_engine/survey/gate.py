@@ -8,12 +8,10 @@ slices, fired bundles + properties + evidence, and per-item grounding. The gate
 never verifies properties itself; discharge is the author's/agent's job via the
 confirm flow.
 
-Modes: ``block`` (exit 1 on BLOCK; for CI) vs ``warn`` (always exit 0, verdict
-to stderr; for the pre-push hook). ``--print-hook`` emits the hook script.
-``block`` is dormant: no caller until a hosted merge point exists.
+Reached through the ``gate_change`` and ``gate_hook`` MCP tools (``hook_text``
+emits the pre-push hook script). ``block`` mode is dormant: no caller until
+a hosted merge point exists.
 
-    python -m deixon_engine.survey.gate --store DIR --baseline FP --root DIR \\
-        --diff FILE --intent FILE [--mode block|warn]
 """
 
 from __future__ import annotations
@@ -128,54 +126,48 @@ def hook_text(*, store: SpecStore, baseline: str, root: str, intent: str,
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Gate a change against a baseline snapshot.")
+    """Hook plumbing: the installed pre-push hook calls this per pushed ref. The verdict comes
+    through the headless MCP client (``gate_change``); modes and exit codes stay here."""
+    ap = argparse.ArgumentParser(description="Gate a change against a baseline snapshot (pre-push hook plumbing).")
     ap.add_argument("--store", required=True)
     ap.add_argument("--baseline", required=True)
-    ap.add_argument("--root")
-    ap.add_argument("--diff")
+    ap.add_argument("--root", required=True)
+    ap.add_argument("--diff", required=True)
     ap.add_argument("--intent")
     ap.add_argument("--mode", choices=("block", "warn"), default="block")
     ap.add_argument("--overlay")
-    ap.add_argument("--print-hook", action="store_true")
-    ap.add_argument("--base-commit")
-    ap.add_argument("--golden-store")
-    ap.add_argument("--golden-pkg")
-    ap.add_argument("--service")
-    ap.add_argument("--profile")
     args = ap.parse_args(argv)
-    store = SpecStore(args.store)
-    if args.print_hook:
+    if not Path(args.root).is_dir():
+        print(f"deixon gate: not a directory: {args.root}", file=sys.stderr)
+        return 2
+    from ..mcp.headless import HeadlessError, call_tool
+    from ..refine.begin import clear_stateless, note_stateless, run_state, stateless
+    # one-shot use, as the other hooks: a bypass written here is removed again
+    mine = stateless(args.root) is None and run_state(args.root) is None
+    if mine:
+        note_stateless(args.root, "pre-push hook one-shot gate")
+    try:
         try:
-            print(hook_text(store=store, baseline=args.baseline, root=args.root or "",
-                            intent=args.intent or "", base_commit=args.base_commit,
-                            overlay=args.overlay, golden_store=args.golden_store,
-                            golden_pkg=args.golden_pkg, service=args.service,
-                            profile=args.profile))
-        except GateError as e:
+            report = call_tool("gate_change", {"store": args.store, "baseline": args.baseline,
+                                               "root": args.root, "diff_path": args.diff,
+                                               "intent_path": args.intent, "overlay": args.overlay},
+                               timeout=600)
+        except HeadlessError as e:
             print(f"deixon gate: {e}", file=sys.stderr)
             return 2
-        return 0
-    if not args.root or not args.diff:
-        print("deixon gate: --root and --diff are required (or --print-hook)", file=sys.stderr)
-        return 2
-    try:
-        diff = Path(args.diff).read_text()
-    except OSError as e:
-        print(f"deixon gate: cannot read diff {args.diff}: {e}", file=sys.stderr)
-        return 2
-    try:
-        report = gate(store=store, baseline=args.baseline, root=args.root, diff=diff,
-                      intent_path=args.intent, overlay=args.overlay)
-    except (GateError, BundleError) as e:
-        print(f"deixon gate: {e}", file=sys.stderr)
-        return 2
-    print(json.dumps(report, indent=2, sort_keys=True))
-    if args.mode == "warn":
-        print(f"deixon gate: {report['verdict']}", file=sys.stderr)
-        for r in report["reasons"]:
-            print(f"deixon gate: {r}", file=sys.stderr)
-        return 0
-    return 1 if report["verdict"] == "BLOCK" else 0
+        if "refused" in report:
+            print(f"deixon gate: refused: {report.get('reason', report)}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, indent=2, sort_keys=True, default=str))
+        if args.mode == "warn":
+            print(f"deixon gate: {report['verdict']}", file=sys.stderr)
+            for r in report.get("reasons", []):
+                print(f"deixon gate: {r}", file=sys.stderr)
+            return 0
+        return 1 if report["verdict"] == "BLOCK" else 0
+    finally:
+        if mine:
+            clear_stateless(args.root)
 
 
 if __name__ == "__main__":

@@ -78,13 +78,12 @@ def test_setup_status_survives_a_malformed_policy(tmp_path):
     assert "expected a mapping" in out["policy_error"] and out["backends"]["hand-back"]["configured"] is True
 
 
-def test_setup_status_works_headless_from_a_shell(tmp_path):
-    import subprocess
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "judge_setup",
-                        json.dumps({"root": str(tmp_path), "action": "status"})],
-                       capture_output=True, text=True, env={**__import__("os").environ,
-                                                           "PYTHONPATH": str(FIX.parent.parent / "src")})
-    assert r.returncode == 0 and json.loads(r.stdout)["status"] == "setup-status"
+def test_setup_status_works_headless(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(tmp_path), "judge tests run outside a run")
+    out = call_tool("judge_setup", {"root": str(tmp_path), "action": "status"})
+    assert out["status"] == "setup-status"
 
 
 def test_judge_status_reports_backend_status(tmp_path):

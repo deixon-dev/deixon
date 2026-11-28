@@ -35,7 +35,7 @@ from deixon_engine.errors import LintRejected, Refusal
 from deixon_engine.index.concurrency import concurrency_facts
 from deixon_engine.index.python import build_index
 from deixon_engine.lints.tla import lint_at_tags
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool
 from deixon_engine.mcp.server import build_server
 from deixon_engine.repro import FindingLog, FindingRefused
 from deixon_engine.sharing import SharingAnswers, resolve_question
@@ -479,7 +479,7 @@ def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmati
     note_stateless(str(root), "confirm tests run outside a run")
     d = root / "confapp" / ".deixon"
     args = {"root": str(root), "bundle": "confapp", "module": str(d / "Service.tla"), "cfg": str(d / "Service.cfg")}
-    assert cli.main(["confirm_counterexample", json.dumps(args)]) == 0      # the shell may run it: nothing executes
+    assert call_tool("confirm_counterexample", args)["confirmation"]["verdict"] == "confirmed"   # over the protocol too
     out = _tool("confirm_counterexample")(**args)
     assert out["confirmation"]["verdict"] == "confirmed" and out["evidence"] == "statically confirmed"
     assert out["confirmation"]["runtime"] == "unknown" and out["branch_conditions"].startswith("branch conditions checked only in part")
@@ -553,7 +553,7 @@ def test_sharing_answers_come_only_from_the_person(app, tmp_path):
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "confirm tests run outside a run")
     args = {"root": str(root), "question_id": "sharing:confapp.counters.Counter"}
-    assert cli.main(["answer_sharing_question", json.dumps(args)]) == 2     # a shell cannot reach the person
+    assert call_tool("answer_sharing_question", args)["status"] == "open"     # headless cannot reach the person either
     server = build_server(prerequisite_problems=[])
     no_client = _call(server, "answer_sharing_question", args)
     assert no_client["status"] == "open" and "elicitation" in no_client["reason"]

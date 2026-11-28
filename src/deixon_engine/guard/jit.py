@@ -4,12 +4,12 @@ The structural tier is the default. Curated properties plug into the store: a pr
 <pkg>/.deixon/ is recorded at approve time with its verdict, and
 re-confirmed at run time against the head tree. A property that did not
 confirm a defect at approval and confirms one now is BLOCKING, and
-``--gate`` exits 1 on it. Without curated properties nothing can block
-and the exit stays advisory. Properties are temporal (TLA+, ``--property
-Spec.tla:Spec.cfg``) or structural (Alloy, ``--alloy-property
-Model.als:Check``: 'confirmed' when the named check has a counterexample
+``golden_run(gate=True)`` reports it as such. Without curated properties nothing can block
+and the verdict stays advisory. Properties are temporal (TLA+, ``Spec.tla:Spec.cfg``)
+or structural (Alloy, ``Model.als:Check``: 'confirmed' when the named check has a counterexample
 instance in the model as derived from the head code); both share the
-store, the review step and the baseline/flip semantics. What it does:
+store, the review step and the baseline/flip semantics. What it does (through the
+``golden_review``, ``golden_approve`` and ``golden_run`` MCP tools):
 
 - ``approve``: snapshot a revision's canonical slices into a golden store
   (state -> canonical code hash + approval). This is the stored depth:
@@ -17,15 +17,8 @@ store, the review step and the baseline/flip semantics. What it does:
 - ``run``: regenerate proposals on base and head, canonical-diff them,
   rank + render (``guard/rank.py``). Slices whose head hash matches an approved
   golden hash are cache hits and stay silent across consecutive PRs.
-  Exit 1 only with ``--gate`` and a BLOCKING item (impossible without
-  curated properties; the flag exists so the gate can be switched on
-  when a curated corpus lands, not before).
-
-Usage:
-  python3 jit.py approve --repo R --ref HEAD --pkg klippy --store golden.json
-  python3 jit.py review --repo R --pkg klippy --store golden.json \
-      --property Spec.tla:Spec.cfg [--decision accept|revise|reject]
-  python3 jit.py run --repo R --base A --head B --pkg klippy --store golden.json [--gate]
+  A BLOCKING item is impossible without curated properties; the gate can be
+  switched on when a curated corpus lands, not before.
 
 ``review`` is the human step between an agent authoring a property and
 ``approve`` recording it: it presents each candidate's claim in English,
@@ -33,7 +26,6 @@ its current verdict and its counterexample, then records accept (baseline
 written), revise or reject (nothing written).
 """
 
-import argparse
 import functools
 import hashlib
 import json
@@ -818,89 +810,3 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
              "properties_reused": reused, "properties_checked": checked, "properties_cached": cached,
              "dropped": [f"{d['spec']}:{d['cfg']}" for d in golden.get("dropped") or []]}
     return (1 if (gate and blocking) else 0), report, stats
-
-
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser()
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("approve", "run"):
-        p = sub.add_parser(name)
-        p.add_argument("--repo", required=True)
-        p.add_argument("--pkg", default="klippy")
-        p.add_argument("--store", type=Path, required=True)
-        if name == "approve":
-            p.add_argument("--ref", default="HEAD")
-            p.add_argument("--property", action="append", default=[],
-                           metavar="SPEC:CFG",
-                           help=f"curated property spec in <pkg>/{STATE}/ (repeatable)")
-            p.add_argument("--alloy-property", action="append", default=[],
-                           metavar="MODEL:CHECK",
-                           help=f"curated Alloy structural property in <pkg>/{STATE}/ (repeatable)")
-            p.add_argument("--drop-property", action="append", default=[],
-                           metavar="SPEC:CFG",
-                           help="remove this accepted TLA property from the store (repeatable)")
-            p.add_argument("--drop-alloy-property", action="append", default=[],
-                           metavar="MODEL:CHECK",
-                           help="remove this accepted Alloy property from the store (repeatable)")
-            p.add_argument("--temporal-limit", type=int, default=None,
-                           help="cap on accepted temporal properties in the store")
-            p.add_argument("--structural-limit", type=int, default=None,
-                           help="cap on accepted structural properties in the store")
-        else:
-            p.add_argument("--base", required=True)
-            p.add_argument("--head", default="HEAD")
-            p.add_argument("--gate", action="store_true")
-    p = sub.add_parser("review")
-    p.add_argument("--repo", required=True)
-    p.add_argument("--pkg", default="klippy")
-    p.add_argument("--store", type=Path, required=True)
-    p.add_argument("--ref", default="HEAD")
-    p.add_argument("--property", action="append", default=[],
-                   metavar="SPEC:CFG",
-                   help=f"candidate TLA property spec in <pkg>/{STATE}/ (repeatable)")
-    p.add_argument("--alloy-property", action="append", default=[],
-                   metavar="MODEL:CHECK",
-                   help=f"candidate Alloy structural property in <pkg>/{STATE}/ (repeatable)")
-    p.add_argument("--decision", choices=("accept", "revise", "reject"), default=None,
-                   help="omit to present only; accept records the baseline")
-    a = ap.parse_args(argv)
-    if a.cmd == "review":
-        if not a.property and not a.alloy_property:
-            ap.error("review needs at least one --property or --alloy-property")
-        props = [tuple(x.split(":", 1)) for x in a.property]
-        alloy_props = [tuple(x.split(":", 1)) for x in a.alloy_property]
-        try:
-            sheet, _ = review(a.repo, a.ref, a.pkg, a.store, props, a.decision, alloy_props)
-        except ValueError as e:
-            print(f"review refused: {e}")
-            return 2
-        print(sheet)
-        return 0
-    if a.cmd == "approve":
-        props = [tuple(x.split(":", 1)) for x in a.property]
-        alloy_props = [tuple(x.split(":", 1)) for x in a.alloy_property]
-        try:
-            d = approve(a.repo, a.ref, a.pkg, a.store, props, alloy_props,
-                        a.temporal_limit, a.structural_limit,
-                        [tuple(x.split(":", 1)) for x in a.drop_property],
-                        [tuple(x.split(":", 1)) for x in a.drop_alloy_property])
-        except ValueError as e:
-            print(f"approve refused: {e}")
-            return 2
-        print(f"approved {len(d['slices'])} slices at {a.ref} -> {a.store}")
-        for p in d["properties"]:
-            print(f"  property {p['spec']}: verdict at approve = {p['verdict_at_approve']}")
-        return 0
-    code, report, stats = run(a.repo, a.base, a.head, a.pkg, a.store, gate=a.gate)
-    print(report)
-    slices = (f"cache hits: {stats['cache_hits']}/{stats['slices']} slices" if stats["rederived"]
-              else "slices: not re-derived (package unchanged)")
-    print(f"{slices}; properties: {stats['properties_reused']} reused, {stats['properties_cached']} cached, "
-          f"{stats['properties_checked']} checked; "
-          f"items: {stats['items']} (blocking {stats['blocking']}); "
-          f"exit {'gate' if a.gate else 'advisory'}")
-    return code
-
-
-if __name__ == "__main__":
-    sys.exit(main())

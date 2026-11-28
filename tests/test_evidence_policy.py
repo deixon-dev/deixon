@@ -168,13 +168,12 @@ def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path):
     assert ev.decided_by["action"] == "accept" and ev.decided_by["request_id"]
 
 
-def test_the_shell_cannot_choose_for_the_person():
-    import subprocess
-    import sys
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "choose_evidence_policy", "{}"],
-                       capture_output=True, text=True, env={**__import__("os").environ,
-                                                           "PYTHONPATH": str(FIX.parent.parent / "src")})
-    assert r.returncode == 2 and "elicitation" in json.loads(r.stdout)["refused"]
+def test_the_headless_client_cannot_choose_for_the_person(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(tmp_path), "evidence tests run outside a run")
+    out = call_tool("choose_evidence_policy", {"root": str(tmp_path)})
+    assert out["status"] == "unchosen" and out["recorded_as_open"] is True, out
 
 
 def test_the_reproduce_tools_refuse_to_run_code_without_a_choice(tmp_path):

@@ -131,8 +131,8 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
         if parent is None:
             body = f"{commit[:12]} has no parent: nothing to compare."
         elif not store_path.exists():
-            body = (f"no golden store at {store_path}. Approve one with: python3 -m "
-                    f"deixon_engine.guard.jit approve --repo {repo} --pkg {pkg} --store {store}")
+            body = (f"no golden store at {store_path}. Approve one with the golden_approve tool "
+                    f"(your agent runs it): repo={repo} pkg={pkg} store={store}")
         else:
             try:
                 from .jit import run as guard

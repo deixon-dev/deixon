@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool
 from deixon_engine.mcp import server as srv
 from deixon_engine.survey.store import SpecStore
 
@@ -123,10 +123,10 @@ def test_mine_history_reports_and_gate_hook_prints(tmp_path):
     assert missing["refused"] == "GateError"
 
 
-def test_triage_tools_run_without_java_and_from_shell(monkeypatch, tmp_path):
+def test_triage_tools_run_without_java_and_headless(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "check_prerequisites", lambda **k: list(NO_JAVA))
     tools = srv.build_server()._tool_manager._tools
     out = tools["hunt_symptoms"].fn(root=str(_tree(tmp_path)), store=str(tmp_path / "store"))
     assert "fingerprint" in out
-    code, res = cli._call(["mine_history", json.dumps({"root": str(tmp_path)})])
-    assert code == 0 and res["status"].startswith("no history")
+    res = call_tool("mine_history", {"root": str(tmp_path)})
+    assert res["status"].startswith("no history")

@@ -14,7 +14,7 @@ import pytest
 from deixon_engine.checker.tlc import TLCRun, TraceState
 from deixon_engine.compose.composition import lint_composition
 from deixon_engine.compose.interfaces import lint_client_imports
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool
 from deixon_engine.mcp.server import build_server
 from deixon_engine.errors import Refusal
 from deixon_engine.repro import FindingLog, FindingRefused, _load_harness, reproduce, require_thread_steps
@@ -172,9 +172,8 @@ def test_8_a_deadlock_is_reproduced_through_the_tool_with_the_models_completing_
                                       catalogue="deadlock", reproduction_id=rep["id"])["status"] == "bug"
 
 
-def test_8_the_shell_cli_reproduces_the_deadlock_too(waitapp, capsys):
-    assert cli.main(["reproduce_counterexample", json.dumps(_wait_args(waitapp))]) == 0
-    out = json.loads(capsys.readouterr().out)
+def test_8_the_headless_client_reproduces_the_deadlock_too(waitapp):
+    out = call_tool("reproduce_counterexample", _wait_args(waitapp))
     assert out["reproduction"]["reproduced"] is True
 
 

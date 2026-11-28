@@ -170,17 +170,17 @@ def test_an_empty_reason_is_still_refused(tmp_path, tools):
     assert out.get("refused") and "needs a reason" in json.dumps(out)
 
 
-def test_the_shell_cli_withdraws_a_model_level_finding_and_keeps_a_bug(tmp_path):
-    """withdraw_finding is async; the shell CLI runs it with no client instead of refusing it."""
+def test_headless_withdraws_a_model_level_finding_and_keeps_a_bug(tmp_path):
+    """withdraw_finding is async; headless runs it with no client instead of refusing it."""
+    from deixon_engine.mcp.headless import call_tool
     from deixon_engine.refine.begin import note_stateless
-    from deixon_engine.mcp import cli
     note_stateless(str(tmp_path), "withdrawal tests run outside a run")
     j = _model_level(tmp_path)
-    code, out = cli._call(["withdraw_finding", json.dumps({"root": str(tmp_path), "finding": str(j),
-                                                           "reason": "retracted"})])
-    assert code == 0 and out["withdrawn"]["withdraws"] == j
+    out = call_tool("withdraw_finding", {"root": str(tmp_path), "finding": str(j),
+                                         "reason": "retracted"})
+    assert out["withdrawn"]["withdraws"] == j
     i = _bug(tmp_path)
-    code, out = cli._call(["withdraw_finding", json.dumps({"root": str(tmp_path), "finding": str(i),
-                                                           "reason": "retracted"})])
-    assert code == 0 and out["status"] == "kept" and out["recorded_as_open"]
+    out = call_tool("withdraw_finding", {"root": str(tmp_path), "finding": str(i),
+                                         "reason": "retracted"})
+    assert out["status"] == "kept" and out["recorded_as_open"]
     assert [f["index"] for f in FindingLog(tmp_path).findings()] == [i]

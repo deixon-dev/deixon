@@ -23,7 +23,7 @@ from deixon_engine.deploy.model import DIMENSIONS, DeploymentModel, Value
 from deixon_engine.deploy.store import DeploymentStore
 from deixon_engine.elicitations import open_questions
 from deixon_engine.index.python import build_index
-from deixon_engine.mcp import cli
+from deixon_engine.mcp.headless import call_tool as _headless_call
 from deixon_engine.mcp.server import _model, build_server
 from deixon_engine.sharing import SharingAnswers
 from deixon_engine.survey.policy import load_policy
@@ -71,7 +71,7 @@ def _file(root, text):
 
 
 def _cli(tool, args):
-    return cli._call([tool, json.dumps(args)])
+    return _headless_call(tool, args)
 
 
 def _mcp(server, tool, args, *, elicit=None):
@@ -93,46 +93,46 @@ ANSWERS = """\
 """
 
 
-def test_without_the_file_the_shell_still_refuses(tmp_path):
+def test_without_the_file_headless_still_refuses(tmp_path):
     root = _lib(tmp_path)
-    code, out = _cli("choose_evidence_policy", {"root": str(root)})
-    assert code == 2 and "cannot run from a shell" in out["refused"]
-    code, out = _cli("ask_deployment_question", {"root": str(root), "service": "qlib", "profile": "library",
+    out = _cli("choose_evidence_policy", {"root": str(root)})
+    assert out["status"] == "unchosen" and out["recorded_as_open"] is True, out
+    out = _cli("ask_deployment_question", {"root": str(root), "service": "qlib", "profile": "library",
                                                   "dimension": "python_runtime"})
-    assert code == 2 and out["recorded_as_open"]
+    assert out["recorded_as_open"]
 
 
 def test_a_file_without_a_client_is_never_read(tmp_path):
     root = _lib(tmp_path)
     _file(root, ANSWERS.replace("decided_by: {client: client-q, by: maintainer, at: \"2026-10-10\"}",
                                 "decided_by: {by: maintainer}"))
-    code, out = _cli("choose_evidence_policy", {"root": str(root)})
-    assert code == 2 and not load_policy(root).evidence.chosen
+    out = _cli("choose_evidence_policy", {"root": str(root)})
+    assert not load_policy(root).evidence.chosen
     assert "answered by" not in _model(str(root), "qlib", "library").label()
 
 
-def test_the_file_answers_every_elicitation_tool_from_the_shell(tmp_path):
+def test_the_file_answers_every_elicitation_tool_headless(tmp_path):
     root = _lib(tmp_path)
     _file(root, ANSWERS)
-    code, out = _cli("choose_evidence_policy", {"root": str(root)})
-    assert code == 0 and out["status"] == "chosen" and out["answered_by"] == "client-q", out
+    out = _cli("choose_evidence_policy", {"root": str(root)})
+    assert out["status"] == "chosen" and out["answered_by"] == "client-q", out
     ev = load_policy(root).evidence
     assert ev.chosen and ev.decided_by["client"] == "client-q" and ev.decided_by["via"] == "answers-file"
     for dim, want in (("python_runtime", "cpython-gil"), ("library_usage", "several threads")):
-        code, out = _cli("ask_deployment_question", {"root": str(root), "service": "qlib", "profile": "library",
+        out = _cli("ask_deployment_question", {"root": str(root), "service": "qlib", "profile": "library",
                                                       "dimension": dim})
-        assert code == 0 and out["status"] == "answered" and out["answered_by"] == "client-q", out
+        assert out["status"] == "answered" and out["answered_by"] == "client-q", out
         m = DeploymentStore(root).load_stored("qlib", "library")
         assert m.get(dim) == want and m.values[dim].source == "answered by client-q (answers.yaml)"
-    code, out = _cli("confirm_deployment_model", {"root": str(root), "service": "qlib", "profile": "library"})
-    assert code == 0 and out["status"] == "confirmed", out
+    out = _cli("confirm_deployment_model", {"root": str(root), "service": "qlib", "profile": "library"})
+    assert out["status"] == "confirmed", out
     label = _model(str(root), "qlib", "library").label()
     assert label.startswith("library (confirmed): a library") and label.endswith("; answered by client-q"), label
-    code, out = _cli("answer_sharing_question", {"root": str(root), "question_id": "sharing:qlib.core.Counter"})
-    assert code == 0 and out["shared"] is False and out["answered_by"] == "client-q", out
+    out = _cli("answer_sharing_question", {"root": str(root), "question_id": "sharing:qlib.core.Counter"})
+    assert out["shared"] is False and out["answered_by"] == "client-q", out
     assert SharingAnswers(root).get("qlib.core.Counter")["elicitation"]["via"] == "answers-file"
-    code, out = _cli("answer_question", {"root": str(root), "question_id": "start_method:qlib.core.unknown_method"})
-    assert code == 0 and out["answer"] == "spawn" and out["answered_by"] == "client-q", out
+    out = _cli("answer_question", {"root": str(root), "question_id": "start_method:qlib.core.unknown_method"})
+    assert out["answer"] == "spawn" and out["answered_by"] == "client-q", out
     assert not [q for q in open_questions(root) if q["kind"] != "question"], open_questions(root)
 
 
@@ -172,8 +172,8 @@ def test_the_evidence_policy_is_not_asked_again_once_chosen(tmp_path):
     again = _mcp(server, "choose_evidence_policy", {"root": str(root)}, elicit=elicit)
     assert again["status"] == "chosen" and again["already_chosen"] and len(asked) == 4, again
     assert again["evidence"]["modes"] == ["static", "run_local"]
-    code, out = _cli("choose_evidence_policy", {"root": str(root)})        # the shell too: no refusal
-    assert code == 0 and out["already_chosen"]
+    out = _cli("choose_evidence_policy", {"root": str(root)})        # the shell too: no refusal
+    assert out["already_chosen"]
 
 
 def _known_model(root):
@@ -204,11 +204,15 @@ def test_corrections_are_read(tmp_path):
     assert m.get("threads") == "8" and m.values["threads"].status == "answered" and not m.confirmed
 
 
-def test_cli_records_no_confirmation_while_dimensions_are_unknown(tmp_path):
+def test_headless_records_no_confirmation_while_dimensions_are_unknown(tmp_path):
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(tmp_path), "answers-file tests run outside a run")
+    (tmp_path / "b").mkdir(exist_ok=True)
+    note_stateless(str(tmp_path / "b"), "answers-file tests run outside a run")
     m = DeploymentModel("shop", "prod")
     DeploymentStore(tmp_path).save_proposal(m)                       # every dimension unknown
-    code, out = _cli("confirm_deployment_model", {"root": str(tmp_path), "service": "shop", "profile": "prod"})
-    assert code == 2
+    out = _cli("confirm_deployment_model", {"root": str(tmp_path), "service": "shop", "profile": "prod"})
+    assert out["status"] == "unconfirmed", out
     kinds = {q["kind"] for q in open_questions(tmp_path)}
     assert "confirm-deployment" not in kinds and "deployment" in kinds, kinds
     # control: with every dimension known, the confirmation is what is owed
@@ -260,9 +264,9 @@ def test_the_file_answers_ask_user_from_the_shell(tmp_path):
     qid = _qid("custom", "Is the pool shared?")
     _file(root, QUESTIONS_FILE.replace("QID1", qid).replace("QID2", "Q-x").replace("QID3", "Q-y")
           .replace("QID4", "Q-z"))
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
                                   "requirement_ids": ["R1"]})
-    assert code == 0 and out["status"] == "answered" and out["answer"] == "the pool is shared", out
+    assert out["status"] == "answered" and out["answer"] == "the pool is shared", out
     assert out["via"] == "answers-file"
     q = QuestionLog(root).questions()[qid]
     assert q.status == "answered" and q.elicitation["client"] == "client-q"
@@ -274,18 +278,18 @@ def test_a_file_answer_outside_the_choices_needs_follow_up(tmp_path):
     qid = _qid("custom", "Pick one?")
     _file(root, QUESTIONS_FILE.replace("QID1", qid).replace("QID2", "Q-x").replace("QID3", "Q-y")
           .replace("QID4", "Q-z"))
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Pick one?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Pick one?",
                                   "requirement_ids": ["R1"], "choices": ["alpha", "beta"]})
-    assert code == 0 and out["status"] == "answered" and "needs_follow_up" in out, out
+    assert out["status"] == "answered" and "needs_follow_up" in out, out
 
 
 def test_a_missing_key_falls_through_to_refusal(tmp_path):
     root = _lib(tmp_path)
     _file(root, QUESTIONS_FILE.replace("QID1", "Q-other").replace("QID2", "Q-x").replace("QID3", "Q-y")
           .replace("QID4", "Q-z"))
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
                                   "requirement_ids": ["R1"]})
-    assert code == 2 and "controlling terminal" in out["refused"] and out["recorded_as_open"]
+    assert out["status"] == "open" and "elicitation" in out["reason"], out
 
 
 def test_numbers_bools_and_nulls_coerce_or_skip(tmp_path):
@@ -293,18 +297,18 @@ def test_numbers_bools_and_nulls_coerce_or_skip(tmp_path):
     b, c, d = _qid("custom", "B?"), _qid("custom", "C?"), _qid("custom", "D?")
     _file(root, QUESTIONS_FILE.replace("QID1", "Q-x").replace("QID2", b).replace("QID3", c)
           .replace("QID4", d))
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "B?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "B?",
                                   "requirement_ids": ["R1"]})
-    assert code == 0 and out["answer"] == "2", out
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "C?",
+    assert out["answer"] == "2", out
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "C?",
                                   "requirement_ids": ["R1"]})
-    assert code == 0 and out["answer"] == "yes", out
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "D?",
+    assert out["answer"] == "yes", out
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "D?",
                                   "requirement_ids": ["R1"]})
-    assert code == 2 and "controlling terminal" in out["refused"], out      # null skipped, nothing left
+    assert out["status"] == "open", out      # null skipped, nothing left
 
 
-def test_a_malformed_questions_section_refuses_the_file(tmp_path):
+def test_a_malformed_questions_section_falls_through_to_open(tmp_path):
     from deixon_engine.deploy.answers import AnswersFileError, load_answers_file
     from deixon_engine.refine.questions import QuestionLog
     root = _lib(tmp_path)
@@ -312,16 +316,16 @@ def test_a_malformed_questions_section_refuses_the_file(tmp_path):
     _file(root, 'decided_by: {client: client-q}\nquestions: ["not", "a", "mapping"]\n')
     with pytest.raises(AnswersFileError, match="must be a mapping"):
         load_answers_file(root)
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
                                   "requirement_ids": ["R1"]})
-    assert code == 2 and "refused" in out, out
+    assert out["status"] == "open", out
     assert QuestionLog(root).questions()[qid].status == "open"
     _file(root, 'decided_by: {client: client-q}\nquestions: {%s: [a, b]}\n' % qid)
     with pytest.raises(AnswersFileError, match="must be text"):
         load_answers_file(root)
-    code, out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
+    out = _cli("ask_user", {"root": str(root), "kind": "custom", "question": "Is the pool shared?",
                                   "requirement_ids": ["R1"]})
-    assert code == 2 and "refused" in out, out
+    assert out["status"] == "open", out
 
 
 def test_the_file_answers_through_mcp_without_elicitation(tmp_path):

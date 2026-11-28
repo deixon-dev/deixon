@@ -89,7 +89,7 @@ an own slice instead". The recorded slice id is `own-6b54130bb0`.
   suggests it".
 
 Answer through `answer_question`, which asks a person, or place `<root>/.deixon/answers.yaml`
-before the run and freeze it with `python -m deixon_engine.refine.frozen <root>` — a file placed
+before the run and call `begin_run` first — a file placed
 mid-run never counts. This run's file:
 
 ```yaml

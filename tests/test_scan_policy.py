@@ -131,13 +131,12 @@ def test_a_malformed_record_map_is_refused(tmp_path):
         load_policy(tmp_path)
 
 
-def test_the_shell_cli_runs_it_without_a_client(tmp_path):
-    import json
+def test_headless_runs_it_without_a_client(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
     from deixon_engine.refine.begin import note_stateless
-    from deixon_engine.mcp import cli
     note_stateless(str(tmp_path), "scan-policy tests run outside a run")
-    code, out = cli._call(["set_scan_policy", json.dumps({"root": str(tmp_path), "screen_slices": 0})])
-    assert code == 0 and out["status"] == "not in force"
+    out = call_tool("set_scan_policy", {"root": str(tmp_path), "screen_slices": 0})
+    assert out["status"] == "not in force"
 
 
 def test_a_yes_does_not_come_back_after_the_setting_changed(tmp_path):

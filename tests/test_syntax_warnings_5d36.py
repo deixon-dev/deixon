@@ -4,10 +4,8 @@ A project's non-raw ``"\\."`` strings made ``propose_slices`` print 157 ``Syntax
 lines to stderr (its files and their old versions from history); agents that read ``2>&1`` got
 unparseable JSON. The fixture is a git repository whose current and earlier versions both hold such a string.
 """
-import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import deixon_engine
@@ -59,15 +57,14 @@ def test_the_fixture_does_raise_syntax_warnings():
     assert any(issubclass(x.category, SyntaxWarning) for x in w)
 
 
-def test_cli_output_with_stderr_merged_is_json(tmp_path):
+def test_headless_results_arrive_clean_despite_syntax_warnings(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
+    from deixon_engine.refine.begin import note_stateless
     _repo(tmp_path)
+    note_stateless(str(tmp_path), "warning tests run outside a run")
     for tool in ("propose_slices", "census_report"):
-        r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", tool, json.dumps({"root": str(tmp_path)})],
-                           cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
-                           env={**os.environ, "PYTHONPATH": os.pathsep.join([str(SRC), str(ROOT / "shims" / "python")])})
-        assert "SyntaxWarning" not in r.stdout, (tool, r.stdout[:2000])
-        assert r.returncode == 0, (tool, r.stdout[-2000:])
-        assert isinstance(json.loads(r.stdout), dict), tool
+        out = call_tool(tool, {"root": str(tmp_path)})
+        assert isinstance(out, dict) and "refused" not in out, tool
 
 
 def test_the_index_parses_quietly_without_the_cli(tmp_path):

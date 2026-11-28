@@ -5,7 +5,8 @@ Defects fixed here:
   not depend on the interleaving" but set deterministic=false and ran no serial order;
 - a reproduced deadlock among the code's own non-daemon threads kept the process from exiting, and its
   generated failing test hung pytest at exit;
-- the CLI's stdout carried the code's log lines before the JSON (tests/test_cli_clean_json.py).
+- tool output once carried the code's log lines before the JSON (stdout discipline now lives with the
+  headless client, which parses the protocol result instead of a byte stream).
 
 Every fixture is synthetic: a tiny package in a src layout under tmp_path and a counterexample built by hand.
 """

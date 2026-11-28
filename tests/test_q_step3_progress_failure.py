@@ -29,7 +29,7 @@ from deixon_engine.checker.tlc import run_sany, run_tlc
 from deixon_engine.errors import Refusal
 from deixon_engine.index.concurrency import concurrency_facts
 from deixon_engine.index.python import build_index
-from deixon_engine.mcp import cli
+
 from deixon_engine.mcp.server import build_server
 from deixon_engine.skeleton.tla import RELEVANCE_CAP, generate
 from deixon_engine.tla.text import read_module
@@ -188,16 +188,17 @@ def test_typed_validation_refuses_malformed_f4_f5_answers(tmp_path):
     assert (subject, kind) == ("failure:sigterm", "failure") and text.endswith("SIGTERM: drain or kill?")   # the choices list the answers
 
 
-def test_the_shell_records_the_files_f4_f5_answers_and_refuses_without_one(tmp_path):
+def test_headless_records_the_files_f4_f5_answers_and_refuses_without_one(tmp_path):
+    from deixon_engine.mcp.headless import call_tool
     root = _pkg(tmp_path)
-    code, out = cli._call(["answer_question", json.dumps({"root": str(root), "question_id": "F5:worker_kill"})])
-    assert code == 2 and out["recorded_as_open"], out             # no file: the person is owed the question
+    out = call_tool("answer_question", {"root": str(root), "question_id": "F5:worker_kill"})
+    assert out["recorded_as_open"], out             # no file: the person is owed the question
     _file(root, ANSWERS)
-    code, out = cli._call(["answer_question", json.dumps({"root": str(root), "question_id": "F4:Pool.close"})])
-    assert code == 0 and out["answered_by"] == "client-q", out
+    out = call_tool("answer_question", {"root": str(root), "question_id": "F4:Pool.close"})
+    assert out["answered_by"] == "client-q", out
     assert out["answer"] == {"expects_return": True, "within_s": 30.0}
-    code, out = cli._call(["answer_question", json.dumps({"root": str(root), "question_id": "failure:sigterm"})])
-    assert code == 0 and out["answer"] == "drain", out
+    out = call_tool("answer_question", {"root": str(root), "question_id": "failure:sigterm"})
+    assert out["answer"] == "drain", out
     stored = _qa(root).stored()
     assert stored["progress:Pool.close"]["elicitation"]["via"] == "answers-file"
     assert stored["failure:sigterm"]["answer"] == "drain"

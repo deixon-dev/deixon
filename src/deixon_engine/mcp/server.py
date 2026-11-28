@@ -742,8 +742,9 @@ def _paused_for_discussion(root, kind: str | None, about: dict, question: str, r
 
 
 def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]:
-    """Record the questions a refused elicitation tool would have asked, as open questions, at the time of
-    the refusal (the shell CLI refuses every tool that asks the person). Returns what was recorded."""
+    """Record the questions a tool that cannot reach the person would have asked, as open questions.
+    ``confirm_deployment_model`` also calls this for the dimensions owed while unconfirmed.
+    Returns what was recorded."""
     from ..deploy.model import QUESTIONS, question as question_text
     root = args.get("root")
     if not root:
@@ -3201,6 +3202,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         if m.unknown():
+            record_refused_elicitation("confirm_deployment_model",
+                                       {"root": root, "service": service, "profile": profile},
+                                       f"unanswered dimensions: {', '.join(m.unknown())}")
             return {"status": "unconfirmed", "reason": f"unanswered dimensions: {', '.join(m.unknown())}"}
         about = {"service": service, "profile": canonical_profile(profile)}
         question = f"Is the {about['profile']} deployment model of {service} right?"
@@ -4925,7 +4929,6 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
 def main() -> None:
     # the code under study's ``SyntaxWarning: invalid escape sequence`` is about that code, not this server
-    # (``mcp.cli`` filters it for shell callers the same way)
     import warnings
     warnings.filterwarnings("ignore", category=SyntaxWarning)
     from .. import memguard
