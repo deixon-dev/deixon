@@ -2,6 +2,8 @@
 
 **Model what you have, or what you plan to build.**
 
+*Lightweight neurosymbolic verification and regression guarding for coding agents.*
+
 **deixon** (Ancient Greek **δεῖξον**, *"show!"*) turns your existing code, or the requirements for a new system,
 into formal models and runs the **TLC** and **Alloy** model checkers over them. Findings come back in your terms:
 for code, the function names, states, and the exact interleaving or configuration that breaks. **No specs to read.**
@@ -10,6 +12,12 @@ deixon catches two classes of hard-to-spot failures:
 
 - **Temporal bugs:** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
 - **Structural bugs:** missing guards, bad defaults, and unchecked cross-component assumptions.
+
+deixon is an MCP server, installed as a Python wheel, that works through your coding agent. It practises
+lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model
+checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness) and
+**Alloy** for structure (relations, data models, schema constraints). Every counterexample is confirmed against the
+real code before it is called a bug, and accepted properties guard later changes against regressions.
 
 ## Two modes
 
