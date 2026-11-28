@@ -1,4 +1,4 @@
-"""The entry prompt (forge/begin.py + the begin_run tool): asked once per project, the new-system
+"""The entry prompt (refine/begin.py + the begin_run tool): asked once per project, the new-system
 goal only when the folder holds no code, and every answer routed to its skill and flow."""
 
 import asyncio
@@ -9,8 +9,8 @@ import mcp.types as mt
 import pytest
 from mcp.client import Client
 
-from deixon_engine.forge.begin import CHOICES_CODE, entry_prompt, has_code, route_for, run_state
-from deixon_engine.forge.questions import QuestionLog, check_question_text
+from deixon_engine.refine.begin import CHOICES_CODE, entry_prompt, has_code, route_for, run_state
+from deixon_engine.refine.questions import QuestionLog, check_question_text
 from deixon_engine.mcp.server import build_server
 
 
@@ -212,7 +212,7 @@ def test_thin_input_is_drafted_not_demanded():
     assert "one-line goal is a fine start" in (skills / "start.md").read_text()
     guide = (root / "docs/user-manual/greenfield-run.md").read_text()
     assert "never demand the document first" in guide
-    from deixon_engine.forge.begin import route_for
+    from deixon_engine.refine.begin import route_for
     assert "one line is fine" in route_for("new-system")["first"]
     assert "one-liner" in route_for("capability")["first"]
     assert "first-look triage" in route_for("bugfix")["first"]

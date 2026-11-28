@@ -1,8 +1,8 @@
 """Design-slice monitor: slicing shape, gaps, complexity signal, @req coverage."""
 
-from deixon_engine.forge.behaviour import BehaviourReport, requirements_done
-from deixon_engine.forge.requirements import read_requirements
-from deixon_engine.forge.slices import SINGLE_SPEC_LIMIT, monitor
+from deixon_engine.refine.behaviour import BehaviourReport, requirements_done
+from deixon_engine.refine.requirements import read_requirements
+from deixon_engine.refine.slices import SINGLE_SPEC_LIMIT, monitor
 
 MULTI = """## Feature queue
 R1. Producers enqueue jobs.

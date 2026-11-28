@@ -133,7 +133,7 @@ FILES = {
 
 @pytest.fixture(scope="module")
 def root(tmp_path_factory):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     r = tmp_path_factory.mktemp("q2") / "q2"
     for rel, text in FILES.items():
         p = r / rel

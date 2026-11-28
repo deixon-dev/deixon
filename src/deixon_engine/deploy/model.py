@@ -29,7 +29,7 @@ DIMENSIONS = ("instances", "processes", "threads", "db_engine", "db_isolation", 
               "cache", "sessions", "messaging", "failure", "rollout", "python_runtime",
               "gil_specialisation")
 #: Greenfield-only dimensions (kind "greenfield"): the spec-shaping assumptions a prose doc owes, each consumed
-#: by an encoding rule (forge/nfr.py). Raw metrics (users, req/s, nines, milliseconds) are deliberately absent:
+#: by an encoding rule (refine/nfr.py). Raw metrics (users, req/s, nines, milliseconds) are deliberately absent:
 #: only values that shape specs are recorded, whatever user units the question was asked in.
 GREENFIELD_DIMENSIONS = ("critical_flows", "step_bounds", "placement", "recovery")
 
@@ -155,7 +155,7 @@ def question(dimension: str, root=None, *, lang: str | None = None) -> str:
 
 
 #: What each greenfield dimension shapes in the specs (shown with the owed list, so the agent states the impact
-#: of its guess when asking; every entry names a forge/nfr.py encoding rule).
+#: of its guess when asking; every entry names a refine/nfr.py encoding rule).
 NFR_WHY = {
     "critical_flows": "which flows get deep specs and per-flow deadline counters (nfr:scope, nfr:deadlines)",
     "step_bounds": "per-flow step bounds and timeout actions in TLA+ (nfr:deadlines)",

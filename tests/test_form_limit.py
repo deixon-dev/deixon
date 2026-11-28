@@ -14,8 +14,8 @@ from mcp.client import Client
 
 from deixon_engine.deploy.model import DIMENSIONS, QUESTIONS, DeploymentModel, Value
 from deixon_engine.deploy.store import DeploymentStore
-from deixon_engine.forge.begin import note_stateless
-from deixon_engine.forge.questions import FORM_LIMIT, QuestionRefused, check_form, check_question_text
+from deixon_engine.refine.begin import note_stateless
+from deixon_engine.refine.questions import FORM_LIMIT, QuestionRefused, check_form, check_question_text
 from deixon_engine.mcp.server import (EVIDENCE_QUESTION, Confirm, EvidenceChoice, build_server,
                                          confirmation_pages)
 from deixon_engine.mcp.text_forms import _form, _plan, elicit_text, send_form

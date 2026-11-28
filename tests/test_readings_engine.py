@@ -14,7 +14,7 @@ import sys
 import pytest
 
 from deixon_engine import judge as jd
-from deixon_engine.forge import readings as rd
+from deixon_engine.refine import readings as rd
 from deixon_engine.integrations.record import set_choice
 
 
@@ -60,7 +60,7 @@ else:
 
 @pytest.fixture
 def proj(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     (tmp_path / "req.md").write_text(REQ)
     (tmp_path / "m.als").write_text(MODEL)
     set_choice(tmp_path, "fresh-readers", True)
@@ -320,7 +320,7 @@ REQ3 = REQ + "R3. Every expense is filed within a week.\n"   # uncarried: the mo
 
 
 def _proj3(root):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     (root / "req.md").write_text(REQ3)
     (root / "m.als").write_text(MODEL)
     set_choice(root, "fresh-readers", True)

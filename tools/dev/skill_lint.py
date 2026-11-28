@@ -44,7 +44,7 @@ class Hit:
 
 def _finding_kinds() -> frozenset[str]:
     try:
-        from deixon_engine.forge.analysis import QUESTION_KINDS
+        from deixon_engine.refine.analysis import QUESTION_KINDS
         return frozenset(QUESTION_KINDS)
     except Exception:  # pragma: no cover - the engine is not importable
         return frozenset()

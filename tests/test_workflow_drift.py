@@ -218,7 +218,7 @@ def test_drift_bad_paths_refused(run):
 
 
 def test_drift_tool_registers(run):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     _copy("faithful", run)
     _gil(run)
     note_stateless(str(run), "drift tool runs outside a run in tests")
@@ -272,7 +272,7 @@ def test_drift_alloy_defaults_to_handoff_record(run):
 
 
 def test_drift_tool_takes_alloy_model(run):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     _copy("faithful", run)
     _gil(run)
     (run / "v.als").write_text(ALLOY_MIXED)

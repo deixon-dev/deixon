@@ -97,7 +97,7 @@ def _tool(name):
 
 @pytest.fixture(scope="module")
 def gate(tmp_path_factory):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path_factory.mktemp("tx1") / "gate"
     src = root / "src" / "main" / "java" / "org" / "example" / "gate"
     src.mkdir(parents=True)

@@ -156,7 +156,7 @@ def tools():
 
 
 def test_mcp_confirm_counterexample_on_a_java_tree(tools, tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "v0"
     shutil.copytree(FIX, root)
     note_stateless(str(root), "confirm tests run outside a run")

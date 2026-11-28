@@ -381,7 +381,7 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         return "  no parent: nothing to review"
     svc = service or Path(repo).resolve().name
     name = f"{commit[:12]}-review.json"
-    from ..forge.begin import clear_stateless, note_stateless, run_state, stateless
+    from ..refine.begin import clear_stateless, note_stateless, run_state, stateless
     root = str(Path(repo).resolve())
     # the hook's subprocess call is one-shot use; a bypass it writes is removed again, so it
     # never stands as a bypass for later agent sessions here (which would also break workflow_done)

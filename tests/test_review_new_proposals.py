@@ -26,7 +26,7 @@ ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": 
 
 @pytest.fixture()
 def trees(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     shutil.copytree(F / "base", tmp_path / "base")
     shutil.copytree(F / "head", tmp_path / "head")
     for v in ("base", "head"):

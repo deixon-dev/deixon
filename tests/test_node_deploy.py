@@ -25,7 +25,7 @@ def _work(tmp_path, *parts):
     """A bypassed tmp copy of a committed fixture (tools need a writable run/bypass)."""
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "work" / "_".join(parts)
     shutil.copytree(Path(__file__).parent / "fixtures" / "node" / "deploy" / Path(*parts), root)
     note_stateless(str(root), "node deploy tests run outside a run")
@@ -148,7 +148,7 @@ def test_node_tla_consumes_progress_and_failure_answers(tmp_path, monkeypatch):
 
 
 def test_temporal_questions_runs_on_node_trees(tools, tmp_path, monkeypatch):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = _temporal_tree(tmp_path, monkeypatch)
     note_stateless(root, "node deploy tests run outside a run")
     out = tools["temporal_questions"].fn(root=root)

@@ -893,8 +893,8 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     the person's words (no spec syntax, at most ``DESCRIPTION_LIMIT`` characters, so the question's form fits); an
     ``@unknown name`` goes on a Next action carrying ``@req`` and names an ``@input`` of the module; ``@local: why``
     (step 5) goes on a Next action carrying ``@req`` and no ``@input``, with its own why in the person's words."""
-    from ..forge.inputs import DESCRIPTION_LIMIT
-    from ..forge.questions import spec_syntax
+    from ..refine.inputs import DESCRIPTION_LIMIT
+    from ..refine.questions import spec_syntax
     found, seen = [], {}
     actions = {i for a in next_actions(mod, cfg) for i in identifiers(a) if i in mod.definitions}
     for name, d in mod.definitions.items():

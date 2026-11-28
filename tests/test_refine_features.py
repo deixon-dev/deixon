@@ -1,10 +1,10 @@
-"""forge/requirements.py feature slices: ## Feature headings, system-wide NFRs, per-feature extraction."""
+"""refine/requirements.py feature slices: ## Feature headings, system-wide NFRs, per-feature extraction."""
 
 import pytest
 
 from deixon_engine.errors import Refusal
-from deixon_engine.forge.features import check_inside
-from deixon_engine.forge.requirements import extract_feature, read_requirements
+from deixon_engine.refine.features import check_inside
+from deixon_engine.refine.requirements import extract_feature, read_requirements
 
 DOC = """\
 ## Feature checkout

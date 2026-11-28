@@ -50,7 +50,7 @@ def _accepted(store: Path) -> set[str]:
 
 def _prose_targets(requirements: str | Path) -> dict[str, str]:
     """Requirement id -> ``@grounded`` target for prose markers (a requirement may name what grounds it). At most one marker each."""
-    from ..forge.requirements import read_requirements
+    from ..refine.requirements import read_requirements
     reqs = read_requirements(Path(requirements).read_text())
     out = {}
     for rid, r in reqs.items.items():
@@ -142,7 +142,7 @@ def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str
     """
     from ..compose.composition import check_composition
     from ..compose.interfaces import instances
-    from ..forge.features import check_inside
+    from ..refine.features import check_inside
     from ..layout import platform_dir
     from ..tla.cfg import load_cfg
     from ..tla.text import load_module

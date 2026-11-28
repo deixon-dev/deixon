@@ -121,7 +121,7 @@ FIX = Path(__file__).resolve().parent / "fixtures"
 def _call(server, tool, args, *, elicit=None):
     from pathlib import Path as _P
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     if isinstance(args.get("root"), str) and _P(args["root"]).is_dir():
         note_stateless(args["root"], "evidence tests run outside a run")
 
@@ -179,7 +179,7 @@ def test_the_shell_cannot_choose_for_the_person():
 
 def test_the_reproduce_tools_refuse_to_run_code_without_a_choice(tmp_path):
     from test_defects_compose_repro import _tool
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "counterapp"
     shutil.copytree(FIX / "defects_compose" / "counterapp", root)
     note_stateless(str(root), "evidence tests run outside a run")

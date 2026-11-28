@@ -2,7 +2,7 @@
 
 A run once stalled because ``nfr_questions`` stores the greenfield proposal
 under ``system/default`` while the driver's envelope answered under ``profile: library``. ``confirm_deployment_model``
-followed the correction (``file_profile``), but ``forge.nfr.done_reasons`` read ``default`` bare, so every
+followed the correction (``file_profile``), but ``refine.nfr.done_reasons`` read ``default`` bare, so every
 assumption stayed owed and ``driver_envelope_info`` said nothing. These tests pin:
 - the gate counts answers given under the corrected profile, from the answers file and from a pinned envelope;
 - a person's elicited answer still wins (no correction, owed stays owed), and another service corrects nothing;
@@ -16,7 +16,7 @@ from deixon_engine.deploy.model import DeploymentModel
 from deixon_engine.deploy.store import DeploymentStore
 from deixon_engine.driver.envelope import canonical, envelope_info, envelope_path, validate_payload
 from deixon_engine.driver.keys import keygen, sign_bytes
-from deixon_engine.forge.nfr import done_reasons
+from deixon_engine.refine.nfr import done_reasons
 
 DIMS = DeploymentModel.greenfield().dimensions()
 EL = {"action": "accept", "request_id": "t1", "client": "test"}
@@ -34,7 +34,7 @@ def _answers(root, profile="library", service="system"):
     dims = ", ".join(f"{d}: none" for d in DIMS)
     p.write_text('decided_by: {client: t, by: t, at: "2026-11-12"}\n'
                  f"deployment:\n  profile: {profile}\n  service: {service}\n  dimensions: {{{dims}}}\n")
-    from deixon_engine.forge.frozen import freeze
+    from deixon_engine.refine.frozen import freeze
     freeze(root)                # the person's file, present when the run began (begin_run records it)
 
 

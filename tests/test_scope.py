@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from deixon_engine.forge.begin import note_stateless
+from deixon_engine.refine.begin import note_stateless
 from deixon_engine.index.python import build_index
 from deixon_engine.skeleton.tla import ScopeRefused, require_scope_covered, scope_gap
 from deixon_engine.verdict import Verdict

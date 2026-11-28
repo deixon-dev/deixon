@@ -149,7 +149,7 @@ def answers_path(root: str | Path) -> Path:
 def load_answers_file(root: str | Path, *, frozen: bool = True) -> dict | None:
     """The headless answers file, validated, or None when there is none. Refused (``AnswersFileError``) when it is
     malformed or names no client. None as well when it is not the file the run began with
-    (``forge.frozen.why_not``); ``frozen=False`` reads it anyway, for the audited scenario acceptance only."""
+    (``refine.frozen.why_not``); ``frozen=False`` reads it anyway, for the audited scenario acceptance only."""
     p = answers_path(root)
     if not p.is_file():
         return None
@@ -235,7 +235,7 @@ def load_answers_file(root: str | Path, *, frozen: bool = True) -> dict | None:
         if v is not None and not isinstance(v, (str, int, float, bool)):
             raise AnswersFileError(f"{p}: questions.{k} must be text, got {type(v).__name__}")
     if frozen:            # after validation: a malformed file is still refused, frozen or not
-        from ..forge.frozen import file_counts, first_read
+        from ..refine.frozen import file_counts, first_read
         first_read(root)
         if not file_counts(root):
             return None      # not frozen at the run's start, or changed since: none of it is read

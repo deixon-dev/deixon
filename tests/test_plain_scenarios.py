@@ -10,8 +10,8 @@ import mcp.types as mt
 import pytest
 from mcp.client import Client
 
-from deixon_engine.forge.questions import FORM_LIMIT, QuestionRefused, spec_syntax
-from deixon_engine.forge.scenarios import (Scenario, ScenarioLog, check_scenario_text,
+from deixon_engine.refine.questions import FORM_LIMIT, QuestionRefused, spec_syntax
+from deixon_engine.refine.scenarios import (Scenario, ScenarioLog, check_scenario_text,
                                               export_scenarios, plain_step, plain_value)
 from deixon_engine.mcp.server import build_server
 
@@ -59,7 +59,7 @@ def test_a_scenario_with_spec_syntax_or_too_long_is_refused():
 def _accept(tmp_path, answers, monkeypatch=None, scenarios=None):
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "scenario tests run outside a run")
     for f in ("Loans.tla", "Loans.cfg"):
         shutil.copy(EXP / f, tmp_path)
@@ -92,7 +92,7 @@ def test_the_form_is_plain_text_and_yes_accepts_while_other_text_rejects(tmp_pat
 
 
 def test_a_scenario_over_the_limit_is_not_sent(tmp_path, monkeypatch):
-    import deixon_engine.forge.questions as Q
+    import deixon_engine.refine.questions as Q
     monkeypatch.setattr(Q, "FORM_LIMIT", 170)                      # S5 (160 chars) fits; the rest do not
     out, seen = _accept(tmp_path, ["yes"])
     assert len(seen) == 1 and {n["id"] for n in out["not_shown"]} == {"S1", "S2", "S3", "S4"}

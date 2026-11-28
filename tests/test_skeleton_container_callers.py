@@ -27,7 +27,7 @@ def tools():
 def _skel(tools, fns):
     import tempfile
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     work = Path(tempfile.mkdtemp(prefix="ct-")) / "container"
     shutil.copytree(ROOT, work)
     note_stateless(str(work), "container tests run outside a run")

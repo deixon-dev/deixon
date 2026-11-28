@@ -125,7 +125,7 @@ def test_split_holds_node(tmp_path):
 
 
 def test_split_tools_register(oversell):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(oversell), "split tools run outside a run in tests")
     tools = srv.build_server()._tool_manager._tools
     assert "split_skeleton" in tools and "check_split" in tools

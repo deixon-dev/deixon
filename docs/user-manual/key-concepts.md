@@ -71,7 +71,7 @@ How slices are used in each scenario:
 
 Shape constraints (checked by `design_slice_status`): every functional
 requirement lands in exactly one slice; a slice with fewer than 2
-requirements is flagged thin; a partial slice state blocks `forge_done`.
+requirements is flagged thin; a partial slice state blocks `refine_done`.
 More than 6 functional requirements in one spec advises slicing.
 
 Example: a job queue splits into `queue` (R1–R3: enqueue/dequeue/ack),
@@ -145,7 +145,7 @@ A requirement is *falsifiable* when some property carrying it was shown
 able to fail — the checker broke it on a mutant or a variant, proving
 the property can actually catch something. A property nothing has
 broken is *unrefuted*: it holds, but nothing demonstrates it can fail,
-so it ships no finding. `forge_done` requires every requirement on a
+so it ships no finding. `refine_done` requires every requirement on a
 falsifiable property.
 
 Example: `WaiterResolves` (every waiter leaves the queue) is
@@ -306,7 +306,7 @@ is now closed or labelled:
 The code mode had the same audit, on every line of the first-look report and on the guards. It found eight
 routes, and each is now closed:
 - **The answers file** counts only if the run began with it, frozen by `begin_run` or by the person's
-  `python -m deixon_engine.forge.frozen <root>`. The report lists every answer it gave.
+  `python -m deixon_engine.refine.frozen <root>`. The report lists every answer it gave.
 - **A confirmed bug** leaves the report only with the person's yes. Until then it stays, marked "withdrawal
   proposed", and every withdrawal is listed.
 - **A control marker** explains a failure only when a real check sits beside it. A spec's only check marked

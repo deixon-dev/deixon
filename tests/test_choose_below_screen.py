@@ -109,7 +109,7 @@ def test_it_is_not_a_screen_verdict(tmp_path):
 
 
 def test_the_tool_passes_it_through(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     root = _write(tmp_path)
     note_stateless(str(root), "slice tests run outside a run")

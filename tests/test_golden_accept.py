@@ -36,7 +36,7 @@ def tools():
 
 
 def _accept(tools, repo, store, ctx):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(repo), "golden-accept tests run outside a run")
     return asyncio.run(tools["golden_review"].fn(repo=str(repo), pkg="pkg", store=str(store),
                                                  properties=["Counter.tla:Counter.cfg"],
@@ -44,7 +44,7 @@ def _accept(tools, repo, store, ctx):
 
 
 def _open(tools, repo):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(repo), "golden-accept tests run outside a run")
     return [q for q in tools["open_questions"].fn(str(repo))["open"] if q.get("kind") == "golden-accept"]
 

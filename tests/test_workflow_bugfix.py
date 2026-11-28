@@ -24,7 +24,7 @@ def _call(tool, args):
 
 
 def _stage(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     for f in ("requirements.md", "report.md", "buggy.py", "fixed.py",
               "VaultIBuggy.tla", "VaultIBuggy.cfg",
               "VaultIFixed.tla", "VaultIFixed.cfg"):

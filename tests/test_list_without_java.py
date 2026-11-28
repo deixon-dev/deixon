@@ -41,7 +41,7 @@ def test_a_gated_server_lists_the_record_only_tools_but_no_checking_tools():
 
 
 def test_report_finding_runs_without_java(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "record-only tools run outside a run in tests")
     fn = srv.build_server(prerequisite_problems=list(NO_JAVA))._tool_manager._tools["report_finding"].fn
     rec = fn(root=str(tmp_path), title="stale entry survives", status="model-level finding",
@@ -50,7 +50,7 @@ def test_report_finding_runs_without_java(tmp_path):
 
 
 def test_withdraw_and_open_questions_run_without_java(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "record-only tools run outside a run in tests")
     tools = srv.build_server(prerequisite_problems=list(NO_JAVA))._tool_manager._tools
     tools["report_finding"].fn(root=str(tmp_path), title="stale entry", status="model-level finding",

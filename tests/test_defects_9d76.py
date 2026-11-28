@@ -124,7 +124,7 @@ def test_parse_summary_reads_the_rewrite_record_when_present(index, monkeypatch)
 
 
 def test_first_look_coverage_and_depth_count_unparsed_files(lib):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(lib), "defect tests run outside a run")
     r = first_look(lib, "lib", policy=Policy(depth_slices=1, checker_seconds=0))
     summary = r["sections"]["4_coverage_summary"]
@@ -196,7 +196,7 @@ def test_a_condition_waiter_joined_in_the_wait_on_the_next_steps_line_matches(tm
 
 def test_withdraw_and_supersede_a_finding(tmp_path):
     import asyncio
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "defect tests run outside a run")
     report, _withdraw = _tool("report_finding"), _tool("withdraw_finding")
 

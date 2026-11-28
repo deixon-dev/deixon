@@ -58,7 +58,7 @@ def _call(tools, name, **kw):
 
 
 def test_mcp_propose_slices_and_generate_skeleton_on_a_java_tree(tools, tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "v0"
     shutil.copytree(FIX, root)
     note_stateless(str(root), "skeleton tests run outside a run")
@@ -118,7 +118,7 @@ NoLostUpdate == (\A t \in Threads : pc[t] = "done") => x = 2
 @pytest.mark.skipif(shutil.which("java") is None, reason="needs java for TLC")
 def test_mcp_module_check_on_a_java_tree_resolves_java_tags(tools, tmp_path):
     # module_check reads the Java index, so @code fx.Volatiles.Counter.x resolves and TLC runs
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "v0"
     shutil.copytree(FIX, root)
     note_stateless(str(root), "skeleton tests run outside a run")
@@ -151,7 +151,7 @@ def test_a_java_bundle_s_spec_directory_is_its_module_root(tmp_path):
 def test_mcp_temporal_questions_on_a_java_tree_lists_java_operations(tools, tmp_path):
     # the Java index's methods, not a Python index of the Java tree (which found none); no synthetic
     # lambda or anonymous-class method is an operation
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "v0"
     shutil.copytree(FIX, root)
     note_stateless(str(root), "skeleton tests run outside a run")

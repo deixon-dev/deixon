@@ -2,7 +2,7 @@
 
 The envelope protects the tool path, but the records the tools write are files in a workspace the dev
 bot can write (``scenarios.jsonl``, ``questions.jsonl``, ``answers.json``, the deployment models,
-``policy.yaml``). Without a re-check, a dev bot closes ``forge_done`` by appending a line.
+``policy.yaml``). Without a re-check, a dev bot closes ``refine_done`` by appending a line.
 
 **Pinned mode** is on when ``DEIXON_DRIVER_PUBKEY`` is set in the server's environment (the
 orchestrator-hosted setup; a key at ``.deixon/driver.pub`` stays tamper-evidence only). In it:

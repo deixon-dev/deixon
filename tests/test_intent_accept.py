@@ -53,7 +53,7 @@ def _item(p):
 
 
 def _open(tools, root):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "intent tests run outside a run")
     return [q for q in tools["open_questions"].fn(str(root))["open"] if q.get("kind") == "intent-accept"]
 

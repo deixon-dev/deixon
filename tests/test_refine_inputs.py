@@ -18,16 +18,16 @@ from pathlib import Path
 
 import pytest
 
-from deixon_engine.forge import inputs as I
-from deixon_engine.forge.behaviour import analyse_tla, requirements_done
-from deixon_engine.forge.questions import QuestionLog, check_question_text
-from deixon_engine.forge.requirements import load_requirements
-from deixon_engine.forge.scenarios import export_scenarios
+from deixon_engine.refine import inputs as I
+from deixon_engine.refine.behaviour import analyse_tla, requirements_done
+from deixon_engine.refine.questions import QuestionLog, check_question_text
+from deixon_engine.refine.requirements import load_requirements
+from deixon_engine.refine.scenarios import export_scenarios
 from deixon_engine.lints.tla import lint_input_tags
 from deixon_engine.tla.cfg import load_cfg
 from deixon_engine.tla.text import load_module, tla_tags
 
-FIX = Path(__file__).parent / "fixtures" / "forge_tagged"
+FIX = Path(__file__).parent / "fixtures" / "refine_tagged"
 POOL = Path(__file__).parent.parent / "examples" / "pool"        # the shipped example (same files the blog shows)
 LOANS = Path(__file__).parent / "fixtures" / "loans"
 EL = {"action": "accept", "request_id": "t1", "client": "test"}
@@ -208,7 +208,7 @@ def test_each_answer_against_each_spec_shape(tmp_path, answer, branch, blocked):
 
 
 def test_a_branch_with_no_complete_run_cannot_be_shown_to_fire():
-    from deixon_engine.forge.behaviour import fires
+    from deixon_engine.refine.behaviour import fires
 
     class Run:
         def __init__(self, complete, coverage):
@@ -265,7 +265,7 @@ def test_the_longest_question_fits_the_form():
 
 
 def test_ask_user_takes_the_kind():
-    from deixon_engine.forge.analysis import QUESTION_KINDS
+    from deixon_engine.refine.analysis import QUESTION_KINDS
     assert I.KIND in QUESTION_KINDS
 
 
@@ -282,7 +282,7 @@ def test_the_tools_read_answers_from_root(tmp_path):
     tla, cfg, _ = _fetch(tmp_path, "fires")
     req = str(tmp_path / "requirements.md")
     _answer(tmp_path, "the price service", I.STOP)
-    done = tools["forge_done"].fn(root=str(tmp_path), module=str(tla), cfg=str(cfg), requirements=req)
+    done = tools["refine_done"].fn(root=str(tmp_path), module=str(tla), cfg=str(cfg), requirements=req)
     assert not any(r.startswith("unknown-input") for r in done["reasons"]), done
     beh = tools["analyse_behaviour"].fn(module=str(tla), cfg=str(cfg), requirements=req, root=str(tmp_path))
     assert not [f for f in beh["findings"] if f["kind"] == I.KIND]

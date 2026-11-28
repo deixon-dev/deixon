@@ -629,7 +629,7 @@ def test_unmutated_copy_passes(index):
 def test_the_bug_patterns_tool_returns_the_hits(tmp_path):
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     work = tmp_path / "basic"
     shutil.copytree(FIX, work)

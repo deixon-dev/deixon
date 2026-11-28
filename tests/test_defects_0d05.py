@@ -50,7 +50,7 @@ def _call(tool, args, *, elicit=None):
 
 @pytest.fixture
 def shop(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "shop"
     shutil.copytree(FIX / "shop", dest)
     note_stateless(str(dest), "defect tests run outside a run")
@@ -97,7 +97,7 @@ def lib(tmp_path) -> Path:
     (root / "lib").mkdir(parents=True)
     (root / "lib" / "__init__.py").write_text("")
     (root / "lib" / "client.py").write_text(LIB)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "defect tests run outside a run")
     return root
 

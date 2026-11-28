@@ -6,7 +6,7 @@ public key — never as tool parameters from the agent. These tests pin: key
 round-trips, envelope verification and refusal (bad signature, key mismatch,
 no key, malformed sections), the union with the answers file (per-key
 provenance, conflicts refuse), the record paths (deployment, typed,
-evidence, scenarios, forge questions), the decision resolvers (golden,
+evidence, scenarios, refine questions), the decision resolvers (golden,
 issue review, filing), and the driver CLI.
 """
 
@@ -27,8 +27,8 @@ from deixon_engine.driver.envelope import (canonical, driver_provenance, envelop
                                               load_envelope, union_answers, union_subjects, validate_payload)
 from deixon_engine.driver.keys import keygen, sign_bytes, verify_bytes, write_keypair
 from deixon_engine.errors import Refusal
-from deixon_engine.forge.questions import QuestionLog, question_id
-from deixon_engine.forge.scenarios import Scenario, ScenarioLog
+from deixon_engine.refine.questions import QuestionLog, question_id
+from deixon_engine.refine.scenarios import Scenario, ScenarioLog
 from deixon_engine.mcp.server import build_server
 
 
@@ -37,7 +37,7 @@ def _tool(name):
 
 
 def _root(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     proj = tmp_path / "proj"
     (proj / "src").mkdir(parents=True)
     note_stateless(str(proj), "driver tests run outside a run")
@@ -442,10 +442,10 @@ def test_unlisted_default_through_the_driver(tmp_path, monkeypatch):
         unlisted_default(root)
 
 
-# ---------------------------------------------------------------- forge questions and scenarios
+# ---------------------------------------------------------------- refine questions and scenarios
 
 
-def test_forge_answers_record_through_the_driver_only(tmp_path, monkeypatch):
+def test_refine_answers_record_through_the_driver_only(tmp_path, monkeypatch):
     root = _root(tmp_path)
     priv, _, kid = _keys(monkeypatch, root=root)
     _write_envelope(root, {"driver": {"id": "d"}}, priv, kid)
@@ -508,7 +508,7 @@ def test_ask_user_refuses_on_a_bad_envelope(tmp_path, monkeypatch):
 
 
 def test_begin_run_routes_on_the_driver_answer_without_elicitation(tmp_path, monkeypatch):
-    from deixon_engine.forge.begin import entry_prompt, has_code
+    from deixon_engine.refine.begin import entry_prompt, has_code
     priv, _, kid = _keys(monkeypatch)
     root = _root(tmp_path)
     question, _, choices, goals = entry_prompt(has_code(root))
@@ -531,8 +531,8 @@ def test_driver_envelope_info_tool_never_refuses(tmp_path, monkeypatch):
 
 def test_accept_scenarios_applies_driver_digests_without_elicitation(tmp_path, monkeypatch):
     import shutil
-    from deixon_engine.forge.begin import note_stateless
-    from deixon_engine.forge.scenarios import export_scenarios
+    from deixon_engine.refine.begin import note_stateless
+    from deixon_engine.refine.scenarios import export_scenarios
     from mcp.client import Client
     note_stateless(str(tmp_path), "driver tests run outside a run")
     priv, _, kid = _keys(monkeypatch)

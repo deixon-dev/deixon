@@ -104,7 +104,7 @@ def _guard_case(tmp_path: Path, module: str, answers: str | None, *, subs: dict 
             f'decided_by: {{client: {CLIENT}, by: maintainer, at: "2026-10-11"}}\n' + answers)
         person_froze(root)
     else:
-        from deixon_engine.forge.begin import note_stateless
+        from deixon_engine.refine.begin import note_stateless
         note_stateless(str(root), "confirm tests run outside a run")
     out = _tool("confirm_counterexample")(root=str(root), bundle="spool", module=str(d / f"{module}.tla"),
                                           cfg=str(d / f"{module}.cfg"))

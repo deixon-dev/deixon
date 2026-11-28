@@ -4,7 +4,7 @@ The requirements document is the widest escape hatch: it is the agent's own file
 untagged requirement, a contradiction), and nothing remembered the text. This module closes it.
 
 The mechanism:
-- every time a done-gate (``done_check``, ``forge_done``) or ``analyse_behaviour`` with ``root`` reads a
+- every time a done-gate (``done_check``, ``refine_done``) or ``analyse_behaviour`` with ``root`` reads a
   requirements document, each id it holds is recorded in ``.deixon/requirements-seen.json``, keyed by the
   document's path, with the sentence first seen (``seen``);
 - an id recorded there but missing from the document now is a ``requirement-removed`` reason until the person

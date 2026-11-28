@@ -353,7 +353,7 @@ def test_run_review_clean_change_reports_and_saves_json(tmp_path):
     assert "review seconds:" in text
     full = hook.report_dir(str(repo)) / f"{sha[:12]}-review.json"
     assert json.loads(full.read_text())["breaks"] == []
-    from deixon_engine.forge.begin import stateless
+    from deixon_engine.refine.begin import stateless
     assert stateless(str(repo)) is None   # the hook's one-shot bypass never stands afterwards
 
 

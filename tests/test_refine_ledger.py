@@ -4,7 +4,7 @@ Otherwise the requirements document is the widest escape hatch: deleting a requi
 naming it. Mechanism:
 1. a gate records what it reads; a removed id is a ``requirement-removed`` reason with the exact question;
 2. ``Yes, remove it`` clears it; any other answer holds it; putting the requirement back clears it;
-3. through the tools: ``done_check`` and ``forge_done`` hold, ``analyse_behaviour`` with ``root`` records;
+3. through the tools: ``done_check`` and ``refine_done`` hold, ``analyse_behaviour`` with ``root`` records;
 4. the question fits the form, quotes the sentence, and its id is fixed by its text;
 5. controls: a document the gates never saw, another document's path, an added requirement.
 """
@@ -12,10 +12,10 @@ naming it. Mechanism:
 import json
 from pathlib import Path
 
-from deixon_engine.forge import ledger as L
-from deixon_engine.forge.analysis import QUESTION_KINDS, origin_of
-from deixon_engine.forge.questions import FORM_LIMIT, QuestionLog, check_question_text, question_form, question_id
-from deixon_engine.forge.requirements import load_requirements
+from deixon_engine.refine import ledger as L
+from deixon_engine.refine.analysis import QUESTION_KINDS, origin_of
+from deixon_engine.refine.questions import FORM_LIMIT, QuestionLog, check_question_text, question_form, question_id
+from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.layout import state_path
 
 REQ = "R1. Every expense has one owner.\nR2. The approver of an expense is not its owner.\n"
@@ -118,7 +118,7 @@ def _tools():
 
 def test_done_check_holds_when_a_seen_requirement_is_deleted(tmp_path):
     # the hatch: R1 is uncovered, so the agent deletes it. done_check now asks the person instead of passing.
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "ledger tests run outside a run")
     (tmp_path / "m.als").write_text(MODEL)
     p, _ = _doc(tmp_path)
@@ -156,8 +156,8 @@ TypeOK == n \in 0..2
 """
 
 
-def test_forge_done_holds_and_analyse_behaviour_records(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+def test_refine_done_holds_and_analyse_behaviour_records(tmp_path):
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "ledger tests run outside a run")
     (tmp_path / "Counter.tla").write_text(COUNTER)
     (tmp_path / "Counter.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
@@ -167,5 +167,5 @@ def test_forge_done_holds_and_analyse_behaviour_records(tmp_path):
                                   root=str(tmp_path))
     assert set(json.loads(state_path(tmp_path, "requirements-seen.json").read_text())["req.md"]) == {"R1", "R2"}
     p, _ = _doc(tmp_path, "R1. The counter counts to two.\n")
-    out = tools["forge_done"].fn(str(tmp_path), str(tmp_path / "Counter.tla"), str(tmp_path / "Counter.cfg"), str(p))
+    out = tools["refine_done"].fn(str(tmp_path), str(tmp_path / "Counter.tla"), str(tmp_path / "Counter.cfg"), str(p))
     assert not out["done"] and [r for r in out["reasons"] if r.startswith("requirement-removed: R2")]

@@ -31,7 +31,7 @@ python replay.py
 
 `replay.py` copies this folder to a temp dir and re-runs the arc end to end:
 scenario export, Alloy + TLC verdicts, scenario acceptance from the answers file,
-the `forge_done` gate, and both tutorial walkthroughs. Expect `# replay GREEN`.
+the `refine_done` gate, and both tutorial walkthroughs. Expect `# replay GREEN`.
 
 ## Why these bounds
 

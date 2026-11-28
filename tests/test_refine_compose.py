@@ -1,12 +1,12 @@
-"""forge/compose.py: merge edited per-feature docs, cross-feature tags, regression pins."""
+"""refine/compose.py: merge edited per-feature docs, cross-feature tags, regression pins."""
 
 import shutil
 
 import pytest
 
 from deixon_engine.errors import Refusal
-from deixon_engine.forge.compose import check_pins, cross_tags, merge_edited, pin_feature
-from deixon_engine.forge.requirements import read_requirements
+from deixon_engine.refine.compose import check_pins, cross_tags, merge_edited, pin_feature
+from deixon_engine.refine.requirements import read_requirements
 
 BASE = "## Feature loans\n\nR1. Members borrow books.\n\n## Feature fines\n\nR2. Fines accrue daily.\n"
 
@@ -39,8 +39,8 @@ def test_cross_tags_refuses_unparseable_model():
 
 @pytest.fixture
 def pair(tmp_path, fix):
-    shutil.copy(fix / "forge" / "library.md", tmp_path / "library.md")
-    shutil.copy(fix / "forge" / "library.als", tmp_path / "library.als")
+    shutil.copy(fix / "refine" / "library.md", tmp_path / "library.md")
+    shutil.copy(fix / "refine" / "library.als", tmp_path / "library.als")
     return tmp_path
 
 
@@ -71,7 +71,7 @@ def test_check_pins_reports_moved_but_passing_bytes(pair):
 
 
 def test_pin_tools_round_trip_through_the_server(pair):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     note_stateless(str(pair), "compose tests run outside a run")
     tools = build_server(prerequisite_problems=[])._tool_manager._tools

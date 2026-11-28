@@ -33,7 +33,7 @@ _BITS = re.compile(r"\b(\d+)\s+Int\b")
 
 
 @dataclass
-class ForgeFinding:
+class RefineFinding:
     kind: str
     requirement_ids: list[str]
     sentences: dict[str, str]
@@ -46,13 +46,13 @@ class ForgeFinding:
 
 
 @dataclass
-class ForgeReport:
-    findings: list[ForgeFinding]
+class RefineReport:
+    findings: list[RefineFinding]
     coverage: dict[str, list[str]]  # requirement id -> elements carrying it
     assert_covered: set[str] = field(default_factory=set)  # ids an assert carries (falsifiability's scope)
     alloy_falsified: set[str] = field(default_factory=set)  # ids an assert showed able to fail
 
-    def of(self, kind: str) -> list[ForgeFinding]:
+    def of(self, kind: str) -> list[RefineFinding]:
         return [f for f in self.findings if f.kind == kind]
 
 
@@ -99,7 +99,7 @@ def _probe_scope(model: AlloyModel) -> str:
     return f"{n} but {bits} Int" if bits else str(n)
 
 
-def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> list[ForgeFinding]:
+def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> list[RefineFinding]:
     """A rule ``all x: S | A implies B`` whose trigger ``some x: S | A`` has no instance: each top-level formula
     of a fact, and of an assert, which then holds only because its trigger can never happen."""
     found = []
@@ -126,7 +126,7 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> lis
                           "requirements: it checks nothing")
             else:
                 detail = f"the rule's trigger ({trigger}) can never happen under the other requirements"
-            found.append(ForgeFinding("never-applies", list(p.tags.req), _sentences(reqs, p.tags.req), detail,
+            found.append(RefineFinding("never-applies", list(p.tags.req), _sentences(reqs, p.tags.req), detail,
                                       element=element))
     return found
 
@@ -141,21 +141,21 @@ def _fact_is_vacuous(model: AlloyModel, f: Paragraph, timeout: float) -> bool:
 
 
 def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, timeout: float = 120,
-                  falsify: bool = True) -> ForgeReport:
+                  falsify: bool = True) -> RefineReport:
     model = load_model(model_path)
     reqs = load_requirements(requirements_path)
-    findings: list[ForgeFinding] = []
+    findings: list[RefineFinding] = []
 
     for lint in alloy_lints.lint_static(model, mode="deixon", requirement_ids=reqs.ids):
-        findings.append(ForgeFinding("lint", [], {}, str(lint)))
+        findings.append(RefineFinding("lint", [], {}, str(lint)))
     # what alloy_check also refuses, so done_check never passes a model the checker rejects
     for lint in alloy_lints.lint_asserts_can_fail(model, timeout=timeout):
-        findings.append(ForgeFinding("lint", [], {}, str(lint)))
+        findings.append(RefineFinding("lint", [], {}, str(lint)))
 
     run = run_alloy_text(model.text, timeout=timeout)
     # a command Alloy could not analyse has no verdict; done_check must not pass the model
     for label, msg in command_errors(run):
-        findings.append(ForgeFinding("lint", [], {}, command_error_message([(label, msg)], model.path.name
+        findings.append(RefineFinding("lint", [], {}, command_error_message([(label, msg)], model.path.name
                                                                            if model.path else "the model")))
     questions = {p.name: p for p in model.of("run") if p.tags.question}
 
@@ -172,7 +172,7 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
             seen_cores.add(key)
             ids = sorted({r for f in core for r in f.req})
             names = ", ".join(f.name for f in core) or "the declarations alone"
-            findings.append(ForgeFinding("contradiction", ids, _sentences(reqs, ids),
+            findings.append(RefineFinding("contradiction", ids, _sentences(reqs, ids),
                                          f"no situation satisfies all of: {names}", element=f"run {c.label}"))
     contradicted = bool(seen_cores)
 
@@ -180,31 +180,31 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
         if not c.check and c.label in questions:
             q = questions[c.label]
             if c.sat:
-                findings.append(ForgeFinding("allowed", list(q.tags.req), _sentences(reqs, q.tags.req),
+                findings.append(RefineFinding("allowed", list(q.tags.req), _sentences(reqs, q.tags.req),
                                              q.tags.question, render_instance(c.instance or {}), f"run {c.label}"))
             elif not contradicted:
                 # The requirements already answer this question: no. Shown to the person as
                 # information, so a "not allowed" answer is not lost; under a contradiction
                 # every run is unsatisfiable, so nothing would be learned.
-                findings.append(ForgeFinding("ruled-out", list(q.tags.req), _sentences(reqs, q.tags.req),
+                findings.append(RefineFinding("ruled-out", list(q.tags.req), _sentences(reqs, q.tags.req),
                                              q.tags.question, element=f"run {c.label}"))
         elif c.check and c.sat:
             a = model.named("assert", c.label)
             ids = list(a.tags.req) if a else []
-            findings.append(ForgeFinding("consequence", ids, _sentences(reqs, ids),
+            findings.append(RefineFinding("consequence", ids, _sentences(reqs, ids),
                                          f"the requirements do not imply {c.label}",
                                          render_instance(c.instance or {}), f"check {c.label}"))
 
     assumed = {rid for rid, r in reqs.items.items() if r.context}
     cov = _coverage(model)
     for rid in sorted(reqs.ids - set(cov) - assumed):
-        findings.append(ForgeFinding("uncovered", [rid], _sentences(reqs, [rid]),
+        findings.append(RefineFinding("uncovered", [rid], _sentences(reqs, [rid]),
                                      "no fact, assert or predicate carries this requirement"))
     if contradicted:
         # Under contradictory facts every trigger is unsatisfiable and every fact excludes
         # nothing, so never-applies and vacuity would report everything. They wait until the
         # person has resolved the contradictions (contradictions come first).
-        findings.append(ForgeFinding("deferred", [], {}, "never-applies and vacuity checks wait until the "
+        findings.append(RefineFinding("deferred", [], {}, "never-applies and vacuity checks wait until the "
                                      "contradictions above are resolved"))
     else:
         findings += _never_applies(model, reqs, timeout)
@@ -212,7 +212,7 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
             facts = [p for p in model.of("fact") if rid in p.tags.req]
             others = [p for p in model.paragraphs if rid in p.tags.req and p.kind != "fact"]
             if facts and not others and all(_fact_is_vacuous(model, f, timeout) for f in facts):
-                findings.append(ForgeFinding("vacuous", [rid], _sentences(reqs, [rid]),
+                findings.append(RefineFinding("vacuous", [rid], _sentences(reqs, [rid]),
                                              "the facts carrying this requirement exclude nothing the other "
                                              "requirements allow: it adds nothing as written",
                                              element=", ".join(f"fact {f.name}" for f in facts)))
@@ -221,7 +221,7 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
     if falsify and assert_covered:
         from ..falsify import alloy_falsified_reqs
         falsified = alloy_falsified_reqs(model, timeout=min(timeout, 60))
-    return ForgeReport(findings, cov, assert_covered, falsified)
+    return RefineReport(findings, cov, assert_covered, falsified)
 
 
 QUESTION_KINDS = ("contradiction", "allowed", "never-applies", "consequence", "uncovered", "vacuous",
@@ -245,7 +245,7 @@ def origin_of(kind: str) -> str:
     return ORIGINS.get(kind, "agent")
 
 
-def done(report: ForgeReport, open_questions: int, assumed: set[str] | None = None) -> tuple[bool, list[str]]:
+def done(report: RefineReport, open_questions: int, assumed: set[str] | None = None) -> tuple[bool, list[str]]:
     """deixon's done condition, with the reasons it is not met."""
     reasons = [f.key_text() for f in report.findings if f.kind in ("lint", "contradiction", "uncovered", "vacuous")]
     covered = getattr(report, "assert_covered", set()) or set()

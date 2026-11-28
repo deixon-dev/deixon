@@ -90,7 +90,7 @@ AcquireCreate(t) == ...
 unavailable or fails, what should happen?" The choices are Stop and tell the caller, Wait until it
 is back, or Go ahead anyway. For Stop or Wait, the spec needs a step tagged `@unknown dbconnect` that
 fires, and its acceptance scenario shows the person what was modelled. Until the answer is modelled,
-`forge_done` is not done. Inputs the person enters, and the system's own clock, are not tagged.
+`refine_done` is not done. Inputs the person enters, and the system's own clock, are not tagged.
 
 Every other step with a requirement says, on its own, why it needs nothing from outside:
 
@@ -103,14 +103,14 @@ AcquireTake(t, c) == ...
 Each step's why is its own (the lint refuses the same why twice). A spec with no outside inputs also
 says so on `Next`: `\* @inputs none: every step works on state the pool holds itself`. Until every
 step with a requirement carries `@input`, `@unknown` or `@local`, and the spec has either a tag or the
-`none` line, `forge_done` gives the reason `inputs-undeclared`, naming each step still to look at.
-`forge_done` reports each step's why under `inputs`, as `local`.
+`none` line, `refine_done` gives the reason `inputs-undeclared`, naming each step still to look at.
+`refine_done` reports each step's why under `inputs`, as `local`.
 
 Either way, the person confirms the claim. The agent asks, by `inputs-confirm`, "The spec says nothing
 here comes from outside, like a database, lookup or payment: "every step works on state the pool holds
 itself". Right?", or, for a tagged spec, whether anything else comes from outside besides the inputs it
-names. `forge_done` holds until the person confirms. Any other answer goes back to the agent to tag, and a
-changed claim is asked again. `forge_done` reports the claim and the answer under `inputs`. Each `@local`
+names. `refine_done` holds until the person confirms. Any other answer goes back to the agent to tag, and a
+changed claim is asked again. `refine_done` reports the claim and the answer under `inputs`. Each `@local`
 step is confirmed on its own too: the person is asked, step by step, whether the step's quoted why holds
 ("Approve says it uses nothing outside: ... Right?"), and `done` holds until every step is confirmed.
 
@@ -182,7 +182,7 @@ change.
 
 ## Done
 
-The system is done when the merged pair passes `done_check` and `forge_done` — no open
+The system is done when the merged pair passes `done_check` and `refine_done` — no open
 question, no contradiction, no owed NFR assumption, no undeclared or unmodelled outside input, no owed fresh reading (when chosen), no requirement removed without the person's yes, every requirement carried by a property
 shown able to fail, every scenario accepted, every pin green — and the implementation
 passes `model_derived_tests` with its slices confirmed.
@@ -194,7 +194,7 @@ per feature. The feature's files live under `.deixon/features/<name>/`, apart fr
 code mode's slice specs. Its document has a `## Context` section numbering the existing
 behaviour the feature relies on (`C1`, `C2`, …), each confirmed with the person like any
 requirement; the models carry them as facts, so a new rule contradicting stated behaviour
-fails as a contradiction. `forge_done` and `done_check` list every context requirement as
+fails as a contradiction. `refine_done` and `done_check` list every context requirement as
 assumed — stated by the person, not checked against the code. Where a published
 module interface or an accepted golden property covers relied-on behaviour, mark
 it `@grounded <interface>:<operation>` or `@grounded golden:<property>` on the

@@ -5,7 +5,7 @@ So the design is to:
 - **freeze NFR:** an NFR assumption counts as answered from the answers file only when the file is byte for byte
   the one ``begin_run`` found when the run began (the person's file, written before the run);
 - **audit scenarios:** scenario acceptance through the file keeps working (for clients
-  without elicitation), but ``forge_done`` lists every acceptance that came from the file and flags those from a
+  without elicitation), but ``refine_done`` lists every acceptance that came from the file and flags those from a
   file that changed after the run began, and the skill must show that list to the person.
 
 ``begin_run`` records the file's sha256 (or that there was none) in ``.deixon/answers-frozen.json`` once, at the
@@ -14,7 +14,7 @@ re-freeze a file it has written.
 
 The code mode reads the
 file only when it counts (``file_counts``), through ``deploy.answers.load_answers_file``. The freeze is ``begin_run``'s
-or the person's own command (``python -m deixon_engine.forge.frozen <root>``, which a harness calls
+or the person's own command (``python -m deixon_engine.refine.frozen <root>``, which a harness calls
 when it places the file). A read of the file before any freeze records a non-counting entry (``first_read``), so a
 later ``begin_run`` cannot freeze a file the agent wrote first. ``why_not`` says why a present file is not read.
 """
@@ -82,7 +82,7 @@ def why_not(root: str | Path) -> str | None:
     rec = record(root)
     if rec is None:
         return ("not frozen when the run began: call begin_run before any other tool, or the person runs "
-                "python -m deixon_engine.forge.frozen <root> when placing the file")
+                "python -m deixon_engine.refine.frozen <root> when placing the file")
     if rec.get("source") == FIRST_READ:
         return ("deixon read it before any freeze (no begin_run, no freeze command), so it is not the file the "
                 "run began with")
@@ -103,7 +103,7 @@ def late(root: str | Path, provenance: dict | None) -> bool | None:
 def main(argv: list[str]) -> int:
     """The person's freeze command: record the answers file as the one this run begins with."""
     if len(argv) != 1:
-        print("usage: python -m deixon_engine.forge.frozen <project-root>")
+        print("usage: python -m deixon_engine.refine.frozen <project-root>")
         return 2
     rec = freeze(argv[0], source="person")
     print(json.dumps(rec, sort_keys=True))

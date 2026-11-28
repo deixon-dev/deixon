@@ -9,11 +9,11 @@ from pathlib import Path
 import mcp.types as mt
 from mcp.client import Client
 
-from deixon_engine.forge.analysis import analyse_alloy, done
-from deixon_engine.forge.questions import QuestionLog
+from deixon_engine.refine.analysis import analyse_alloy, done
+from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.mcp.server import CHOICES_HINT, build_server
 
-FIX = Path(__file__).resolve().parent / "fixtures" / "forge_invoicing"
+FIX = Path(__file__).resolve().parent / "fixtures" / "refine_invoicing"
 
 
 def _write(tmp_path, model, reqs="# R\n\nR1. Every value is positive.\n"):
@@ -106,7 +106,7 @@ def test_vacuity_uses_the_models_own_scope(tmp_path):
 def _ask(root, args, answer):
     from pathlib import Path as _P
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     if _P(root).is_dir():
         note_stateless(str(root), "followup tests run outside a run")
     seen = {}

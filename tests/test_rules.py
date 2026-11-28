@@ -141,7 +141,7 @@ def test_registered_tools_include_the_workflow_gates():
     for name in ("begin_run", "check_binding", "export_handoff", "drift_check",
                  "workflow_done", "carry_properties", "accept_recovered", "drop_recovered",
                  "recover_requirements", "review_diff", "review_commits", "golden_review",
-                 "golden_approve", "golden_run", "forge_done", "done_check"):
+                 "golden_approve", "golden_run", "refine_done", "done_check"):
         assert name in tools
 
 
@@ -204,12 +204,12 @@ MUST_PAIRINGS = {
     ('model-slice', "every blocked thread's final `pc` label MUST name the action"): ("exempt", 'unknown region yields uncertain, not refused'),
     ('model-slice', 'you MUST give its reason'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('refine-requirements', 'Before editing anything, you MUST'): ("exempt", 'edits are agent actions; no pre-edit check'),
-    ('refine-requirements', 'Every requirement MUST be carried'): ("checked_by", "deixon_engine.forge.compose.pin_feature"),
+    ('refine-requirements', 'Every requirement MUST be carried'): ("checked_by", "deixon_engine.refine.compose.pin_feature"),
     ('refine-requirements', 'MUST NOT keep the guard, drop it, or reword a requirement'): ("exempt", 'edit choices unobservable pre-edit'),
     ('refine-requirements', 'MUST put it to the person as'): ("exempt", 'which question to ask is agent judgment; detection is not asking'),
     ('refine-requirements', 'You MUST ask the person about each one through `ask_user`'): ("exempt", "a silent choice is invisible by the prose's own admission"),
     ('refine-requirements', 'You MUST keep the `canary` from each brief to yourself'): ("exempt", 'no check can prove a context was fresh (prose)'),
-    ('refine-requirements', 'You MUST keep the whole form'): ("checked_by", "deixon_engine.forge.questions.check_question_text"),
+    ('refine-requirements', 'You MUST keep the whole form'): ("checked_by", "deixon_engine.refine.questions.check_question_text"),
     ('refine-requirements', 'You MUST translate a finding'): ("exempt", 'check_report_draft scans syntax, not translation; quality is agent-judged'),
     ('refine-requirements', 'so you MUST build one in'): ("exempt", 'form design guidance; nothing validates forms'),
     ('refine-requirements', 'you MUST NOT answer for them'): ("unexpressible", {'tool': 'ask_user', 'absent': ['answer']}),
@@ -226,7 +226,7 @@ MUST_PAIRINGS = {
     ('start', 'a property you report as verified MUST have passed its checker'): ("exempt", 'no tool compares report prose to specs'),
     ('start', 'you MUST be able to name the spec and the verdict when asked'): ("exempt", 'agent knowledge, unobservable'),
     ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'detected in confirm refusals as guidance; marking is agent action'),
-    ('workflow', 'Every run MUST go through `begin_run`'): ("checked_by", "deixon_engine.forge.begin.require_run"),
+    ('workflow', 'Every run MUST go through `begin_run`'): ("checked_by", "deixon_engine.refine.begin.require_run"),
     ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
     ('workflow', 'you MUST declare'): ("exempt", 'ordering is agent discipline; a standing BLOCK refuses completion only once gate_change has run'),
     ('workflow', 'you MUST dispose every recovered'): ("checked_by", "deixon_engine.workflow.carry._e0_gate", "carry_gate"),

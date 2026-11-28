@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from deixon_engine.forge.behaviour import BehaviourReport, requirements_done
-from deixon_engine.forge.inputs import LIST_YES, LOCAL_YES, NONE_YES, confirm_question
-from deixon_engine.forge.inputs import step_confirm_question
-from deixon_engine.forge.questions import QuestionLog, question_id
-from deixon_engine.forge.requirements import load_requirements
-from deixon_engine.forge.scenarios import ScenarioLog, export_scenarios
+from deixon_engine.refine.behaviour import BehaviourReport, requirements_done
+from deixon_engine.refine.inputs import LIST_YES, LOCAL_YES, NONE_YES, confirm_question
+from deixon_engine.refine.inputs import step_confirm_question
+from deixon_engine.refine.questions import QuestionLog, question_id
+from deixon_engine.refine.requirements import load_requirements
+from deixon_engine.refine.scenarios import ScenarioLog, export_scenarios
 from deixon_engine.mcp import server as srv
 from deixon_engine.tla.text import load_module
 from deixon_engine.workflow.handoff import HandoffRefused, export_handoff
@@ -31,7 +31,7 @@ REQUIRED_SENTENCES = ["Build to the requirements", "Run the scenarios",
 
 @pytest.fixture()
 def run(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     for f in ("requirements.md", "Vault.tla", "Vault.cfg", "vault.py"):
         shutil.copy(FIX / f, tmp_path / f)
     note_stateless(str(tmp_path), "handoff tests run outside a run")
@@ -45,7 +45,7 @@ def _settle(run):
     text, choices = confirm_question(mod)
     q = log.ask("inputs-confirm", text, ["R1", "R2", "R3", "R4"], choices=choices)
     log.record_answer(q.id, NONE_YES, via="elicitation", elicitation={"action": "accept"})
-    from deixon_engine.forge.inputs import local
+    from deixon_engine.refine.inputs import local
     from deixon_engine.tla.cfg import load_cfg
     for step, why in local(mod, load_cfg(run / "Vault.cfg")).items():
         t, ch = step_confirm_question(step, why)
@@ -68,11 +68,11 @@ def test_handoff_refused_while_scenarios_unaccepted(run):
     assert not (run / "out").exists()
 
 
-def test_handoff_refusal_reasons_are_forge_dones_reasons(run):
+def test_handoff_refusal_reasons_are_refine_dones_reasons(run):
     tools = _tools()
-    done = tools["forge_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
+    done = tools["refine_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
                                   requirements=str(run / "requirements.md"))
-    assert done["reasons"], "the unsettled fixture must keep forge_done open"
+    assert done["reasons"], "the unsettled fixture must keep refine_done open"
     with pytest.raises(HandoffRefused) as exc:
         export_handoff(run, run / "requirements.md", run / "Vault.tla", run / "Vault.cfg",
                        out_dir=run / "out")
@@ -153,25 +153,25 @@ check G for 3
 """
 
 
-def test_alloy_model_credits_its_requirements_at_forge_done(run):
+def test_alloy_model_credits_its_requirements_at_refine_done(run):
     tools = _tools()
     (run / "t.als").write_text(TINY_ALS)
     with open(run / "requirements.md", "a") as f:
         f.write("R9. Every order ships exactly once.\n")
     kw = dict(root=str(run), module="Vault.tla", cfg="Vault.cfg",
               requirements=str(run / "requirements.md"))
-    without = tools["forge_done"].fn(**kw)
+    without = tools["refine_done"].fn(**kw)
     assert any(r.startswith("R9:") for r in without["reasons"])
-    with_ = tools["forge_done"].fn(alloy_model=str(run / "t.als"), **kw)
+    with_ = tools["refine_done"].fn(alloy_model=str(run / "t.als"), **kw)
     assert not any(r.startswith("R9:") for r in with_["reasons"])
 
 
-def test_handoff_and_forge_done_agree_with_alloy(run):
+def test_handoff_and_refine_done_agree_with_alloy(run):
     tools = _tools()
     als = str(Path(__file__).parent / "fixtures" / "clean" / "shipping.als")
-    done = tools["forge_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
+    done = tools["refine_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
                                   requirements=str(run / "requirements.md"), alloy_model=als)
-    assert done["reasons"], "the unsettled fixture must keep forge_done open"
+    assert done["reasons"], "the unsettled fixture must keep refine_done open"
     with pytest.raises(HandoffRefused) as exc:
         export_handoff(run, run / "requirements.md", run / "Vault.tla", run / "Vault.cfg",
                        out_dir=run / "out", alloy_model=als)

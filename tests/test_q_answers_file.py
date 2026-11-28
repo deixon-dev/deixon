@@ -54,7 +54,7 @@ def unknown_method():
 
 
 def _lib(root):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     pkg = root / "qlib"
     pkg.mkdir(parents=True)
     note_stateless(str(root), "answers-file tests run outside a run")
@@ -184,7 +184,7 @@ def _known_model(root):
 
 
 def test_corrections_are_read(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "answers-file tests run outside a run")
     _known_model(tmp_path)
     server = build_server(prerequisite_problems=[])
@@ -250,12 +250,12 @@ questions: {QID1: "the pool is shared", QID2: 2, QID3: true, QID4: null}
 
 
 def _qid(kind, text):
-    from deixon_engine.forge.questions import question_id
+    from deixon_engine.refine.questions import question_id
     return question_id(kind, text)
 
 
 def test_the_file_answers_ask_user_from_the_shell(tmp_path):
-    from deixon_engine.forge.questions import QuestionLog
+    from deixon_engine.refine.questions import QuestionLog
     root = _lib(tmp_path)
     qid = _qid("custom", "Is the pool shared?")
     _file(root, QUESTIONS_FILE.replace("QID1", qid).replace("QID2", "Q-x").replace("QID3", "Q-y")
@@ -306,7 +306,7 @@ def test_numbers_bools_and_nulls_coerce_or_skip(tmp_path):
 
 def test_a_malformed_questions_section_refuses_the_file(tmp_path):
     from deixon_engine.deploy.answers import AnswersFileError, load_answers_file
-    from deixon_engine.forge.questions import QuestionLog
+    from deixon_engine.refine.questions import QuestionLog
     root = _lib(tmp_path)
     qid = _qid("custom", "Is the pool shared?")
     _file(root, 'decided_by: {client: client-q}\nquestions: ["not", "a", "mapping"]\n')
@@ -339,7 +339,7 @@ def test_the_file_answers_through_mcp_without_elicitation(tmp_path):
 
 def test_a_file_provenance_without_its_shape_is_refused(tmp_path):
     from deixon_engine.errors import Refusal
-    from deixon_engine.forge.questions import QuestionLog
+    from deixon_engine.refine.questions import QuestionLog
     log = QuestionLog(tmp_path)
     q = log.ask("custom", "Is the pool shared?", ["R1"])
     with pytest.raises(Refusal, match="MCP elicitation"):

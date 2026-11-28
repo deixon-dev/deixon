@@ -26,7 +26,7 @@ def write_tla(tmp_path: Path, name: str, module: str, cfg: str) -> tuple[Path, P
 
 
 # every @req step on Next says for itself whether it
-# uses anything from outside. The step-2 fixtures (tests/fixtures/forge_tagged) tag only their inputs; these are the steps
+# uses anything from outside. The step-2 fixtures (tests/fixtures/refine_tagged) tag only their inputs; these are the steps
 # they leave, named by hand (not computed by the engine under test).
 INPUTS_LOCAL_STEPS = {
     "Pool": ["AcquireTake", "AcquireWait", "Release", "ReleaseInvalid", "Shutdown", "FinishShutdown", "Restart"],

@@ -159,7 +159,7 @@ def test_control_a_slice_whose_code_runs_sql_gets_the_database_platform(storage)
 
 @pytest.fixture
 def counterapp(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "counterapp"
     shutil.copytree(FIX / "defects_compose" / "counterapp", dest)
     note_stateless(str(dest), "ci-profile tests run outside a run")
@@ -171,7 +171,7 @@ def counterapp(tmp_path) -> Path:
 
 
 def _check(root: Path, cfg_text: str) -> dict:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "ci-profile tests run outside a run")
     d = root / "counterapp" / ".deixon"
     (d / "Counter.cfg").write_text(cfg_text)

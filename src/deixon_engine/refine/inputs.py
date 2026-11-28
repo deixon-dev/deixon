@@ -12,7 +12,7 @@ always goes through) is a branch the model lacks, so none of them points at it. 
   checked run; its acceptance scenario is exported like every ``@req`` action's, so the person reads what it does;
 - an answer of Go ahead needs no step, and a spec that has one says more than the person did.
 
-Answers come as every forge question's do: elicitation, or the driver envelope (pinned: backed only).
+Answers come as every refine question's do: elicitation, or the driver envelope (pinned: backed only).
 
 Step 3: agents can read the tag's instruction and write none, and
 the gate cannot see a missing tag. So a spec whose Next has ``@req`` steps must either tag
@@ -37,7 +37,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from .analysis import ForgeFinding, _sentences
+from .analysis import RefineFinding, _sentences
 from .questions import FORM_LIMIT, QuestionLog, question_id
 
 KIND = "unknown-input"
@@ -79,7 +79,7 @@ def branches(mod, name: str) -> list[str]:
     return [a for a, d in mod.definitions.items() if name in d.tags.unknown]
 
 
-def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | None]) -> list[ForgeFinding]:
+def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | None]) -> list[RefineFinding]:
     """The ``unknown-input`` findings of a module. ``fires(action)`` says whether a complete checked run fired the
     action (None: no complete run to tell). Without ``root`` no answer can be read, so every input is asked."""
     asked = QuestionLog(root).questions() if root is not None else {}
@@ -93,7 +93,7 @@ def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | N
         steps = branches(mod, name)
         element = f"input {name}"
         if q is None or q.status != "answered":
-            out.append(ForgeFinding(KIND, ids, _sentences(reqs, ids),
+            out.append(RefineFinding(KIND, ids, _sentences(reqs, ids),
                                     f"{action} {'depend' if len(actions) > 1 else 'depends'} on {words}, and nothing says what happens when it is "
                                     f"unavailable: ask the person with ask_user, kind {KIND!r}, question "
                                     f"{text!r}, choices {CHOICES!r}, requirement_ids {ids!r}", [], element))
@@ -101,13 +101,13 @@ def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | N
         cls = answer_class(q.answer)
         if cls == "proceed":
             if steps:
-                out.append(ForgeFinding(KIND, ids, _sentences(reqs, ids),
+                out.append(RefineFinding(KIND, ids, _sentences(reqs, ids),
                                         f"the person answered {q.answer!r} ({q.id}), but {', '.join(steps)} "
                                         f"models {words} being unavailable: remove the @unknown {name} step, or "
                                         "ask again", [], element))
             continue
         if not steps:
-            out.append(ForgeFinding(KIND, ids, _sentences(reqs, ids),
+            out.append(RefineFinding(KIND, ids, _sentences(reqs, ids),
                                     f"the person answered {q.answer!r} ({q.id}), but no step models it: add an "
                                     f"action tagged '@unknown {name}' (with @req) to Next for {words} being "
                                     "unavailable", [], element))
@@ -116,7 +116,7 @@ def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | N
         if not any(shown):
             why = ("never fires in a checked run" if all(f is False for f in shown)
                    else "could not be shown to fire (no complete checked run)")
-            out.append(ForgeFinding(KIND, ids, _sentences(reqs, ids),
+            out.append(RefineFinding(KIND, ids, _sentences(reqs, ids),
                                     f"the person answered {q.answer!r} ({q.id}), but the @unknown {name} step "
                                     f"({', '.join(steps)}) {why}", [], element))
     return out
@@ -160,7 +160,7 @@ def local(mod, cfg) -> dict[str, str]:
     return {s_: mod.definitions[s_].tags.local[0] for s_ in req_steps(mod, cfg) if mod.definitions[s_].tags.local}
 
 
-def undeclared(mod, cfg, reqs) -> ForgeFinding | None:
+def undeclared(mod, cfg, reqs) -> RefineFinding | None:
     """``inputs-undeclared`` when Next has ``@req`` steps and either the module neither tags an ``@input`` nor
     declares ``@inputs none`` (step 3), or some ``@req`` step says nothing for itself (step 5). Its text asks the agent about each step by name."""
     steps = req_steps(mod, cfg)
@@ -176,7 +176,7 @@ def undeclared(mod, cfg, reqs) -> ForgeFinding | None:
         ids.extend(r for r in mod.definitions[s_].tags.req if r not in ids)
     tail = ("" if declared else " Then, if no step uses anything from outside, also write '@inputs none: <why>' on "
             "Next, and show the person that line")
-    return ForgeFinding(UNDECLARED, ids, _sentences(reqs, ids),
+    return RefineFinding(UNDECLARED, ids, _sentences(reqs, ids),
                         f"{'these steps do' if len(named) > 1 else 'this step does'} not say whether "
                         f"{'they depend' if len(named) > 1 else 'it depends'} on something outside the system. "
                         f"For each of {', '.join(named)}, on its own: does it use an outcome from {OUTSIDE}? Tag "
@@ -213,7 +213,7 @@ def confirm_question(mod) -> tuple[str, list[str]] | None:
             [NONE_YES, NONE_NO])
 
 
-def confirm_finding(mod, cfg, reqs, root: str | Path | None) -> ForgeFinding | None:
+def confirm_finding(mod, cfg, reqs, root: str | Path | None) -> RefineFinding | None:
     """``inputs-confirm`` while the person has not confirmed the spec's claim: ask them (the exact call), or, after
     any answer but the confirming one, act on what they said. Only for a Next with ``@req`` steps, as
     ``inputs-undeclared``."""
@@ -227,14 +227,14 @@ def confirm_finding(mod, cfg, reqs, root: str | Path | None) -> ForgeFinding | N
         ids.extend(r for r in mod.definitions[s_].tags.req if r not in ids)
     q = (QuestionLog(root).questions() if root is not None else {}).get(question_id(CONFIRM, text))
     if q is None or q.status != "answered":
-        return ForgeFinding(CONFIRM, ids, _sentences(reqs, ids),
+        return RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
                             f"the person has not confirmed what the spec says about outside inputs: ask them with "
                             f"ask_user, kind {CONFIRM!r}, question {text!r}, choices {choices!r}, requirement_ids "
                             f"{ids!r}", [], "inputs")
     if q.answer in (NONE_YES, LIST_YES):
         return None
     fix = "and remove the '@inputs none' line" if declared_none(mod) is not None else "with its own name and words"
-    return ForgeFinding(CONFIRM, ids, _sentences(reqs, ids),
+    return RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
                         f"the person answered {q.answer!r} ({q.id}): find the step that uses what they named (ask "
                         f"them if the answer does not say), tag it '@input <name>: <words>' {fix}", [], "inputs")
 
@@ -256,12 +256,12 @@ def local_confirm_findings(mod, cfg, reqs, root: str | Path | None) -> list:
         ids = list(mod.definitions[step].tags.req)
         q = (QuestionLog(root).questions() if root is not None else {}).get(question_id(CONFIRM, text))
         if q is None or q.status != "answered":
-            found.append(ForgeFinding(CONFIRM, ids, _sentences(reqs, ids),
+            found.append(RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
                                       f"the person has not confirmed {step}'s claim that it uses nothing outside: "
                                       f"ask them with ask_user, kind {CONFIRM!r}, question {text!r}, choices "
                                       f"{choices!r}, requirement_ids {ids!r}", [], "inputs"))
         elif q.answer != LOCAL_YES:
-            found.append(ForgeFinding(CONFIRM, ids, _sentences(reqs, ids),
+            found.append(RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
                                       f"the person answered {q.answer!r} ({q.id}): {step} uses something outside; "
                                       f"tag it '@input <name>: <words>' with its own name and words", [], "inputs"))
     return found

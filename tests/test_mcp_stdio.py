@@ -51,7 +51,7 @@ async def _list_and_call(root):
 def test_stdio_lists_tools_with_schemas_and_calls_one(tmp_path):
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     work = tmp_path / "shop"
     shutil.copytree(FIX, work)
     note_stateless(str(work), "stdio smoke test runs outside a run")

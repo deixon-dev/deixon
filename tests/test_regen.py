@@ -10,7 +10,7 @@ import pytest
 from mcp.client import Client
 
 from deixon_engine.elicitations import open_questions
-from deixon_engine.forge.begin import note_stateless
+from deixon_engine.refine.begin import note_stateless
 from deixon_engine.mcp.server import build_server
 from deixon_engine.skeleton.regen import (
     RegenRefused,

@@ -639,7 +639,7 @@ def complete_schedule(module: str | Path, cfg: str | Path, *, library: list | No
     or none reachable, the result is empty and says why (``CompletingSchedule``): ``reproduce`` refuses a
     deadlock that needs a control with that reason, and reproduces a one-thread self-deadlock without one."""
     from .checker.graph import state_graph
-    from .forge.scenarios import parse_label
+    from .refine.scenarios import parse_label
     from .tla.text import load_module
     mod = load_module(module)
     done = {n for n, d in mod.definitions.items() if d.tags.saturation}

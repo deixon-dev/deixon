@@ -225,7 +225,7 @@ def test_the_shared_core_refuses_directly(q, tmp_path):
 def test_module_check_and_confirm_run_through_mcp(tmp_path):
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.index.go import go_inputs
     from deixon_engine.layout import module_spec_dir
     from deixon_engine.mcp.server import build_server

@@ -8,8 +8,8 @@ only on tagged actions. Mechanism:
 4. controls: an action writing only what no tagged definition reads, and a ``@saturation`` step, are not checked.
 """
 
-from deixon_engine.forge.behaviour import analyse_tla, guarded_actions
-from deixon_engine.forge.requirements import load_requirements
+from deixon_engine.refine.behaviour import analyse_tla, guarded_actions
+from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.tla.text import load_module
 
 SPEC = r"""---- MODULE Two ----

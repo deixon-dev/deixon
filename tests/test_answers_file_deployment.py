@@ -59,7 +59,7 @@ def _lib(runtime: str, profile: str = "library", extra: str = "") -> str:
 
 @pytest.fixture()
 def app(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "confapp"
     shutil.copytree(FIX, root)
     note_stateless(str(root), "answers-deployment tests run outside a run")

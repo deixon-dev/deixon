@@ -258,7 +258,7 @@ def _scan_policy_fn():
 
 # Opt-in: the full-scan setup stores the person's reserve-slot answer.
 def test_set_scan_policy_stores_the_reserve_slot_answer(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "full-read tests run outside a run")
     fn = _scan_policy_fn()
     out = fn(str(tmp_path), screen_slices="all", depth_fraction=0.15, depth_max=10,
@@ -271,7 +271,7 @@ def test_set_scan_policy_stores_the_reserve_slot_answer(tmp_path):
 
 
 def test_set_scan_policy_clears_the_reserve_slot(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "full-read tests run outside a run")
     fn = _scan_policy_fn()
     fn(str(tmp_path), reserved_severity_slot=True)

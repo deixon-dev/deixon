@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..checker.graph import StateGraph, state_graph
-from ..forge.scenarios import Scenario, format_value, parse_label
+from ..refine.scenarios import Scenario, format_value, parse_label
 from ..tla.text import load_module
 
 

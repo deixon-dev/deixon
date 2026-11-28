@@ -8,7 +8,7 @@ import mcp.types as mt
 import pytest
 from mcp.client import Client
 
-from deixon_engine.forge.questions import QuestionLog
+from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.mcp.server import CHOICES_HINT, build_server, match_choice
 
 CHOICES = ["Allow parentheses for grouping", "Allow 0 as an operand", "Drop R9"]
@@ -29,7 +29,7 @@ def test_anything_else_names_no_choice(typed):
 def _ask(root, typed, choices=CHOICES):
     from pathlib import Path as _P
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     if _P(root).is_dir():
         note_stateless(str(root), "typed-choice tests run outside a run")
     seen = {}

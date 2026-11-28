@@ -78,7 +78,7 @@ REQS = "# Cart\n\nR1. The cart holds every added item.\nR2. Checkout empties the
 
 @pytest.fixture
 def app(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "tutorial tests run outside a run")
     (tmp_path / "shop").mkdir()
     (tmp_path / "shop/cart.py").write_text(CART_PY)

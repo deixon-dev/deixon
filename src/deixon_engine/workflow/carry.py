@@ -125,7 +125,7 @@ def _carrier_temporal(module: str, name: str) -> str | None:
 
 def _tla_holds(module: str, cfg: str, name: str) -> tuple[bool | None, str]:
     """Does the carried definition hold on specs-I (TLC, bounds of its own cfg)?"""
-    from ..forge.behaviour import _run
+    from ..refine.behaviour import _run
     from ..tla.cfg import TlcConfig, load_cfg
     from ..tla.text import load_module
     mod, conf = load_module(module), load_cfg(cfg)

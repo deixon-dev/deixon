@@ -218,7 +218,7 @@ def test_e0_gate_prelink_reproduction_and_tamper(tmp_path):
 
 
 def test_stub_tools_elicitation_only(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     run = _e0_tree(tmp_path, [_finding()])
     note_stateless(str(run), "recover tests run outside a run")
     recover_requirements(run)

@@ -118,7 +118,7 @@ def collect(root: str | Path, service: str) -> dict:
     subjects with questions, already-answered, and exclusions. Ensures the deployment
     proposal first (idempotent: answers survive re-inference)."""
     from ..driver import DriverRefused
-    from ..forge.begin import has_code
+    from ..refine.begin import has_code
     from ..sharing import SharingAnswers
     from .answers import _question_text, loop_question, resolve_typed
     from .infer import propose

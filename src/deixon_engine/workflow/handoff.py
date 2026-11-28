@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..errors import Refusal
-from ..forge.scenarios import export_scenarios, feature_text, scenarios_json
+from ..refine.scenarios import export_scenarios, feature_text, scenarios_json
 from ..layout import state_path
 from .active import record_active
 
@@ -61,7 +61,7 @@ def export_handoff(root: str | Path, requirements: str | Path, module: str | Pat
     ``module`` and ``cfg`` are files. Default directory: ``.deixon/handoff/<name>/``.
     ``alloy_model`` credits requirements its Alloy asserts show able to fail, and is
     recorded active for S5's Alloy carry decisions."""
-    from ..forge.done import tla_reasons
+    from ..refine.done import tla_reasons
     root = Path(root)
     req = _need(Path(requirements), "requirements")
     mod = _need(Path(module), "specs-R module")

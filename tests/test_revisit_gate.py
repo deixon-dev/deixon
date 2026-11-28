@@ -65,7 +65,7 @@ def pkg(tmp_path) -> Path:
     (root / "pkg").mkdir(parents=True)
     (root / "pkg" / "__init__.py").write_text("")
     (root / "pkg" / "mod.py").write_text(MOD)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "revisit tests run outside a run")
     return root
 
@@ -185,7 +185,7 @@ def test_require_no_pending_revisits_refuses_entries_and_mapping_drift(pkg, tmp_
 def test_module_check_refuses_pending_revisits_before_any_checker_runs(tmp_path):
     root = tmp_path / "confapp"
     shutil.copytree(FIX, root)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "revisit tests run outside a run")
     d = root / "confapp" / ".deixon"
     args = {"root": str(root), "bundle": "confapp", "module": str(d / "Counter.tla"),

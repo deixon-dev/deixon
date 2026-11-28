@@ -22,7 +22,7 @@ from pathlib import Path
 
 from ..checker.tlc import TLCRun, run_tlc
 from ..errors import LintRejected, SpecError
-from ..forge.requirements import Requirements
+from ..refine.requirements import Requirements
 from ..gates import check_tla
 from ..index.python import bundle_name
 from ..layout import pin_override, platform_dir, registry_for, tree_state_path

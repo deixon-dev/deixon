@@ -15,7 +15,7 @@ owner's sequencing.
 Today deixon never calls a model itself. Every judgement step runs in the
 person's agent, guided by the skills. There is one exception, and it is the
 pattern this plan generalises: `run_fresh_readers`
-(`src/deixon_engine/forge/readings.py:604`) runs the person's reader command
+(`src/deixon_engine/refine/readings.py:604`) runs the person's reader command
 (`DEIXON_READER_COMMAND`, e.g. `claude -p`) itself, one run per reader, in an
 empty folder with only the brief as the prompt.
 
@@ -90,7 +90,7 @@ Backends, tried in the person's configured order:
    cheap small models, and batch-friendly sweeps.
 2. **command** — the person's agent CLI, run as `run_reader` runs it today:
    empty folder, brief as the last argument, `DEVNULL` stdin, mandatory
-   timeout. Generalise `forge/readings.py:run_reader` into the shared
+   timeout. Generalise `refine/readings.py:run_reader` into the shared
    runner; readers migrate onto the interface in stage 2 (§9).
 3. **hand-back** — today's behaviour: return the brief and let the person's
    agent answer. Always available, so nothing breaks. This is the default

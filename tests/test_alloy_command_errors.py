@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from deixon_engine.errors import SpecError
-from deixon_engine.forge.analysis import analyse_alloy
+from deixon_engine.refine.analysis import analyse_alloy
 from deixon_engine.gates import check_alloy
 from deixon_engine.guard.jit import alloy_property_verdict
 
@@ -55,7 +55,7 @@ def test_the_guard_refuses_an_errored_check(tmp_path):
     assert alloy_property_verdict(tmp_path, "pkg", "Ho.als", "NeverHeld").startswith("refused:")
 
 
-def test_forge_analysis_reports_an_errored_command(tmp_path):
+def test_refine_analysis_reports_an_errored_command(tmp_path):
     model = _model(tmp_path, "Ho", HIGHER)
     reqs = tmp_path / "requirements.md"
     reqs.write_text("# R\n\nR1. Every value is positive.\n")

@@ -62,7 +62,7 @@ def test_ask_user_non_choice_answer_needs_follow_up(tmp_path, tools):
 
 
 def test_deployment_question_records_through_the_loop(tmp_path, tools):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "svc"
     root.mkdir()
     note_stateless(str(root), "elicitation tests run outside a run")
@@ -75,7 +75,7 @@ def test_deployment_question_records_through_the_loop(tmp_path, tools):
 
 
 def test_deployment_non_choice_stays_open_after_retries(tmp_path, tools):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "svc"
     root.mkdir()
     note_stateless(str(root), "elicitation tests run outside a run")

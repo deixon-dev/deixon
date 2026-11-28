@@ -22,7 +22,7 @@ K8S = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc\nspec:\n  
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "reading tests run outside a run")
     files = {"pom.xml": POM.format(a="lib", p=""), "src/main/java/a/A.java": "package a;\npublic class A { int n; }\n",
              **files}

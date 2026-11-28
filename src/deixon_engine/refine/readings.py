@@ -410,7 +410,7 @@ def compare_readings(root: str | Path, model: str | Path, requirements: str | Pa
     """Alloy compares the agent's model with each fresh reading, and the readings with each other, requirement by
     requirement. A requirement differs when, with every other requirement read both ways, one reading allows a
     situation the other forbids. Findings are ``reading-differs``: ask each one (``ask_user``, that kind)."""
-    from .analysis import ForgeFinding, _probe_scope
+    from .analysis import RefineFinding, _probe_scope
     if not readings:
         raise ReadingRefused("no readings: hand a formalize brief to at least one fresh subagent (two is better)")
     text = Path(requirements).read_text()
@@ -473,14 +473,14 @@ def compare_readings(root: str | Path, model: str | Path, requirements: str | Pa
                                            "untagged": "facts tagged with no requirement"}.get(k, k)
                     hint = "" if ids else (" (tag the sig or fact with the @req it carries to see which requirement "
                                            "this is)")
-                    findings.append(ForgeFinding(
+                    findings.append(RefineFinding(
                         "reading-differs", ids, {i: reqs.items[i].sentence for i in ids},
                         f"{allow.label} allows this situation under {under} and {forbid.label} forbids it: the text "
                         f"can be read both ways{hint}", render_instance(cmd.instance or {}),
                         f"{k}: {x.label} vs {y.label}"))
             if not local:
                 w = by["dx__xy"] if by["dx__xy"].sat else by["dx__yx"]
-                findings.append(ForgeFinding(
+                findings.append(RefineFinding(
                     "reading-differs", [], {}, f"{x.label} and {y.label} allow different situations, but no single "
                     "requirement explains it: compare how they split the requirements across facts",
                     render_instance(w.instance or {}), f"whole: {x.label} vs {y.label}"))
@@ -648,7 +648,8 @@ def _formalize_agrees(a: dict, b: dict) -> bool:
     requirement set, and the unclear-flagged set. Names, bodies, and fact order may differ: Alloy
     arbitrates meaning, and the first answer with enough matches is the one assembled. The canary
     is not compared: a leaked canary refuses at validation, so inside agreement it can only veto
-    on hallucinated values (owner decision: canary is freshness proof, not agreement signal)."""
+    on hallucinated values (decided with the owner 2026-11-28: the canary proves freshness,
+    it does not signal agreement)."""
 
     def covered(x):
         return {str(i) for f in x.get("facts", []) if isinstance(f, dict)

@@ -4,7 +4,7 @@ phrases are present, and quoted findings match the log."""
 import json
 from pathlib import Path
 
-from deixon_engine.forge.begin import note_stateless
+from deixon_engine.refine.begin import note_stateless
 from deixon_engine.mcp.server import build_server
 from deixon_engine.repro import FindingLog
 from deixon_engine.review.prose import check_draft

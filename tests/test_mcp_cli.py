@@ -22,7 +22,7 @@ def test_lists_the_server_tools():
 def test_a_tool_runs_with_json_arguments(tmp_path):
     import shutil
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     work = tmp_path / "shop"
     shutil.copytree(ROOT / "tests/fixtures/shop", work)
     note_stateless(str(work), "cli smoke test runs outside a run")

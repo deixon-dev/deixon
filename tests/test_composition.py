@@ -10,7 +10,7 @@ from deixon_engine.compose.composition import (check_assumption, check_compositi
                                                   lint_module_requirements)
 from deixon_engine.compose.interfaces import check_refinement, publish_interface, read_record
 from deixon_engine.errors import LintRejected, SpecError
-from deixon_engine.forge.requirements import load_requirements
+from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.index.python import build_index
 from deixon_engine.survey.census import census
 from deixon_engine.survey.coverage import coverage_map

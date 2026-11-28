@@ -129,7 +129,7 @@ class QueueWithShutdown(queue.Queue):
 
 @pytest.fixture
 def pkg(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "r10"
     (root / "wpkg").mkdir(parents=True)
     note_stateless(str(root), "skeleton tests run outside a run")

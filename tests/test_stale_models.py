@@ -59,7 +59,7 @@ def test_java_a_rename_beside_a_modelled_index_is_flagged(tmp_path):
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX / "java" / "stale" / "base", base)
     shutil.copytree(FIX / "java" / "stale" / "head", head)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     for r in (base, head):
         (r / ".deixon").mkdir()
         shutil.copy(FIX / "java" / "stale" / "UsersStruct.als", r / ".deixon")
@@ -73,7 +73,7 @@ def test_python_a_rename_beside_a_modelled_index_is_flagged(tmp_path):
     base, head = tmp_path / "base", tmp_path / "head"
     shutil.copytree(FIX / "python" / "stale" / "base", base)
     shutil.copytree(FIX / "python" / "stale" / "head", head)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     for r in (base, head):
         (r / "acct" / ".deixon").mkdir()
         shutil.copy(FIX / "python" / "stale" / "UsersIndex.tla", r / "acct" / ".deixon")

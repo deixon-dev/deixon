@@ -104,7 +104,7 @@ def test_the_coverage_map_does_not_call_the_tag_stale(tmp_path):
 
 
 def test_module_check_accepts_the_tagged_spec(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     root = tmp_path / "monitor"
     shutil.copytree(ROOT, root)

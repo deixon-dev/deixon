@@ -122,4 +122,4 @@ def test_every_engine_file_a_derivation_runs_or_opens_is_in_its_key(tmp_path):
     stray = [f for f in out["opened"] if f not in loaded and f not in data and _source(f) not in loaded]
     assert stray == [], stray
     assert {"guard/jit.py", "index/python.py"} <= loaded
-    assert not {"prereqs.py", "mcp/server.py", "forge/questions.py"} & loaded
+    assert not {"prereqs.py", "mcp/server.py", "refine/questions.py"} & loaded

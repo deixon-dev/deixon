@@ -21,7 +21,7 @@ def tools():
 
 def _work(tmp_path, *parts):
     """A bypassed tmp copy of a committed fixture (tools need a writable run/bypass)."""
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     src = Path(__file__).parent / "fixtures" / "go" / "deploy"
     root = tmp_path / "work" / "_".join(parts)
     shutil.copytree(src.joinpath(*parts), root)
@@ -79,7 +79,7 @@ def test_f1_on_go_is_the_skip_verdict(tools, tmp_path):
 
 
 def test_f2_groups_go_sharing_by_exported_struct(tools, tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     confirm = tmp_path / "confirm"
     shutil.copytree(Path(__file__).parent / "fixtures" / "go" / "confirm", confirm)
     note_stateless(str(confirm), "go deploy tests run outside a run")

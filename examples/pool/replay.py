@@ -6,7 +6,7 @@ example stays pristine), then walks the whole arc through the installed engine:
 1. export the acceptance scenarios from the TLA+ spec,
 2. run the Alloy checks and TLC,
 3. accept all scenarios from the answers file (the in-chat approvals, transcribed),
-4. close ``forge_done``,
+4. close ``refine_done``,
 5. print the tutorial walkthrough of both specs.
 
 Requires: deixon-engine installed, Java 17+.
@@ -61,9 +61,9 @@ def main() -> int:
     print("## 3. accept + close the gate")
     accept = asyncio.run(_tool(server, "accept_scenarios")(root=root, module="Pool.tla", cfg="Pool.cfg"))
     print("accept:", accept)
-    done = _tool(server, "forge_done")(root=root, module="Pool.tla", cfg="Pool.cfg",
+    done = _tool(server, "refine_done")(root=root, module="Pool.tla", cfg="Pool.cfg",
                                        requirements=str(work / "requirements.md"))
-    print("forge_done:", done, "\n")
+    print("refine_done:", done, "\n")
 
     print("## 4. tutorial: TLA+ goal + tour")
     tut = _tool(server, "tutorial_spec")(root=root, module="Pool.tla", cfg="Pool.cfg")

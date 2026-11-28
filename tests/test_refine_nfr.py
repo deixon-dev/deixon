@@ -5,7 +5,7 @@ import pytest
 from deixon_engine.deploy.model import QUESTIONS, DeploymentModel
 from deixon_engine.deploy.store import ApprovalRefused, DeploymentStore
 from deixon_engine.errors import Refusal
-from deixon_engine.forge.nfr import (
+from deixon_engine.refine.nfr import (
     append_nfr_bullets,
     deadline_pattern,
     deployment_nfr,
@@ -109,7 +109,7 @@ def test_render_nfr_marks_owed_and_unparsed():
 
 
 def test_nfr_questions_tool_lists_owed_with_impact(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     note_stateless(str(tmp_path), "nfr tests run outside a run")
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
@@ -140,7 +140,7 @@ def test_done_reasons_honours_the_headless_answers_file(tmp_path):
     (tmp_path / ".deixon" / "answers.yaml").write_text(
         'decided_by: {client: t, by: t, at: "2026-11-08"}\n'
         f"deployment:\n  profile: default\n  service: system\n  dimensions: {{{dims}}}\n")
-    from deixon_engine.forge.frozen import freeze
+    from deixon_engine.refine.frozen import freeze
     freeze(tmp_path)                    # the file counts as the one the run began with
     assert done_reasons(tmp_path) == []
 

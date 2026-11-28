@@ -399,7 +399,7 @@ def test_ids_are_stable_and_derived_from_content(tmp_path):
 # ----------------------------------------------------------------------------- MCP tools
 
 def test_mcp_tools_propose_and_choose(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     root = _copy(tmp_path, "single")

@@ -14,7 +14,7 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    cut as `## Feature <name>` headings in the document. Verify the cut with
    `design_slice_status` (with the model files once they exist): it reports unsliced
    requirements, thin slices, and per-slice @req coverage — re-check it as modeling
-   proceeds, since a partial slice state blocks `forge_done`. Each feature then runs
+   proceeds, since a partial slice state blocks `refine_done`. Each feature then runs
    steps 1–8 on its own files (its slice plus the system-wide NFRs); composition across
    features comes after every feature is done. A functional requirement under no heading
    is a slicing gap: re-slice, never model it twice or drop it.
@@ -148,17 +148,17 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    guards several steps carries the same name and words on each (**checked**: the lint).
    - Weigh every `@req` step of Next **on its own**. Each one that uses nothing from outside says why
      above its definition: `\* @local: <why this step needs nothing from outside>`, in the person's words,
-     a different why for each step (**checked**: the lint refuses a copied why, and `forge_done` refuses
+     a different why for each step (**checked**: the lint refuses a copied why, and `refine_done` refuses
      with `inputs-undeclared`, naming each step that carries none of `@input`, `@unknown` and `@local`).
      If you cannot say why a step needs nothing from outside, it probably does: tag it `@input`.
    - Until the spec also tags an `@input` or says `\* @inputs none: <why>` on Next, `inputs-undeclared`
      holds as well (**checked**). Write "none" only when every step says `@local`.
-   - Either way, the person confirms your claim: `forge_done` gives an `inputs-confirm` reason with the
+   - Either way, the person confirms your claim: `refine_done` gives an `inputs-confirm` reason with the
      exact `ask_user` call, quoting your "none" and its why, or the inputs you tagged. Ask it
      **unchanged** (**checked**: the answer is found by that text, and any change to the claim asks
      again). If they name something outside, tag it, drop any "none", and ask what they say.
    - Each `@local` why is put to the person verbatim, step by step ("Approve says it uses nothing
-     outside: ... Right?"), and `forge_done` holds until every step is confirmed (**checked**: one
+     outside: ... Right?"), and `refine_done` holds until every step is confirmed (**checked**: one
      `inputs-confirm` reason per `@local` step). A "No" means the step uses something outside:
      tag it `@input` instead.
    - `analyse_behaviour` (pass `root`) then reports an `unknown-input` finding per input. Ask it through
@@ -167,14 +167,14 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    - For Stop, Wait or the person's own words, add a Next step tagged `@unknown <name>` (and `@req`)
      that models the input being unavailable as they answered. It must fire (**checked**), and its
      acceptance scenario shows the person what you modelled. For Go ahead, add none (**checked**).
-8. **Done** when `done_check` (Alloy) and `forge_done` (TLA+) both say so: no open
+8. **Done** when `done_check` (Alloy) and `refine_done` (TLA+) both say so: no open
    question, no contradiction, every requirement carried by a property shown able to
    fail, and every scenario accepted by the person. Accept with `accept_scenarios`: by
    elicitation when the client has the channel, else by transcribing the person's
    in-chat approvals as scenario digests into the answers file's `scenarios.accepted`
    and re-running the tool. Never record an acceptance the person did not give
    (elicitation requires the accept record; transcribing in-chat approvals stays on you).
-   `forge_done` lists each scenario accepted through the answers file under
+   `refine_done` lists each scenario accepted through the answers file under
    `accepted_via_answers_file`, flagging any from a file that changed after the run began: show
    that list to the person in your final report (**no check**).
    A requirement the gates have seen stays until the person agrees it goes: deleting it gives a
@@ -216,7 +216,7 @@ per-feature with these changes:
   any requirement ("is this how the system behaves today?").
 - **Carry context as facts.** The models state each context sentence as a fact, so a new
   rule contradicting stated behaviour fails exactly as a greenfield contradiction does.
-- **Show what is assumed.** `forge_done` and `done_check` list every context requirement
+- **Show what is assumed.** `refine_done` and `done_check` list every context requirement
   as assumed — stated by the person, not checked against the code. Show that list in the
   step-8 report; it is never a reason to block, and never hidden.
 - **Ground what the code models (FX-b).** Where a published module interface (or an

@@ -450,7 +450,7 @@ tool returns the file's answer, records it where answers live, and labels it "an
 edit this file: it is the person's, like their answers by elicitation. Quote the "answered by"
 label with every verdict that uses it. The file counts only when the run began with it: frozen by
 `begin_run` (call it before any other tool when the file is present) or by the person's
-`python -m deixon_engine.forge.frozen <root>`. A file written or changed after that, or read
+`python -m deixon_engine.refine.frozen <root>`. A file written or changed after that, or read
 before any freeze, is not read at all (**No check**: the freeze ignores a late file instead of
 refusing the write); `first_look_report` says why under
 `answers_file` and in `approvals_open`, and its questions stay open. When it is read, show the

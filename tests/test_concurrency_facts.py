@@ -300,7 +300,7 @@ def test_the_mcp_tool_returns_plain_data(tmp_path):
     import shutil
     import subprocess
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = Path(__file__).resolve().parents[1]
     work = tmp_path / "basic"
     shutil.copytree(FIX, work)

@@ -43,7 +43,7 @@ class _Tty(io.StringIO):
 
 @pytest.fixture
 def sharing_root(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "cli-prompt tests run outside a run")
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "__init__.py").write_text("")

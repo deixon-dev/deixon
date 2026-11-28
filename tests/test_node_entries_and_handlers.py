@@ -31,7 +31,7 @@ def _no_cache(monkeypatch):
 
 
 def _candidates(root: Path) -> list[str]:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "handler tests run outside a run")
     facts = build_server(prerequisite_problems=[])._tool_manager._tools["concurrency_facts"].fn
     out = facts(root=str(root))

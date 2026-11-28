@@ -117,7 +117,7 @@ def test_a_python_2_minor_version_test_does_not_guard_the_alias(tmp_path):
 
 
 def test_the_boundary_and_both_reports_carry_it(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = _tree(tmp_path, {"pk/__init__.py": "", "pk/old.py": "def g():\n    print 'x'\n"})
     note_stateless(str(root), "census tests run outside a run")
     index = build_index(root)

@@ -65,7 +65,7 @@ def _tool(name):
 
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path_factory.mktemp("jr1") / "rmw"
     shutil.copytree(FIX / "java" / "rmw", root)
     note_stateless(str(root), "report-tool tests run outside a run")
@@ -127,7 +127,7 @@ def test_option_checklist_reads_java_and_keeps_the_question(tree):
 
 
 def test_the_python_path_is_unchanged(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "shop"
     shutil.copytree(FIX / "shop", root)
     note_stateless(str(root), "report-tool tests run outside a run")

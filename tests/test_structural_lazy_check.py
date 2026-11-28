@@ -39,7 +39,7 @@ def change(tmp_path):
     shutil.copytree(FIX / "java" / "structural", base)
     shutil.copytree(FIX / "java" / "structural", head)
     (head / "src/main/java/st/Importer.java").write_text(IMPORTER)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     for r in (base, head):
         note_stateless(str(r), "structural tests run outside a run")
     return base, head
@@ -85,7 +85,7 @@ def test_held_at_base_and_violated_at_head_is_introduced_and_recorded(change):
 
 
 def test_both_holding_is_neither_and_a_rejected_model_is_open(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     base, head = tmp_path / "base", tmp_path / "head"
     base.mkdir()
     head.mkdir()

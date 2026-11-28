@@ -18,7 +18,7 @@ def tools():
 
 @pytest.fixture()
 def access(tmp_path, monkeypatch):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     root = tmp_path / "access"
     shutil.copytree(FIX / "access", root)
@@ -28,7 +28,7 @@ def access(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def classes(tmp_path, monkeypatch):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     monkeypatch.setenv("DX_NODE_CACHE", "0")
     root = tmp_path / "classes"
     shutil.copytree(FIX / "classes", root)

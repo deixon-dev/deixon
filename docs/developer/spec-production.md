@@ -106,7 +106,7 @@ is published as partial (reserve only), and
 [Orders.tla](../../tests/fixtures/shop/shop/orders/.deixon/Orders.tla) uses it as
 `Inv!IReserve`.
 
-### Requirements mode — `src/deixon_engine/forge/`
+### Requirements mode — `src/deixon_engine/refine/`
 
 No generator: the agent translates the numbered requirements document into Alloy and
 TLA+, tagging elements `@req`. The engine checks what the agent wrote

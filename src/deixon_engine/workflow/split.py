@@ -537,7 +537,7 @@ def check_split(root: str | Path, module: str | Path, cfg: str | Path,
     Liveness properties are reported not checked, never judged."""
     from ..checker.tlc import run_sany
     from ..falsify import type_invariants
-    from ..forge.behaviour import _run
+    from ..refine.behaviour import _run
     from ..tla.cfg import TlcConfig, load_cfg
     from ..tla.text import load_module
     root = Path(root)

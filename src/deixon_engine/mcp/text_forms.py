@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from ..forge.questions import FORM_LIMIT, QuestionRefused, _one_line, check_form
+from ..refine.questions import FORM_LIMIT, QuestionRefused, _one_line, check_form
 
 AFTER = ("comment", "corrections")            # text fields answered after a choice, on the same form
 _SPLIT = re.compile(r"\s*(?:,|;|:|\s-\s|\s—\s)\s*")

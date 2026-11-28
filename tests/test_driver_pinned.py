@@ -2,7 +2,7 @@
 when an archived, signed envelope says the same thing.
 
 The envelope guarded the tool path, but the stores are workspace files a dev bot can write: appending one line to
-``scenarios.jsonl`` closed ``forge_done``, and hand-written records in the other stores
+``scenarios.jsonl`` closed ``refine_done``, and hand-written records in the other stores
 counted too. These tests write each kind of record by hand, as a dev bot would, and check that no gate counts it;
 check that honest driver records still count, including those cited from an earlier envelope; that the archive cannot
 be forged or edited; that ``answers.yaml`` is not read and nothing elicits; that relayed golden and issue decisions
@@ -25,8 +25,8 @@ from deixon_engine.driver.decisions import (require_golden_backed, resolve_filin
 from deixon_engine.driver.envelope import (canonical, driver_provenance, envelope_info, envelope_path,
                                               load_envelope, validate_payload)
 from deixon_engine.driver.keys import keygen, sign_bytes
-from deixon_engine.forge.questions import QuestionLog
-from deixon_engine.forge.scenarios import Scenario, ScenarioLog
+from deixon_engine.refine.questions import QuestionLog
+from deixon_engine.refine.scenarios import Scenario, ScenarioLog
 from deixon_engine.sharing import SharingAnswers
 from deixon_engine.survey.policy import load_policy, write_evidence, write_judge
 
@@ -43,7 +43,7 @@ def key(monkeypatch):
 
 @pytest.fixture
 def root(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     r = tmp_path / "ws"
     r.mkdir()
     note_stateless(str(r), "driver tests run outside a run")

@@ -16,4 +16,4 @@ The implementation matches specs-R. No drift of any kind.
   `scenarios.json` (byte-equal to `export_acceptance_scenarios` on the same spec:
   S1 Deposit, S2 Withdraw; the stuttering Query action is skipped by the exporter),
   and no `.tla`/`.als` file. Active specs-R is recorded.
-- `forge_done` on this spec with everything answered and accepted: done, no reasons.
+- `refine_done` on this spec with everything answered and accepted: done, no reasons.

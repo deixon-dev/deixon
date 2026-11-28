@@ -50,9 +50,9 @@ from ..elicitations import open_questions as _open_elicitations, record_asked, h
 from ..errors import Refusal
 from .. import progress
 from ..progress import ProgressMiddleware
-from ..forge.analysis import QUESTION_KINDS, analyse_alloy, done
-from ..forge.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, route_for, run_state
-from ..forge.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
+from ..refine.analysis import QUESTION_KINDS, analyse_alloy, done
+from ..refine.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, route_for, run_state
+from ..refine.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
                                question_form)
 from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
 from ..gates import OverconstrainedModel, check_alloy, check_tla
@@ -359,7 +359,7 @@ def confirmation_pages(m) -> list[str]:
     Every dimension of ``text_for_confirmation()`` is on exactly one page, so all pages together show what is
     confirmed; the full sources stay in the stored model, and the pages shown go in the evidence."""
     from .text_forms import _form, _plan
-    from ..forge.questions import FORM_LIMIT
+    from ..refine.questions import FORM_LIMIT
     item = _plan(Confirm)[0]
     kind = ", a library" if m.kind == "library" else ""
     rows = [(_confirmation_group(m.values[d]), d, m.values[d].value) for d in m.dimensions()]
@@ -987,7 +987,7 @@ def _union(root: str) -> tuple[dict, dict, dict | None]:
 
 
 def _record_driver_free_answer(root: str, log, q):
-    """Record the driver's free-text answer for the open forge question ``q`` (``ask_user``, ``begin_run``):
+    """Record the driver's free-text answer for the open refine question ``q`` (``ask_user``, ``begin_run``):
     the answered question, or None (no envelope, or none for it). A present-but-bad envelope raises."""
     from ..driver.envelope import driver_provenance, load_envelope
     env = load_envelope(root)
@@ -1193,7 +1193,7 @@ def _headless_confirm(root, service, profile, elicitable) -> dict | None:
 def _headless_questions(root, kind, question, requirement_ids, scenario, details, choices) -> dict | None:
     """The answers file's ``questions:`` entry for an ``ask_user`` question (recorded, labelled with the
     file's client), or a stored answer. None when neither has it: the person is asked."""
-    from ..forge.questions import QuestionLog
+    from ..refine.questions import QuestionLog
     from ..deploy.answers import question_answer
     log = QuestionLog(root)
     q = log.ask(kind, question, requirement_ids, scenario, details or "", choices)
@@ -1606,17 +1606,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         confirmations, sharing questions and the evidence policy — including those refused because no
         elicitation was possible (a client without elicitation, or the shell CLI), recorded at the refusal.
         Each code-mode entry names the tool that asks it and why it is still open."""
-        from ..forge.analysis import origin_of
-        forge = [{**asdict(q), "tool": "ask_user", "origin": origin_of(q.kind)} for q in QuestionLog(root).open()]
+        from ..refine.analysis import origin_of
+        refine = [{**asdict(q), "tool": "ask_user", "origin": origin_of(q.kind)} for q in QuestionLog(root).open()]
         # as EGM's synthesizer does, without merging: open questions from different origins about one requirement,
         # to put to the person together; each keeps its own origin, so a checker's verdict is never read as a
         # reader's opinion or the other way round
         by_req: dict[str, list[str]] = {}
-        for q in forge:
+        for q in refine:
             for r in q["requirement_ids"]:
                 by_req.setdefault(r, []).append(q["id"])
         together = {r: ids for r, ids in by_req.items() if len(ids) > 1}
-        return {"open": forge + _open_elicitations(root), **({"ask_together": together} if together else {})}
+        return {"open": refine + _open_elicitations(root), **({"ask_together": together} if together else {})}
 
     @server.tool()
     def driver_envelope_info(root: str) -> dict:
@@ -2324,7 +2324,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``compare_readings``. ``restate``: it restates each requirement, for ``record_reading``. ``stories``
         (needs ``items`` [{id, text}]): it says what each drafted question or scenario describes. Keep the returned
         ``canary`` to yourself: a reading that copies it came from a forked context and is refused."""
-        from ..forge.readings import brief
+        from ..refine.readings import brief
         try:
             return brief(root, kind, requirements, model, items)
         except Refusal as exc:
@@ -2336,7 +2336,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Alloy compares your model with each fresh reader's facts (and the readers with each other),
         requirement by requirement. A requirement whose readings allow different situations is ambiguous: each
         ``reading-differs`` finding carries the situation; ask it (ask_user, kind reading-differs)."""
-        from ..forge.readings import compare_readings as compare
+        from ..refine.readings import compare_readings as compare
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
             return compare(root, model, requirements, readings)
@@ -2349,7 +2349,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Record a fresh reader's ``restate`` or ``stories`` answer (its JSON). Returns the items it marked
         unclear, to ask (kind ``unclear`` or ``story-unclear``). Refused when it answers no brief, an earlier
         version of the document, copies the canary, or skips an id."""
-        from ..forge.readings import record_reading as record
+        from ..refine.readings import record_reading as record
         try:
             return record(root, requirements, reading)
         except Refusal as exc:
@@ -2368,7 +2368,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``formalize_variant``: ``carried-only`` (default) shows readers only carried requirements' text;
         ``full`` shows the whole document. Each formalize answer is type-checked, repaired twice at most
         with Alloy's error, and stripped of unlisted ids with warnings; report ``warnings`` in passing."""
-        from ..forge.readings import run_fresh_readers as run
+        from ..refine.readings import run_fresh_readers as run
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
             return run(root, model, requirements, readers=readers, formalize_variant=formalize_variant)
@@ -2394,7 +2394,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         or reviewing a change; only an empty folder offers a new system. The answer
         routes to the skill and flow that carry it; specs stay behind the scenes throughout, with the
         English acceptance scenarios as the contract the person reads."""
-        from ..forge.frozen import freeze
+        from ..refine.frozen import freeze
         # the answers file the run begins with (recorded once). Before the returning check: a person's file
         # placed before the run makes run_state non-empty, which would skip the freeze
         freeze(root)
@@ -2507,8 +2507,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         (step 4): the person has not confirmed that claim; ask the exact ``ask_user`` call it gives, unchanged, or
         act on their answer. ``inputs`` reports what the spec says (each input and its question, or the "none" and
         its why) and ``confirmed``, the person's answer to the claim."""
-        from ..forge.behaviour import analyse_tla
-        from ..forge.requirements import load_requirements
+        from ..refine.behaviour import analyse_tla
+        from ..refine.requirements import load_requirements
         try:
             module, cfg = _paths(None, None, None, module, cfg)
             reqs = load_requirements(requirements)
@@ -2516,7 +2516,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         if root:                                  # the requirements the person may be asked about are seen
-            from ..forge.ledger import seen
+            from ..refine.ledger import seen
             seen(root, requirements, reqs)
         return {"findings": [asdict(f) for f in r.findings], "coverage": r.coverage,
                 "falsifiable": r.falsifiable, "unrefuted": r.unrefuted, "inputs": r.inputs}
@@ -2525,7 +2525,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def export_acceptance_scenarios(module: str, cfg: str, out_dir: str) -> dict:
         """Write scenarios.feature and scenarios.json: one given/when/then scenario per
         requirement-carrying action, labelled with its requirement IDs."""
-        from ..forge.scenarios import export_scenarios, feature_text, scenarios_json
+        from ..refine.scenarios import export_scenarios, feature_text, scenarios_json
         try:
             module, cfg = _paths(None, None, None, module, cfg)
             sc = export_scenarios(module, cfg)
@@ -2834,7 +2834,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         decision 2026-11-09, for sessions whose client has no elicitation channel), or from a
         verified driver envelope's (bot teams)."""
         from ..driver.envelope import driver_provenance, load_envelope
-        from ..forge.scenarios import ScenarioLog, export_scenarios
+        from ..refine.scenarios import ScenarioLog, export_scenarios
         log = ScenarioLog(root)
         try:
             module, cfg = _paths(root, None, None, module, cfg)
@@ -2862,8 +2862,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if (why := _elicitation_ready(ctx)):
             return {"unaccepted": [s.id for s in pending], "accepted_via_file": via_file,
                     "accepted_via_driver": via_driver, "reason": why}
-        from ..forge.questions import QuestionRefused
-        from ..forge.scenarios import check_scenario_text
+        from ..refine.questions import QuestionRefused
+        from ..refine.scenarios import check_scenario_text
         rejected, still, not_shown = [], [], []
         for s in pending:
             # the person reads plain Given/When/Then, never the TLA+ text; answered in a text field
@@ -2895,7 +2895,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Monitor design-slice creation on a greenfield run: the ``## Feature`` slices, functional
         requirements in no slice, per-slice @req coverage from the given model files, and whether the
         requirement count warrants slicing. Static only; the agent proposes slices, this enforces the bar."""
-        from ..forge.slices import monitor_files
+        from ..refine.slices import monitor_files
         try:
             req = Path(requirements)
             if not req.is_absolute():
@@ -2910,16 +2910,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def forge_done(root: str, module: str, cfg: str, requirements: str,
+    def refine_done(root: str, module: str, cfg: str, requirements: str,
                    alloy_model: str | None = None) -> dict:
         """Is the requirements refinement done on the TLA+ side? Lists every reason it is not. ``inputs`` is what
         the spec says about outside inputs and ``confirmed``, the person's answer to it (``inputs-confirm``).
         ``assumed`` lists context requirements, stated by the person, not checked against the code.
         ``alloy_model`` credits requirements its Alloy asserts show able to fail."""
         from ..falsify import alloy_falsified_reqs
-        from ..forge.behaviour import analyse_tla, requirements_done
-        from ..forge.requirements import load_requirements
-        from ..forge.scenarios import ScenarioLog, export_scenarios
+        from ..refine.behaviour import analyse_tla, requirements_done
+        from ..refine.requirements import load_requirements
+        from ..refine.scenarios import ScenarioLog, export_scenarios
         try:
             module, cfg = _paths(root, None, None, module, cfg)
             am = _paths(root, None, None, alloy_model, None, ".als")[0] if alloy_model else None
@@ -2931,21 +2931,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         alloy = alloy_falsified_reqs(am) if am else frozenset()
         ok, reasons = requirements_done(reqs, r, open_questions=len(QuestionLog(root).open()),
                                         unaccepted_scenarios=len(pending), alloy_falsifiable=alloy)
-        from ..forge.ledger import check as removals
-        from ..forge.nfr import done_reasons
-        from ..forge.readings import done_reasons as readers_owed
+        from ..refine.ledger import check as removals
+        from ..refine.nfr import done_reasons
+        from ..refine.readings import done_reasons as readers_owed
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs)
-        from ..forge.frozen import late
+        from ..refine.frozen import late
         via_file = [{"scenario": e["id"], "client": e.get("client"), "file": e.get("file"),
                      "after_run_began": late(root, e)}
                     for e in ScenarioLog(root)._events() if e.get("via") == "answers-file"]
         out = {"done": ok and not reasons, "reasons": reasons, "inputs": r.inputs}
-        from ..forge.requirements import assumed as _assumed
+        from ..refine.requirements import assumed as _assumed
         if (listed := _assumed(reqs)):        # shown, never a reason to block
             out["assumed"] = listed
         if via_file:                          # shown to the person in the final report (skill step 8)
             out["accepted_via_answers_file"] = via_file
-        from ..forge.readings import proof
+        from ..refine.readings import proof
         if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
             out["fresh_readings"] = fresh
         return out
@@ -2955,7 +2955,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def model_derived_tests(module: str, cfg: str, adapter: str, root: str | None = None) -> dict:
         """Run the spec's behaviours against the code through the adapter: every transition (positive) and
         every forbidden step in reachable states (negative), plus the acceptance scenarios."""
-        from ..forge.scenarios import export_scenarios
+        from ..refine.scenarios import export_scenarios
         from ..testgen.model_tests import run_model_tests
         try:
             module, cfg = _paths(root, None, None, module, cfg)
@@ -4732,7 +4732,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         Only values that shape specs are recorded; raw metrics (users, req/s, nines, ms) are asked in user units
         but never stored."""
         from ..deploy.model import DeploymentModel, NFR_WHY, QUESTIONS
-        from ..forge.nfr import is_deferred
+        from ..refine.nfr import is_deferred
         if language not in ("python", "java"):
             return {"refused": "Refusal", "reason": f"language must be 'python' or 'java', got {language!r}"}
         st = DeploymentStore(root)
@@ -4878,20 +4878,20 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         report = analyse_alloy(model, requirements)
-        from ..forge.requirements import load_requirements
+        from ..refine.requirements import load_requirements
         _reqs = load_requirements(requirements)
         assumed = {rid for rid, r in _reqs.items.items() if r.context}
         ok, reasons = done(report, len(QuestionLog(root).open()), assumed)
-        from ..forge.ledger import check as removals
-        from ..forge.nfr import done_reasons
-        from ..forge.readings import done_reasons as readers_owed
+        from ..refine.ledger import check as removals
+        from ..refine.nfr import done_reasons
+        from ..refine.readings import done_reasons as readers_owed
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + \
             removals(root, requirements, _reqs)
         out = {"done": ok and not reasons, "reasons": reasons}
-        from ..forge.requirements import assumed as _assumed
+        from ..refine.requirements import assumed as _assumed
         if (listed := _assumed(_reqs)):       # shown, never a reason to block
             out["assumed"] = listed
-        from ..forge.readings import proof
+        from ..refine.readings import proof
         if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
             out["fresh_readings"] = fresh
         return out
@@ -4902,7 +4902,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Pin a done greenfield feature's (model, requirements) pair as its regression golden. Refused unless
         the pair passes the Alloy done-gate now (open questions are global, so they are not counted here).
         Re-pinning supersedes. Run ``check_pins`` before starting each new feature."""
-        from ..forge.compose import pin_feature as pin
+        from ..refine.compose import pin_feature as pin
         try:
             return pin(root, feature, model, requirements)
         except Refusal as exc:
@@ -4914,7 +4914,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Re-run every pinned feature's done-gate: a later feature that breaks an earlier one fails here with
         the offending feature. Pins whose files changed but still pass are reported under ``moved`` (re-pin to
         bless the new bytes)."""
-        from ..forge.compose import check_pins as check
+        from ..refine.compose import check_pins as check
         try:
             return check(root)
         except Refusal as exc:

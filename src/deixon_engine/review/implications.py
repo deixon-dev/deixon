@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ..checker.alloy import render_instance as render_alloy_instance
 from ..checker.tlc import TLCRun
-from ..forge.scenarios import plain_step, plain_value
+from ..refine.scenarios import plain_step, plain_value
 from ..guard.jit import alloy_claims, property_claims
 from ..index.node import NODE_SOURCE_SUFFIXES
 from ..outline import outline_test

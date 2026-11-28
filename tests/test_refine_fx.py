@@ -15,13 +15,13 @@ from types import SimpleNamespace
 import pytest
 
 from deixon_engine.errors import Refusal
-from deixon_engine.forge import features as F
-from deixon_engine.forge.analysis import analyse_alloy, done
-from deixon_engine.forge.behaviour import requirements_done
-from deixon_engine.forge.begin import entry_prompt, route_for
-from deixon_engine.forge.compose import pin_feature
-from deixon_engine.forge.questions import QuestionLog
-from deixon_engine.forge.requirements import assumed, load_requirements, read_requirements
+from deixon_engine.refine import features as F
+from deixon_engine.refine.analysis import analyse_alloy, done
+from deixon_engine.refine.behaviour import requirements_done
+from deixon_engine.refine.begin import entry_prompt, route_for
+from deixon_engine.refine.compose import pin_feature
+from deixon_engine.refine.questions import QuestionLog
+from deixon_engine.refine.requirements import assumed, load_requirements, read_requirements
 
 ROOT = Path(__file__).parent.parent
 FX = ROOT / "tests" / "fixtures" / "fx"
@@ -91,8 +91,8 @@ def test_home_refuses_absolute_even_when_it_resolves_inside(tmp_path):
 def test_pin_on_a_feature_run_enforces_the_folder(tmp_path, fix):
     home = F.home(tmp_path, "counter")
     home.mkdir(parents=True)
-    shutil.copy(fix / "forge" / "library.md", home / "library.md")
-    shutil.copy(fix / "forge" / "library.als", home / "library.als")
+    shutil.copy(fix / "refine" / "library.md", home / "library.md")
+    shutil.copy(fix / "refine" / "library.als", home / "library.als")
     _begin_as(tmp_path, "New feature")
     assert pin_feature(tmp_path, "counter", home / "library.als", home / "library.md")["feature"] == "counter"
     (tmp_path / "stray.als").write_text((home / "library.als").read_text())
@@ -102,8 +102,8 @@ def test_pin_on_a_feature_run_enforces_the_folder(tmp_path, fix):
 
 
 def test_pin_without_a_feature_run_is_unchanged(tmp_path, fix):
-    shutil.copy(fix / "forge" / "library.md", tmp_path / "library.md")
-    shutil.copy(fix / "forge" / "library.als", tmp_path / "library.als")
+    shutil.copy(fix / "refine" / "library.md", tmp_path / "library.md")
+    shutil.copy(fix / "refine" / "library.als", tmp_path / "library.als")
     assert pin_feature(tmp_path, "loans", tmp_path / "library.als", tmp_path / "library.md")["feature"] == "loans"
 
 
@@ -143,7 +143,7 @@ def test_uncarried_context_is_never_uncovered(tmp_path):
     (tmp_path / "requirements.md").write_text("R1. Plain rule.\n\n## Context\n\nC1. Stated background.\n")
     (tmp_path / "model.als").write_text(
         "module m\nsig A {}\n-- @req R1\nfact F { some A }\nrun W { some A } for 3\n")
-    from deixon_engine.forge.analysis import analyse_alloy
+    from deixon_engine.refine.analysis import analyse_alloy
     r = analyse_alloy(tmp_path / "model.als", tmp_path / "requirements.md")
     assert [f for f in r.findings if f.kind == "uncovered" and "C1" in f.requirement_ids] == []
 
@@ -156,7 +156,7 @@ def test_vacuous_context_is_never_vacuous_but_a_rule_is(tmp_path):
         "-- @req R1\nfact R { all l: Label | some l.box }\n"
         "-- @req C1\nfact C { all l: Label | some l.box }\n"
         "run W { some Label } for 3\n")
-    from deixon_engine.forge.analysis import analyse_alloy
+    from deixon_engine.refine.analysis import analyse_alloy
     r = analyse_alloy(tmp_path / "model.als", tmp_path / "requirements.md")
     vac = [f for f in r.findings if f.kind == "vacuous"]
     assert [i for f in vac for i in f.requirement_ids] == ["R1"]

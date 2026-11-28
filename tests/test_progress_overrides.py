@@ -82,7 +82,7 @@ SP = "spkg.servers."
 
 
 def _pkg(root: Path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     pkg = root / "spkg"
     pkg.mkdir(parents=True)
     note_stateless(str(root), "override tests run outside a run")

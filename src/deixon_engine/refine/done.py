@@ -1,10 +1,10 @@
 """The requirements done-gates as reusable reason lists.
 
-``tla_reasons`` is the TLA+ side's gate (the same pieces ``forge_done`` reports: behaviour
+``tla_reasons`` is the TLA+ side's gate (the same pieces ``refine_done`` reports: behaviour
 findings, falsifiability per requirement id, open questions, unaccepted scenarios, NFR,
 fresh readers, removed requirements). The workflow hand-off refuses while it lists reasons,
 so a hand-off is never made of unsettled requirements. A test pins this equal to what the
-``forge_done`` tool reports on the same inputs, so the two cannot drift apart.
+``refine_done`` tool reports on the same inputs, so the two cannot drift apart.
 """
 
 from __future__ import annotations

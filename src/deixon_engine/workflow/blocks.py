@@ -96,7 +96,7 @@ def override(root: str | Path, reason: str, decided_by: dict) -> dict:
         raise BlockRefused("an override needs a reason: why the BLOCKs stand down")
     cleared = standing(root)
     if not cleared:
-        from ..forge.begin import read_entry
+        from ..refine.begin import read_entry
         entry = read_entry(root) or {}
         if entry.get("entry") == "E2" and not has_verdicts(root) and not gate_waived(root):
             return _append(root, {"record": "override", "reason": str(reason).strip(),

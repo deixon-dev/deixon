@@ -342,7 +342,7 @@ def _yaml(body: str = "") -> str:
 def _root(base: Path, answers_yaml: str | None = None) -> Path:
     base.mkdir(parents=True, exist_ok=True)
     if answers_yaml is None:
-        from deixon_engine.forge.begin import note_stateless
+        from deixon_engine.refine.begin import note_stateless
         note_stateless(str(base), "scope tests run outside a run")
     for rel, text in FILES.items():
         p = base / rel

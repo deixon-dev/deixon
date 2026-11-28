@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 from deixon_engine.deploy.answers import QuestionAnswers, load_answers_file
-from deixon_engine.forge import frozen as F
+from deixon_engine.refine import frozen as F
 from deixon_engine.survey.policy import Policy
 from deixon_engine.survey.report import answers_file_summary, first_look
 
@@ -50,7 +50,7 @@ def _write(root: Path, body: dict = DEV) -> None:
 
 def _person_freezes(root: Path) -> dict:
     """The person's freeze command, as a harness runs it when it places the file."""
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.forge.frozen", str(root)], capture_output=True,
+    r = subprocess.run([sys.executable, "-m", "deixon_engine.refine.frozen", str(root)], capture_output=True,
                        text=True, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
@@ -157,6 +157,6 @@ def test_scenario_acceptance_still_reads_the_file_unfrozen(tmp_path):
 
 
 def test_the_freeze_command_refuses_without_a_root():
-    r = subprocess.run([sys.executable, "-m", "deixon_engine.forge.frozen"], capture_output=True, text=True,
+    r = subprocess.run([sys.executable, "-m", "deixon_engine.refine.frozen"], capture_output=True, text=True,
                        env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
     assert r.returncode == 2 and "usage" in r.stdout

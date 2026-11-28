@@ -21,7 +21,7 @@ skill is `src/deixon_engine/skills/bot-team.md`.
   - **Records must be backed.** Every verified envelope is archived at
     `.deixon/driver-envelopes/<digest>.json`. A stored decision counts only if it cites an
     archived envelope that still verifies under the pinned key and says the same thing. This
-    covers scenario acceptances, forge answers, typed and sharing answers, deployment answers and
+    covers scenario acceptances, refine answers, typed and sharing answers, deployment answers and
     confirmation, and the evidence policy. Anything else is ignored by every gate and listed under
     `unbacked` by `driver_envelope_info`.
   - **`answers.yaml` is not read, and nothing elicits.** All questions go to the driver.

@@ -4,7 +4,7 @@ Mechanism:
 1. begin_run records the file's hash once; a later begin_run, fresh included, keeps the first record;
 2. NFR: the file the run began with answers; a file written or changed later answers nothing, and an answer the
    store recorded from such a file is owed again; with no run start, the file answers nothing;
-3. scenarios: acceptance through the file still works, and forge_done lists it, flagged when the file changed;
+3. scenarios: acceptance through the file still works, and refine_done lists it, flagged when the file changed;
 4. provenance carries the file's hash.
 """
 
@@ -14,9 +14,9 @@ import json
 from deixon_engine.deploy.answers import load_answers_file, provenance
 from deixon_engine.deploy.model import DeploymentModel
 from deixon_engine.deploy.store import DeploymentStore
-from deixon_engine.forge import frozen as F
-from deixon_engine.forge.nfr import done_reasons
-from deixon_engine.forge.requirements import load_requirements  # noqa: F401  (the gates read it)
+from deixon_engine.refine import frozen as F
+from deixon_engine.refine.nfr import done_reasons
+from deixon_engine.refine.requirements import load_requirements  # noqa: F401  (the gates read it)
 from deixon_engine.layout import state_path
 
 HEAD = 'decided_by: {client: person, by: person, at: "2026-11-15"}\n'
@@ -148,8 +148,8 @@ def _tools():
     return build_server(prerequisite_problems=[])._tool_manager._tools
 
 
-def test_begin_run_freezes_and_forge_done_lists_file_acceptances(tmp_path):
-    from deixon_engine.forge.scenarios import export_scenarios
+def test_begin_run_freezes_and_refine_done_lists_file_acceptances(tmp_path):
+    from deixon_engine.refine.scenarios import export_scenarios
     tools = _tools()
 
     class Ctx:                                             # a client with no elicitation channel
@@ -166,7 +166,7 @@ def test_begin_run_freezes_and_forge_done_lists_file_acceptances(tmp_path):
     out = asyncio.run(tools["accept_scenarios"].fn(str(tmp_path), str(tmp_path / "Counter.tla"),
                                                    str(tmp_path / "Counter.cfg"), ctx=None))
     assert out["unaccepted"] == []                         # the 2026-11-09 channel still works
-    done = tools["forge_done"].fn(str(tmp_path), str(tmp_path / "Counter.tla"), str(tmp_path / "Counter.cfg"),
+    done = tools["refine_done"].fn(str(tmp_path), str(tmp_path / "Counter.tla"), str(tmp_path / "Counter.cfg"),
                                   str(tmp_path / "req.md"))
     listed = done["accepted_via_answers_file"]
     assert [x["scenario"] for x in listed] == [s for s in out["accepted_via_file"]]

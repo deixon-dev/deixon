@@ -84,7 +84,7 @@ def test_a_named_property_the_spec_does_not_define_is_refused_as_undefined(tmp_p
 def test_module_check_refuses_a_claimless_property_before_any_checker_runs(tmp_path):
     root = tmp_path / "confapp"
     shutil.copytree(FIX, root)
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "claim tests run outside a run")
     d = root / "confapp" / ".deixon"
     require_claims(d / "Counter.tla", d / "Counter.cfg")     # the fixture claims NoLostUpdate

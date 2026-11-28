@@ -205,7 +205,7 @@ def test_without_acks_late_delivery_stays_unknown(tmp_path):
 
 
 def test_s1_the_lost_update_slice_skeleton_instantiates_the_database_platform(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     root = tmp_path / "t"

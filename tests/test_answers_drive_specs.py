@@ -214,7 +214,7 @@ def _yaml(options: dict | None = None, scope: dict | None = None, extra: str = "
 
 
 def _root(base: Path, answers_yaml: str | None = None, typed: dict | None = None, files: dict | None = None) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     base.mkdir(parents=True, exist_ok=True)
     note_stateless(str(base), "answers fixture used outside a run")
     for rel, text in {**FILES, **(files or {})}.items():

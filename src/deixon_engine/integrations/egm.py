@@ -189,8 +189,8 @@ def export_for_egm(root: str | Path, requirements: str | Path, model: str | Path
     where the sentences live. Copies no requirement sentence. Refused unless the person chose EGM downstream."""
     _require(root, "downstream")
     from ..alloy.text import load_model
-    from ..forge.questions import QuestionLog
-    from ..forge.requirements import load_requirements
+    from ..refine.questions import QuestionLog
+    from ..refine.requirements import load_requirements
     root = Path(root)
     reqs = load_requirements(requirements)
     if not reqs.items:

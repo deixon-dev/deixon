@@ -32,7 +32,7 @@ FIX = Path(__file__).resolve().parent / "fixtures"
 
 @pytest.fixture
 def shop(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "shop"
     shutil.copytree(FIX / "shop", dest)
     note_stateless(str(dest), "report tests run outside a run")

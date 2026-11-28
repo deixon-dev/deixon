@@ -87,7 +87,7 @@ Every report line ends in an action. The common ones:
   slice clears only with a violation or a property shown able to fail.
 - `answers_file: read: false, why_not: ...` and `answers file not read: ...` in the open approvals
   — the answers file was not the one the run began with, so none of it was used. Action: freeze
-  your file before the run (`begin_run` first, or `python -m deixon_engine.forge.frozen <root>`),
+  your file before the run (`begin_run` first, or `python -m deixon_engine.refine.frozen <root>`),
   or answer the questions directly. When it was read, `answers_file.answers` lists every answer it
   gave: check each is yours.
 - A bug marked `withdrawal_proposed` — the agent asked to withdraw it, and you have not agreed. It

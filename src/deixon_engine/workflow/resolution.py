@@ -59,10 +59,10 @@ def workflow_done(root: str | Path, service: str | None = None,
                   profile: str | None = None) -> dict:
     """The S4 done-gate over the active specs-R. Refuses with no active specs-R (E0's
     property confirmation is a different gate)."""
-    from ..forge.begin import stateless
-    from ..forge.ledger import check as removals
-    from ..forge.questions import QuestionLog
-    from ..forge.requirements import load_requirements
+    from ..refine.begin import stateless
+    from ..refine.ledger import check as removals
+    from ..refine.questions import QuestionLog
+    from ..refine.requirements import load_requirements
     from .active import load_active
     from .drift import drift_check
     root = Path(root)
@@ -75,7 +75,7 @@ def workflow_done(root: str | Path, service: str | None = None,
         shas = ", ".join("diff " + h.get("diff_sha", "")[:12] for h in held)
         raise WorkflowRefused(f"a merge-gate BLOCK stands here ({shas}): re-run gate_change on the "
                               "current diff, or override with the person's yes (override_block)")
-    from ..forge.begin import read_entry
+    from ..refine.begin import read_entry
     if (read_entry(root) or {}).get("entry") == "E2" and not has_verdicts(root) \
             and not gate_waived(root):
         raise WorkflowRefused("this E2 run never gated its diff: run gate_change on it, or override "

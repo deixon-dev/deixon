@@ -3,7 +3,7 @@ dumps too large to parse instead of hanging the caller.
 
 An agent-written spec with 4 bookings under Permutations(Bk) shows why: so plain TLC finishes in 17s while the graph dump
 without symmetry is 4.5 GB — and the 300s timeout covers only the TLC subprocess, not
-the pure-Python parse, so export_scenarios (hence every snapshot and forge_done) hung.
+the pure-Python parse, so export_scenarios (hence every snapshot and refine_done) hung.
 """
 
 from pathlib import Path
@@ -12,7 +12,7 @@ import pytest
 
 from deixon_engine.checker.graph import state_graph
 from deixon_engine.errors import SpecError
-from deixon_engine.forge.scenarios import export_scenarios
+from deixon_engine.refine.scenarios import export_scenarios
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "graph_sym"
 

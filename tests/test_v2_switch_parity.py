@@ -62,7 +62,7 @@ def _tools():
 
 
 def _fresh(rel_or_src, dest, answers_yaml=None):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     if dest.exists():
         shutil.rmtree(dest)
     src = ROOT / rel_or_src if isinstance(rel_or_src, str) else rel_or_src

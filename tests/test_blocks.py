@@ -10,7 +10,7 @@ import pytest
 from mcp.client import Client
 
 from deixon_engine.elicitations import open_questions
-from deixon_engine.forge.begin import note_stateless
+from deixon_engine.refine.begin import note_stateless
 from deixon_engine.mcp.server import build_server
 from deixon_engine.workflow.blocks import BlockRefused, override, record, standing
 from deixon_engine.workflow.resolution import WorkflowRefused, workflow_done
@@ -128,7 +128,7 @@ def test_begin_run_records_the_entry(tmp_path):
 
 
 def test_e2_completion_needs_a_gate_verdict(tmp_path):
-    from deixon_engine.forge.begin import record_entry
+    from deixon_engine.refine.begin import record_entry
     record_entry(str(tmp_path), "capability", "E2", "workflow")
     with pytest.raises(WorkflowRefused, match="never gated"):
         workflow_done(str(tmp_path))
@@ -138,14 +138,14 @@ def test_e2_completion_needs_a_gate_verdict(tmp_path):
 
 
 def test_non_e2_runs_need_no_gate_verdict(tmp_path):
-    from deixon_engine.forge.begin import record_entry
+    from deixon_engine.refine.begin import record_entry
     record_entry(str(tmp_path), "new-system", "E1", "workflow")
     with pytest.raises(WorkflowRefused, match="no active specs-R"):
         workflow_done(str(tmp_path))
 
 
 def test_gate_requirement_waived_by_the_person(tmp_path):
-    from deixon_engine.forge.begin import record_entry
+    from deixon_engine.refine.begin import record_entry
     from deixon_engine.workflow.blocks import gate_waived
     record_entry(str(tmp_path), "bugfix", "E2", "workflow")
     rec = override(str(tmp_path), "docs-only change", {"action": "accept"})
@@ -156,7 +156,7 @@ def test_gate_requirement_waived_by_the_person(tmp_path):
 
 
 def test_waiver_tool_asks_and_closes(tmp_path):
-    from deixon_engine.forge.begin import note_stateless, record_entry
+    from deixon_engine.refine.begin import note_stateless, record_entry
     note_stateless(str(tmp_path), "one-shot gate in a test")
     record_entry(str(tmp_path), "feature", "E2", "workflow")
     out = _call("override_block", {"root": str(tmp_path), "reason": "trivial change"},

@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from deixon_engine.deploy.store import DeploymentStore
-from deixon_engine.forge import ledger
-from deixon_engine.forge.questions import QuestionLog
+from deixon_engine.refine import ledger
+from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.mcp import server as srv
 from deixon_engine.workflow.active import record_active
 from deixon_engine.workflow.questions import (drift_question, not_implemented_question,
@@ -220,7 +220,7 @@ def test_done_refuses_without_active(run):
 
 
 def test_done_tool_registers(run):
-    from deixon_engine.forge.questions import QuestionLog
+    from deixon_engine.refine.questions import QuestionLog
     _copy("faithful", run)
     _activate(run)
     QuestionLog(str(run)).ask("begin", "What are we doing?", [])   # a begun run, not a bypass

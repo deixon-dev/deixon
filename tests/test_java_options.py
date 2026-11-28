@@ -56,7 +56,7 @@ class Other {
 
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     root = tmp_path_factory.mktemp("jo1") / "tree"
     (root / "src" / "main" / "java" / "o").mkdir(parents=True)
     note_stateless(str(root), "options tests run outside a run")

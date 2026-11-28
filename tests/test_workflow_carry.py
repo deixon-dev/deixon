@@ -162,7 +162,7 @@ def test_approve_gate_passes_and_archive_moves(run):
 
 
 def test_approve_refused_while_missing(run):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(run), "carry tests run outside a run")
     _tree("vacuous-carry", run)
     _git_repo(run)
@@ -195,7 +195,7 @@ def test_waiver_record_and_effect(run):
 
 
 def test_waive_tool_elicitation_only(run):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(run), "carry tests run outside a run")
     _tree("vacuous-carry", run)
     _activate(run)

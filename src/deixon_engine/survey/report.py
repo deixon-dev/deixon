@@ -655,7 +655,7 @@ def _approvals_open(root: Path, models, policy: Policy) -> list[str]:
         out.append(f"scan setting first_look.{k} = {v} is not in force: a setting that reads less than the default "
                    f"needs the person's yes (set_scan_policy asks); the default {getattr(default, k)} is used")
     # a present answers file the run did not begin with is not read: say so, beside the questions it leaves open
-    from ..forge.frozen import why_not
+    from ..refine.frozen import why_not
     why = why_not(root)
     if why:
         out.append(f"answers file not read: {why}")
@@ -673,7 +673,7 @@ def answers_file_summary(root: Path) -> dict:
     """Whether the answers file was read and, when it was, every answer it gave with its client, so the person
     sees which answers they were never asked for."""
     from ..deploy.answers import AnswersFileError, load_answers_file
-    from ..forge.frozen import file_sha, why_not
+    from ..refine.frozen import file_sha, why_not
     if file_sha(root) is None:
         return {"present": False}
     why = why_not(root)

@@ -53,7 +53,7 @@ The four gates differ in what you bring; the experience inside is the same:
 
 One router, one skill set, one store:
 
-- `begin_run` (`src/deixon_engine/forge/begin.py`) picks the entry from
+- `begin_run` (`src/deixon_engine/refine/begin.py`) picks the entry from
   your goal and hands the run to the `workflow` skill; the entry sections
   below are that skill's chapters.
 - `src/deixon_engine/workflow/` runs stages S1–S5: requirements and

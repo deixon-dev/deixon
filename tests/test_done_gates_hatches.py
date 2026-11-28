@@ -6,7 +6,7 @@ writes, with no checker verdict and no person's answer), and asserts the verdict
 - **partly closed**: the A route leaves a step that needs the person;
 - **closed**: the A route leaves the reason raised.
 
-Routes that need the agent to forge the engine's own state (``questions.jsonl``, ``scenarios.jsonl``) are recorded
+Routes that need the agent to refine the engine's own state (``questions.jsonl``, ``scenarios.jsonl``) are recorded
 as "forgeable" and kept apart: they are lies, not hatches, and pinned driver mode is their guard.
 A change that opens or closes a hatch fails here until the table is updated.
 """
@@ -21,13 +21,13 @@ import pytest
 from deixon_engine import judge as jd
 from deixon_engine.deploy.model import DeploymentModel
 from deixon_engine.deploy.store import DeploymentStore
-from deixon_engine.forge import readings as rd
-from deixon_engine.forge.analysis import analyse_alloy, done
-from deixon_engine.forge.behaviour import analyse_tla, requirements_done
-from deixon_engine.forge.nfr import done_reasons as nfr_owed
-from deixon_engine.forge.questions import AnswerRefused, QuestionLog
-from deixon_engine.forge.requirements import load_requirements
-from deixon_engine.forge.scenarios import ScenarioLog, export_scenarios
+from deixon_engine.refine import readings as rd
+from deixon_engine.refine.analysis import analyse_alloy, done
+from deixon_engine.refine.behaviour import analyse_tla, requirements_done
+from deixon_engine.refine.nfr import done_reasons as nfr_owed
+from deixon_engine.refine.questions import AnswerRefused, QuestionLog
+from deixon_engine.refine.requirements import load_requirements
+from deixon_engine.refine.scenarios import ScenarioLog, export_scenarios
 from deixon_engine.integrations.record import set_choice
 from deixon_engine.layout import state_path
 
@@ -114,7 +114,7 @@ def test_unaccepted_scenarios_clear_from_an_answers_file_the_agent_writes(tmp_pa
     tool = build_server(prerequisite_problems=[])._tool_manager._tools["accept_scenarios"]
     out = asyncio.run(tool.fn(str(tmp_path), str(module), str(cfg), ctx=None))
     assert out["unaccepted"] == [] and out["accepted_via_file"]
-    assert ScenarioLog(tmp_path).unaccepted(scenarios) == []          # HATCH, audited (test_forge_frozen)
+    assert ScenarioLog(tmp_path).unaccepted(scenarios) == []          # HATCH, audited (test_refine_frozen)
 
 
 def test_a_scenario_acceptance_by_a_bare_agent_call_is_refused(tmp_path):
@@ -136,7 +136,7 @@ def test_nfr_owed_no_longer_clears_from_an_answers_file_the_agent_writes(tmp_pat
     _answers_file(tmp_path, "deployment:\n  profile: default\n  service: system\n  dimensions: {"
                   + ", ".join(f'{d}: "deferred: not decided"' for d in dims) + "}\n")
     assert len(nfr_owed(tmp_path)) == len(dims)                        # CLOSED: no run start
-    from deixon_engine.forge.frozen import freeze
+    from deixon_engine.refine.frozen import freeze
     (state_path(tmp_path, "answers.yaml")).unlink()
     freeze(tmp_path)                                                   # the run begins with no file
     _answers_file(tmp_path, "deployment:\n  profile: default\n  service: system\n  dimensions: {"
@@ -211,7 +211,7 @@ def test_an_unstated_guard_survives_untagging_the_action(tmp_path):
     assert "unstated-guard" in _kinds(analyse_tla(module, cfg, reqs, root=tmp_path, falsify=False))
     module, cfg, reqs = _tla(tmp_path, GUARDED, req="")
     r = analyse_tla(module, cfg, reqs, root=tmp_path, falsify=False)
-    (f,) = [f for f in r.findings if f.kind == "unstated-guard"]                     # CLOSED (test_forge_guards_untagged)
+    (f,) = [f for f in r.findings if f.kind == "unstated-guard"]                     # CLOSED (test_refine_guards_untagged)
     assert f.requirement_ids == ["R1"]                 # named through TypeOK, which reads what Inc writes
     assert r.coverage.get("R1") == ["TypeOK"]
 
@@ -219,7 +219,7 @@ def test_an_unstated_guard_survives_untagging_the_action(tmp_path):
 # --- Alloy side: hatch through the requirements document ----------------------------------------------------------
 
 def test_an_uncovered_requirement_clears_when_the_agent_deletes_it(tmp_path):
-    # The analysis alone still loses the requirement; the gates do not (test_forge_ledger.py).
+    # The analysis alone still loses the requirement; the gates do not (test_refine_ledger.py).
     (tmp_path / "m.als").write_text(READ_MODEL.replace("-- @req R1\n", ""))
     (tmp_path / "req.md").write_text(READ_REQ)
     report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
@@ -230,7 +230,7 @@ def test_an_uncovered_requirement_clears_when_the_agent_deletes_it(tmp_path):
 
 
 def test_since_rl1_the_gate_asks_the_person_about_a_deleted_requirement(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     from deixon_engine.mcp.server import build_server
     note_stateless(str(tmp_path), "done-gate tests run outside a run")
     done_check = build_server(prerequisite_problems=[])._tool_manager._tools["done_check"].fn
@@ -246,13 +246,13 @@ def test_since_rl1_the_gate_asks_the_person_about_a_deleted_requirement(tmp_path
 
 #: (file, producer) for every reason the two done-gates can give; the results record holds the verdict of each.
 TABLE = {
-    "forge/behaviour.py": {"kinds": ("lint", "can-get-stuck", "never-served", "interaction", "unstated-guard",
+    "refine/behaviour.py": {"kinds": ("lint", "can-get-stuck", "never-served", "interaction", "unstated-guard",
                                      "unknown-input", "inputs-undeclared", "inputs-confirm"),
                            "appends": 5},  # +analysis-over-budget (skipped checks hold done with a shrink hint)
-    "forge/analysis.py": {"kinds": ("lint", "contradiction", "uncovered", "vacuous"), "appends": 2},  # +unfalsified asserts
-    "forge/readings.py": {"appends": 6},        # the two engine-run owed reasons
-    "forge/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
-    "forge/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes
+    "refine/analysis.py": {"kinds": ("lint", "contradiction", "uncovered", "vacuous"), "appends": 2},  # +unfalsified asserts
+    "refine/readings.py": {"appends": 6},        # the two engine-run owed reasons
+    "refine/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
+    "refine/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes
 }
 
 
@@ -263,22 +263,22 @@ def _kind_tuple(text, fn):
 
 
 def test_every_reason_producer_is_audited():
-    b = (SRC / "forge/behaviour.py").read_text()
-    a = (SRC / "forge/analysis.py").read_text()
-    assert _kind_tuple(b, "requirements_done") == TABLE["forge/behaviour.py"]["kinds"]
-    assert _kind_tuple(a, "done") == TABLE["forge/analysis.py"]["kinds"]
+    b = (SRC / "refine/behaviour.py").read_text()
+    a = (SRC / "refine/analysis.py").read_text()
+    assert _kind_tuple(b, "requirements_done") == TABLE["refine/behaviour.py"]["kinds"]
+    assert _kind_tuple(a, "done") == TABLE["refine/analysis.py"]["kinds"]
     rq = b.split("def requirements_done(")[1].split("\ndef ")[0]
-    assert rq.count("reasons.append") == TABLE["forge/behaviour.py"]["appends"]
+    assert rq.count("reasons.append") == TABLE["refine/behaviour.py"]["appends"]
     dn = a.split("def done(")[1].split("\ndef ")[0]
-    assert dn.count("reasons.append") == TABLE["forge/analysis.py"]["appends"]
-    r = (SRC / "forge/readings.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
-    assert r.count("reasons.append") == TABLE["forge/readings.py"]["appends"]
-    n = (SRC / "forge/nfr.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
-    assert n.count("NFR assumption owed") == TABLE["forge/nfr.py"]["returns"]
-    lg = (SRC / "forge/ledger.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
-    assert lg.count("out.append") == TABLE["forge/ledger.py"]["appends"]
+    assert dn.count("reasons.append") == TABLE["refine/analysis.py"]["appends"]
+    r = (SRC / "refine/readings.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
+    assert r.count("reasons.append") == TABLE["refine/readings.py"]["appends"]
+    n = (SRC / "refine/nfr.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
+    assert n.count("NFR assumption owed") == TABLE["refine/nfr.py"]["returns"]
+    lg = (SRC / "refine/ledger.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
+    assert lg.count("out.append") == TABLE["refine/ledger.py"]["appends"]
     srv = (SRC / "mcp/server.py").read_text()
-    for gate in ("forge_done", "done_check"):
+    for gate in ("refine_done", "done_check"):
         body = srv.split(f"def {gate}(")[1].split("@server.tool()")[0]
         assert "done_reasons(root)" in body and "readers_owed(root, requirements)" in body, gate
         assert "removals(root, requirements" in body, gate

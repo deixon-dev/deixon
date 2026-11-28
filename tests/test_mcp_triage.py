@@ -27,7 +27,7 @@ DIFF = "--- a/pkg/t.py\n+++ b/pkg/t.py\n@@ -4,1 +4,1 @@\n"
 
 
 def _tree(root: Path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     (root / "pkg").mkdir(exist_ok=True)
     (root / "pkg" / "__init__.py").write_text("")
     (root / "pkg" / "t.py").write_text(T_PY)
@@ -101,7 +101,7 @@ def test_gate_change_passes_and_refuses(tmp_path):
 
 
 def test_mine_history_reports_and_gate_hook_prints(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     repo = tmp_path / "r"
     repo.mkdir()
     note_stateless(str(repo), "triage tools run outside a run in tests")

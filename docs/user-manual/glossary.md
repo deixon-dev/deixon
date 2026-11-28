@@ -5,7 +5,7 @@
 One-line definitions. Every term expands into [key-concepts.md](key-concepts.md).
 
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
-- **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run` or `python -m deixon_engine.forge.frozen <root>`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
+- **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run` or `python -m deixon_engine.refine.frozen <root>`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
 - **Bug** — a finding reproduced on real code (or statically confirmed), at the person's evidence bar. Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
 - **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.

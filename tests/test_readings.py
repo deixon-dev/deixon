@@ -6,9 +6,9 @@ import json
 import pytest
 
 from deixon_engine.alloy.text import read_model
-from deixon_engine.forge import readings as rd
-from deixon_engine.forge.questions import QuestionLog
-from deixon_engine.forge.readings import ReadingRefused
+from deixon_engine.refine import readings as rd
+from deixon_engine.refine.questions import QuestionLog
+from deixon_engine.refine.readings import ReadingRefused
 from deixon_engine.integrations.record import set_choice
 
 REQ = "R1. Every expense has one owner.\nR2. The approver of an expense is not its owner.\n"

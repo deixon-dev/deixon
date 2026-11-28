@@ -30,13 +30,13 @@ from ..lints.tla import lint_static
 from ..render import render_trace
 from ..tla.cfg import TlcConfig, load_cfg
 from ..tla.text import load_module
-from .analysis import ForgeFinding, _sentences
+from .analysis import RefineFinding, _sentences
 from .requirements import Requirements
 
 
 @dataclass
 class BehaviourReport:
-    findings: list[ForgeFinding]
+    findings: list[RefineFinding]
     coverage: dict[str, list[str]]                       # requirement -> TLA+ elements carrying it
     falsifiable: dict[str, list[str]] = field(default_factory=dict)   # requirement -> obligations shown able to fail
     unrefuted: list[str] = field(default_factory=list)
@@ -75,7 +75,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
     mutants x 30s can exhaust any run budget."""
     mod, conf = load_module(module), load_cfg(cfg)
     runs = []
-    findings: list[ForgeFinding] = [ForgeFinding("lint", [], {}, str(f))
+    findings: list[RefineFinding] = [RefineFinding("lint", [], {}, str(f))
                                     for f in lint_static(mod, conf, requirement_ids=reqs.ids, library=library)]
     base = dict(specification=conf.specification, init=conf.init, next=conf.next, constants=dict(conf.constants))
     types = [n for n in conf.invariants if n.lower().startswith("typeok") or n.lower().endswith("typeok")]
@@ -84,7 +84,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
     runs.append(stuck)
     if stuck.outcome == "deadlock":
         ids = _trace_reqs(stuck, mod)
-        findings.append(ForgeFinding("can-get-stuck", ids, _sentences(reqs, ids),
+        findings.append(RefineFinding("can-get-stuck", ids, _sentences(reqs, ids),
                                      "the requirements allow a state from which nothing can happen",
                                      render_trace(stuck, mod), "deadlock"))
     for inv in conf.invariants:
@@ -96,7 +96,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
         if run.outcome == "invariant" and run.violated == inv:
             d = mod.definitions.get(inv)
             ids = list(d.tags.req if d else []) + [r for r in _trace_reqs(run, mod) if r not in (d.tags.req if d else [])]
-            findings.append(ForgeFinding("interaction", ids, _sentences(reqs, ids),
+            findings.append(RefineFinding("interaction", ids, _sentences(reqs, ids),
                                          f"{inv} fails after the steps below: the requirements on this path "
                                          "interact badly", render_trace(run, mod), f"invariant {inv}"))
     for prop in conf.properties:
@@ -106,7 +106,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
         if run.outcome == "property":
             d = mod.definitions.get(prop)
             ids = list(d.tags.req if d else []) + [r for r in _trace_reqs(run, mod) if r not in (d.tags.req if d else [])]
-            findings.append(ForgeFinding("never-served", ids, _sentences(reqs, ids),
+            findings.append(RefineFinding("never-served", ids, _sentences(reqs, ids),
                                          f"{prop} can fail: something requested may never happen",
                                          render_trace(run, mod), f"property {prop}"))
     from .inputs import (confirm_finding, findings as input_findings, inputs as tagged_inputs,
@@ -194,7 +194,7 @@ def guarded_actions(mod) -> dict[str, list[str]]:
 
 
 def unstated_guards(module: str | Path, cfg: str | Path, reqs: Requirements, *, library: list | None = None,
-                    timeout: float = 60, deadline: float | None = None) -> list[ForgeFinding]:
+                    timeout: float = 60, deadline: float | None = None) -> list[RefineFinding]:
     """Guards of requirement-carrying actions that no checked obligation depends on.
 
     For each guard (a conjunct with no prime) of an action tagged ``@req``: drop it, check
@@ -258,7 +258,7 @@ def unstated_guards(module: str | Path, cfg: str | Path, reqs: Requirements, *, 
         ids = checked[action]
         story = [f"{i}. {l}" for i, l in enumerate(steps, 1)] + \
                 ["   then: " + ", ".join(f"{k} = {v}" for k, v in sorted(after.items()))]
-        found.append(ForgeFinding(
+        found.append(RefineFinding(
             "unstated-guard", ids, _sentences(reqs, ids),
             f"the spec forbids {label} here ({action} requires {re.sub(r'\\s+', ' ', guard)}), but no requirement's "
             "property depends on that: is this step allowed? If not, which requirement says so?",

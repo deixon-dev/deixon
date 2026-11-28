@@ -10,9 +10,9 @@ import pytest
 from mcp.client import Client
 
 from deixon_engine.alloy.text import read_model
-from deixon_engine.forge.analysis import analyse_alloy, done
-from deixon_engine.forge.questions import AnswerRefused, QuestionLog
-from deixon_engine.forge.requirements import read_requirements
+from deixon_engine.refine.analysis import analyse_alloy, done
+from deixon_engine.refine.questions import AnswerRefused, QuestionLog
+from deixon_engine.refine.requirements import read_requirements
 from deixon_engine.mcp.server import build_server
 from deixon_engine.prereqs import check_prerequisites, java_major
 
@@ -43,8 +43,8 @@ def test_tags_belong_to_the_paragraph_directly_below_them():
 
 @pytest.fixture
 def library(tmp_path, fix):
-    shutil.copy(fix / "forge" / "library.md", tmp_path / "library.md")
-    shutil.copy(fix / "forge" / "library.als", tmp_path / "library.als")
+    shutil.copy(fix / "refine" / "library.md", tmp_path / "library.md")
+    shutil.copy(fix / "refine" / "library.als", tmp_path / "library.als")
     return tmp_path
 
 
@@ -60,15 +60,15 @@ def test_clean_model_has_no_findings_and_is_done(library):
 
 
 def test_done_requires_asserts_shown_able_to_fail():
-    from deixon_engine.forge.analysis import ForgeReport
-    bare = ForgeReport(findings=[], coverage={"R1": ["A"]}, assert_covered={"R1"})
+    from deixon_engine.refine.analysis import RefineReport
+    bare = RefineReport(findings=[], coverage={"R1": ["A"]}, assert_covered={"R1"})
     _, reasons = done(bare, 0)
     assert reasons == ["R1: its Alloy asserts were not shown able to fail"]
     assert done(bare, 0, {"R1"}) == (True, [])
-    shown = ForgeReport(findings=[], coverage={"R1": ["A"]}, assert_covered={"R1"},
+    shown = RefineReport(findings=[], coverage={"R1": ["A"]}, assert_covered={"R1"},
                         alloy_falsified={"R1"})
     assert done(shown, 0) == (True, [])
-    facts_only = ForgeReport(findings=[], coverage={"R2": ["F"]}, assert_covered=set())
+    facts_only = RefineReport(findings=[], coverage={"R2": ["F"]}, assert_covered=set())
     assert done(facts_only, 0) == (True, [])
 
 
@@ -177,7 +177,7 @@ def _json(result):
 
 
 def test_server_answer_comes_from_the_person_through_elicitation(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "elicitation tests run outside a run")
     async def person(ctx, params):
         return mt.ElicitResult(action="accept", content={"answer": "Yes, two at most."})
@@ -190,7 +190,7 @@ def test_server_answer_comes_from_the_person_through_elicitation(tmp_path):
 
 
 def test_declined_elicitation_leaves_the_question_open(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "elicitation tests run outside a run")
     async def person(ctx, params):
         return mt.ElicitResult(action="decline")
@@ -201,7 +201,7 @@ def test_declined_elicitation_leaves_the_question_open(tmp_path):
 
 
 def test_client_without_elicitation_cannot_answer(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "elicitation tests run outside a run")
     out = _json(_call(build_server(prerequisite_problems=[]), "ask_user",
                       {"root": str(tmp_path), "kind": "allowed", "question": "Two loans?", "requirement_ids": ["R3"]}))
@@ -223,7 +223,7 @@ def test_server_with_unmet_prerequisites_exposes_no_checking_tools():
 
 
 def test_server_done_check(library):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(library), "done_check runs outside a run in tests")
     out = _json(_call(build_server(prerequisite_problems=[]), "done_check",
                       {"model": str(library / "library.als"), "requirements": str(library / "library.md"),

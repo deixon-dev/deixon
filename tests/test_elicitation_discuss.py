@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def _call(server, tool, args, *, elicit=None):
     from pathlib import Path as _P
 
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     if isinstance(args.get("root"), str) and _P(args["root"]).is_dir():
         note_stateless(args["root"], "elicitation tests run outside a run")
 

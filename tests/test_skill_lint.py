@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "tools" / "dev"))
 
 import skill_lint as L  # noqa: E402
 
-TOOLS = frozenset({"forge_done", "ask_user", "analyse_behaviour", "choose_slices"})
+TOOLS = frozenset({"refine_done", "ask_user", "analyse_behaviour", "choose_slices"})
 KINDS = frozenset({"unknown-input", "unstated-guard", "allowed"})
 
 
@@ -36,7 +36,7 @@ def test_a_marker_counts_only_for_its_own_sentence():
 def test_each_category():
     assert one("- Ask it through `ask_user` unchanged (**checked**).\n") == "checked"
     assert one("- You MUST keep the canary to yourself (**no check**).\n") == "no-check"
-    assert one("- You MUST tag an input; until then `forge_done` refuses with `inputs-undeclared`.\n") == "refusal"
+    assert one("- You MUST tag an input; until then `refine_done` refuses with `inputs-undeclared`.\n") == "refusal"
     assert one("- Ask each finding through `ask_user`.\n") == "unmarked-prompted"
     assert one("- Never record an acceptance the person did not give.\n") == "unmarked-unprompted"
 

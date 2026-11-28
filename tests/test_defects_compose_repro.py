@@ -42,7 +42,7 @@ def _forget(*packages):
 
 @pytest.fixture
 def shop(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "shop"
     shutil.copytree(FIX / "shop", dest)
     note_stateless(str(dest), "compose tests run outside a run")
@@ -51,7 +51,7 @@ def shop(tmp_path) -> Path:
 
 @pytest.fixture
 def waitapp(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "waitapp"
     shutil.copytree(DC / "waitapp", dest)
     note_stateless(str(dest), "compose tests run outside a run")
@@ -62,7 +62,7 @@ def waitapp(tmp_path) -> Path:
 
 @pytest.fixture
 def counterapp(tmp_path) -> Path:
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     dest = tmp_path / "counterapp"
     shutil.copytree(DC / "counterapp", dest)
     note_stateless(str(dest), "compose tests run outside a run")
@@ -269,7 +269,7 @@ def test_11_a_composition_counterexample_is_replayed_on_the_real_code(counterapp
 
 
 def test_11_a_composition_whose_steps_are_not_thread_steps_is_refused_with_its_reason(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     comp = tmp_path / "composition"
     shutil.copytree(FIX / "composition", comp)
     note_stateless(str(comp), "compose tests run outside a run")

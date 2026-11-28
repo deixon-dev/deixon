@@ -1,7 +1,7 @@
 """Fresh readers through the MCP server: the new tools are registered, questions carry their origin, open questions from
 different origins about one requirement are listed together, and done_check holds on owed fresh readings."""
 
-from deixon_engine.forge.questions import QuestionLog
+from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.mcp.server import build_server
 
 REQ = "R1. Every expense has one owner.\n"
@@ -31,7 +31,7 @@ def test_open_questions_carry_origin_and_group_by_requirement(tmp_path):
 
 
 def test_set_integration_takes_egm_options_and_refuses_unknown_ones(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "readings tests run outside a run")
     rec = _tool("set_integration")(str(tmp_path), "egm", True, {"upstream": True, "downstream": True})
     assert rec["options"]["egm"] == {"upstream": True, "downstream": True}
@@ -40,7 +40,7 @@ def test_set_integration_takes_egm_options_and_refuses_unknown_ones(tmp_path):
 
 
 def test_done_check_holds_on_owed_fresh_readings_only_when_chosen(tmp_path):
-    from deixon_engine.forge.begin import note_stateless
+    from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "readings tests run outside a run")
     (tmp_path / "req.md").write_text(REQ)
     (tmp_path / "m.als").write_text(MODEL)
