@@ -61,6 +61,10 @@ names another.
      `origins` per module: `introduced`, `resolved`, `pre-existing` or `no-base`. Lead with
      introduced, then touched; never call a pre-existing one the change's bug. `origins.summary`
      is the one-line count.
+   - Submit the touched list with the report (`touched`: one id per introduced or touched
+     proposal, introduced first; unknown-origin ids too, anywhere; pre-existing stay in the
+     summary). The check verifies the set and the order (**checked**: `check_review_report`
+     refuses a missing, extra, pre-existing, or misordered id).
    - **Read `decision_changes` to the person first**. The review used the base's answers,
      policy, screen records, scenarios, questions, deployment answers and driver files. Each
      change the head makes to them is listed there and applies only once the person accepts

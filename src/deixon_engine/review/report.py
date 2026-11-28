@@ -44,7 +44,8 @@ def _client_name(entry: str) -> str:
 
 
 def check_report(review_output: dict, report: dict) -> dict:
-    """Check a review report against a review's implications. Pure: no trees touched."""
+    """Check a review report against a review's implications, touched proposals, and clients.
+    Pure: no trees touched."""
     reasons = []
     want = {_key(e): e for e in review_output.get("implications", [])}
     got = {}
@@ -91,15 +92,49 @@ def check_report(review_output: dict, report: dict) -> dict:
     for name in sorted(got_clients):
         if name not in want_clients:
             reasons.append(f"client {name}: sentence for a client the review does not list")
+    props = (review_output.get("touched_proposals") or {}).get("proposals") or []
+    origins = {p["id"]: p.get("origin") for p in props if "id" in p}
+    if "touched" not in report:
+        reasons.append("the report names no touched proposals: list every introduced or touched "
+                       "one by id, introduced first")
+    elif not isinstance(report["touched"], list) or \
+            any(not isinstance(e, dict) or "id" not in e for e in report["touched"]):
+        reasons.append("touched lists {id} entries")
+    else:
+        got_ids = [e["id"] for e in report["touched"]]
+        if len(set(got_ids)) != len(got_ids):
+            reasons.append("touched lists an id twice")
+        for o in sorted(origins):
+            if origins[o] != "pre-existing" and o not in got_ids:
+                reasons.append(f"{o}: touched with no entry")
+        for e in got_ids:
+            if e in origins and origins[e] == "pre-existing":
+                reasons.append(f"{e}: pre-existing proposals go in the origins summary, "
+                               "not the touched list")
+            elif e not in origins:
+                reasons.append(f"{e}: touched entry the review does not list")
+        known = [e for e in got_ids if origins.get(e) in ("introduced", "touched")]
+        if [origins[e] for e in known] != sorted([origins[e] for e in known],
+                                                 key=lambda o: o != "introduced"):
+            reasons.append("touched lists a touched proposal before an introduced one: "
+                           "introduced first")
     return {"pass": not reasons, "reasons": reasons}
 
 
 def report_template(review_output: dict) -> dict:
-    """The entry skeleton for a review: one entry per implication, sentences blank."""
+    """The entry skeleton for a review: one entry per implication, sentences blank, and the
+    touched ids in the order the check wants them (introduced, touched, unknown origins last)."""
+    props = (review_output.get("touched_proposals") or {}).get("proposals") or []
+    known = sorted([p for p in props
+                    if p.get("origin") in ("introduced", "touched") and "id" in p],
+                   key=lambda p: (p.get("origin") != "introduced", p["id"]))
+    unknown = [p for p in props
+               if p.get("origin") not in ("introduced", "touched", "pre-existing") and "id" in p]
     return {"entries": [{"spec": e.get("spec"), "property": e.get("property"),
                         "effect": e.get("effect"), "sentence": "",
                         "scenario": ((e.get("counterexample") or {}).get("scenario") or "")}
-                       for e in review_output.get("implications", [])]}
+                       for e in review_output.get("implications", [])],
+            "touched": [{"id": p.get("id")} for p in known + unknown]}
 
 
 def check_review_report(base_root: str | Path, head_root: str | Path, service: str,
