@@ -90,3 +90,19 @@ session's scratch directory, a home directory or a private record is never commi
 
 **Enforcement:** partial. Checker temp output is contained by `checker/process.run`
 (`tests/test_java_tmpdir.py`). A leak check on commits and in CI (`.github/workflows/ci.yml`) refuses machine paths and private email addresses. Placement itself is not checked.
+
+## Rule 11 — Engine tools are served over MCP only
+
+Every engine tool is invoked through the local MCP server (`python -m deixon_engine.mcp`) and nowhere else:
+no shell CLI, no second client surface. A non-interactive caller (git hooks, CI) reaches tools through the
+headless client (`mcp/headless.py`), which speaks the protocol to a spawned server. Three carve-outs are
+permanent, each for a reason no protocol call can satisfy: driver key tooling (`driver/__main__.py`) stays
+host-side because the private key never enters the workspace; the replay shims (`dxshim` for Python,
+the Java replay harness) are imported in-process by harnesses because replay adopts live threads;
+hook entry points (`guard/hook.py`,
+`workflow/hook.py`, `survey/gate.py`) stay executable because git invokes them, and each enters the engine
+only through headless calls. Skills and the user manual never teach a removed CLI again.
+
+**Enforcement:** real. `tests/test_mcp_only.py` fails CI on a shell entry point outside the allowlist
+(`__main__` guard or argument parser in the shipped package) and on any removed-CLI mention in skills
+or the user manual.

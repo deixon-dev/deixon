@@ -1,4 +1,5 @@
-"""Driver key tooling (runs host-side, with the driver — never in the workspace).
+"""Driver key tooling (runs host-side, with the driver — never in the workspace; a
+GOVERNANCE Rule 11 carve-out: the private key must never enter the workspace).
 
 ``python -m deixon_engine.driver keygen --out DIR [--key-id ID]``
     write driver.key (0600) + driver.pub; the .pub goes to .deixon/.
