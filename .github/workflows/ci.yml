@@ -66,6 +66,7 @@ jobs:
           tests/test_change_guard_skill.py tests/test_mcp_skills.py tests/test_skill_lint.py
           tests/test_state_manifest.py tests/test_repo_links.py tests/test_ci_workflow.py
           tests/test_java_extractor.py tests/test_go_extractor.py tests/test_node_extract.py
+          tests/test_mcp_only.py tests/test_mcp_capabilities.py tests/test_public_wording.py
 
   full:
     if: >
