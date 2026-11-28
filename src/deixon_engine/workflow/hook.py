@@ -3,9 +3,10 @@
 The pre-push hook (``survey/gate.py``'s template) calls ``python3 -m
 deixon_engine.workflow.hook`` per pushed ref. It runs ``drift_check`` on the active
 specs-R when one is recorded (skipping quietly otherwise) and ``golden_run`` on the
-golden copy when a store is configured. Warn mode: findings print and the
-command always exits 0, never blocking the push. Blocking is the owner's switch, not
-this module's decision.
+golden copy when a store is configured, both through the headless MCP client (this
+module is git plumbing: the engine is entered only through the protocol). Warn mode:
+findings print and the command always exits 0, never blocking the push. Blocking is
+the owner's switch, not this module's decision.
 """
 
 from __future__ import annotations
@@ -44,21 +45,28 @@ def _drift_summary(out: dict) -> str:
             f"({blocking} blocking): {by_kind}")
 
 
+#: headless tool-call budget per check: the hook warns, it never hangs the push.
+CALL_TIMEOUT = 600
+
+
 def _run_drift(root: str, service: str | None, profile: str | None) -> None:
-    from ..errors import Refusal
     from .active import load_active
-    from .drift import drift_check
+    from ..mcp.headless import HeadlessError, call_tool
     active = load_active(root)
     if active is None:
         print("deixon drift: no active specs-R; skipped")
         return
     try:
-        out = drift_check(root, active["module"], active["cfg"], service, profile)
-    except Refusal as exc:
-        print(f"deixon drift: check refused: {exc}")
+        out = call_tool("drift_check", {"root": root, "module": active["module"], "cfg": active["cfg"],
+                                        "service": service, "profile": profile}, timeout=CALL_TIMEOUT)
+    except HeadlessError as exc:
+        print(f"deixon drift: error: {exc}")
         return
     except Exception as exc:  # noqa: BLE001 (warn mode: a hook bug must not block pushes)
         print(f"deixon drift: error: {type(exc).__name__}: {exc}")
+        return
+    if "refused" in out:
+        print(f"deixon drift: check refused: {out.get('reason', out)}")
         return
     print(_drift_summary(out))
     for c in out.get("candidates", []):
@@ -71,16 +79,22 @@ def _run_golden(root: str, base: str | None, head: str | None, store: str, pkg: 
     if not (store and pkg and base and head):
         print("deixon golden: not configured; skipped")
         return
+    from ..mcp.headless import HeadlessError, call_tool
     try:
-        from ..driver.decisions import require_golden_backed
-        from ..guard.jit import run as golden_run
-        require_golden_backed(root, store)
-        code, report, stats = golden_run(root, base, head, pkg, Path(store), gate=False)
+        out = call_tool("golden_run", {"repo": root, "pkg": pkg, "store": store, "base": base,
+                                       "head": head, "gate": False}, timeout=CALL_TIMEOUT)
+    except HeadlessError as exc:
+        print(f"deixon golden: error: {exc}")
+        return
     except Exception as exc:  # noqa: BLE001 (warn mode: findings print, the push proceeds)
         print(f"deixon golden: error: {type(exc).__name__}: {exc}")
         return
-    print(f"deixon golden: exit={code}")
-    print(json.dumps({"report": report, "stats": stats}, indent=1, sort_keys=True, default=str))
+    if "refused" in out:
+        print(f"deixon golden: refused: {out.get('reason', out)}")
+        return
+    print(f"deixon golden: exit={out['exit']}")
+    print(json.dumps({"report": out["report"], "stats": out["stats"]}, indent=1, sort_keys=True,
+                     default=str))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,8 +110,18 @@ def main(argv: list[str] | None = None) -> int:
     if not Path(args.root).is_dir():
         print(f"deixon: not a directory: {args.root}")
         return 0
-    _run_drift(args.root, args.service, args.profile)
-    _run_golden(args.root, args.base, args.head, args.golden_store, args.golden_pkg)
+    from ..refine.begin import clear_stateless, note_stateless, run_state, stateless
+    # one-shot use, as the post-commit hook: a bypass written here is removed again, so it
+    # never stands for later agent sessions (the tools refuse without run state)
+    mine = stateless(args.root) is None and run_state(args.root) is None
+    if mine:
+        note_stateless(args.root, "pre-push hook one-shot checks")
+    try:
+        _run_drift(args.root, args.service, args.profile)
+        _run_golden(args.root, args.base, args.head, args.golden_store, args.golden_pkg)
+    finally:
+        if mine:
+            clear_stateless(args.root)
     return 0  # warn-only: findings print, the push proceeds
 
 

@@ -389,24 +389,16 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
     if mine:
         note_stateless(root, "post-commit hook one-shot review")
     try:
+        from ..mcp.headless import HeadlessError, HeadlessTimeout, call_tool
         args = {"repo": root, "base_ref": parent, "head_ref": commit, "service": svc}
-        env = dict(os.environ)
-        src = str(Path(__file__).resolve().parents[2])
-        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         try:
-            r = subprocess.run([sys.executable, "-m", "deixon_engine.mcp.cli", "review_commits",
-                                json.dumps(args)], capture_output=True, text=True, env=env,
-                               timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
-        except subprocess.TimeoutExpired:
+            res = call_tool("review_commits", args, timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
+        except HeadlessTimeout:
             return f"  review exceeded {timeout}s and was stopped (service {svc})"
-        except Exception as e:
-            return f"  review unavailable: {type(e).__name__}: {e}"
-        try:
-            res = json.loads(r.stdout)
-        except ValueError:
-            return f"  review unavailable: no JSON on stdout (exit {r.returncode}): {(r.stderr or '')[:200]}"
-        if not isinstance(res, dict) or "refused" in res:
-            return f"  review refused: {res.get('reason', res) if isinstance(res, dict) else res}"
+        except HeadlessError as e:
+            return f"  review unavailable: {e}"
+        if "refused" in res:
+            return f"  review refused: {res.get('reason', res)}"
         (out / name).write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
         return "\n".join([f"  service: {svc}"] + _review_lines(res, name))
     finally:

@@ -384,16 +384,12 @@ def test_run_review_first_commit_has_no_parent(tmp_path):
 
 
 def test_run_review_timeout_is_a_note_not_a_hang(tmp_path, monkeypatch):
-    import subprocess as sp
-
-    orig = hook.subprocess.run
+    from deixon_engine.mcp import headless
 
     def boom(*a, **k):
-        if a and "review_commits" in str(a[0]):
-            raise sp.TimeoutExpired(cmd=a[0], timeout=7)
-        return orig(*a, **k)
+        raise headless.HeadlessTimeout("review_commits did not answer in 7s")
 
-    monkeypatch.setattr(hook.subprocess, "run", boom)
+    monkeypatch.setattr(headless, "call_tool", boom)
     repo = _spec_repo(tmp_path)
     _commit_file(repo, "pkg/box.py", BOX_CODE2)
     text = hook.run(str(repo), "pkg", "golden.json", _sha(repo), review_timeout=7).read_text()

@@ -68,26 +68,26 @@ def test_hook_warn_never_blocks(tmp_path, capsys):
 
 
 def test_hook_golden_wiring_and_warn_on_error(tmp_path, capsys, monkeypatch):
-    import deixon_engine.guard.jit as jit
     import deixon_engine.workflow.hook as hook
+    from deixon_engine.mcp import headless
     _tree("faithful", tmp_path)
     _activate(tmp_path)
     seen = {}
 
-    def fake(repo, base, head, pkg, store, gate=False):
-        seen.update(repo=repo, base=base, head=head, pkg=pkg, store=store, gate=gate)
-        return 0, {"verdict": "PASS"}, {}
-    monkeypatch.setattr(jit, "run", fake)
+    def fake(tool, args, timeout):
+        seen[tool] = args
+        return {"exit": 0, "report": {"verdict": "PASS"}, "stats": {}, "candidates": []}
+    monkeypatch.setattr(headless, "call_tool", fake)
     assert main(["--root", str(tmp_path), "--base", "b0", "--head", "h1",
                  "--golden-store", "gs", "--golden-pkg", "gp",
                  "--service", "vault", "--profile", "none"]) == 0
-    assert seen == {"repo": str(tmp_path), "base": "b0", "head": "h1", "pkg": "gp",
-                    "store": Path("gs"), "gate": False}
+    assert seen["golden_run"] == {"repo": str(tmp_path), "base": "b0", "head": "h1",
+                                  "pkg": "gp", "store": "gs", "gate": False}
     assert "deixon golden: exit=0" in capsys.readouterr().out
 
     def boom(*a, **k):
         raise RuntimeError("no git here")
-    monkeypatch.setattr(jit, "run", boom)
+    monkeypatch.setattr(headless, "call_tool", boom)
     assert main(["--root", str(tmp_path), "--base", "b0", "--head", "h1",
                  "--golden-store", "gs", "--golden-pkg", "gp"]) == 0
     assert "deixon golden: error" in capsys.readouterr().out
