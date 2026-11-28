@@ -85,6 +85,14 @@ def _run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
+def _headless(vpy, tool, payload, env):
+    """One tool call through the installed wheel, over a spawned server (the only path)."""
+    return _run([str(vpy), "-c",
+                 "import json, sys; from deixon_engine.mcp.headless import call_tool; "
+                 "json.dump(call_tool(sys.argv[1], json.loads(sys.argv[2])), sys.stdout)",
+                 tool, json.dumps(payload)], env=env)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True, help="tree to analyze")
@@ -146,6 +154,12 @@ def main() -> int:
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["DX_MEM_LIMIT_MB"] = args.mem
     env["DX_HEAVY_SLOTS"] = env.get("DX_HEAVY_SLOTS", "2")
+    print("--- note_stateless ...", flush=True)
+    r = _headless(vpy, "note_stateless",
+                  {"root": str(root), "reason": "wheel end-to-end run"}, env)
+    if r.returncode != 0:
+        print(f"stateless note failed:\n{r.stderr[-2000:]}", file=sys.stderr)
+        return 2
     results = {}
     for tool in TOOLS:
         payload: dict = {"root": str(root)}
@@ -155,10 +169,7 @@ def main() -> int:
             payload["limit"] = None if args.limit is None else int(args.limit)
         print(f"--- {tool} ...", flush=True)
         t = time.time()
-        r = _run([str(vpy), "-c",
-                  "import json, sys; from deixon_engine.mcp.headless import call_tool; "
-                  "json.dump(call_tool(sys.argv[1], json.loads(sys.argv[2])), sys.stdout)",
-                  tool, json.dumps(payload)], env=env)
+        r = _headless(vpy, tool, payload, env)
         secs = time.time() - t
         try:
             doc = json.loads(r.stdout) if r.stdout.strip() else {}
