@@ -1867,8 +1867,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                            quotes: list[dict] | None = None) -> dict:
         """Check a report draft before the person reads it: no solver syntax leaks, every
         exact phrase the skill owes (``must_contain``) is present, and every quoted finding
-        (``quotes``: {"finding", "status"}) matches a finding in force. A pass is recorded.
-        Needs no checkers."""
+        (``quotes``: {"finding", "status", optional "confirmation" id with "verdict"}) matches
+        a finding in force with a matching verdict. A pass is recorded. Needs no checkers."""
         from ..review.prose import check_draft
         return check_draft(root, kind, text, must_contain, quotes)
 

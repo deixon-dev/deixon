@@ -36,7 +36,8 @@ names another.
      (**No check**: E3 submission is agent discipline; E2 completion refuses without a pass).
    - `claim_missing` means the spec's author wrote no claim above the property. Say so, and ask for one.
    - The counterexample is the model's. Before calling a break a bug, confirm it against the code
-     (`confirm_counterexample`).
+     (`confirm_counterexample` gives the verdict; `report_finding` refuses bug status without
+     its id).
 2. **The spec diff in plain words**, exactly as returned.
 3. **Interfaces.** Say whether the review stopped at an unchanged, still-refined
    interface. If it did not, list every client re-check and its outcome.
@@ -69,7 +70,8 @@ names another.
      `status`.
    - An unscreened proposal the change writes into is the cheapest slice to examine now: it
      gets a lazy check by default (below).
-   - A flag is not a finding. Never report a touched proposal as a bug.
+   - A flag is not a finding. Never report a touched proposal as a bug (unconfirmed
+     findings cannot take bug status at filing).
    - A touched proposal with `settled` was falsified by an earlier screen. A change that
      touches it lapses the settlement (`lapsed: true`), so read it as new: the change is the
      reason the earlier verdict may no longer hold.
@@ -121,7 +123,7 @@ By default, whenever the change touches a proposal, unless the person says not t
    - **existing**: a statically confirmed defect the change works near but did not cause.
      Report it as existing.
    - **neither**, or **open**: say what each side gave. Never turn an open class into a
-     finding.
+     finding (bug status needs a confirmation; open stays reportable as model-level).
 
 A counterexample in a review is a model-level finding until `confirm_counterexample`
 confirms it statically (static-only: nothing runs the code).

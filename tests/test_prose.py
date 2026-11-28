@@ -61,3 +61,35 @@ def test_missing_phrase_and_misquoted_finding_fail(tmp_path):
 def test_draft_tool_needs_a_run_or_bypass(tmp_path):
     out = _fn("check_report_draft")(root=str(tmp_path), kind="finding", text="plain words")
     assert out["refused"] == "RunNotBegun"
+
+
+def _confirm(tmp_path: Path, cid="c1", verdict="confirmed"):
+    p = tmp_path / ".deixon" / "confirmations.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        f.write(json.dumps({"id": cid, "verdict": verdict}) + "\n")
+
+
+def test_quoted_confirmation_must_resolve_with_matching_verdict(tmp_path):
+    note_stateless(str(tmp_path), "one-shot draft in a test")
+    found = _finding(tmp_path)
+    _confirm(tmp_path)
+    out = check_draft(tmp_path, "finding", "Confirmed statically.",
+                      quotes=[{"finding": found["index"], "status": "model-level finding",
+                               "confirmation": "c1", "verdict": "confirmed"}])
+    assert out == {"pass": True, "reasons": []}
+    out = check_draft(tmp_path, "finding", "Confirmed statically.",
+                      quotes=[{"finding": found["index"], "status": "model-level finding",
+                               "confirmation": "c9", "verdict": "confirmed"}])
+    assert out["pass"] is False
+    assert any("no confirmation" in r for r in out["reasons"])
+    out = check_draft(tmp_path, "finding", "Confirmed statically.",
+                      quotes=[{"finding": found["index"], "status": "model-level finding",
+                               "confirmation": "c1", "verdict": "refuted"}])
+    assert out["pass"] is False
+    assert any("misstates" in r and "confirmed" in r for r in out["reasons"])
+    out = check_draft(tmp_path, "finding", "Confirmed statically.",
+                      quotes=[{"finding": found["index"], "status": "model-level finding",
+                               "verdict": "confirmed"}])
+    assert out["pass"] is False
+    assert any("confirmation id" in r for r in out["reasons"])

@@ -16,6 +16,8 @@ is one nothing checks, so it is yours to get right.
    to call; a policy file recording one is inert.
    - Call `confirm_counterexample` for every counterexample. Quote its verdict, its
      assumptions and open questions, and the words "branch conditions checked only in part".
+     Cite each confirmation's id with its verdict so the draft check verifies it against
+     the record.
      A `confirmed` result is "statically confirmed" evidence; a `refuted` one is
      ruled out by the code, with the reason given. A counterexample that is never
      confirmed stays model-level.
@@ -35,7 +37,8 @@ is one nothing checks, so it is yours to get right.
      for one Yes/No approval. On accept, every covered question records worst-case (labelled
      unsure) and the models confirm; F1 options, targets and scope stay open and are asked
      normally. On decline (or a headless refusal), use the per-question flow below instead.
-     Never blanket silently: no approval, no bulk record.
+     Never blanket silently: no approval, no bulk record (**checked**: the bulk record needs
+     the elicitation accept).
    - For every open question you MUST call `ask_deployment_question` (**No check**:
      unasked surfaces as unconfirmed; nothing fails). The tool asks the
      person by elicitation. You MUST NOT answer it yourself, and there is no parameter

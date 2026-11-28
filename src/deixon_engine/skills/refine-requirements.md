@@ -171,7 +171,8 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    fail, and every scenario accepted by the person. Accept with `accept_scenarios`: by
    elicitation when the client has the channel, else by transcribing the person's
    in-chat approvals as scenario digests into the answers file's `scenarios.accepted`
-   and re-running the tool. Never record an acceptance the person did not give.
+   and re-running the tool. Never record an acceptance the person did not give
+   (elicitation requires the accept record; transcribing in-chat approvals stays on you).
    `forge_done` lists each scenario accepted through the answers file under
    `accepted_via_answers_file`, flagging any from a file that changed after the run began: show
    that list to the person in your final report (**no check**).

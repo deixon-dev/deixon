@@ -316,7 +316,9 @@ agent's own adapter as implementer guidance; its results are not verdicts.
     yield uncertain verdicts, not refusals).
   - You MUST quote its verdict (`confirmed`, `refuted`, `mismatch` or `uncertain`) with every reason,
     every assumption and every open question it lists (`depends_on`), and you MUST say
-    "branch conditions checked only in part" with it (**No check**: submit the draft to `check_report_draft`). A runtime or sharing question it lists goes to
+    "branch conditions checked only in part" with it. Cite each confirmation's id with its verdict
+    so the draft check verifies it against the record (**No check**: submitting the draft is
+    agent discipline). A runtime or sharing question it lists goes to
     the person through `ask_deployment_question` (`python_runtime`) or
     `answer_sharing_question`; never answer it yourself.
   - Only a `confirmed` result reaches "statically confirmed": cite its id as
