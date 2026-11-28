@@ -1,8 +1,7 @@
 # Bot teams: a driver bot decides, dev bots build
 
-Most runs have a person answering deixon's questions: by MCP elicitation, through the headless
-answers file (`.deixon/answers.yaml`), or — from a shell with a controlling terminal —
-through a prompt on `/dev/tty` (provenanced `cli-tty`). Some teams have no person in the loop. A **driver bot**
+Most runs have a person answering deixon's questions: by MCP elicitation or through the headless
+answers file (`.deixon/answers.yaml`). Some teams have no person in the loop. A **driver bot**
 supplies the requirements and makes the decisions, and **dev bots** do the building, all under a
 framework loop. In that setup the usual rule "the agent MUST NOT answer for the person" is not
 enough, because a dev bot can write any file the driver can, the answers file included.

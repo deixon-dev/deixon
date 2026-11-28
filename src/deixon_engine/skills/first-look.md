@@ -495,9 +495,8 @@ questions: {Q-1a2b3c4d: "the pool is shared"}   # requirements questions, by the
 An answer given by elicitation wins over the file's. A file without `decided_by.client`, or with an
 unknown section or a malformed value, is refused and nothing in it counts.
 
-Authoring the file: the person answers once, interactively — in chat, or at a terminal via
-`python3 -m deixon_engine.mcp.cli` (elicitation tools prompt on a controlling terminal and record
-with client `cli-tty`) — and the answers live in the stores from then on; the autonomous run consumes
-them without asking. Closing the loop after a headless run: read `open_questions`, put every open
+Authoring the file: the person answers once, interactively in chat, or by writing the file
+by hand from the schema below — and the answers live in the stores from then on; the autonomous
+run consumes them without asking. Closing the loop after a headless run: read `open_questions`, put every open
 question to the person, re-run the confirmations that depended on them, and repeat until the list is
 empty. Never answer from the file's shape or your own judgment; unanswered stays assumed and recorded.

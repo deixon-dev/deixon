@@ -465,9 +465,8 @@ walkthrough above is what a hosted CI job would do. Today there are two ways
 to run the guard:
 - **after every commit**, with the local hook below;
 - **by hand**, with three tools on the
-deixon MCP server, which your agent calls (or you call from a shell with
-`python3 -m deixon_engine.mcp.cli <tool> '<json arguments>'`, which prompts on
-`/dev/tty` when the shell has a controlling terminal and refuses headless as before).
+deixon MCP server, which your agent calls. There is no shell form: the
+person steps need elicitation, so they run inside an agent session.
 Each takes
 `repo` (the repository path), `pkg` (the package directory to model) and
 `store` (the golden store file, e.g. `golden.json`; you choose where it
