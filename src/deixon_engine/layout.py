@@ -113,6 +113,7 @@ STATE_KINDS = (
     (("*.tla",), "repo", "module", "tla", "mcp/server.py"),
     (("*.cfg",), "repo", "module", "text", "mcp/server.py"),
     (("mapping.json",), "repo", "module", "json", "mcp/server.py"),
+    (("revisits.json",), "repo", "module", "json", "skeleton/regen.py"),
     (("assumed",), "repo", "module", "dir", "compose/interfaces.py"),
     (("assumed", "*"), "repo", "module", "dir", "compose/interfaces.py"),
 )

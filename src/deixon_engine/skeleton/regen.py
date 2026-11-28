@@ -7,6 +7,11 @@ current bytes hold unmarked deltas against the snapshot is refused until the
 work is marked — or the person waives this exact state (``override_regen``,
 recorded with its sha, so later edits need marking or a new waiver). A spec
 with no snapshot is grandfathered (merged once, then protected).
+
+A regen that finds code changed under an agent element also records the
+``revisit`` in ``revisits.json`` beside the spec (``update_pending_revisits``),
+where it stands until the element is updated; ``require_no_pending_revisits``
+refuses a check while entries stand or the mapping's digests drift.
 """
 
 from __future__ import annotations
@@ -108,6 +113,125 @@ def record_waiver(root: str | Path, spec: str | Path, sha: str, reason: str,
     with path.open("a") as f:
         f.write(json.dumps(rec, sort_keys=True) + "\n")
     return rec
+
+
+# -- pending revisits ---------------------------------------------------------------
+#
+# A regen that finds code changed under an agent element reports it under
+# ``revisit`` — and records it in ``revisits.json`` beside the spec, where it
+# stays until the element is really edited (or deleted) and the spec
+# regenerated. ``module_check`` refuses while entries stand: checking a spec
+# whose code moved is checking a model of something else.
+
+REVISITS = "revisits.json"
+
+
+def _revisits_path(spec: str | Path) -> Path:
+    return Path(spec).parent / REVISITS
+
+
+def pending_revisits(spec: str | Path) -> list[dict]:
+    """Pending revisit entries for ``spec`` (``[]`` when none or unreadable)."""
+    try:
+        recs = json.loads(_revisits_path(spec).read_text())
+    except (OSError, ValueError):
+        return []
+    return [r for r in recs] if isinstance(recs, list) else []
+
+
+def _still_drifts(element: str, old_mapping: dict, index) -> bool:
+    """Whether any recorded ``@code`` sym of ``element`` still differs from the code."""
+    syms = old_mapping.get(element, {})
+    if not isinstance(syms, dict):
+        return False
+    for sym, digest in syms.items():
+        now = index.resolve(sym)
+        if (now is None and digest is not None) or (now is not None and now.digest != digest):
+            return True
+    return False
+
+
+def update_pending_revisits(spec: str | Path, merged_text: str, new: list[str], old_mapping: dict | None = None,
+                            index=None) -> list[dict]:
+    """Fold a regen's ``revisit`` report into the pending list.
+
+    An entry clears when its element's block changed since the entry was
+    recorded (the agent re-read and updated it), when the element is gone, or
+    when the code drifted back (nothing differs any more); a whitespace-only
+    touch does not clear. New reports add nothing for already-pending
+    elements — or for elements whose entry just cleared: the mapping still
+    holds pre-drift digests, so the same drift is re-reported on the regen
+    that clears it, and re-adding would wedge the gate shut (the mapping
+    refreshes for cleared elements instead). Returns the pending list (and
+    writes it, deleting the file when empty)."""
+    from .tla import element_sha
+    prev = pending_revisits(spec)
+    pending, cleared = [], set()
+    for e in prev:
+        if not isinstance(e, dict):
+            continue
+        sha_now = element_sha(merged_text, e.get("element", ""))
+        if sha_now is None or sha_now != e.get("sha"):
+            cleared.add(e.get("element", ""))  # edited or deleted: addressed
+            continue
+        if old_mapping is not None and index is not None \
+                and not _still_drifts(e.get("element", ""), old_mapping, index):
+            cleared.add(e.get("element", ""))  # the code drifted back: nothing to update
+            continue
+        pending.append(e)
+    seen = {e["element"] for e in pending}
+    for detail in new:
+        element = detail.split(":", 1)[0].strip()
+        if not element or element in seen or element in cleared:
+            continue
+        sha = element_sha(merged_text, element)
+        if sha is None:
+            continue                      # reported for an element the merge dropped: nothing to update
+        seen.add(element)
+        pending.append({"element": element, "detail": detail, "sha": sha})
+    path = _revisits_path(spec)
+    try:
+        if pending:
+            path.write_text(json.dumps(pending, indent=1, sort_keys=True))
+        elif path.exists():
+            path.unlink()
+    except OSError:
+        pass
+    return pending
+
+
+def require_no_pending_revisits(spec: str | Path, index=None) -> None:
+    """Refuse a check while revisited elements stand un-updated.
+
+    With an index, drift since the mapping was recorded also refuses, even
+    when no regen has reported it yet (or the pending file is gone): the
+    mapping keeps pre-drift digests for pending elements, so a regen without
+    an update does not clear the refusal — only an updated element does."""
+    pending = pending_revisits(spec)
+    details = [e.get("detail", e.get("element", "?")) for e in pending if isinstance(e, dict)]
+    if index is not None:
+        try:
+            stored = json.loads((Path(spec).parent / "mapping.json").read_text())
+        except (OSError, ValueError):
+            stored = {}
+        if isinstance(stored, dict):
+            # elements already pending are listed; this catches the rest
+            have = {e.get("element") for e in pending if isinstance(e, dict)}
+            for name, syms in stored.items():
+                if name in have or not isinstance(syms, dict):
+                    continue
+                for sym, digest in syms.items():
+                    now = index.resolve(sym)
+                    if (now is None and digest is not None) \
+                            or (now is not None and now.digest != digest):
+                        details.append(f"{name}: {sym} "
+                                       f"{'no longer exists' if now is None else 'changed'}")
+                        break
+    if not details:
+        return
+    raise Refusal(f"cannot check {spec}: the code under {len(details)} element(s) changed "
+                  f"({'; '.join(details)}). Regenerate to list the revisits, re-read that code, "
+                  f"update the elements, and regenerate until the list clears")
 
 
 def require_preserved(root: str | Path, spec: str | Path) -> None:

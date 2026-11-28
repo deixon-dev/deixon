@@ -3835,21 +3835,33 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             path = module_spec_dir(index, b) / f"{sk.name}.tla"
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
-                import json
                 try:
                     require_preserved(root, path)
                 except Refusal as exc:
                     return _refusal(exc)
                 mp = path.parent / "mapping.json"
-                res = merge(path.read_text(), sk.text, index, json.loads(mp.read_text()) if mp.exists() else None,
+                old_mapping = json.loads(mp.read_text()) if mp.exists() else None
+                res = merge(path.read_text(), sk.text, index, old_mapping,
                             canonical=facts.canonical if facts is not None else None)
                 path.write_text(res.text)
                 write_snapshot(root, path, res.text)
+                from ..skeleton.regen import update_pending_revisits
+                pending = update_pending_revisits(path, res.text, res.revisit, old_mapping, index)
+                from ..skeleton.tla import refresh_mapping
+                mp.write_text(json.dumps(refresh_mapping(res.text, index, old_mapping, pending),
+                                         indent=1, sort_keys=True))
                 out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
-                           skipped=res.skipped)
+                           skipped=res.skipped, pending_revisits=[e["detail"] for e in pending])
             else:
                 path.write_text(sk.text)
                 write_snapshot(root, path, sk.text)
+                from ..skeleton.tla import record_mapping
+                (path.parent / "mapping.json").write_text(
+                    json.dumps(record_mapping(sk.text, index), indent=1, sort_keys=True))
+                stale = path.parent / "revisits.json"
+                if stale.exists():
+                    stale.unlink()          # the spec is new; no element stands revisited
+                out["pending_revisits"] = []
             out["path"] = str(path)
         return out
 
@@ -3893,6 +3905,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         try:
             b = _bundle(index, bundle)
             module, cfg = _paths(root, index, b, module, cfg)
+            from ..skeleton.regen import require_no_pending_revisits
+            require_no_pending_revisits(module, index)
             from ..skeleton.tla import require_classified
             require_classified(module, cfg)
             model, basis = _model_basis(root, service, profile, index)
@@ -4376,6 +4390,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             model, basis = _model_basis(root, service, profile, index)
             b = _bundle(index, bundle)
             module, cfg = _paths(root, index, b, module, cfg)
+            from ..skeleton.regen import require_no_pending_revisits
+            require_no_pending_revisits(module, index)
             from ..skeleton.tla import require_classified
             require_classified(module, cfg)
             model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it

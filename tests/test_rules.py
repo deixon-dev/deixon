@@ -199,7 +199,7 @@ MUST_PAIRINGS = {
     ('model-slice', 'MUST say so in those words'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', 'The spec MUST model every function listed under `writers`'): ("checked_by", "deixon_engine.skeleton.tla.require_scope_covered"),
     ('model-slice', 'You MUST quote its verdict'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
-    ('model-slice', 'You MUST re-read that code and update the element'): ("exempt", 'nothing blocks checking with pending revisits'),
+    ('model-slice', 'You MUST re-read that code and update the element'): ("checked_by", "deixon_engine.skeleton.regen.require_no_pending_revisits"),
     ('model-slice', 'and you MUST say that you did'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', "every blocked thread's final `pc` label MUST name the action"): ("exempt", 'unknown region yields uncertain, not refused'),
     ('model-slice', 'you MUST give its reason'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),

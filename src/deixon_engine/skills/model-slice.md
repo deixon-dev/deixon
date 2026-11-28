@@ -127,8 +127,10 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   `<class>_life` (a Thread, Timer, Process or Future a listed function builds). Declare one, with
   its tag, when the property needs it (section "Classifying variables", the tag forms).
 - A regeneration that lists an element under `revisit` means the code under it changed.
-  You MUST re-read that code and update the element before checking again (**No check**:
-  nothing blocks checking with pending revisits).
+  You MUST re-read that code and update the element before checking again (**checked**:
+  `module_check` and `confirm_counterexample` refuse with pending revisits, or when the
+  mapping's digests drift; a revisit clears when the element is really edited — or the
+  code drifted back — and the spec regenerated).
 
 ## 2. Abstraction
 

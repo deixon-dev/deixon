@@ -87,6 +87,7 @@ does not write is the agent's; every definition ends up above its first use (``R
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -2109,6 +2110,47 @@ def mapping(index: CodeIndex, refs: dict[str, list[str]]) -> dict:
     return out
 
 
+def record_mapping(text: str, index: CodeIndex) -> dict:
+    """Fresh drift record for a spec's agent elements: definition -> {symbol: digest}.
+
+    Only ``@code`` refs that resolve are recorded: drift tracking needs a digest,
+    and a ref the index cannot resolve (``sql:``, a library call) has none to
+    compare. A symbol that resolves now but is gone by the next regen is reported
+    once, then drops out of the record (its pending revisit still stands)."""
+    mod = read_module(text)
+    refs: dict[str, list[str]] = {}
+    for name, d in mod.definitions.items():
+        if d.tags.origin == "agent" and d.tags.code:
+            kept = sorted({s for s in d.tags.code if index.resolve(s) is not None})
+            if kept:
+                refs[name] = kept
+    return mapping(index, refs)
+
+
+def refresh_mapping(merged_text: str, index: CodeIndex, old_mapping: dict | None = None,
+                  pending: list[dict] | tuple = ()) -> dict:
+    """The mapping to record after a regen: current digests, except still-pending
+    elements keep their pre-drift ones — a regen without an update must not clear
+    what the check refuses on."""
+    fresh = record_mapping(merged_text, index)
+    if isinstance(old_mapping, dict):
+        for e in pending:
+            el = e.get("element", "") if isinstance(e, dict) else ""
+            if el in old_mapping:
+                fresh[el] = old_mapping[el]
+    return fresh
+
+
+def element_sha(text: str, name: str) -> str | None:
+    """Whitespace-normalized sha of one definition's block (comments above it
+    included), or None when the spec no longer defines it. A whitespace-only
+    touch does not change it: clearing a revisit takes a real edit."""
+    spans = _def_spans(text)
+    if name not in spans:
+        return None
+    return hashlib.sha256(re.sub(r"\s+", " ", spans[name][2]).encode()).hexdigest()
+
+
 def _def_spans(text: str) -> dict[str, tuple[int, int, str]]:
     """definition name -> (start, end, block text) including its comment lines above."""
     mod = read_module(text)
@@ -2626,8 +2668,14 @@ def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | N
         kept.append(name)
         for sym, digest in (old_mapping or {}).get(name, {}).items():
             now = index.resolve(sym)
-            if now is None or now.digest != digest:
-                revisit.append(f"{name}: {sym} {'no longer exists' if now is None else 'changed'}")
+            if now is None:
+                # a symbol already gone when the mapping was recorded stays silent: it was
+                # reported on the regen that first saw it go, and re-reporting it every
+                # regen would bury new drift (and refuse checks forever)
+                if digest is not None:
+                    revisit.append(f"{name}: {sym} no longer exists")
+            elif now.digest != digest:
+                revisit.append(f"{name}: {sym} changed")
     # last first: the spec defined each before its uses, so by the time a definition is placed every agent
     # definition that uses it is already in the text (in order, ``Caller == 2`` went after ``PubReserve``, which
     # was not placed yet, and SANY refused the merged spec)
