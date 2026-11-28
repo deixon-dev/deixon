@@ -644,9 +644,11 @@ FORMALIZE_SCHEMA = {"type": "object", "required": ["nonce", "facts"],
 
 
 def _formalize_agrees(a: dict, b: dict) -> bool:
-    """Whether two formalize answers agree on what matters: the nonce, the canary, the covered
+    """Whether two formalize answers agree on what matters: the nonce, the covered
     requirement set, and the unclear-flagged set. Names, bodies, and fact order may differ: Alloy
-    arbitrates meaning, and the first answer with enough matches is the one assembled."""
+    arbitrates meaning, and the first answer with enough matches is the one assembled. The canary
+    is not compared: a leaked canary refuses at validation, so inside agreement it can only veto
+    on hallucinated values (owner decision: canary is freshness proof, not agreement signal)."""
 
     def covered(x):
         return {str(i) for f in x.get("facts", []) if isinstance(f, dict)
@@ -657,7 +659,7 @@ def _formalize_agrees(a: dict, b: dict) -> bool:
                 and str(f.get("unclear", "")).strip()
                 for i in (f.get("req") if isinstance(f.get("req"), list) else [])}
 
-    return (a.get("nonce") == b.get("nonce") and a.get("canary") == b.get("canary")
+    return (a.get("nonce") == b.get("nonce")
             and covered(a) == covered(b) and flagged(a) == flagged(b))
 
 

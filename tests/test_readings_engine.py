@@ -534,8 +534,9 @@ def test_formalize_split_refuses_naming_the_split(proj, monkeypatch, tmp_path):
      {"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": "why"}]}, False),
     ({"nonce": "n", "canary": "", "facts": []},
      {"nonce": "o", "canary": "", "facts": []}, False),
-    ({"nonce": "n", "canary": "", "facts": []},
-     {"nonce": "n", "canary": "x", "facts": []}, False),
+    # a hallucinated canary is noise, not disagreement: leak detection lives in validation
+    ({"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": ""}]},
+     {"nonce": "n", "canary": "7f3a", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": ""}]}, True),
 ])
 def test_formalize_agreement_compares_coverage_and_flags(a, b, agrees):
     assert rd._formalize_agrees(a, b) is agrees and rd._formalize_agrees(b, a) is agrees
