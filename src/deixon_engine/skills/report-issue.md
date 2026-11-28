@@ -11,9 +11,11 @@ approved the upload, each in their own words.*
 1. Minimize to an isolated repro and add it to the bundle's `raw/`. For a TLA+
    or Alloy issue the repro is a fresh minimal spec that fails on its own —
    never the user's slice, never with `@code` tags pointing at their tree.
-   When no isolated repro exists (a crash elsewhere, a UI-shaped complaint),
-   say so plainly instead of shipping project code; the bundle records
-   `entry: none` with the reason. **No check.**
+   The repro MUST live under the bundle and carry no `@code`/`@at` tags
+   (**checked**: `verify_issue_repro` refuses specs outside the bundle or
+   carrying tree tags). When no isolated repro exists (a crash elsewhere,
+   a UI-shaped complaint), say so plainly instead of shipping project code;
+   the bundle records `entry: none` with the reason.
 2. Redact with `redact_issue_bundle(bundle, rename_map, allowlist)`. The engine
    renames every project token (project, organization, package, file, variable
    and function names) to neutral names and reports leaks plus unmapped
@@ -23,8 +25,8 @@ approved the upload, each in their own words.*
 3. Prove fidelity with `verify_issue_repro(bundle, entry, raw_spec, redacted_spec, raw_cfg, redacted_cfg, reason, timeout)`.
    The redacted repro must fail exactly like the raw one; a mismatch means the
    redaction changed the issue, and filing stays refused until it matches.
-   `entry` none is honest only with the reason (**checked**: the match and
-   reason gates).
+   `entry` none is honest only with the reason (**checked**: the match, reason,
+   and verify-required gates — filing without any verification is refused).
 4. Review with the person: call `review_issue_bundle(bundle)`, show them the
    sheet — files, rename map, scan result, repro signatures — and let them
    read and edit the bundle itself. Then call

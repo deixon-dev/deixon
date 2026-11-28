@@ -178,6 +178,48 @@ def test_verify_validates_its_inputs(tmp_path):
         V._signature("bogus", "a", None, b, 1)
 
 
+def test_verify_refuses_repro_files_outside_the_bundle(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    raw_spec = str(b / "raw" / "AcmeCounter.tla")
+    red_spec = str(next((b / "redacted").glob("*.tla")))
+    raw_cfg = str(b / "raw" / "AcmeCounter.cfg")
+    red_cfg = str(next((b / "redacted").glob("*.cfg")))
+    outside = tmp_path / "outside.tla"
+    outside.write_text(Path(raw_spec).read_text())
+    with pytest.raises(IssueRefused, match="outside the bundle"):
+        V.verify_repro(b, "lint_tla", str(outside), red_spec, raw_cfg, red_cfg)
+    with pytest.raises(IssueRefused, match="outside the bundle"):
+        V.verify_repro(b, "lint_tla", raw_spec, red_spec, str(outside), red_cfg)
+    with pytest.raises(IssueRefused, match="outside the bundle"):
+        V._under(b, "raw_spec", str(outside))
+    V._under(b, "raw_spec", raw_spec)              # inside: silent
+
+
+def test_verify_refuses_repro_specs_pointing_at_the_tree(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    red_spec = str(next((b / "redacted").glob("*.tla")))
+    raw_cfg = str(b / "raw" / "AcmeCounter.cfg")
+    red_cfg = str(next((b / "redacted").glob("*.cfg")))
+    tagged = b / "raw" / "Tagged.tla"
+    tagged.write_text((b / "raw" / "AcmeCounter.tla").read_text()
+                      + "\n\\* @code acmeproj.src.Counter.incr\n")
+    with pytest.raises(IssueRefused, match="@code"):
+        V.verify_repro(b, "lint_tla", str(tagged), red_spec, raw_cfg, red_cfg)
+    tagged.write_text((b / "raw" / "AcmeCounter.tla").read_text()
+                      + "\n\\* @at acmeproj/src/counter.py: v = self.val\n")
+    with pytest.raises(IssueRefused, match="@at"):
+        V.verify_repro(b, "lint_tla", str(tagged), red_spec, raw_cfg, red_cfg)
+    red_tagged = next((b / "redacted").glob("*.tla"))
+    red_tagged.write_text(red_tagged.read_text() + "\n\\* @code acmeproj.src.Counter.incr\n")
+    with pytest.raises(IssueRefused, match="redacted_spec.*@code"):
+        V.verify_repro(b, "lint_tla", str(b / "raw" / "AcmeCounter.tla"), str(red_tagged),
+                       raw_cfg, red_cfg)
+    with pytest.raises(IssueRefused, match="@code"):
+        V._refuse_tree_tags("raw_spec", str(red_tagged))
+
+
 # ---------------------------------------------------------------- review + zip
 
 
@@ -251,6 +293,16 @@ def test_file_refuses_without_approval_clean_scan_and_match(tmp_path):
     B.record_review(b, "approve")
     with pytest.raises(IssueRefused):
         G.file_issue(b, "o/r", "t", decision="file")
+
+
+def test_file_refuses_a_bundle_that_was_never_verified(tmp_path):
+    b, _ = _collect(tmp_path)
+    R.redact_bundle(b)
+    B.record_review(b, "approve")
+    with pytest.raises(IssueRefused, match="nothing verified"):
+        G.file_issue(b, "o/r", "t", decision="file")
+    with pytest.raises(IssueRefused, match="nothing verified"):
+        G.filing_gates(b, "o/r", "t")
 
 
 def test_filing_gates_precheck_gates_and_upload_flag(tmp_path, monkeypatch):

@@ -10,6 +10,7 @@ repro exists (with the reason); the person approves knowing that.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..errors import Refusal
@@ -17,6 +18,8 @@ from . import IssueRefused
 from .bundle import load_manifest, save_manifest
 
 ENTRIES = ("check_tla", "check_alloy", "lint_tla", "lint_alloy", "none")
+
+_TREE_TAGS = re.compile(r"@(?:code|at)\b")
 
 
 def _normalize(text: str, bundle: Path, mapping: dict | None = None) -> str:
@@ -62,6 +65,27 @@ def _signature(entry: str, spec: str, cfg: str | None, bundle: Path, timeout: fl
     raise IssueRefused(f"unknown repro entry {entry!r}; want one of {ENTRIES}")
 
 
+def _under(bundle: Path, label: str, p: str) -> None:
+    """Refuse a repro file outside the bundle (the repro lives in raw/)."""
+    try:
+        Path(p).resolve().relative_to(bundle.resolve())
+    except (OSError, ValueError):
+        raise IssueRefused(f"{label} is outside the bundle: {p!r} (the repro goes in raw/)")
+
+
+def _refuse_tree_tags(label: str, p: str) -> None:
+    """Refuse a repro spec pointing at the user's tree: a repro is a fresh
+    minimal spec, never the user's slice with its tags still on."""
+    try:
+        text = Path(p).read_text(errors="replace")
+    except OSError:
+        return                        # not-a-file was already refused above
+    hits = sorted(set(_TREE_TAGS.findall(text)))
+    if hits:
+        raise IssueRefused(f"{label} carries {', '.join(hits)}: a repro never points at the "
+                           "user's tree — strip the tags (or minimize a fresh spec)")
+
+
 def verify_repro(bundle: str | Path, entry: str, raw_spec: str = "", redacted_spec: str = "",
                  raw_cfg: str = "", redacted_cfg: str = "", reason: str = "",
                  timeout: float = 120) -> dict:
@@ -79,10 +103,14 @@ def verify_repro(bundle: str | Path, entry: str, raw_spec: str = "", redacted_sp
     for label, p in (("raw_spec", raw_spec), ("redacted_spec", redacted_spec)):
         if not p or not Path(p).is_file():
             raise IssueRefused(f"{label} is not a file: {p!r}")
+        _under(bundle, label, p)
     if entry in ("check_tla", "lint_tla"):
         for label, p in (("raw_cfg", raw_cfg), ("redacted_cfg", redacted_cfg)):
             if not p or not Path(p).is_file():
                 raise IssueRefused(f"{label} is not a file: {p!r}")
+            _under(bundle, label, p)
+    _refuse_tree_tags("raw_spec", raw_spec)
+    _refuse_tree_tags("redacted_spec", redacted_spec)
     mf = bundle / "map.json"
     mapping = json.loads(mf.read_text())["map"] if mf.is_file() else None
     raw = _signature(entry, raw_spec, raw_cfg or None, bundle, timeout, mapping)

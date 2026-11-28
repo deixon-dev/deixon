@@ -215,6 +215,8 @@ MUST_PAIRINGS = {
     ('refine-requirements', 'you MUST NOT answer for them'): ("unexpressible", {'tool': 'ask_user', 'absent': ['answer']}),
     ('report-issue', 'filings MUST come from the person'): ("checked_by",
                                                              "deixon_engine.diagnostics.github.file_issue"),
+    ('report-issue', 'The repro MUST live under the bundle and carry no'): ("checked_by",
+                                                             "deixon_engine.diagnostics.verify.verify_repro"),
     ('report-issue', 'with their own word. You MUST NOT'): ("exempt", 'tool cannot tell who chose (prose No check)'),
     ('review-diff', 'Every client listed under `out_of_clone_clients` MUST be named'): ("exempt", 'check_review_report validates a submitted report; E3 submission is agent discipline'),
     ('review-diff', 'For each entry you MUST write one sentence in the person'): ("exempt", 'check_review_report validates a submitted report; E3 submission is agent discipline'),

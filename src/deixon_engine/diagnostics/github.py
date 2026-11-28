@@ -150,6 +150,9 @@ def filing_gates(bundle: str | Path, repo: str, title: str, body_extra: str = ""
         if tok in mapping and any(tok in t for t in freetext):
             raise IssueRefused(f"project token {tok!r} in the title/body/repro text: "
                                "reword without project names")
+    if not repro:
+        raise IssueRefused("nothing verified: run verify_issue_repro (or record entry 'none' "
+                           "with the reason no isolated repro exists)")
     if repro.get("entry") not in (None, "none") and repro.get("match") is not True:
         raise IssueRefused("redacted repro does not match the raw one: fix the redaction or record why none exists")
     return gh_available() and gh_authed()
