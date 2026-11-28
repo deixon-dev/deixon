@@ -1101,6 +1101,29 @@ def _judge_setup_status(root: str) -> dict:
     return out
 
 
+def _judge_tryout(root: str) -> dict:
+    """Smoke-test the recorded api model, or say why there is nothing to test."""
+    from ..judge import read_key, tryout_api
+    try:
+        j = load_policy(root).judge
+    except Refusal as exc:
+        return _refusal(exc)
+    if not (j.chosen and j.enabled and "api" in j.backends and j.provider and j.model):
+        return {"status": "unusable",
+                "reason": "no recorded api choice to try out: "
+                          "call judge_setup(root, action='enable') first"}
+    try:
+        key = read_key()
+    except Refusal:
+        key = None
+    if key is None:
+        setup = _judge_setup_status(root)
+        return {"status": "need_key", "backends": setup["backends"], "guide": setup["guide"],
+                "note": "recreate the key (guide above), restart the agent session so the server sees it, "
+                        "then call judge_setup(root, action='tryout') again"}
+    return tryout_api(root)
+
+
 def _headless_dimension(root, service, profile, dimension, elicitable) -> dict | None:
     store = DeploymentStore(root)
     stored = store.load(service, profile) if store.path(service, profile).exists() else None
@@ -3305,15 +3328,19 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Set up direct-model judge backends, guided. ``status`` (default) reports what exists — the
         command, the key file, the judge extra, the recorded choice — with per-provider key steps; it
         never asks, so it works headless. ``enable`` verifies the key with one tiny probe call and
-        records provider, model, and token budget from the person's answers."""
-        if action not in ("status", "enable"):
-            return {"status": "unusable", "reason": f"unknown action {action!r} (status, enable)"}
+        records provider, model, and token budget from the person's answers. ``tryout`` smoke-tests the
+        recorded api model with two tiny checks and reports pass or fail with advice; it never asks and
+        never unconfigures."""
+        if action not in ("status", "enable", "tryout"):
+            return {"status": "unusable", "reason": f"unknown action {action!r} (status, enable, tryout)"}
         h = headless_answer("judge_setup", {"root": root, "action": action},
                             elicitable=_elicitation_ready(ctx) is None)
         if h is not None:
             return h
         if action == "status":
             return _judge_setup_status(root)
+        if action == "tryout":
+            return _judge_tryout(root)
         if (why := _elicitation_ready(ctx)):
             return {"status": "unusable", "reason": why + "; answer headlessly with the judge: section of "
                                                     f"{STATE}/answers.yaml instead"}

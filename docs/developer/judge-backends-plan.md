@@ -209,7 +209,12 @@ tells the person what to put in the server's environment and verifies it.
    (tokens or money per run, default small) with `decided_by` from this
    elicitation. Past the budget the judge refuses and the run continues
    on hand-back, saying so.
-5. **Prove it.** Run one real narrow step both ways on the person's tree
+5. **Try out the model (landed).** `judge_setup(action="tryout")` runs two
+   tiny constructed checks (exact JSON format, trivial reasoning) through the
+   recorded api model and reports pass or fail with advice. A failed tryout
+   advises only — the choice stands. A pass is a smoke test, not a quality
+   grade; measured judgments still need their calibration.
+6. **Prove it.** Run one real narrow step both ways on the person's tree
    (judge call plus the agent's own answer) and show the agreement and
    the token counts side by side, before anything depends on the judge.
 

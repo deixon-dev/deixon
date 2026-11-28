@@ -185,3 +185,68 @@ def test_enable_records_the_uncalibrated_override_when_allowed(tmp_path, monkeyp
                 elicit=_typed("anthropic", "claude-x", "7000", "yes"))
     assert out["status"] == "enabled"
     assert load_policy(tmp_path).judge.allow_uncalibrated is True
+
+
+def _ok(content):
+    return {"content": content, "prompt_tokens": 10, "completion_tokens": 5,
+            "model": "anthropic/claude-x"}
+
+
+def _enable_for_tryout(server, tmp_path):
+    return _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                 elicit=_typed("anthropic", "claude-x", "50000", "no"))
+
+
+def test_tryout_reports_per_check_results_and_records_them(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch, script=[_ok('{"ok": true}'), _ok('{"items": []}'),
+                                         _ok('{"larger": 12}')])
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    assert _enable_for_tryout(server, tmp_path)["status"] == "enabled"
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "tryout"})
+    assert out["status"] == "tryout" and out["passed"] == 2 and out["total"] == 2
+    assert [c["passed"] for c in out["checks"]] == [True, True]
+    assert all(c["attempts"] == 1 for c in out["checks"])
+    recs = [json.loads(ln) for ln in (tmp_path / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    assert [r["prompt_version"] for r in recs] == ["judge-probe-v1", "judge-tryout-format-v1",
+                                                  "judge-tryout-reason-v1"]
+
+
+def test_tryout_failure_advises_and_never_unconfigures(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    bad = _ok("sure, whatever you say")
+    _stub_litellm(monkeypatch, script=[_ok('{"ok": true}')] + [dict(bad) for _ in range(6)])
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    assert _enable_for_tryout(server, tmp_path)["status"] == "enabled"
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "tryout"})
+    assert out["status"] == "tryout" and out["passed"] == 0
+    assert "command backend" in out["advice"] and "another model" in out["advice"]
+    assert load_policy(tmp_path).judge.enabled is True   # advice only: the choice stands
+
+
+def test_tryout_names_the_budget_when_accounting_refuses(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    _stub_litellm(monkeypatch, script=[_ok('{"ok": true}')])
+    _key_file(tmp_path, monkeypatch)
+    server = build_server(prerequisite_problems=[])
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
+                elicit=_typed("anthropic", "claude-x", "7000", "no"))
+    assert out["status"] == "enabled"
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "tryout"})
+    assert out["passed"] == 0 and "over-budget refusals, not model failures" in out["advice"]
+
+
+def test_tryout_needs_a_recorded_api_choice_and_a_key(tmp_path, monkeypatch):
+    from deixon_engine.survey.policy import write_judge
+    from test_judge_policy import DECIDED
+    server = build_server(prerequisite_problems=[])
+    _key_file(tmp_path, monkeypatch)
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "tryout"})
+    assert out["status"] == "unusable" and "enable" in out["reason"]
+    write_judge(tmp_path, {"enabled": True, "backends": ["api", "hand-back"], "provider": "anthropic",
+                           "model": "claude-x", "decided_by": dict(DECIDED)})
+    monkeypatch.delenv(jd.KEY_ENV)
+    out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "tryout"})
+    assert out["status"] == "need_key"

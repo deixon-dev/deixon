@@ -393,6 +393,60 @@ def probe_api(root: str | Path, provider: str, model: str, key: str, *, timeout:
                    dict(_SINGLE_CONSENSUS), rf)
 
 
+#: the tryout: two tiny schema-bound calls that smoke-test the person's model (exact JSON format,
+#: trivial reasoning). Constructed fixtures, passable by any competent model: a failure means the
+#: model ignores formats or instructions, which formalize and screening judgments need.
+TRYOUT_CHECKS = (
+    {"name": "format", "prompt_version": "judge-tryout-format-v1",
+     "prompt": 'Reply with exactly: {"items": []}',
+     "schema": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array"}}},
+     "want": {"items": []}},
+    {"name": "reason", "prompt_version": "judge-tryout-reason-v1",
+     "prompt": 'Reply with JSON only: {"larger": N}. Which is larger: 7 or 12?',
+     "schema": {"type": "object", "required": ["larger"], "properties": {"larger": {"type": "integer"}}},
+     "want": {"larger": 12}},
+)
+
+
+def tryout_api(root: str | Path, *, timeout: float = 60.0) -> dict:
+    """Run the tryout checks through the recorded api choice and report each one's pass or fail.
+    Never refuses for a failed check: failures are reported with advice, and the choice stands
+    (a failed tryout advises, it never unconfigures). Recorded like any call, so the evidence is
+    in judge.jsonl. The caller ensures a recorded api backend and key exist."""
+    checks = []
+    for i, check in enumerate(TRYOUT_CHECKS):
+        call = JudgeCall(call_id=f"tryout-{check['name']}-{int(time.monotonic() * 1000)}-{i}",
+                         prompt_version=check["prompt_version"], prompt=check["prompt"],
+                         schema=dict(check["schema"]), input={}, timeout_s=timeout)
+        try:
+            res = judge(root, call, only=("api",), replay=False)
+        except JudgeRefused as exc:
+            checks.append({"name": check["name"], "passed": False, "reason": str(exc),
+                           "attempts": 0, "usage": {"tokens_in": 0, "tokens_out": 0},
+                           "output": None})
+            continue
+        checks.append({"name": check["name"], "passed": res["output"] == check["want"],
+                       "attempts": res["attempts"], "usage": res["usage"], "output": res["output"],
+                       **({} if res["output"] == check["want"]
+                          else {"reason": f"expected {check['want']}, got {res['output']}"})})
+    passed = sum(1 for c in checks if c["passed"])
+    if passed == len(checks):
+        advice = ("Both tryout checks passed: the model follows output formats and simple instructions. "
+                  "This is a smoke test, not a quality grade — measured judgments still need their calibration.")
+    else:
+        failed = ", ".join(c["name"] for c in checks if not c["passed"])
+        advice = (f"The model failed {len(checks) - passed} of {len(checks)} tryout checks ({failed}): it likely "
+                  "ignores output formats or instructions, which formalize and screening judgments need. Options: "
+                  "use the command backend (your agent CLI) instead, try another model with judge_setup again, or "
+                  "proceed anyway — the calibration gate still guards measured judgments. The choice stands.")
+        if any("over budget" in c.get("reason", "") for c in checks):
+            advice += (f" The failures are over-budget refusals, not model failures: worst-case accounting needs "
+                       f"a per-call budget over {MAX_API_OUTPUT_TOKENS} tokens before any api call runs — raise it "
+                       "with judge_setup again.")
+    return {"status": "tryout", "passed": passed, "total": len(checks), "checks": checks,
+            "advice": advice}
+
+
 def _extract_json(text: str) -> dict | None:
     """The first JSON object in ``text``: inside fenced blocks first, then the bare text. None
     when none. Objects only: narrow answers are mappings."""
