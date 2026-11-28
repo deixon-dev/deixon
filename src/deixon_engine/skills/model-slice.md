@@ -210,12 +210,13 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   budgets. Only violations are adopted, so a bounded hold never passes as exhaustive.
   Apalache needs z3.
 - Every property definition MUST carry an English claim in the `\*` comment block
-  directly above it (**No check** in the spec path; only golden-bound properties are
-  claim-checked at review): one plain sentence stating what must hold, in the reader's terms
-  ("No lost update: when both threads finish, every increment is counted"), not a
-  restatement of the formula. The claim is what a human reviews and approves in the
-  `jit review` step; an accept decision is refused for any property whose claim is
-  missing, so a property without one can never become a blocking baseline.
+  directly above it (**checked**: `module_check` and `confirm_counterexample` refuse a
+  cfg whose properties lack one, as `jit review` refuses the accept): one plain sentence
+  stating what must hold, in the reader's terms ("No lost update: when both threads finish,
+  every increment is counted"), not a restatement of the formula. The claim is what a human
+  reviews and approves in the `jit review` step; an accept decision is refused for any
+  property whose claim is missing, so a property without one can never become a blocking
+  baseline.
 - A control or isolation config that switches actions off on purpose carries
   `\* @control <reason>` in the .cfg; the dead-action lint then warns instead of refusing, and
   `first_look_report` lists its violations as expected, but only beside a real check: a cfg that

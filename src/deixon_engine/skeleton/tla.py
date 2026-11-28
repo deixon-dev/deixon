@@ -2426,6 +2426,57 @@ def require_classified(module: str | Path, cfg: str | Path | None = None) -> Non
             f"`@unclassifiable` with a reason{hints}")
 
 
+class ClaimRefused(Refusal):
+    """A check whose cfg names properties without an English claim above their definition."""
+
+
+def _claim_text(block: str) -> str:
+    """Prose in the ``\\*`` comment block heading ``block`` (tags don't count)."""
+    prose = []
+    for line in block.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("\\*"):
+            break
+        text = stripped[2:].strip()
+        if text and not text.startswith("@"):
+            prose.append(text)
+    return " ".join(prose)
+
+
+def require_claims(module: str | Path, cfg: str | Path) -> None:
+    """Refuse checking a cfg whose properties lack an English claim: every
+    INVARIANT/PROPERTY name except TypeOK needs one plain sentence in the
+    ``\\*`` comment block directly above its definition, in the reader's terms.
+    A named property the spec does not define is refused as undefined."""
+    from ..tla.cfg import load_cfg
+    try:
+        names = [n for n in load_cfg(cfg).declared() if n != "TypeOK"]
+    except Exception:  # noqa: BLE001 - unreadable cfgs are the caller's error
+        return
+    if not names:
+        return
+    try:
+        text = Path(module).read_text()
+    except OSError:
+        return                          # unreadable paths are the caller's error
+    try:
+        spans = _def_spans(text)
+    except Exception:  # noqa: BLE001 - unparseable specs are the lint's error
+        return
+    undefined = sorted(n for n in names if n not in spans)
+    missing = sorted(n for n in names if n in spans and not _claim_text(spans[n][2]))
+    if not undefined and not missing:
+        return
+    parts = []
+    if undefined:
+        parts.append(f"not defined in the spec: {', '.join(undefined)}")
+    if missing:
+        parts.append(f"no English claim in the comment block above: {', '.join(missing)}")
+    raise ClaimRefused(f"cannot check {cfg}: {'; '.join(parts)}. The claim is one plain "
+                       "sentence stating what must hold, in the reader's terms, not a "
+                       "restatement of the formula")
+
+
 class ScopeRefused(Refusal):
     """A clean verdict over slice writers the spec does not model (model them, or
     declare the narrow scope in the spec)."""

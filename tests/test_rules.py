@@ -190,7 +190,7 @@ MUST_PAIRINGS = {
     ('model-slice', 'Each property you report MUST have been shown falsifiable'): ("exempt", 'unrefuted is labeled, not refused'),
     ('model-slice', 'Every VARIABLE MUST be classified'): ("checked_by", "deixon_engine.skeleton.tla.require_classified"),
     ('model-slice', 'Every element you write or change MUST be marked'): ("checked_by", "deixon_engine.skeleton.regen.require_preserved"),
-    ('model-slice', 'Every property definition MUST carry an English claim'): ("exempt", 'no claim check in the spec path'),
+    ('model-slice', 'Every property definition MUST carry an English claim'): ("checked_by", "deixon_engine.skeleton.tla.require_claims"),
     ('model-slice', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
     ('model-slice', "Every thread's final `pc` label MUST be a terminal label"): ("exempt", 'unknown region yields uncertain, not refused'),
     ('model-slice', 'Its variables MUST be variables of the module spec'): ("checked_by", "deixon_engine.compose.interfaces.publish_interface"),

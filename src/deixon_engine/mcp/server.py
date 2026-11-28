@@ -3909,6 +3909,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             require_no_pending_revisits(module, index)
             from ..skeleton.tla import require_classified
             require_classified(module, cfg)
+            from ..skeleton.tla import require_claims
+            require_claims(module, cfg)
             model, basis = _model_basis(root, service, profile, index)
             model, difference = _cfg_bound(model, cfg)
             v, run, notes = check_module_spec(index, b, module, cfg, model, touched=touched or [],
@@ -4394,6 +4396,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             require_no_pending_revisits(module, index)
             from ..skeleton.tla import require_classified
             require_classified(module, cfg)
+            from ..skeleton.tla import require_claims
+            require_claims(module, cfg)
             model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it
             v, run, _ = check_module_spec(index, b, module, cfg, model, falsify=False)
             if lang == "java":              # Java's checks, through the query interface

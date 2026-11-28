@@ -27,6 +27,7 @@ Withdraw == bal > 0 /\ bal' = bal - 1 /\ pc' = [t \in Threads |-> "done"]
 Deposit == bal + 1 <= MaxBal /\ bal' = bal + 1 /\ UNCHANGED pc
 
 \* @req R3
+\* No overdraft: the balance never drops below zero.
 NoOverdraft == bal >= 0
 
 Next == Deposit \/ Withdraw
