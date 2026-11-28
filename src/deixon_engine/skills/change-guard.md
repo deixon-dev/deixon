@@ -35,10 +35,11 @@ store guards curated properties across the system.
    `golden_review` refuses to accept a property without one.
 2. Call `golden_review` **without** `decision` and show the person the sheet, unedited:
    the claim, the verdict on the current code, and any counterexample.
-3. The person decides: accept, revise or reject. You MUST NOT decide for them, and you
-   MUST pass their decision to `golden_review` exactly as they gave it. **No check:** the
-   tool cannot tell who chose. A verdict of `confirmed` at review means the property
-   already fails on this code; say so before they decide.
+3. The person decides: accept, revise or reject. Golden accepts MUST come from the person's
+   own yes: pass `decision="accept"` and the tool asks them, quoting each claim (**checked**:
+   an accept without their elicitation record is refused). You MUST NOT decide for them
+   (**No check:** the tool cannot tell who chose outside its own elicitation). A verdict of
+   `confirmed` at review means the property already fails on this code; say so before they decide.
 4. After an accept, call `golden_approve` at the reviewed revision. It refuses any
    property you pass that was not accepted through `golden_review`, and writes nothing.
 

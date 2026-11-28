@@ -37,7 +37,7 @@ def _spy(monkeypatch, name):
 def _approved(tmp_path):
     repo = _repo(tmp_path, FIXED)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept")
+    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept", accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(repo), "HEAD", "pkg", store, TLA)
     _change(repo, "tools/helper.py", "def helper():\n    return 1\n")   # TLA inputs now differ from approval's
     return repo, store
@@ -75,7 +75,7 @@ def test_without_the_cache_every_run_checks(tmp_path, monkeypatch):
 def test_an_alloy_verdict_is_cached_too(tmp_path, monkeypatch):
     repo = _alloy_repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS)
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS, accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(repo), "HEAD", "pkg", store, [], ALS)
     _change(repo, "pkg/.deixon/Other.als", textwrap.dedent(ALS_HOLDS).replace("PoolStruct", "Other"))
     calls = _spy(monkeypatch, "alloy_property_verdict")                                 # Alloy inputs moved
@@ -110,7 +110,7 @@ def test_two_properties_sharing_one_inputs_digest_keep_their_own_verdicts(tmp_pa
     _commit(repo, "second property")
     store = repo / "golden.json"
     both = TLA + [("Always.tla", "Always.cfg")]
-    jit.review(str(repo), "HEAD", "pkg", store, both, "accept")
+    jit.review(str(repo), "HEAD", "pkg", store, both, "accept", accept_decided_by={"action": "accept", "request_id": "t"})
     data = jit.approve(str(repo), "HEAD", "pkg", store, both)
     assert len({p["inputs"] for p in data["properties"]}) == 1                          # one digest
     verdicts = {p["spec"]: p["verdict_at_approve"] for p in data["properties"]}

@@ -1794,21 +1794,53 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run("repo")
-    def file_issue(bundle: str, title: str = "", body_extra: str = "",
-                   repo: str = _ISSUE_REPO, decision: str | None = None) -> dict:
+    async def file_issue(bundle: str, title: str = "", body_extra: str = "",
+                         repo: str = _ISSUE_REPO, decision: str | None = None,
+                         ctx: Context = None) -> dict:
         """File the issue on GitHub. Omit ``decision`` to preview (title, body, zip listing,
         gh status). ``decision`` file requires a matching approval, a clean re-scan, and a
-        verified repro (or a recorded no-repro reason); then creates the issue and uploads
-        the context zip via the person's own gh CLI. Without gh or auth, returns
-        paste-ready text instead. Pass the person's own word. Bot teams: ``decision`` driver files
-        with the verified driver envelope's repo/title/body (a relayed file is refused then).
-        Needs no checkers."""
-        from ..diagnostics.github import file_issue as _file
+        verified repro (or a recorded no-repro reason), then asks the person (title and repo
+        quoted) and files on yes; then creates the issue and uploads the context zip via the
+        person's own gh CLI. Without gh or auth, returns paste-ready text instead (nothing
+        leaves, so nothing is asked). Bot teams: ``decision`` driver files with the verified
+        driver envelope's repo/title/body (a relayed file is refused then). Needs no checkers."""
+        from ..diagnostics.github import file_issue as _file, filing_gates
         try:
+            driver = decision == "driver"
             if decision in ("driver", "file"):
                 from ..driver.decisions import resolve_filing
                 repo, title, body_extra, decision = resolve_filing(bundle, repo, title, body_extra, decision)
-            return _file(bundle, repo, title, body_extra, decision)
+            decided = {"via": "driver"} if driver else None
+            if decision == "file" and decided is None:
+                try:
+                    upload = filing_gates(bundle, repo, title, body_extra)
+                except Refusal as exc:
+                    return _refusal(exc)
+                if upload:
+                    about = {"bundle": str(bundle)}
+                    question = f"File this issue in {repo}: {title}?"
+                    why = _elicitation_ready(ctx) if ctx is not None else \
+                        "no MCP client: the person cannot be asked here"
+                    if why:
+                        _ask_record(Path(bundle).parent.parent.parent, "issue-file", about, question,
+                                    "refused", why)
+                        return {"refused": "FileNeedsThePerson",
+                                "reason": f"filing an issue needs the person's yes, and they cannot be asked: {why}",
+                                "recorded_as_open": True}
+                    _ask_record(Path(bundle).parent.parent.parent, "issue-file", about, question)
+                    result = await elicit_text(ctx, question, YesNoAnswer)
+                    if result.action == "discuss":
+                        return {"status": "not-filed", "reason": result.reason,
+                                **_paused_for_discussion(Path(bundle).parent.parent.parent, "issue-file", about,
+                                                         question, result, "file_issue")}
+                    if result.action != "accept":
+                        _ask_record(Path(bundle).parent.parent.parent, "issue-file", about, question,
+                                    "declined", result.reason)
+                        return {"status": "not-filed", "reason": result.reason}
+                    if not result.data.yes:
+                        return {"status": "not-filed", "reason": "the person said no"}
+                    decided = {**_evidence(ctx, "accept"), "typed": result.typed}
+            return _file(bundle, repo, title, body_extra, decision, filed_decided_by=decided)
         except Refusal as exc:
             return _refusal(exc)
 
@@ -1937,20 +1969,23 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run("repo")
-    def golden_review(repo: str, pkg: str, store: str, properties: list[str] | None = None,
-                      alloy_properties: list[str] | None = None, decision: str | None = None,
-                      ref: str = "HEAD") -> dict:
+    async def golden_review(repo: str, pkg: str, store: str, properties: list[str] | None = None,
+                            alloy_properties: list[str] | None = None, decision: str | None = None,
+                            ref: str = "HEAD", ctx: Context = None) -> dict:
         """Present candidate golden properties for human review (the step between an agent
         authoring a property and it becoming a blocking baseline): each candidate's English
         claim, its current verdict and its counterexample. ``properties`` are TLA candidates
         as "Spec.tla:Spec.cfg", ``alloy_properties`` structural ones as "Model.als:Check",
-        both in <pkg>/.deixon/. ``decision`` accept records the baselines (refused when a
-        property lacks an English claim comment, or a per-domain limit would be crossed);
-        revise/reject record nothing; omit to present only. Bot teams: ``decision`` driver applies
-        the verified driver envelope's golden acceptances (a relayed accept is refused then)."""
-        from ..guard.jit import review as _review
+        both in <pkg>/.deixon/. ``decision`` accept asks the person, quoting each claim, and
+        records the baselines on yes (refused when a property lacks an English claim comment,
+        or a per-domain limit would be crossed; no elicitation possible: refused, the question
+        stays open); revise/reject record nothing; omit to present only. Bot teams: ``decision``
+        driver applies the verified driver envelope's golden acceptances (a relayed accept is
+        refused then)."""
+        from ..guard.jit import missing_claims, review as _review
         props = [tuple(x.split(":", 1)) for x in (properties or [])]
         alloy = [tuple(x.split(":", 1)) for x in (alloy_properties or [])]
+        driver = decision == "driver"
         if decision in ("driver", "accept"):
             from ..driver.decisions import resolve_golden
             presented = [(p[0], p[1] if len(p) > 1 else "", "tla") for p in props]
@@ -1959,8 +1994,44 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 decision = resolve_golden(repo, presented, decision)
             except Refusal as exc:
                 return {"refused": "DriverRefused", "reason": str(exc)}
+        decided = {"via": "driver"} if driver else None
+        if decision == "accept" and decided is None:
+            try:
+                sheet0, records0 = _review(repo, ref, pkg, Path(store), props, None, alloy)
+            except ValueError as e:
+                return {"refused": "ReviewRefused", "reason": str(e)}
+            missing = missing_claims(records0)
+            if missing:
+                return {"refused": "ReviewRefused",
+                        "reason": f"no English claim comment above the definition of: {', '.join(missing)}"}
+            shown = " | ".join(f"{r['spec']}:{r['cfg']}: "
+                               + "; ".join(f"{c['name']}: {c['claim'] or c['name']}" for c in r["claims"])
+                               for r in records0)
+            about = {"store": str(store),
+                     "properties": [f"{r['spec']}:{r['cfg']}:{r['lang']}" for r in records0]}
+            question = f"Accept these properties as golden baselines? {shown}"
+            why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+            if why:
+                _ask_record(repo, "golden-accept", about, question, "refused", why)
+                return {"refused": "AcceptNeedsThePerson",
+                        "reason": f"accepting golden properties needs the person's yes, and they cannot be asked: {why}",
+                        "recorded_as_open": True}
+            _ask_record(repo, "golden-accept", about, question)
+            result = await elicit_text(ctx, question, YesNoAnswer)
+            if result.action == "discuss":
+                return {"status": "presented", "reason": result.reason, "sheet": sheet0, "records": records0,
+                        **_paused_for_discussion(repo, "golden-accept", about, question, result,
+                                                 "golden_review")}
+            if result.action != "accept":
+                _ask_record(repo, "golden-accept", about, question, "declined", result.reason)
+                return {"status": "presented", "reason": result.reason, "sheet": sheet0, "records": records0}
+            if not result.data.yes:
+                return {"status": "presented", "reason": "the person said no",
+                        "sheet": sheet0, "records": records0}
+            decided = {**_evidence(ctx, "accept"), "typed": result.typed}
         try:
-            sheet, records = _review(repo, ref, pkg, Path(store), props, decision, alloy)
+            sheet, records = _review(repo, ref, pkg, Path(store), props, decision, alloy,
+                                     accept_decided_by=decided)
         except ValueError as e:
             return {"refused": "ReviewRefused", "reason": str(e)}
         return {"sheet": sheet, "records": records}

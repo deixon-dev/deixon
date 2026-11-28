@@ -32,11 +32,11 @@ approved the upload, each in their own words.*
    decide for them. Any bundle change after approval voids it. **No check.**
 5. File only with `file_issue(bundle, title, body_extra, repo, decision)`.
    First omit `decision` and show them the preview: title, body, zip contents,
-   and whether `gh` is available. Then pass their own word: `decision` file
-   creates the GitHub issue and uploads the context zip through their own `gh`
-   CLI; anything else files nothing. Without `gh` or auth the tool returns
-   paste-ready text and the zip path instead — show both, do not improvise
-   another upload. You MUST NOT decide for them. **No check.**
+   and whether `gh` is available. Then pass `decision="file"`: filings MUST come from
+   the person's own yes, and the tool asks them, quoting title and repo (**checked**:
+   filing without their elicitation record is refused). Without `gh` or auth the tool
+   returns paste-ready text and the zip path instead — show both, do not improvise
+   another upload.
 6. Report the outcome: the issue URL when filed, or what the person must do
    by hand (paste where, attach what). Never claim an issue was filed when
    the tool returned `filed: false`. **No check.**

@@ -56,11 +56,50 @@ def test_review_reject_and_revise_record_nothing(tmp_path):
         assert not store.exists()
 
 
+def test_review_accept_needs_the_persons_record(tmp_path):
+    import pytest
+    repo = _repo(tmp_path, FIXED)
+    store = repo / "golden.json"
+    with pytest.raises(ValueError, match="person's yes"):
+        jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept")
+    with pytest.raises(ValueError, match="person's yes"):
+        jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept",
+                   accept_decided_by={"action": "decline", "request_id": "r"})
+    assert not store.exists()
+    sheet, _ = jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")],
+                          "accept",
+                          accept_decided_by={"action": "accept", "request_id": "t", "client": "t"})
+    assert "ACCEPTED" in sheet
+    sheet, _ = jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")],
+                          "accept", accept_decided_by={"via": "driver"})
+    assert "ACCEPTED" in sheet
+
+
+def test_review_accept_needs_the_persons_record(tmp_path):
+    import pytest
+    repo = _repo(tmp_path, FIXED)
+    store = repo / "golden.json"
+    with pytest.raises(ValueError, match="person's yes"):
+        jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept")
+    with pytest.raises(ValueError, match="person's yes"):
+        jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept",
+                   accept_decided_by={"action": "decline", "request_id": "r"})
+    assert not store.exists()
+    sheet, _ = jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")],
+                          "accept",
+                          accept_decided_by={"action": "accept", "request_id": "t", "client": "t"})
+    assert "ACCEPTED" in sheet
+    sheet, _ = jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")],
+                          "accept", accept_decided_by={"via": "driver"})
+    assert "ACCEPTED" in sheet
+
+
 def test_review_accept_records_baseline_and_then_gate_blocks_regression(tmp_path):
     repo = _repo(tmp_path, FIXED)
     store = repo / "golden.json"
+    yes = {"action": "accept", "request_id": "t", "client": "t"}
     sheet, records = jit.review(str(repo), "HEAD", "pkg", store,
-                                [("Counter.tla", "Counter.cfg")], "accept")
+                                [("Counter.tla", "Counter.cfg")], "accept", accept_decided_by=yes)
     assert "ACCEPTED" in sheet
     import json
     data = json.loads(store.read_text())

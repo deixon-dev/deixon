@@ -34,7 +34,8 @@ def test_unreviewed_alloy_property_is_refused(tmp_path):
 def test_acceptance_is_per_language(tmp_path):
     repo = _alloy_repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS)
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS,
+             accept_decided_by={"action": "accept", "request_id": "t"})
     before = store.read_text()
     with pytest.raises(ValueError, match="Pool.als:NoBoth"):
         jit.approve(str(repo), "HEAD", "pkg", store, ALS)  # same pair, as TLA
@@ -44,7 +45,8 @@ def test_acceptance_is_per_language(tmp_path):
 def test_reviewed_property_approves_with_its_verdict(tmp_path):
     repo = _repo(tmp_path, FIXED)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept")
+    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept",
+             accept_decided_by={"action": "accept", "request_id": "t"})
     reviewed = json.loads(store.read_text())["properties"][0]["verdict_at_approve"]
     data = jit.approve(str(repo), "HEAD", "pkg", store, TLA)
     assert [p["verdict_at_approve"] for p in data["properties"]] == [reviewed]

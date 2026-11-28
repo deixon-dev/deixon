@@ -29,7 +29,8 @@ def _two_accepted(tmp_path):
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True, text=True)
     _commit(repo, "second model")
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [P1, P2])
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [P1, P2],
+             accept_decided_by={"action": "accept", "request_id": "t"})
     return repo, store
 
 
@@ -60,7 +61,8 @@ def test_drop_removes_exactly_the_named_property_until_it_is_reviewed_again(tmp_
     assert _specs(data) == [P1]
     with pytest.raises(ValueError, match="not accepted in the store: Pool2.als:NoBoth"):
         jit.approve(str(repo), "HEAD", "pkg", store, [], [P2])
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [P2])
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [P2],
+             accept_decided_by={"action": "accept", "request_id": "t"})
     assert _specs(jit.approve(str(repo), "HEAD", "pkg", store, [], [P2])) == [P1, P2]
 
 

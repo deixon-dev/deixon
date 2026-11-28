@@ -122,13 +122,11 @@ def filing_preview(bundle: str | Path, repo: str, title: str, body_extra: str = 
             "gh_available": gh_available(), "gh_authed": gh_authed()}
 
 
-def file_issue(bundle: str | Path, repo: str, title: str, body_extra: str = "",
-               decision: str | None = None) -> dict:
-    """Gate, zip, gist, issue. Without gh/auth returns paste-ready text (filed False)."""
-    if decision is None:
-        return filing_preview(bundle, repo, title, body_extra)
-    if decision != "file":
-        raise IssueRefused(f"decision must be 'file', got {decision!r}")
+def filing_gates(bundle: str | Path, repo: str, title: str, body_extra: str = "") -> bool:
+    """Run every filing gate: raises IssueRefused on any failure. Returns whether filing would
+    upload (gh present and authed) rather than return paste-ready text. The tool pre-checks with
+    this so the person is never asked about an unfilable bundle; file_issue re-runs it at commit
+    time, so a bundle changed mid-elicitation refuses instead of uploading."""
     if not title.strip():
         raise IssueRefused("title is blank: say what the issue is")
     bundle = Path(bundle)
@@ -154,12 +152,33 @@ def file_issue(bundle: str | Path, repo: str, title: str, body_extra: str = "",
                                "reword without project names")
     if repro.get("entry") not in (None, "none") and repro.get("match") is not True:
         raise IssueRefused("redacted repro does not match the raw one: fix the redaction or record why none exists")
+    return gh_available() and gh_authed()
+
+
+def file_issue(bundle: str | Path, repo: str, title: str, body_extra: str = "",
+               decision: str | None = None, filed_decided_by: dict | None = None) -> dict:
+    """Gate, zip, gist, issue. Without gh/auth returns paste-ready text (filed False).
+    Uploading needs ``filed_decided_by``: the person's accepting record (``file_issue``
+    asks them), or ``{"via": "driver"}`` for a verified driver envelope."""
+    if decision is None:
+        return filing_preview(bundle, repo, title, body_extra)
+    if decision != "file":
+        raise IssueRefused(f"decision must be 'file', got {decision!r}")
+    upload = filing_gates(bundle, repo, title, body_extra)
+    bundle = Path(bundle)
+    manifest = load_manifest(bundle)
+    mapping = _mapping_of(bundle)
     zf = build_zip(bundle)
-    if not gh_available() or not gh_authed():
+    if not upload:
         return {"filed": False,
                 "reason": "gh CLI unavailable" if not gh_available() else "gh not authenticated",
                 "paste_ready": {"title": title, "body": render_body(bundle, None, body_extra),
                                 "zip": zf["zip"], "sha256": zf["sha256"]}}
+    if not (isinstance(filed_decided_by, dict)
+            and ((filed_decided_by.get("action") == "accept" and filed_decided_by.get("request_id"))
+                 or filed_decided_by.get("via") == "driver")):
+        raise IssueRefused("filing uploads to GitHub: refusing without the person's yes "
+                           "(file_issue asks them by elicitation)")
     b64 = bundle / "issue.zip.b64"
     b64.write_text(base64.b64encode(Path(zf["zip"]).read_bytes()).decode() + "\n")
     ship_manifest = bundle / "manifest-shipped.json"

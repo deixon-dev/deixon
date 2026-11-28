@@ -24,12 +24,15 @@ def test_golden_tools_end_to_end(tmp_path):
     repo = _repo(tmp_path, FIXED)
     note_stateless(str(repo), "guard tests run outside a run")
     store = str(repo / "golden.json")
-    review = _tool("golden_review")(repo=str(repo), pkg="pkg", store=store,
-                                    properties=["Counter.tla:Counter.cfg"])
+    import asyncio
+    review = asyncio.run(_tool("golden_review")(repo=str(repo), pkg="pkg", store=store,
+                                                     properties=["Counter.tla:Counter.cfg"]))
     assert "PROPERTY REVIEW" in review["sheet"], review
     assert review["records"][0]["verdict"] != "confirmed"
-    ok = _tool("golden_review")(repo=str(repo), pkg="pkg", store=store,
-                                properties=["Counter.tla:Counter.cfg"], decision="accept")
+    from test_golden_accept import _ctx
+    ok = asyncio.run(_tool("golden_review")(repo=str(repo), pkg="pkg", store=store,
+                                                  properties=["Counter.tla:Counter.cfg"], decision="accept",
+                                                  ctx=_ctx("yes")))
     assert "ACCEPTED" in ok["sheet"]
     import asyncio
     appr = asyncio.run(_tool("golden_approve")(repo=str(repo), pkg="pkg", store=store,

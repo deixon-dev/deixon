@@ -423,13 +423,24 @@ def review_property(root: Path, pkg: str, spec_name: str, cfg_name: str,
     return out
 
 
+def missing_claims(records: list[dict]) -> list[str]:
+    """Claim comments an accept would refuse for: ``spec:name`` entries whose English claim
+    comment is missing (TypeOK excluded). Shared by ``review`` and the tool's pre-check, so the
+    person is never asked about an unclaimable property."""
+    return [f"{r['spec']}:{cl['name']}" for r in records for cl in r["claims"]
+            if not cl["claim"] and cl["name"] != "TypeOK"]
+
+
 def review(repo: str, ref: str, pkg: str, store: Path,
            properties: list[tuple[str, str]], decision: str | None = None,
-           alloy_properties: list[tuple[str, str]] | None = None) -> tuple[str, list[dict]]:
+           alloy_properties: list[tuple[str, str]] | None = None,
+           accept_decided_by: dict | None = None) -> tuple[str, list[dict]]:
     """The review step between authoring a property and approving it: present
     each candidate (claim, verdict, counterexample), then record the human's
     decision. accept writes the property into the store with its current
-    verdict as the baseline; revise/reject record nothing."""
+    verdict as the baseline, and needs ``accept_decided_by``: the person's
+    accepting elicitation record (``golden_review`` asks them), or ``{"via":
+    "driver"}`` for a verified driver envelope. revise/reject record nothing."""
     with tempfile.TemporaryDirectory(prefix="golden-review-") as tmp:
         root = _export_tree(repo, ref, Path(tmp) / "tree")
         records = [review_property(root, pkg, s, c) for s, c in properties]
@@ -456,8 +467,7 @@ def review(repo: str, ref: str, pkg: str, store: Path,
         else:
             lines.append("  decision: (none recorded -- re-run with --decision accept|revise|reject)")
     if decision == "accept":
-        missing = [f"{r['spec']}:{cl['name']}" for r in records for cl in r["claims"]
-                   if not cl["claim"] and cl["name"] != "TypeOK"]
+        missing = missing_claims(records)
         if missing:
             raise ValueError(
                 "refusing to accept without an English claim comment above the "
@@ -472,6 +482,13 @@ def review(repo: str, ref: str, pkg: str, store: Path,
                         "lang": r["lang"],
                         "verdict_at_approve": r["verdict"]} for r in records]
         check_limits({**data, "properties": kept}, new_entries)
+        if not (isinstance(accept_decided_by, dict)
+                and ((accept_decided_by.get("action") == "accept"
+                      and accept_decided_by.get("request_id"))
+                     or accept_decided_by.get("via") == "driver")):
+            raise ValueError("refusing to accept properties without the person's yes: pass "
+                             "decision='accept' through golden_review, which asks them "
+                             "(or a verified driver envelope)")
         data["properties"] = kept + new_entries
         store.write_text(json.dumps(data, indent=1) + "\n")
         lists = property_lists(data)

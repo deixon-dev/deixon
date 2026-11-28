@@ -253,6 +253,18 @@ def test_file_refuses_without_approval_clean_scan_and_match(tmp_path):
         G.file_issue(b, "o/r", "t", decision="file")
 
 
+def test_filing_gates_precheck_gates_and_upload_flag(tmp_path, monkeypatch):
+    b, _ = _collect(tmp_path / "one")
+    with pytest.raises(IssueRefused, match="not approved"):
+        G.filing_gates(b, "o/r", "t")
+    b = _approved(tmp_path / "two")
+    monkeypatch.setattr(G, "gh_available", lambda: False)
+    assert G.filing_gates(b, "o/r", "t") is False
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    assert G.filing_gates(b, "o/r", "t") is True
+
+
 def test_file_preview_shows_what_would_ship(tmp_path):
     b = _approved(tmp_path)
     out = G.file_issue(b, "o/r", "TLA crash on X")
@@ -267,6 +279,39 @@ def test_file_without_gh_returns_paste_ready_text(tmp_path, monkeypatch):
     assert out["filed"] is False and "zip" in out["paste_ready"]
     assert "TLA crash on X" in out["paste_ready"]["title"]
     assert Path(out["paste_ready"]["zip"]).is_file()
+
+
+def test_file_requires_the_persons_yes_before_uploading(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    b = _approved(tmp_path)
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    calls = []
+
+    def _boom(argv, timeout):
+        calls.append(argv)
+        raise AssertionError("must not upload without proof")
+
+    monkeypatch.setattr(G, "_run", _boom)
+    with pytest.raises(IssueRefused, match="person's yes"):
+        G.file_issue(b, "o/r", "t", decision="file")
+    with pytest.raises(IssueRefused, match="person's yes"):
+        G.file_issue(b, "o/r", "t", decision="file",
+                     filed_decided_by={"action": "decline", "request_id": "r"})
+    assert calls == []
+    outs = [SimpleNamespace(returncode=0, stdout="https://gist/x\n", stderr=""),
+            SimpleNamespace(returncode=0, stdout="https://github.com/o/r/issues/1\n", stderr="")]
+
+    def _ok(argv, timeout):
+        calls.append(argv)
+        return outs[(len(calls) - 1) % len(outs)]
+
+    monkeypatch.setattr(G, "_run", _ok)
+    out = G.file_issue(b, "o/r", "t", decision="file",
+                       filed_decided_by={"action": "accept", "request_id": "r1"})
+    assert out["filed"] is True and len(calls) == 2
+    out = G.file_issue(b, "o/r", "t", decision="file", filed_decided_by={"via": "driver"})
+    assert out["filed"] is True
 
 
 def test_file_refuses_project_tokens_in_title_body_and_blank_titles(tmp_path):
@@ -314,7 +359,8 @@ def test_file_with_gh_files_and_records_urls(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_run", fake_run)
     monkeypatch.setattr(G, "gh_available", lambda: True)
     monkeypatch.setattr(G, "gh_authed", lambda: True)
-    out = G.file_issue(b, "o/r", "TLA crash on X", decision="file")
+    out = G.file_issue(b, "o/r", "TLA crash on X", decision="file",
+                       filed_decided_by={"action": "accept", "request_id": "t"})
     assert out["filed"] is True and out["issue_url"].endswith("/issues/7")
     assert json.loads((b / "manifest.json").read_text())["filed"]["issue_url"] == out["issue_url"]
     assert any("gist" in a for a in calls) and any("issue" in a for a in calls)
@@ -332,8 +378,64 @@ def test_file_reports_gh_failures_explicitly(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_run", fake_run)
     monkeypatch.setattr(G, "gh_available", lambda: True)
     monkeypatch.setattr(G, "gh_authed", lambda: True)
-    out = G.file_issue(b, "o/r", "t", decision="file")
+    out = G.file_issue(b, "o/r", "t", decision="file",
+                       filed_decided_by={"action": "accept", "request_id": "t"})
     assert out["filed"] is False and "auth broken" in out["error"]
+
+
+def _ctx(answer="yes", action="accept"):
+    from types import SimpleNamespace as NS
+
+    async def elicit(text, schema):
+        _ctx.shown.append(text)
+        return NS(action=action, data=NS(answer=answer))
+    _ctx.shown = []
+    return NS(session=NS(client_capabilities=NS(elicitation=object()), can_send_request=True,
+                         client_params=NS(client_info=NS(name="scripted", version="0"))),
+              request_id="scripted-1", elicit=elicit)
+
+
+def _file(b, ctx):
+    import asyncio
+    return asyncio.run(_tool("file_issue")(str(b), "TLA crash on X", repo="o/r", decision="file",
+                                           ctx=ctx))
+
+
+def test_tool_asks_before_filing_and_files_on_yes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    b = _approved(tmp_path)
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    outs = [SimpleNamespace(returncode=0, stdout="https://gist/x\n", stderr=""),
+            SimpleNamespace(returncode=0, stdout="https://github.com/o/r/issues/1\n", stderr="")]
+    monkeypatch.setattr(G, "_run", lambda *a, **k: outs.pop(0))
+    out = _file(b, _ctx("yes"))
+    assert out["filed"] is True and out["issue_url"].endswith("/issues/1")
+    assert "TLA crash on X" in _ctx.shown[0] and "o/r" in _ctx.shown[0]
+
+
+def test_tool_no_decline_or_no_client_files_nothing(tmp_path, monkeypatch):
+    b = _approved(tmp_path)
+    monkeypatch.setattr(G, "gh_available", lambda: True)
+    monkeypatch.setattr(G, "gh_authed", lambda: True)
+    monkeypatch.setattr(G, "_run", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("must not upload")))
+    out = _file(b, _ctx("no"))
+    assert out["status"] == "not-filed"
+    assert json.loads((b / "manifest.json").read_text())["filed"] is None
+    out = _file(b, _ctx("", "decline"))
+    assert out["status"] == "not-filed"
+    import asyncio
+    out = asyncio.run(_tool("file_issue")(str(b), "TLA crash on X", repo="o/r", decision="file",
+                                           ctx=None))
+    assert out["refused"] == "FileNeedsThePerson" and out["recorded_as_open"] is True
+
+
+def test_tool_paste_ready_asks_nothing(tmp_path, monkeypatch):
+    b = _approved(tmp_path)
+    monkeypatch.setattr(G, "gh_available", lambda: False)
+    out = _file(b, None)
+    assert out["filed"] is False and "paste_ready" in out
 
 
 # ---------------------------------------------------------------- MCP surface + skill

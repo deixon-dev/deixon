@@ -578,11 +578,11 @@ def test_golden_decisions_come_from_the_envelope_or_not_at_all(tmp_path, monkeyp
 def test_golden_review_tool_consults_the_envelope_before_the_store(tmp_path, monkeypatch):
     priv, _, kid = _keys(monkeypatch)
     root = _root(tmp_path)
-    out = _tool("golden_review")(str(root), "pkg", "store", ["S1.tla:S1.cfg"], decision="driver")
+    out = asyncio.run(_tool("golden_review")(str(root), "pkg", "store", ["S1.tla:S1.cfg"], decision="driver"))
     assert out["refused"] == "DriverRefused" and "does not accept" in out["reason"]
     _write_envelope(root, {"driver": {"id": "d"},
                            "golden": {"accept": [{"spec": "S1.tla", "cfg": "S1.cfg"}]}}, priv, kid)
-    out = _tool("golden_review")(str(root), "pkg", "store", ["S1.tla:S1.cfg"], decision="accept")
+    out = asyncio.run(_tool("golden_review")(str(root), "pkg", "store", ["S1.tla:S1.cfg"], decision="accept"))
     assert out["refused"] == "DriverRefused" and "driver envelope" in out["reason"]
 
 
@@ -644,9 +644,9 @@ def test_file_tool_files_with_the_driver_text(tmp_path, monkeypatch):
                     priv, kid)
     assert _tool("review_issue_bundle")(str(bundle), decision="driver")["decision"] == "approve"
     assert load_manifest(bundle)["approvals"][-1]["decision"] == "approve"
-    out = _tool("file_issue")(str(bundle), "agent title", "agent body", decision="file")
+    out = asyncio.run(_tool("file_issue")(str(bundle), "agent title", "agent body", decision="file"))
     assert out["refused"] == "DriverRefused"
-    out = _tool("file_issue")(str(bundle), "agent title", "agent body", decision="driver")
+    out = asyncio.run(_tool("file_issue")(str(bundle), "agent title", "agent body", decision="driver"))
     assert out["filed"] is False and out["paste_ready"]["title"] == "driver title"
     assert "driver body" in out["paste_ready"]["body"]
 

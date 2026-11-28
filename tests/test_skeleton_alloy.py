@@ -105,7 +105,7 @@ def test_generated_skeleton_flows_through_review_accept_and_gate(tmp_path):
     _commit(repo, "code")
     store = repo / "golden.json"
     sheet, records = jit.review(str(repo), "HEAD", "pkg", store, [],
-                                "accept", [("BagStruct.als", "NoDangling")])
+                                "accept", [("BagStruct.als", "NoDangling")], accept_decided_by={"action": "accept", "request_id": "t"})
     assert records[0]["verdict"] == "holds", sheet
     # re-derived model from changed code: the count starts wrong and is
     # never maintained, so the structural claim now has a counterexample

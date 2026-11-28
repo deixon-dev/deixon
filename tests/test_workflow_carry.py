@@ -148,7 +148,7 @@ def test_approve_gate_passes_and_archive_moves(run):
                   requirements=str(run / "specs-r" / "requirements.md"))
     store = run / "store" / "golden.json"
     store.parent.mkdir(parents=True)
-    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [])
+    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [], accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], [])
     approved = json.loads((run / "pkg" / ".deixon" / "workflow" / "approved.json").read_text())
     assert approved["carried"] == ["NoOverdraft"]
@@ -171,7 +171,7 @@ def test_approve_refused_while_missing(run):
                   requirements=str(run / "specs-r" / "requirements.md"))
     store = run / "store" / "golden.json"
     store.parent.mkdir(parents=True)
-    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [])
+    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [], accept_decided_by={"action": "accept", "request_id": "t"})
     with pytest.raises(ValueError, match="uncarried"):
         jit.approve(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], [])
     tools = srv.build_server()._tool_manager._tools
@@ -225,7 +225,7 @@ def test_archive_refuses_after_edit(run):
                   requirements=str(run / "specs-r" / "requirements.md"))
     store = run / "store" / "golden.json"
     store.parent.mkdir(parents=True)
-    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [])
+    jit.review(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], "accept", [], accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(run), "HEAD", "pkg", store, [("VaultI.tla", "VaultI.cfg")], [])
     with (run / "specs-r" / "Vault.tla").open("a") as f:
         f.write("\n\\* a late comment\n")

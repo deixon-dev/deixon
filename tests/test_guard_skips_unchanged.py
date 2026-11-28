@@ -42,7 +42,7 @@ def _forbid(monkeypatch, name):
 def _approved(tmp_path, code=FIXED):
     repo = _repo(tmp_path, code)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept")
+    jit.review(str(repo), "HEAD", "pkg", store, TLA, "accept", accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(repo), "HEAD", "pkg", store, TLA)
     return repo, store
 
@@ -99,7 +99,7 @@ def test_an_alloy_property_is_reused_when_only_python_changes(tmp_path, monkeypa
     # an Alloy verdict runs only the model files, so code changes cannot move it
     repo = _alloy_repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS)
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS, accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(repo), "HEAD", "pkg", store, [], ALS)
     _change(repo, "tools/helper.py", "def helper():\n    return 1\n")
     _forbid(monkeypatch, "alloy_property_verdict")
@@ -110,7 +110,7 @@ def test_an_alloy_property_is_reused_when_only_python_changes(tmp_path, monkeypa
 def test_an_alloy_property_is_rechecked_when_its_model_changes(tmp_path):
     repo = _alloy_repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS)
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", ALS, accept_decided_by={"action": "accept", "request_id": "t"})
     jit.approve(str(repo), "HEAD", "pkg", store, [], ALS)
     _change(repo, "pkg/.deixon/Pool.als", textwrap.dedent(ALS_VIOLATED), "structural regression")
     code, report, stats = jit.run(str(repo), "HEAD~1", "HEAD", "pkg", store, gate=True)

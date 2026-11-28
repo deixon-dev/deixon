@@ -24,6 +24,8 @@ asked; whether it is answered is read from where the answer lives, never from th
     withdraw-finding      the finding is withdrawn (the person said yes), or the person said to keep it
     scan-policy           each weaker first-look setting is backed by the person's yes, or no longer asked for
     golden-drop           each guard property drop is logged with the person's yes, or they said keep it
+    golden-accept         every presented property is accepted in the golden store
+    issue-file            the bundle manifest records the filed issue
     intent-accept         the intent item carries the person's yes, or they blocked it
     override-block        no asked BLOCK stands (overridden, or PASSed since); a gate waiver
                           is answered once waived or gated
@@ -41,7 +43,7 @@ from pathlib import Path
 from .layout import state_path
 
 KINDS = ("deployment", "library", "confirm-deployment", "sharing", "evidence-policy", "question", "withdraw-finding",
-         "scan-policy", "golden-drop", "intent-accept", "judge-mode",
+         "scan-policy", "golden-drop", "golden-accept", "issue-file", "intent-accept", "judge-mode",
          "accept-stub", "drop-stub", "waive-property", "promote-waive", "override-block",
          "override-regen")
 
@@ -50,7 +52,8 @@ TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_ques
         "confirm-deployment": "confirm_deployment_model", "sharing": "answer_sharing_question",
         "evidence-policy": "choose_evidence_policy", "question": "answer_question",
         "withdraw-finding": "withdraw_finding", "scan-policy": "set_scan_policy",
-        "golden-drop": "golden_approve", "intent-accept": "accept_intent_item",
+        "golden-drop": "golden_approve", "golden-accept": "golden_review",
+        "issue-file": "file_issue", "intent-accept": "accept_intent_item",
         "judge-mode": "choose_judge", "accept-stub": "accept_recovered",
         "drop-stub": "drop_recovered", "waive-property": "waive_property",
         "promote-waive": "promote_interface", "override-block": "override_block",
@@ -145,6 +148,16 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
             done = {f"{d['spec']}:{d['cfg']}:{d.get('lang', 'tla')}" for d in data.get("dropped") or []}
             done |= set(data.get("kept_by_person") or [])
             return all(x in done for x in about.get("drops") or [])
+        if kind == "golden-accept":
+            sp = Path(about.get("store", ""))
+            data = json.loads(sp.read_text()) if sp.is_file() else {}
+            have = {f"{p.get('spec')}:{p.get('cfg')}:{p.get('lang', 'tla')}"
+                    for p in data.get("properties", [])}
+            return all(x in have for x in about.get("properties") or [])
+        if kind == "issue-file":
+            mp = Path(about.get("bundle", "")) / "manifest.json"
+            data = json.loads(mp.read_text()) if mp.is_file() else {}
+            return bool(data.get("filed"))
         if kind == "evidence-policy":
             from .survey.policy import load_policy
             return load_policy(root).evidence.chosen

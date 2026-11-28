@@ -169,7 +169,7 @@ def test_curated_property_blocks_a_regression_under_gate(tmp_path):
     git("add", "-A")
     _commit(repo, "fixed")
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept")
+    jit.review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept", accept_decided_by={"action": "accept", "request_id": "t"})
     data = jit.approve(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")])
     assert data["properties"][0]["verdict_at_approve"] != "confirmed", data["properties"]
     (repo / "pkg" / "c.py").write_text(textwrap.dedent(BUGGY))

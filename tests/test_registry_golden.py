@@ -249,7 +249,7 @@ def test_run_identical_file_vs_registry_backends(tmp_path):
             (repo / ".deixon").mkdir()
             (repo / ".deixon" / "policy.yaml").write_text(f"registry: {reg.root}\n")
         from deixon_engine.guard.jit import review
-        review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept")
+        review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept", accept_decided_by={"action": "accept", "request_id": "t"})
         approve(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")])
         if tag == "reg":
             store.write_text("garbage, not json\n")   # the registry run must not read this file

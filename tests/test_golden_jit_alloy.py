@@ -57,7 +57,8 @@ def test_alloy_accept_baselines_and_flip_blocks(tmp_path):
     repo = _repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
     sheet, _ = jit.review(str(repo), "HEAD", "pkg", store, [],
-                          "accept", [("Pool.als", "NoBoth")])
+                          "accept", [("Pool.als", "NoBoth")],
+                          accept_decided_by={"action": "accept", "request_id": "t"})
     assert "ACCEPTED" in sheet
     data = json.loads(store.read_text())
     assert data["properties"][0]["lang"] == "alloy"
@@ -73,7 +74,8 @@ def test_domain_lists_and_structural_limit(tmp_path):
     import pytest
     repo = _repo(tmp_path, ALS_HOLDS)
     store = repo / "golden.json"
-    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [("Pool.als", "NoBoth")])
+    jit.review(str(repo), "HEAD", "pkg", store, [], "accept", [("Pool.als", "NoBoth")],
+                 accept_decided_by={"action": "accept", "request_id": "t"})
     with pytest.raises(ValueError, match="structural property limit"):
         jit.approve(str(repo), "HEAD", "pkg", store, [], [("Pool.als", "NoBoth")],
                     structural_limit=0)

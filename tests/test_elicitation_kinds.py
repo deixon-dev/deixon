@@ -106,6 +106,25 @@ def test_promote_waive_answers_when_the_client_tree_records_it(tmp_path):
     assert is_answered(tmp_path, "promote-waive", about)
 
 
+def test_golden_accept_answers_when_the_store_holds_the_properties(tmp_path):
+    store = tmp_path / "golden.json"
+    about = {"store": str(store), "properties": ["S.tla:C.cfg:tla"]}
+    assert not is_answered(tmp_path, "golden-accept", about)
+    store.write_text(json.dumps({"properties": [{"spec": "S.tla", "cfg": "C.cfg", "lang": "tla"}]}))
+    assert is_answered(tmp_path, "golden-accept", about)
+    assert not is_answered(tmp_path, "golden-accept",
+                           {"store": str(store), "properties": ["Other.tla:C.cfg:tla"]})
+
+
+def test_issue_file_answers_when_the_manifest_records_filing(tmp_path):
+    bundle = tmp_path / "b"
+    bundle.mkdir()
+    about = {"bundle": str(bundle)}
+    assert not is_answered(tmp_path, "issue-file", about)
+    (bundle / "manifest.json").write_text(json.dumps({"filed": {"issue_url": "https://x/1"}}))
+    assert is_answered(tmp_path, "issue-file", about)
+
+
 def _call(server, tool, args, *typed):
     from pathlib import Path as _P
 
