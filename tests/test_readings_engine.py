@@ -329,7 +329,30 @@ def test_brief_records_its_protocol(proj):
     assert by_nonce[file_nonce]["protocol"] == "file"
 
 
-def test_assemble_renders_the_golden_file(proj):
+def test_assembled_brief_stamps_the_formalize_contract(proj):
+    assert rd.FORMALIZE_CONTRACT == "readings-formalize-v3"
+    rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    recs = [json.loads(ln) for ln in rd._store(proj, "briefs.jsonl").read_text().splitlines()]
+    by_nonce = {r["nonce"]: r for r in recs}
+    assert by_nonce[b["nonce"]]["contract"] == "readings-formalize-v3"
+    file_nonce = [n for n in by_nonce if n != b["nonce"]][0]
+    assert "contract" not in by_nonce[file_nonce]
+
+
+def test_assemble_refuses_a_stale_contract_and_a_file_brief(proj, monkeypatch):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    f = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
+    answer = _json_answer(b["nonce"], [{"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}])
+    monkeypatch.setattr(rd, "FORMALIZE_CONTRACT", "readings-formalize-v4")
+    with pytest.raises(rd.ReadingRefused, match="new brief"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"], answer)
+    monkeypatch.setattr(rd, "FORMALIZE_CONTRACT", "readings-formalize-v3")
+    with pytest.raises(rd.ReadingRefused, match="Alloy file"):
+        rd.assemble_formalize(proj, proj / "req.md", f["nonce"], answer)
+
+
+def test_assemble_v3_renders_the_golden_file(proj):
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
     als = rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
         {"name": "Owned", "body": "all b: Book | one b.owner", "req": ["R1"], "unclear": ""},
@@ -367,6 +390,89 @@ def test_assemble_refuses_a_leaked_canary(proj):
         rd.assemble_formalize(proj, proj / "req.md", b["nonce"],
                               {"nonce": b["nonce"], "canary": canary, "facts": [
                                   {"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}]})
+
+
+def test_upgraded_formalize_agrees_on_structure_despite_prose(proj, monkeypatch, tmp_path):
+    """An unproven model on a verified tier answers with upgraded consensus: two runs that differ in
+    names and bodies but agree on coverage and flags count as agreement (Alloy arbitrates meaning)."""
+    from test_judge import _stub_litellm
+
+    def formalize(facts):
+        def answer(prompt):
+            import re
+            n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+            return {"content": json.dumps({"nonce": n, "canary": "", "facts": facts}),
+                    "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+        return answer
+
+    def restate(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return {"content": json.dumps({"nonce": n, "canary": "", "items": [
+            {"id": "R1", "restatement": "x.", "unclear": False, "why": ""},
+            {"id": "R2", "restatement": "y.", "unclear": False, "why": ""}]}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+    run1 = [{"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+            {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+             "unclear": ""}]
+    run2 = [{"name": "Own", "body": "all x: Expense | one x.owner", "req": ["R1"], "unclear": ""},
+            {"name": "NoSelf", "body": "all x: Expense | no (x.approver & x.owner)", "req": ["R2"],
+             "unclear": ""}]
+    _stub_litellm(monkeypatch, script=[formalize(run1), formalize(run2), restate, restate])
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {
+        "readings-formalize-v3": {"tier": "verified", "calibrated": [], "refuted": []}}})
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1)
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    formalize = [r for r in recs if r["prompt_version"] == "readings-formalize-v3"]
+    assert len(formalize) == 1
+    assert formalize[0]["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
+    assert formalize[0]["provenance"]["consensus-upgraded"] is True
+
+
+def test_formalize_split_refuses_naming_the_split(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+
+    def formalize(reqs):
+        def answer(prompt):
+            import re
+            n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+            return {"content": json.dumps({"nonce": n, "canary": "", "facts": [
+                {"name": "F", "body": "all e: Expense | one e.owner", "req": reqs,
+                 "unclear": ""}]}),
+                    "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+        return answer
+
+    _stub_litellm(monkeypatch, script=[formalize(["R1"]), formalize(["R2"]),
+                                         formalize(["R1", "R2"])])
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {
+        "readings-formalize-v3": {"tier": "verified", "calibrated": [], "refuted": []}}})
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    with pytest.raises(rd.ReadingRefused, match="formalize judges split") as ei:
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1)
+    assert "R1" in str(ei.value) and "judge.jsonl" in str(ei.value)
+
+
+@pytest.mark.parametrize("a, b, agrees", [
+    ({"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": ""}]},
+     {"nonce": "n", "canary": "", "facts": [{"name": "Other", "body": "yyy", "req": ["R1"], "unclear": ""}]}, True),
+    ({"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": ""}]},
+     {"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R2"], "unclear": ""}]}, False),
+    ({"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": ""}]},
+     {"nonce": "n", "canary": "", "facts": [{"name": "O", "body": "x", "req": ["R1"], "unclear": "why"}]}, False),
+    ({"nonce": "n", "canary": "", "facts": []},
+     {"nonce": "o", "canary": "", "facts": []}, False),
+    ({"nonce": "n", "canary": "", "facts": []},
+     {"nonce": "n", "canary": "x", "facts": []}, False),
+])
+def test_formalize_agreement_compares_coverage_and_flags(a, b, agrees):
+    assert rd._formalize_agrees(a, b) is agrees and rd._formalize_agrees(b, a) is agrees
 
 
 def test_formalize_end_to_end_through_the_recorded_envelope(proj, monkeypatch, tmp_path):

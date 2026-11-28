@@ -311,25 +311,28 @@ def _calibration_table() -> dict:
 
 
 def _calibration_gate(prompt_version: str, model_id: str, allow: bool = False,
-                      ) -> tuple[str | None, str | None]:
+                      ) -> tuple[str | None, str | None, bool]:
     """The api backend's calibration verdict for one judgment type and model: a skip reason (or None),
-    and the provenance flag the record must carry (or None). A tabled version answers only on a
-    calibrated model — refuted models name their result and are never re-enabled, with or without
-    the override — while an unknown version answers but flags, so novelty stays auditable without
-    breaking new callers. ``allow`` (the person's explicit override) answers an unlisted model with
-    the uncalibrated-model flag."""
+    the provenance flag the record must carry (or None), and whether the tier (not the override)
+    permitted the answer. A tabled version answers only on a calibrated model — refuted models name
+    their result and are never re-enabled, with or without the override — while an unknown version
+    answers but flags, so novelty stays auditable without breaking new callers. ``allow`` (the
+    person's explicit override) answers an unlisted model with the uncalibrated-model flag; so does a
+    ``verified`` tier, since a machine re-judges every output. Any other tier value reads unverified."""
     entry = _calibration_table()["judgments"].get(prompt_version)
     if entry is None:
-        return None, "uncalibrated-judgment"
+        return None, "uncalibrated-judgment", False
     if any(c["model"] == model_id for c in entry["calibrated"]):
-        return None, None
+        return None, None, False
     for ref in entry["refuted"]:
         if ref["model"] == model_id:
             return (f"{model_id} is not calibrated for {prompt_version} (refuted {ref.get('measured')}: "
-                    f"{ref.get('result')})", None)
+                    f"{ref.get('result')})", None, False)
+    if entry.get("tier") == "verified":
+        return None, "uncalibrated-model", True
     if allow:
-        return None, "uncalibrated-model"
-    return f"{model_id} is not calibrated for {prompt_version}", None
+        return None, "uncalibrated-model", False
+    return f"{model_id} is not calibrated for {prompt_version}", None, False
 
 
 def _response_format(schema: dict, name: str) -> dict:
@@ -678,10 +681,14 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
                            "(judge_setup writes them)")
     allow = call.allow_uncalibrated if call.allow_uncalibrated is not None else pol.allow_uncalibrated
     allow_source = "call" if call.allow_uncalibrated is not None else "policy"
-    calibration_flag = None
+    calibration_flag, tier_ok, upgraded = None, False, False
+    agree0, max0 = agree, max_runs
     if runnable == "api":
-        reason, calibration_flag = _calibration_gate(call.prompt_version, f"{pol.provider}/{pol.model}",
-                                                     allow)
+        reason, calibration_flag, tier_ok = _calibration_gate(call.prompt_version,
+                                                              f"{pol.provider}/{pol.model}", allow)
+        if call.allow_uncalibrated is False and calibration_flag == "uncalibrated-model":
+            reason, calibration_flag, tier_ok = (
+                f"the call forbids uncalibrated models for {call.prompt_version}", None, False)
         if reason is not None:
             skipped.append({"backend": "api", "reason": reason})
             rest = order[order.index("api") + 1:]
@@ -689,6 +696,9 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             if runnable is None:
                 raise JudgeRefused("no judge backend can answer: "
                                    + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
+        elif (calibration_flag == "uncalibrated-model" and pol.uncalibrated_requires_consensus
+                and agree < 2):
+            agree, max_runs, upgraded = 2, max(3, max_runs), True
     if runnable == "hand-back" and agree > 1:
         raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")
     candidates = [b for b in order[order.index(runnable):] if st[b]["configured"]]
@@ -728,7 +738,13 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             wait = timeout if timeout is not None else (API_TIMEOUT if backend == "api"
                                                         else COMMAND_TIMEOUT)
             estimate = (len(call.prompt) // 4 + MAX_API_OUTPUT_TOKENS) if backend == "api" else 0
-            check_budget(remaining, max_runs * estimate)   # the worst case, before spending anything
+            try:
+                check_budget(remaining, max_runs * estimate)   # the worst case, before spending anything
+            except JudgeBudgetRefused as exc:
+                if upgraded:
+                    raise JudgeBudgetRefused(
+                        f"{exc} (consensus-upgraded to {agree} of {max_runs} for an unproven model)") from exc
+                raise
             for _ in range(max_runs):
                 for attempt in range(1, MAX_ATTEMPTS + 1):
                     check_budget(remaining, estimate)
@@ -781,19 +797,22 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
             if outs:
                 note += f"; {len(outs)} partial output{'s' if len(outs) > 1 else ''} dropped"
             skipped.append({"backend": backend, "reason": note})
-            calibration_flag = None
+            calibration_flag, tier_ok, upgraded = None, False, False
+            agree, max_runs = agree0, max0   # later backends answer on the caller's terms
             continue
         usage = {"tokens_in": tin, "tokens_out": tout}
-        source = allow_source if calibration_flag == "uncalibrated-model" else None
+        source = allow_source if calibration_flag == "uncalibrated-model" and not tier_ok else None
         if agreed is None:
             return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, {"split": outs},
                            usage, sum(costs) if costs else None, backend, model_id, executions, skipped,
                            {"agree": agree, "runs": len(outs), "verdict": "split"}, rf, status="split",
-                           calibration_flag=calibration_flag, allow_source=source)
+                           calibration_flag=calibration_flag, allow_source=source, tier_ok=tier_ok,
+                           consensus_upgraded=upgraded)
         return _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, agreed,
                        usage, sum(costs) if costs else None, backend, model_id, executions, skipped,
                        {"agree": agree, "runs": len(outs), "verdict": "agreed"}, rf,
-                       calibration_flag=calibration_flag, allow_source=source)
+                       calibration_flag=calibration_flag, allow_source=source, tier_ok=tier_ok,
+                       consensus_upgraded=upgraded)
     assert first_error is not None      # candidates tried at least one backend: it failed or returned
     trail = "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped)
     raise type(first_error)(f"no judge backend could answer: {first_error} "
@@ -816,7 +835,8 @@ def _model_for(pol, backend: str) -> str | None:
 
 def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output, usage, cost,
             backend, model, attempts, skipped, consensus, response_format, status: str = "ok",
-            calibration_flag: str | None = None, allow_source: str | None = None) -> dict:
+            calibration_flag: str | None = None, allow_source: str | None = None,
+            tier_ok: bool = False, consensus_upgraded: bool = False) -> dict:
     """Append one call's record and return the result shaped for the caller."""
     provenance = {"backend": backend, "model": model, "prompt_hash": prompt_hash,
                   "input_hash": input_hash, "at": time.time()}
@@ -824,6 +844,10 @@ def _record(root, call, budget, prompt_hash, input_hash, schema_hash, t0, output
         provenance[calibration_flag] = True
     if allow_source is not None:
         provenance["allow_source"] = allow_source
+    if tier_ok:
+        provenance["tier"] = "verified"
+    if consensus_upgraded:
+        provenance["consensus-upgraded"] = True
     record = {"call_id": call.call_id, "prompt_version": call.prompt_version, "prompt_hash": prompt_hash,
               "input_hash": input_hash, "schema_hash": schema_hash, "backend": backend, "model": model,
               "input": call.input, "schema": call.schema, "output": output, "usage": usage,

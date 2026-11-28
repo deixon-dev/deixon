@@ -230,6 +230,8 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
         rec.update(model=str(model), carry=carry)
         rec["protocol"] = "assembled" if assembled else "file"
         if assembled:
+            rec["contract"] = FORMALIZE_CONTRACT
+        if assembled:
             body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, "
                     "no more and no less, as a careful reader of the text would take them. You write facts, not "
                     "files: answer with JSON, and the engine assembles your answer into the Alloy file.\n\nRules:\n"
@@ -598,6 +600,13 @@ RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
                                                      "properties": {"id": {"type": "string"},
                                                                     "unclear": {"type": "boolean"}}}}}}
 
+#: the formalize contract: the assembled brief text + JSON shape + assembly validation, versioned
+#: as one. A verdict-affecting validation change MUST bump this (old briefs then refuse loudly,
+#: forcing a re-brief); the calibration table keys rows by it, so old rows stand and the new
+#: contract starts uncalibrated.
+FORMALIZE_CONTRACT = "readings-formalize-v3"
+
+
 #: what an engine-run formalize reader answers: fact entries the engine assembles into the Alloy
 #: file (nonce and canary mirror the restate shape; each body is the Alloy inside one fact block).
 FORMALIZE_SCHEMA = {"type": "object", "required": ["nonce", "facts"],
@@ -611,6 +620,24 @@ FORMALIZE_SCHEMA = {"type": "object", "required": ["nonce", "facts"],
                                                                       "req": {"type": "array",
                                                                               "items": {"type": "string"}},
                                                                       "unclear": {"type": "string"}}}}}}
+
+
+def _formalize_agrees(a: dict, b: dict) -> bool:
+    """Whether two formalize answers agree on what matters: the nonce, the canary, the covered
+    requirement set, and the unclear-flagged set. Names, bodies, and fact order may differ: Alloy
+    arbitrates meaning, and the first answer with enough matches is the one assembled."""
+
+    def covered(x):
+        return {str(i) for f in x.get("facts", []) if isinstance(f, dict)
+                for i in (f.get("req") if isinstance(f.get("req"), list) else [])}
+
+    def flagged(x):
+        return {str(i) for f in x.get("facts", []) if isinstance(f, dict)
+                and str(f.get("unclear", "")).strip()
+                for i in (f.get("req") if isinstance(f.get("req"), list) else [])}
+
+    return (a.get("nonce") == b.get("nonce") and a.get("canary") == b.get("canary")
+            and covered(a) == covered(b) and flagged(a) == flagged(b))
 
 
 def _restate_agrees(a: dict, b: dict) -> bool:
@@ -646,6 +673,12 @@ def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, a
     ``compare_readings``. Repeats across facts are allowed: two facts may elaborate one requirement."""
     b = _brief(root, nonce, "formalize")
     _current(b, requirements)
+    if b.get("protocol", "file") != "assembled":
+        raise ReadingRefused(f"brief {nonce} asked for an Alloy file, not JSON: a reading must answer in the form "
+                             "its brief asked for")
+    if b.get("contract") != FORMALIZE_CONTRACT:
+        raise ReadingRefused(f"brief {nonce} predates the current formalize validation: issue a new brief and read "
+                             "again")
     if not isinstance(answer, dict) or not isinstance(answer.get("facts"), list):
         raise ReadingRefused("a formalize answer is {nonce, canary, facts: [...]}")
     if str(answer.get("nonce", "")) != nonce:
@@ -699,13 +732,20 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
     for _ in range(readers):
         b = brief(root, "formalize", requirements, model, assembled=True)
         try:
-            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v3",
+            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version=FORMALIZE_CONTRACT,
                                         prompt=b["brief"], schema=FORMALIZE_SCHEMA,
                                         input={"requirements": req_text, "model": model_text},
-                                        timeout_s=timeout),
+                                        timeout_s=timeout, compare=_formalize_agrees),
                         only=("api", "command"), replay=False)
         except JudgeRefused as exc:
             raise ReadingRefused(f"a formalize reader failed: {exc}") from exc
+        if res["status"] == "split":
+            c = res["consensus"]
+            runs = "; ".join(
+                f"run {i}: [{', '.join(sorted({str(x) for f in o.get('facts', []) if isinstance(f, dict) for x in (f.get('req') or [])})) or 'none'}]"
+                for i, o in enumerate(res["output"]["split"], 1))
+            raise ReadingRefused(f"formalize judges split ({c['agree']} of {c['runs']} runs must agree): "
+                                 f"{runs}. Re-run; full outputs in judge.jsonl.")
         p = out_dir / f"{b['nonce']}.als"
         p.write_text(assemble_formalize(root, requirements, b["nonce"], res["output"]))
         paths.append(str(p))

@@ -118,6 +118,39 @@ cap) no longer aborts the call: its failure joins `skipped` with its reason and 
 on the next backend, spend carried and consensus restarted per backend. If none answers, the
 first error surfaces with the full trail and the spend so far.
 
+**Trust tiers (landed).** Each table entry may declare `tier: "verified"`, meaning a machine
+re-judges every output of that judgment and refuses loudly on failure (a real checker, or
+validating assembly plus a checker). Any other value — including absent — reads unverified. An
+unlisted model on a verified tier answers flagged, without needing the override: the backstop is
+the protection. Tiers are engine-authored pipeline facts in the shipped table, not user
+preferences. Formalize is verified; restatements stay unverified (their backstop is a person
+reading prose).
+
+**Consensus for unproven models (landed).** When api answers a tabled version with an unlisted
+model — via tier or override — and the call asks for a single run, the engine upgrades to agree 2
+of up to 3 and records it (`consensus-upgraded`, effective values in `consensus`, real spend in
+usage). Unknown versions stay flag-only: no novelty tax. `uncalibrated_requires_consensus`
+(default true) opts out. The upgrade raises the worst-case budget bar, so small budgets refuse
+upgraded calls upfront, naming the upgrade as the cause.
+
+The routing matrix, whole:
+
+| version | model | api answers? | the record says |
+|---|---|---|---|
+| unknown | any | yes | `uncalibrated-judgment` |
+| tabled | calibrated | yes | (clean) |
+| tabled, verified | unlisted | yes | `uncalibrated-model` + `tier` |
+| tabled, unverified | unlisted | only with the override | `uncalibrated-model` + `allow_source` |
+| tabled | refuted | never | skip names model, version, result |
+
+`allow`/`deny` govern tabled space only: an unknown version answers with the judgment flag whether
+the override is allowed or denied; an explicit per-call deny blocks tier and override answers alike.
+
+**Versioning the validation (rule).** The brief text, JSON shape, and assembly validation version
+as one contract (e.g. `readings-formalize-v3`, stamped on assembled briefs). A change that could
+flip a verdict MUST bump the contract: old briefs then refuse loudly (re-brief), old table rows
+stand harmlessly, and the new contract starts uncalibrated. Message-only changes need no bump.
+
 Whichever backend answers, the engine owns the same things: the prompt
 version, the schema, validation with retry on unparseable output, a
 recorded hash-keyed response, and the provenance label. The interface is

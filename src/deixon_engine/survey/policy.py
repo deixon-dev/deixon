@@ -28,6 +28,7 @@
       model: claude-x
       budget_tokens: 50000       # per-call token cap (absent: the engine default)
       allow_uncalibrated: false  # tabled judgment + untested model may answer, flagged
+      uncalibrated_requires_consensus: true  # ...only with corroborating runs
       decided_by: {action: ..., request_id: ..., client: ..., at: ...}
 
 Unknown keys and wrong types are refused, so a misspelt budget is not silently ignored.
@@ -83,6 +84,7 @@ class Judge:
     model: str | None = None                  # the provider's model id; with provider, both or neither
     budget_tokens: int | None = None          # per-call token cap (None: the engine default)
     allow_uncalibrated: bool = False          # tabled version + unlisted model may answer, flagged
+    uncalibrated_requires_consensus: bool = True   # ...only with corroborating runs (agree 2)
     decided_by: dict | None = None            # elicitation provenance; None = nobody chose yet
 
     @property
@@ -119,7 +121,7 @@ _KEYS = {"first_look": {"depth_slices", "depth_threshold", "structural_depth_sli
          "sweep": {"every_days", "modules_per_sweep"}}
 _EVIDENCE_KEYS = {"modes", "test_environment", "observations", "bug_requires", "decided_by"}
 _JUDGE_KEYS = {"enabled", "backends", "provider", "model", "budget_tokens", "allow_uncalibrated",
-               "decided_by"}
+               "uncalibrated_requires_consensus", "decided_by"}
 
 
 def parse_judge(items, where: str = "judge") -> Judge:
@@ -153,13 +155,16 @@ def parse_judge(items, where: str = "judge") -> Judge:
     allow = items.get("allow_uncalibrated", False)
     if not isinstance(allow, bool):
         raise PolicyError(f"{where}.allow_uncalibrated must be true or false, got {allow!r}")
+    consensus = items.get("uncalibrated_requires_consensus", True)
+    if not isinstance(consensus, bool):
+        raise PolicyError(f"{where}.uncalibrated_requires_consensus must be true or false, got {consensus!r}")
     decided = items.get("decided_by")
     if decided is None:
         return Judge()
     if not isinstance(decided, dict) or not decided.get("request_id") or not decided.get("action"):
         raise PolicyError(f"{where}.decided_by must be the elicitation record (action, request_id, ...)")
     return Judge(enabled, tuple(dict.fromkeys(backends)), (provider or "").strip() or None,
-                 (model or "").strip() or None, budget, allow, dict(decided))
+                 (model or "").strip() or None, budget, allow, consensus, dict(decided))
 
 
 def parse_evidence(items, where: str = "evidence") -> Evidence:

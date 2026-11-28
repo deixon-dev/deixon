@@ -3316,6 +3316,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
         return {"chosen": j.chosen, "enabled": j.enabled, "backends": list(j.backends),
                 "allow_uncalibrated": j.allow_uncalibrated,
+                "uncalibrated_requires_consensus": j.uncalibrated_requires_consensus,
                 "effective_order": list(effective_order(j.chosen, j.enabled, j.backends)),
                 "decided_by": j.decided_by, "available_backends": list(BACKENDS),
                 "backend_status": backend_status(), "spend": spend(root),

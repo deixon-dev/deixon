@@ -432,9 +432,10 @@ def _stub_litellm(monkeypatch, script=None, version="1.111.0", cost=0.002):
 
 
 def _api_policy(root, provider="anthropic", model="claude-x", backends=("api", "hand-back"),
-                allow=False):
+                allow=False, requires=True):
     return _write_policy(root, {"enabled": True, "backends": list(backends), "provider": provider,
                                 "model": model, "allow_uncalibrated": allow,
+                                "uncalibrated_requires_consensus": requires,
                                 "decided_by": dict(DECIDED)})
 
 
@@ -768,8 +769,10 @@ def test_replay_matches_prompt_and_schema_bytes(tmp_path, monkeypatch):
     assert judge(tmp_path, same, only=("api",))["status"] == "replayed"
 
 
-def _table(screen, **kw):
+def _table(screen, tier=None, **kw):
     entry = {"calibrated": [], "refuted": []}
+    if tier is not None:
+        entry["tier"] = tier
     entry.update(kw)
     return {"version": 1, "judgments": {screen: entry}}
 
@@ -970,3 +973,104 @@ def test_fallthrough_restarts_consensus_and_notes_dropped_partials(tmp_path, mon
     assert out["usage"] == {"tokens_in": 10, "tokens_out": 5} and out["attempts"] == 3
     (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
     assert "boom" in reason and "1 partial output dropped" in reason
+
+
+# ------------------------------------------------- tiers + unproven consensus
+
+def test_verified_tier_answers_unlisted_with_tier_marker_and_upgraded_consensus(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="verified", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",))
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["uncalibrated-model"] is True
+    assert out["provenance"]["tier"] == "verified"
+    assert "allow_source" not in out["provenance"]
+    assert out["provenance"]["consensus-upgraded"] is True
+    assert out["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
+    assert out["attempts"] == 2
+
+
+def test_explicit_call_deny_blocks_tier_leniency(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="verified", calibrated=[OTHER]))
+    calls = _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(allow_uncalibrated=False), only=("api", "hand-back"))
+    assert calls == [] and out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "forbids" in reason and "screen-v1" in reason
+
+
+def test_garbage_tier_and_refuted_on_verified_tier_stay_strict(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="whatever", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api", "hand-back"), replay=False)
+    assert out["provenance"]["backend"] == "hand-back"      # unknown tier reads unverified
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", tier="verified",
+        refuted=[{"model": "anthropic/claude-x", "measured": "2026-11-27", "result": "bad"}]))
+    out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}), only=("api", "hand-back"),
+                replay=False)
+    assert out["provenance"]["backend"] == "hand-back"
+    (reason,) = [s["reason"] for s in out["skipped"] if s["backend"] == "api"]
+    assert "refuted" in reason
+
+
+def test_proven_and_unknown_answers_stay_single(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: _table(
+        "screen-v1", calibrated=[{"model": "anthropic/claude-x", "measured": "2026-11-27",
+                                               "bar": "b"}]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",), replay=False)
+    assert out["attempts"] == 1 and "consensus-upgraded" not in out["provenance"]
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {}})
+    out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}), only=("api",), replay=False)
+    assert out["attempts"] == 1 and out["provenance"]["uncalibrated-judgment"] is True
+    assert "consensus-upgraded" not in out["provenance"]
+
+
+def test_unknown_versions_ignore_allow_and_deny(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {}})
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(allow_uncalibrated=True), only=("api",), replay=False)
+    assert out["provenance"]["uncalibrated-judgment"] is True
+    assert "uncalibrated-model" not in out["provenance"] and "allow_source" not in out["provenance"]
+    out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}, allow_uncalibrated=False),
+                only=("api",), replay=False)
+    assert out["provenance"]["backend"] == "api"
+    assert out["provenance"]["uncalibrated-judgment"] is True
+
+
+def test_policy_false_disables_the_upgrade(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="verified", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path, requires=False)
+    _key_file(tmp_path, monkeypatch)
+    out = judge(tmp_path, _call(), only=("api",))
+    assert out["attempts"] == 1 and out["provenance"]["tier"] == "verified"
+    assert "consensus-upgraded" not in out["provenance"]
+
+
+def test_upgraded_budget_names_the_upgrade_as_cause(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="verified", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeBudgetRefused, match="consensus-upgraded"):
+        judge(tmp_path, _call(budget_tokens=9000), only=("api",))
+    _api_policy(tmp_path, requires=False)          # the same budget fits a single run
+    out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}), only=("api",))
+    assert out["provenance"]["backend"] == "api" and out["attempts"] == 1

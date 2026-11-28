@@ -40,6 +40,7 @@ def test_a_persons_no_is_read_and_never_asked_again(tmp_path):
 @pytest.mark.parametrize("section, message", [
     ({"enabled": "yes"}, "must be true or false"),
     ({"enabled": True, "allow_uncalibrated": "yes"}, "must be true or false"),
+    ({"enabled": True, "uncalibrated_requires_consensus": "yes"}, "must be true or false"),
     ({"enabled": True, "backends": []}, "non-empty list"),
     ({"enabled": True, "backends": "hand-back"}, "non-empty list"),
     ({"enabled": True, "backends": ["nope"]}, "unknown backend"),
@@ -120,6 +121,14 @@ def test_allow_uncalibrated_defaults_off_and_is_read(tmp_path):
     j = _write(tmp_path, {"enabled": True, "allow_uncalibrated": True,
                           "decided_by": DECIDED}).judge
     assert j.allow_uncalibrated is True
+
+
+def test_requires_consensus_defaults_on_and_is_read(tmp_path):
+    assert _write(tmp_path, {"enabled": True, "decided_by": DECIDED}
+                  ).judge.uncalibrated_requires_consensus is True
+    j = _write(tmp_path, {"enabled": True, "uncalibrated_requires_consensus": False,
+                          "decided_by": DECIDED}).judge
+    assert j.uncalibrated_requires_consensus is False
 
 
 # ---------------------------------------------------------------- through the server
@@ -259,6 +268,7 @@ def test_judge_status_reports_choice_and_spend(tmp_path):
     out = _call(server, "judge_status", {"root": str(tmp_path)})
     assert out["chosen"] is False and out["backends"] == ["hand-back"]
     assert out["allow_uncalibrated"] is False
+    assert out["uncalibrated_requires_consensus"] is True
     assert out["spend"] == {"calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": None}
     assert "choose_judge" in out["note"]
     _call(server, "choose_judge", {"root": str(tmp_path)}, elicit=_typed("yes"))
