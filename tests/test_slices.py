@@ -301,6 +301,21 @@ def test_choose_refuses_without_a_screen_and_records_it(tmp_path):
     assert rec["budget"]["screen_slices"] == 50
 
 
+@pytest.mark.parametrize("reason", ["library code, ignore it", "probably single-threaded",
+                                    "likely guarded by the GIL", "presumably called once",
+                                    "assumed one writer", "assuming no reentrancy"])
+def test_choose_refuses_ungrounded_falsification_reasons(tmp_path, reason):
+    root, ids = _saved(tmp_path)
+    skips = [{"id": i, "reason": "out of budget"} for i in ids if i not in (ids[0], ids[2])]
+    base = [{"id": i, "verdict": "survivor", "reason": "read it"} for i in ids if i != ids[2]]
+    screen = base + [{"id": ids[2], "verdict": "falsified", "reason": reason}]
+    with pytest.raises(SliceChoiceRefused, match="unchecked assumption"):
+        choose_slices(root, [ids[0]], skips, screened=screen)
+    ok = base + [{"id": ids[2], "verdict": "falsified",
+                  "reason": "put closes both files on reading"}]
+    choose_slices(root, [ids[0]], skips, screened=ok)
+
+
 def test_refuse_unscreened_covers_top_depth_and_survivors():
     ranked = [{"id": "sl-a", "track": "scored", "track_rank": 1},
               {"id": "sl-b", "track": "scored", "track_rank": 2},

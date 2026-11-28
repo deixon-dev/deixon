@@ -3072,6 +3072,22 @@ def _judgement_key(r, rank: int) -> tuple:
     return (0, -(r[0] * r[1] * r[2]), -r[0], rank)
 
 
+#: falsification phrases that assert an unchecked assumption instead of examined evidence.
+UNGROUNDED = (re.compile(r"\blibrary code\b", re.I), re.compile(r"\bsingle-?threaded\b", re.I),
+              re.compile(r"\bprobably\b", re.I), re.compile(r"\blikely\b", re.I),
+              re.compile(r"\bpresumably\b", re.I), re.compile(r"\bassum(?:ed|ing)\b", re.I))
+
+
+def _refuse_ungrounded(what: str, reason: str) -> None:
+    """Refuse a falsified verdict whose reason hedges instead of citing what was examined."""
+    for pat in UNGROUNDED:
+        hit = pat.search(reason)
+        if hit:
+            raise SliceChoiceRefused(
+                f"falsified {what}: {hit.group(0)!r} is an unchecked assumption, not examined evidence: "
+                "say what was checked (a function, file, or line) or drop the claim")
+
+
 def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own: list[dict] | None = None,
                   companions: list | None = None, over_budget_reason: str | None = None,
                   screened: list[dict] | None = None, below_screen_reason: str | None = None,
@@ -3176,7 +3192,10 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
         if verdict not in ("survivor", "falsified"):
             raise SliceChoiceRefused(f"the screen verdict for {s['id']} is 'survivor' or 'falsified'; "
                                      f"got {s.get('verdict')!r}")
-        screen[s["id"]] = (verdict, str(s.get("reason") or "").strip())
+        reason = str(s.get("reason") or "").strip()
+        if verdict == "falsified":
+            _refuse_ungrounded(s["id"], reason)
+        screen[s["id"]] = (verdict, reason)
         if any(k in s for k in RATINGS):
             ratings[s["id"]] = _ratings(s, s["id"])
         if s.get("second") is not None:
@@ -3185,6 +3204,8 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
             if sv not in ("survivor", "falsified") or not str(sec.get("reason") or "").strip():
                 raise SliceChoiceRefused(f"the second read of {s['id']} is {{verdict, reason}}, verdict 'survivor' or "
                                          f"'falsified', reason non-empty; got {sec!r}")
+            if sv == "falsified":
+                _refuse_ungrounded(s["id"] + " (second read)", str(sec["reason"]).strip())
             seconds[s["id"]] = (sv, str(sec["reason"]).strip(),
                                 _ratings(sec, s["id"] + " (second read)") if sv == "survivor" else None)
     unknown = sorted((set(chosen) | set(skips) | set(screen) | {x for pr in pairs for x in pr}) - set(by_id))

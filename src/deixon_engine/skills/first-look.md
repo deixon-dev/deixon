@@ -295,7 +295,7 @@ is one nothing checks, so it is yours to get right.
      not dropped. Falsify single-threaded only by construction with cited
      proof (the one dispatch thread and its dispatch site, loop confinement
      with no cross-task sharing of the state): "probably single-threaded"
-     survives.
+     survives (**checked**: `choose_slices` refuses hedged falsifications).
      Proposals marked `floor` are the bottom history quartile: the screen MUST cover at least 5 of
      each track's floor-marked proposals (or all, when fewer), even below the screen (**checked**:
      `choose_slices` refuses below-floor screens). Absence of
