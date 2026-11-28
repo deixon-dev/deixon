@@ -50,9 +50,11 @@ elif "write Alloy facts" in brief:
     print("Here is the file:\n```alloy\n-- @reading " + n + "\n-- @req R1\nfact O { all e: Expense | one e.owner }\n"
           "-- @req R2\nfact A { all e: Expense | no e.approver & e.owner }\n```")
 else:
+    ids = re.findall(r"^([A-Za-z][A-Za-z0-9]*)\.", brief, re.M)
+    say = {"R1": "One owner each.", "R2": "Approvers are not the owner."}
     print(json.dumps({"nonce": n, "canary": "", "items": [
-        {"id": "R1", "restatement": "One owner each.", "unclear": False, "why": ""},
-        {"id": "R2", "restatement": "Approvers are not the owner.", "unclear": False, "why": ""}]}))
+        {"id": i, "restatement": say.get(i, f"{i} says."), "unclear": False, "why": ""}
+        for i in ids]}))
 '''
 
 
@@ -306,6 +308,18 @@ def _json_answer(nonce, facts):
     return {"nonce": nonce, "canary": "", "facts": facts}
 
 
+REQ3 = REQ + "R3. Every expense is filed within a week.\n"   # uncarried: the model tags R1, R2 only
+
+
+def _proj3(root):
+    from deixon_engine.forge.begin import note_stateless
+    (root / "req.md").write_text(REQ3)
+    (root / "m.als").write_text(MODEL)
+    set_choice(root, "fresh-readers", True)
+    note_stateless(str(root), "readings tests run outside a run")
+    return root
+
+
 def test_assembled_brief_asks_for_json_with_a_worked_example(proj):
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
     assert "Answer with JSON only" in b["brief"]
@@ -344,10 +358,12 @@ def test_assemble_refuses_a_stale_contract_and_a_file_brief(proj, monkeypatch):
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
     f = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
     answer = _json_answer(b["nonce"], [{"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}])
-    monkeypatch.setattr(rd, "FORMALIZE_CONTRACT", "readings-formalize-v4")
+    monkeypatch.setattr(rd, "FORMALIZE_CONTRACTS", {"full": "readings-formalize-v4"})
     with pytest.raises(rd.ReadingRefused, match="new brief"):
         rd.assemble_formalize(proj, proj / "req.md", b["nonce"], answer)
-    monkeypatch.setattr(rd, "FORMALIZE_CONTRACT", "readings-formalize-v3")
+    monkeypatch.setattr(rd, "FORMALIZE_CONTRACTS",
+                        {"full": "readings-formalize-v3",
+                         "carried-only": "readings-formalize-v3-carried-only"})
     with pytest.raises(rd.ReadingRefused, match="Alloy file"):
         rd.assemble_formalize(proj, proj / "req.md", f["nonce"], answer)
 
@@ -473,6 +489,58 @@ def test_formalize_split_refuses_naming_the_split(proj, monkeypatch, tmp_path):
 ])
 def test_formalize_agreement_compares_coverage_and_flags(a, b, agrees):
     assert rd._formalize_agrees(a, b) is agrees and rd._formalize_agrees(b, a) is agrees
+
+
+def test_carried_only_brief_redacts_unlisted_requirements(tmp_path):
+    root = _proj3(tmp_path)
+    b = rd.brief(root, "formalize", root / "req.md", root / "m.als", assembled=True,
+                 variant="carried-only")
+    assert "R1. Every expense has one owner." in b["brief"]
+    assert "R3. Every expense is filed within a week." not in b["brief"]
+    assert "R3" not in b["brief"].split("Requirements:")[1].split("Scope:")[0]
+    assert "out of scope" in b["brief"]
+    recs = [json.loads(ln) for ln in rd._store(root, "briefs.jsonl").read_text().splitlines()]
+    assert recs[-1]["contract"] == "readings-formalize-v3-carried-only"
+
+
+def test_unknown_and_misplaced_variants_refuse(tmp_path):
+    root = _proj3(tmp_path)
+    with pytest.raises(rd.ReadingRefused, match="unknown variant"):
+        rd.brief(root, "formalize", root / "req.md", root / "m.als", assembled=True, variant="nope")
+    with pytest.raises(rd.ReadingRefused, match="assembled-formalize only"):
+        rd.brief(root, "formalize", root / "req.md", root / "m.als", variant="carried-only")
+    with pytest.raises(rd.ReadingRefused, match="assembled-formalize only"):
+        rd.brief(root, "restate", root / "req.md", variant="carried-only")
+
+
+def test_run_fresh_readers_variant_records_and_assembles(tmp_path, monkeypatch):
+    root = _proj3(tmp_path)
+    script = tmp_path / "reader.py"
+    script.write_text(READER)
+    log = tmp_path / "reader.log"
+    monkeypatch.setenv("FAKE_READER_LOG", str(log))
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} {script}")
+    out = rd.run_fresh_readers(root, root / "m.als", root / "req.md",
+                               formalize_variant="carried-only")
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    recs = [json.loads(ln) for ln in (root / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    formalize = [r for r in recs if r["prompt_version"].startswith("readings-formalize-")]
+    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v3-carried-only"
+                                       for r in formalize)
+
+
+def test_tool_passes_the_formalize_variant(tmp_path, monkeypatch):
+    from deixon_engine.mcp.server import build_server
+    root = _proj3(tmp_path)
+    script = tmp_path / "reader.py"
+    script.write_text(READER)
+    monkeypatch.setenv("FAKE_READER_LOG", str(tmp_path / "reader.log"))
+    monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} {script}")
+    run = build_server(prerequisite_problems=[])._tool_manager._tools["run_fresh_readers"].fn
+    out = run(str(root), str(root / "m.als"), str(root / "req.md"), formalize_variant="carried-only")
+    assert out["proven_fresh"]
+    recs = [json.loads(ln) for ln in (root / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    assert any(r["prompt_version"] == "readings-formalize-v3-carried-only" for r in recs)
 
 
 def test_formalize_end_to_end_through_the_recorded_envelope(proj, monkeypatch, tmp_path):

@@ -2286,17 +2286,19 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2) -> dict:
+    def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2,
+                            formalize_variant: str = "full") -> dict:
         """The engine runs the fresh readers. With an engine-run backend configured (a judge command in the
         server's environment — ``DEIXON_JUDGE_COMMAND``, e.g. ``claude -p`` (``DEIXON_READER_COMMAND`` still
         works as the readers' alias) — or the API chosen with ``judge_setup``), the engine runs every reader
         itself, each seeing only its brief, compares the formalize readings with your model, and records the
         restatement. Then only these readings count for the done-gates. Ask each finding as usual. Refused with
-        no engine-run backend: then hand the briefs to fresh subagents (``reader_brief``)."""
+        no engine-run backend: then hand the briefs to fresh subagents (``reader_brief``).
+        ``formalize_variant`` (diagnostic): ``carried-only`` shows readers only carried requirements' text."""
         from ..forge.readings import run_fresh_readers as run
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
-            return run(root, model, requirements, readers=readers)
+            return run(root, model, requirements, readers=readers, formalize_variant=formalize_variant)
         except Refusal as exc:
             return _refusal(exc)
 

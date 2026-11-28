@@ -202,15 +202,21 @@ def _carried(model: AlloyModel, vocab: Vocabulary, reqs: Requirements) -> list[s
 
 
 def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Path | None = None,
-          items: list[dict] | None = None, *, assembled: bool = False) -> dict:
+          items: list[dict] | None = None, *, assembled: bool = False,
+          variant: str = "full") -> dict:
     """The text to hand a fresh subagent, as its whole prompt, and the record of it. ``canary`` stays with you: never
     put it in the brief or the subagent's prompt. ``items`` (kind ``stories``): ``[{id, text}]``, the drafted
     questions or scenarios in the person's words. ``assembled`` (formalize only): the reader answers JSON fact
-    entries for the engine to assemble, instead of writing the Alloy file itself."""
+    entries for the engine to assemble, instead of writing the Alloy file itself. ``variant`` (assembled
+    formalize only): ``carried-only`` shows only carried requirements' text, redacting the rest."""
     if kind not in KINDS:
         raise ReadingRefused(f"unknown reading kind {kind!r}; known: {', '.join(KINDS)}")
     if assembled and kind != "formalize":
         raise ReadingRefused("assembled readings are formalize only: restate and stories readers answer JSON already")
+    if variant not in FORMALIZE_CONTRACTS:
+        raise ReadingRefused(f"unknown variant {variant!r} (known: {', '.join(sorted(FORMALIZE_CONTRACTS))})")
+    if variant != "full" and (kind != "formalize" or not assembled):
+        raise ReadingRefused(f"brief variant {variant!r} is assembled-formalize only")
     text = Path(requirements).read_text()
     reqs = read_requirements(text)
     if not reqs.items:
@@ -230,8 +236,16 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
         rec.update(model=str(model), carry=carry)
         rec["protocol"] = "assembled" if assembled else "file"
         if assembled:
-            rec["contract"] = FORMALIZE_CONTRACT
+            rec["contract"] = FORMALIZE_CONTRACTS[variant]
         if assembled:
+            shown = doc
+            scope = ""
+            if variant == "carried-only":
+                shown = "\n".join(f"{i}. {reqs.items[i].sentence}" for i in carry)
+                redacted = len(reqs.items) - len(carry)
+                scope = (f"\nScope: the {len(carry)} requirements above, of {len(reqs.items)} in the document. "
+                         f"The other {redacted} are out of scope for this reading: do not invent their text.\n"
+                         if redacted else f"\nScope: all {len(reqs.items)} requirements in the document.\n")
             body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, "
                     "no more and no less, as a careful reader of the text would take them. You write facts, not "
                     "files: answer with JSON, and the engine assembles your answer into the Alloy file.\n\nRules:\n"
@@ -250,7 +264,7 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
                     "has one owner.`, the answer is:\n"
                     f'{{"nonce": "{nonce}", "canary": "", "facts": [{{"name": "Owned", '
                     '"body": "all b: Book | one b.owner", "req": ["1"], "unclear": ""}}]}\n\n'
-                    f"Vocabulary:\n{vocab.text}\nRequirements:\n{doc}\n")
+                    f"Vocabulary:\n{vocab.text}\nRequirements:\n{shown}\n{scope}")
         else:
             body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, no more and "
                 "no less, as a careful reader of the text would take them.\n\nRules:\n"
@@ -600,11 +614,14 @@ RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
                                                      "properties": {"id": {"type": "string"},
                                                                     "unclear": {"type": "boolean"}}}}}}
 
-#: the formalize contract: the assembled brief text + JSON shape + assembly validation, versioned
-#: as one. A verdict-affecting validation change MUST bump this (old briefs then refuse loudly,
-#: forcing a re-brief); the calibration table keys rows by it, so old rows stand and the new
-#: contract starts uncalibrated.
-FORMALIZE_CONTRACT = "readings-formalize-v3"
+#: the formalize contracts, brief variant by version string: the assembled brief text + JSON shape
+#: + assembly validation, versioned as one. A verdict-affecting validation change MUST bump these
+#: (old briefs then refuse loudly, forcing a re-brief); the calibration table keys rows by version,
+#: so old rows stand and a new contract starts uncalibrated. ``carried-only`` is diagnostic: it shows
+#: only carried requirements' text, testing whether visible unlisted ids cause the extras.
+FORMALIZE_CONTRACTS = {"full": "readings-formalize-v3",
+                       "carried-only": "readings-formalize-v3-carried-only"}
+FORMALIZE_CONTRACT = FORMALIZE_CONTRACTS["full"]
 
 
 #: what an engine-run formalize reader answers: fact entries the engine assembles into the Alloy
@@ -676,7 +693,7 @@ def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, a
     if b.get("protocol", "file") != "assembled":
         raise ReadingRefused(f"brief {nonce} asked for an Alloy file, not JSON: a reading must answer in the form "
                              "its brief asked for")
-    if b.get("contract") != FORMALIZE_CONTRACT:
+    if b.get("contract") not in FORMALIZE_CONTRACTS.values():
         raise ReadingRefused(f"brief {nonce} predates the current formalize validation: issue a new brief and read "
                              "again")
     if not isinstance(answer, dict) or not isinstance(answer.get("facts"), list):
@@ -705,10 +722,11 @@ def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, a
 
 
 def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
-                      timeout: float = 600) -> dict:
+                      timeout: float = 600, formalize_variant: str = "full") -> dict:
     """Run ``readers`` formalize readers and one restate reader as judge calls, then compare and record
     them as engine-run: the readings the gate counts when an engine-run backend is configured. Formalize readers
     answer JSON fact entries (constrained on the api backend); the engine assembles and Alloy-checks the file.
+    ``formalize_variant`` selects the brief variant (``carried-only`` is diagnostic: carried text only).
     Refused without an engine-run backend (then hand the briefs to fresh subagents), and when the judge choice
     is hand-back only."""
     from ..judge import JUDGE_ENV, READER_ENV, JudgeCall, JudgeRefused, backend_status, effective_order, judge
@@ -730,9 +748,10 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for _ in range(readers):
-        b = brief(root, "formalize", requirements, model, assembled=True)
+        b = brief(root, "formalize", requirements, model, assembled=True, variant=formalize_variant)
         try:
-            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version=FORMALIZE_CONTRACT,
+            res = judge(root, JudgeCall(call_id=b["nonce"],
+                                        prompt_version=FORMALIZE_CONTRACTS[formalize_variant],
                                         prompt=b["brief"], schema=FORMALIZE_SCHEMA,
                                         input={"requirements": req_text, "model": model_text},
                                         timeout_s=timeout, compare=_formalize_agrees),
