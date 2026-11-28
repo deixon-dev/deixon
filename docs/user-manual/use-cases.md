@@ -4,13 +4,16 @@
 
 ## Introduction
 
-deixon finds **temporal bugs** (race conditions, deadlocks, lost updates,
-ordering violations, liveness failures) and **structural bugs** (missing
-guards, bad defaults, unchecked cross-component assumptions) by generating
-formal specs from your code and running real model checkers (TLA+, Alloy)
-over them. You never read the specs: the tool reports **findings in the
-language of your code** — function names, states, and the interleaving or
-the configuration that breaks.
+deixon (Ancient Greek **δεῖξον**, *"show!"*, said DAYK-son) is lightweight
+neurosymbolic verification and regression guarding for coding agents, over
+MCP. Model what you have, or what you plan to build: it finds **temporal
+bugs** (race conditions, deadlocks, lost updates, ordering violations,
+liveness failures) and **structural bugs** (missing guards, bad defaults,
+unchecked cross-component assumptions) by generating formal specs from
+your code and running real model checkers (TLA+, Alloy) over them. You
+never read the specs: the tool reports **findings in the language of your
+code** — function names, states, and the interleaving or the configuration
+that breaks.
 
 One workflow serves every change, entered at one of four entries and leaving
 through a golden copy. The stages run S1–S5 in order for the entry (a stage

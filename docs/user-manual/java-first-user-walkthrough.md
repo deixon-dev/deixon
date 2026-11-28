@@ -63,13 +63,13 @@ Two bugs are in 0.1 on purpose:
 
 ## Journey 1: install deixon
 
-There is no installer yet. deixon is this repository's engine, run as an MCP server; this walkthrough uses its code mode.
+deixon is this repository's engine, run as an MCP server; this walkthrough uses its code mode.
 
 1. **Prerequisites.** Python 3.12 or later, with `mcp>=2`, `pydantic>=2` and `pyyaml>=6`. Java 17 or later on `PATH`,
    for TLC, Alloy and the Java extractor.
-2. **The engine.** Use a checkout of the deixon repository, or a wheel built from one:
-   `pip wheel <checkout> --no-deps`. The package carries TLC, Alloy and the Java extractor in
-   `deixon_engine/tools/`.
+2. **The engine.** Install it from PyPI into a virtualenv: `pip install deixon-engine` (or from
+   a checkout with `pip install /path/to/deixon`). The package carries TLC, Alloy and the
+   Java extractor in `deixon_engine/tools/`.
 3. **Register the server** in your project, in `tix/.mcp.json`:
 
    ```json
