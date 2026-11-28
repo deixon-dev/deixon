@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import importlib
+import os
 import shutil
 import subprocess
 import sys
@@ -35,10 +35,12 @@ def test_a_wheel_built_from_the_tree_holds_the_extractor(tmp_path):
     assert data == java.JAR.read_bytes()
 
 
-def test_the_environment_still_overrides_the_jar(monkeypatch, tmp_path):
-    monkeypatch.setenv("DX_JAVA_EXTRACT_JAR", str(tmp_path / "other.jar"))
-    try:
-        assert importlib.reload(java).JAR == tmp_path / "other.jar"
-    finally:
-        monkeypatch.delenv("DX_JAVA_EXTRACT_JAR")
-        importlib.reload(java)
+def test_the_environment_still_overrides_the_jar(tmp_path):
+    # a fresh interpreter, not importlib.reload: reloading recreates the module's classes, which
+    # silently breaks every earlier `from deixon_engine.index.java import JavaError` in the run
+    other = tmp_path / "other.jar"
+    env = {**os.environ, "DX_JAVA_EXTRACT_JAR": str(other), "PYTHONPATH": str(REPO / "src")}
+    r = subprocess.run([sys.executable, "-c", "from deixon_engine.index.java import JAR; print(JAR)"],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert r.stdout.strip() == str(other)
