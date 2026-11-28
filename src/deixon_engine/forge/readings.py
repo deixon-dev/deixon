@@ -10,9 +10,11 @@ down reaches both, and no checker can see it. Credit for the idea is EGM's; the 
 Three readings, each from a brief the engine writes (``brief``), handed to a fresh subagent:
 
     formalize   the reader writes Alloy facts for the requirements over the model's vocabulary, from the document
-                alone. ``compare_readings`` has Alloy judge whether the readings and the agent's model allow the
-                same situations; a requirement whose readings differ is an ambiguity, shown with the situation one
-                reading allows and the other forbids (finding ``reading-differs``). The checker judges, not a model.
+                alone: an Alloy file for subagents (``reader_brief``), JSON fact entries the engine assembles into
+                the file for engine-run readers (``run_fresh_readers``). ``compare_readings`` has Alloy judge whether
+                the readings and the agent's model allow the same situations; a requirement whose readings differ is
+                an ambiguity, shown with the situation one reading allows and the other forbids (finding
+                ``reading-differs``). The checker judges, not a model.
     restate     the reader restates each requirement in its own words and marks those it cannot read one way
                 (EGM's comprehension check). Advisory: a flagged requirement becomes an ``unclear`` question; the
                 restatements are for the agent to compare with what was agreed. No check judges a restatement.
@@ -200,12 +202,15 @@ def _carried(model: AlloyModel, vocab: Vocabulary, reqs: Requirements) -> list[s
 
 
 def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Path | None = None,
-          items: list[dict] | None = None) -> dict:
+          items: list[dict] | None = None, *, assembled: bool = False) -> dict:
     """The text to hand a fresh subagent, as its whole prompt, and the record of it. ``canary`` stays with you: never
     put it in the brief or the subagent's prompt. ``items`` (kind ``stories``): ``[{id, text}]``, the drafted
-    questions or scenarios in the person's words."""
+    questions or scenarios in the person's words. ``assembled`` (formalize only): the reader answers JSON fact
+    entries for the engine to assemble, instead of writing the Alloy file itself."""
     if kind not in KINDS:
         raise ReadingRefused(f"unknown reading kind {kind!r}; known: {', '.join(KINDS)}")
+    if assembled and kind != "formalize":
+        raise ReadingRefused("assembled readings are formalize only: restate and stories readers answer JSON already")
     text = Path(requirements).read_text()
     reqs = read_requirements(text)
     if not reqs.items:
@@ -223,7 +228,29 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
         if not carry:
             raise ReadingRefused("the model's facts carry no requirement (no fact tagged @req): nothing to compare")
         rec.update(model=str(model), carry=carry)
-        body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, no more and "
+        rec["protocol"] = "assembled" if assembled else "file"
+        if assembled:
+            body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, "
+                    "no more and no less, as a careful reader of the text would take them. You write facts, not "
+                    "files: answer with JSON, and the engine assembles your answer into the Alloy file.\n\nRules:\n"
+                    "- Use only the signatures and fields of the vocabulary below. Every field is declared `set`: "
+                    "state each multiplicity the text gives (one, lone, some) in the fact body.\n"
+                    "- Write one entry per fact: its name, its body (the Alloy inside `fact Name { ... }`), and the "
+                    f"requirement ids it carries. Carry every id listed above ({', '.join(carry)}); carry no other id.\n"
+                    "- Model what the text says. Where it can be read two ways, take the reading you think the writer "
+                    'meant, and say why in "unclear" (empty when clear).\n'
+                    "- No helper `pred` or `fun`: each body stands alone.\n"
+                    f"- {_CANARY_RULE} Put it in \"canary\".\n\n"
+                    "Answer with JSON only:\n"
+                    f'{{"nonce": "{nonce}", "canary": "", "facts": [{{"name": "...", "body": "...", '
+                    '"req": ["R1"], "unclear": ""}}]}\n\n'
+                    "Example: with vocabulary `sig Book { owner: set Member }` and requirement `1. Every book "
+                    "has one owner.`, the answer is:\n"
+                    f'{{"nonce": "{nonce}", "canary": "", "facts": [{{"name": "Owned", '
+                    '"body": "all b: Book | one b.owner", "req": ["1"], "unclear": ""}}]}\n\n'
+                    f"Vocabulary:\n{vocab.text}\nRequirements:\n{doc}\n")
+        else:
+            body = (f"{_FRESH}\n\nTask: write Alloy facts that say what the requirements {', '.join(carry)} say, no more and "
                 "no less, as a careful reader of the text would take them.\n\nRules:\n"
                 f"- The first line of your file is exactly: -- @reading {nonce}\n"
                 "- Use only the signatures and fields of the vocabulary below. Declare none, and do not repeat them. "
@@ -571,6 +598,20 @@ RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
                                                      "properties": {"id": {"type": "string"},
                                                                     "unclear": {"type": "boolean"}}}}}}
 
+#: what an engine-run formalize reader answers: fact entries the engine assembles into the Alloy
+#: file (nonce and canary mirror the restate shape; each body is the Alloy inside one fact block).
+FORMALIZE_SCHEMA = {"type": "object", "required": ["nonce", "facts"],
+                    "properties": {"nonce": {"type": "string"},
+                                   "canary": {"type": "string"},
+                                   "facts": {"type": "array",
+                                             "items": {"type": "object",
+                                                       "required": ["name", "body", "req", "unclear"],
+                                                       "properties": {"name": {"type": "string"},
+                                                                      "body": {"type": "string"},
+                                                                      "req": {"type": "array",
+                                                                              "items": {"type": "string"}},
+                                                                      "unclear": {"type": "string"}}}}}}
+
 
 def _restate_agrees(a: dict, b: dict) -> bool:
     """Whether two restate answers agree on what matters: the nonce, the canary, and per item
@@ -581,21 +622,62 @@ def _restate_agrees(a: dict, b: dict) -> bool:
     return key(a) == key(b)
 
 
-def _extract_formalize(out: str) -> str:
-    """The reading inside a formalize answer: the fenced block holding the ``@reading`` line. Refused with
-    no fenced block: the brief demands one, so a prose answer fails here instead of reaching Alloy."""
-    for f in re.findall(r"```[A-Za-z]*\n(.*?)```", out, re.S):
-        if _READING.search(f):
-            return f
-    raise ReadingRefused("the reader answered outside one ```alloy fenced block: re-run the reader, or hand "
-                         "the brief to a fresh subagent")
+def _render_formalize(nonce: str, facts: list[dict]) -> str:
+    """The Alloy file for validated fact entries: the envelope line first, then per fact its ``-- @req``
+    tags (an ``-- unclear`` line above them when the reader said why), and the fact block with the body
+    verbatim. Deterministic: the same entries always render the same bytes."""
+    lines = [f"-- @reading {nonce}"]
+    for f in facts:
+        why = str(f.get("unclear", "")).strip()
+        ids = [str(i) for i in f["req"]]
+        if why:
+            lines.append(f"-- unclear {','.join(ids)}: {why}")
+        lines.append(f"-- @req {' '.join(ids)}")
+        lines.append(f"fact {f['name']} {{")
+        lines.append(f["body"])
+        lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, answer: dict) -> str:
+    """Assemble an engine-run formalize reading: validate the reader's JSON against its brief (it answers
+    this brief, the document is current, the canary never appears, every carried id is covered and no
+    other id is carried, names and bodies are non-empty) and render the ``.als`` file for
+    ``compare_readings``. Repeats across facts are allowed: two facts may elaborate one requirement."""
+    b = _brief(root, nonce, "formalize")
+    _current(b, requirements)
+    if not isinstance(answer, dict) or not isinstance(answer.get("facts"), list):
+        raise ReadingRefused("a formalize answer is {nonce, canary, facts: [...]}")
+    if str(answer.get("nonce", "")) != nonce:
+        raise ReadingRefused(f"the formalize answer is for brief {answer.get('nonce')!r}, not brief {nonce}: "
+                             "a reading must answer the brief it was given")
+    if _leaked(b, json.dumps(answer)):
+        raise ReadingRefused("the reading copied the canary: its reader saw the drafting conversation, so it is not "
+                             "a fresh reading. Re-run the reader with only the brief as its prompt")
+    carry = b.get("carry", [])
+    facts = [f for f in answer["facts"] if isinstance(f, dict)]
+    got = [str(i) for f in facts for i in f.get("req", []) if isinstance(f.get("req"), list)]
+    missing, unknown = [i for i in carry if i not in got], sorted(set(got) - set(carry))
+    if missing or unknown:
+        raise ReadingRefused(f"the formalize answer must carry every brief id once covered: missing "
+                             f"{missing or 'none'}, unknown {unknown or 'none'}")
+    empty = [f.get("name", "?") for f in facts
+             if not str(f.get("name", "")).strip() or not str(f.get("body", "")).strip()
+             or not isinstance(f.get("req"), list) or not f.get("req")]
+    if empty:
+        raise ReadingRefused(f"empty name, body, or req in {len(empty)} fact(s)")
+    if len(facts) != len(answer["facts"]):
+        raise ReadingRefused("every fact is {name, body, req, unclear}")
+    return _render_formalize(nonce, facts)
 
 
 def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
                       timeout: float = 600) -> dict:
     """Run ``readers`` formalize readers and one restate reader as judge calls, then compare and record
-    them as engine-run: the readings the gate counts when an engine-run backend is configured. Refused
-    without one (then hand the briefs to fresh subagents), and when the judge choice is hand-back only."""
+    them as engine-run: the readings the gate counts when an engine-run backend is configured. Formalize readers
+    answer JSON fact entries (constrained on the api backend); the engine assembles and Alloy-checks the file.
+    Refused without an engine-run backend (then hand the briefs to fresh subagents), and when the judge choice
+    is hand-back only."""
     from ..judge import JUDGE_ENV, READER_ENV, JudgeCall, JudgeRefused, backend_status, effective_order, judge
     from ..survey.policy import load_policy
     pol = load_policy(root).judge
@@ -615,17 +697,17 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for _ in range(readers):
-        b = brief(root, "formalize", requirements, model)
+        b = brief(root, "formalize", requirements, model, assembled=True)
         try:
-            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v2",
-                                        prompt=b["brief"], schema=None,
+            res = judge(root, JudgeCall(call_id=b["nonce"], prompt_version="readings-formalize-v3",
+                                        prompt=b["brief"], schema=FORMALIZE_SCHEMA,
                                         input={"requirements": req_text, "model": model_text},
                                         timeout_s=timeout),
                         only=("api", "command"), replay=False)
         except JudgeRefused as exc:
             raise ReadingRefused(f"a formalize reader failed: {exc}") from exc
         p = out_dir / f"{b['nonce']}.als"
-        p.write_text(_extract_formalize(res["output"]["text"]))
+        p.write_text(assemble_formalize(root, requirements, b["nonce"], res["output"]))
         paths.append(str(p))
     compared = compare_readings(root, model, requirements, paths, engine=True)
     s = brief(root, "restate", requirements)

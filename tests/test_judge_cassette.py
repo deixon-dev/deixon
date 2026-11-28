@@ -63,8 +63,9 @@ def _ns(obj):
 
 def _replay(monkeypatch, script, version=None, cost=None):
     """A litellm module replaying cassette envelopes. Each script entry is a content
-    string, or a (content, envelope-mutation) pair; the mutation edits the recorded
-    envelope dict before it is served (use it to pin one defensive branch at a time)."""
+    string, a (content, envelope-mutation) pair, or a callable taking the prompt and
+    returning the content; the mutation edits the recorded envelope dict before it is
+    served (use it to pin one defensive branch at a time)."""
     data = _cassette()
     calls = []
     pending = list(script)
@@ -75,6 +76,9 @@ def _replay(monkeypatch, script, version=None, cost=None):
     def completion(**kw):
         calls.append(kw)
         entry = pending.pop(0) if pending else data["exact_text"]
+        if callable(entry):
+            prompt = (kw.get("messages") or [{}])[0].get("content", "")
+            entry = entry(prompt)
         content, mutate = entry if isinstance(entry, tuple) else (entry, None)
         env = copy.deepcopy(data["response"])
         env["choices"][0]["message"]["content"] = content

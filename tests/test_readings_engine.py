@@ -41,7 +41,12 @@ with open(os.environ["FAKE_READER_LOG"], "a") as f:
     f.write(json.dumps({"cwd_files": os.listdir("."), "brief": brief}) + "\n")
 nonce = re.search(r"@reading ([0-9a-f]{12})|\"nonce\": \"([0-9a-f]{12})\"", brief)
 n = nonce.group(1) or nonce.group(2)
-if "write Alloy facts" in brief:
+if '"facts"' in brief:
+    print(json.dumps({"nonce": n, "canary": "", "facts": [
+        {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+        {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+         "unclear": ""}]}))
+elif "write Alloy facts" in brief:
     print("Here is the file:\n```alloy\n-- @reading " + n + "\n-- @req R1\nfact O { all e: Expense | one e.owner }\n"
           "-- @req R2\nfact A { all e: Expense | no e.approver & e.owner }\n```")
 else:
@@ -134,13 +139,6 @@ def test_refusals(proj, monkeypatch, tmp_path):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=0)
 
 
-def test_extract_finds_the_reading_in_a_chatty_answer():
-    out = "Sure.\n```alloy\n-- @reading 0123456789ab\nfact F { }\n```\nDone."
-    assert rd._extract_formalize(out).startswith("-- @reading 0123456789ab")
-    with pytest.raises(rd.ReadingRefused, match="fenced block"):
-        rd._extract_formalize("no reading here")
-
-
 def test_the_gates_report_whether_readings_are_proven_fresh(proj, monkeypatch):
     monkeypatch.delenv(jd.READER_ENV, raising=False)
     from deixon_engine.mcp.server import build_server
@@ -172,10 +170,11 @@ def _api_choice(root):
 
 
 def _calibrated_formalize(monkeypatch):
-    """A calibration table for the readings machinery tests: they drive formalize-v2 through the api
-    backend as anthropic/claude-x, which the shipped table (rightly) no longer lets answer."""
+    """A calibration table for the readings machinery tests: they drive formalize-v3 through the api
+    backend as an unmeasured model, pinned calibrated here so the tests do not depend on the shipped
+    table's state."""
     monkeypatch.setattr(jd, "_calibration_table", lambda: {
-        "version": 1, "judgments": {"readings-formalize-v2": {
+        "version": 1, "judgments": {"readings-formalize-v3": {
             "calibrated": [{"model": "anthropic/claude-x", "measured": "2026-11-27",
                             "bar": "test double: readings machinery, not calibration"}],
             "refuted": []}}})
@@ -183,9 +182,11 @@ def _calibrated_formalize(monkeypatch):
 
 def _formalize_answer(prompt):
     import re
-    n = re.search(r"@reading ([0-9a-f]{12})", prompt).group(1)
-    return {"content": f"```alloy\n-- @reading {n}\n-- @req R1\nfact O {{ all e: Expense | one e.owner }}\n"
-                       f"-- @req R2\nfact A {{ all e: Expense | no e.approver & e.owner }}\n```",
+    n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+    return {"content": json.dumps({"nonce": n, "canary": "", "facts": [
+        {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+        {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+         "unclear": ""}]}),
             "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
 
 
@@ -291,14 +292,110 @@ def test_formalize_brief_demands_one_fenced_block_and_shows_an_example(proj):
     assert "fact Owned { all b: Book | one b.owner }" in b["brief"]
 
 
-def test_extract_refuses_an_answer_with_no_fenced_block():
-    with pytest.raises(rd.ReadingRefused, match="fenced block"):
-        rd._extract_formalize("-- @reading 0123456789ab\nfact F { }\n")
-
-
-def test_formalize_reader_records_version_2(proj, reader):
+def test_formalize_reader_records_version_3(proj, reader):
     rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
     recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
     formalize = [r for r in recs if r["prompt_version"].startswith("readings-formalize-")]
-    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v2"
+    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v3"
                                        for r in formalize)
+
+
+# ------------------------------------------------- v3: the engine assembles the file
+
+def _json_answer(nonce, facts):
+    return {"nonce": nonce, "canary": "", "facts": facts}
+
+
+def test_assembled_brief_asks_for_json_with_a_worked_example(proj):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    assert "Answer with JSON only" in b["brief"]
+    assert '"facts"' in b["brief"] and '"name": "Owned"' in b["brief"]
+    assert b["brief"].count(b["nonce"]) >= 2           # shape and example carry the real nonce
+    assert "```alloy" not in b["brief"]
+
+
+def test_assembled_is_refused_for_other_kinds(proj):
+    with pytest.raises(rd.ReadingRefused, match="assembled"):
+        rd.brief(proj, "restate", proj / "req.md", assembled=True)
+
+
+def test_brief_records_its_protocol(proj):
+    rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    recs = [json.loads(ln) for ln in rd._store(proj, "briefs.jsonl").read_text().splitlines()]
+    by_nonce = {r["nonce"]: r for r in recs}
+    assert by_nonce[b["nonce"]]["protocol"] == "assembled"
+    file_nonce = [n for n in by_nonce if n != b["nonce"]][0]
+    assert by_nonce[file_nonce]["protocol"] == "file"
+
+
+def test_assemble_renders_the_golden_file(proj):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    als = rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
+        {"name": "Owned", "body": "all b: Book | one b.owner", "req": ["R1"], "unclear": ""},
+        {"name": "NoSelf", "body": "all e: Expense | no e.approver & e.owner", "req": ["R1", "R2"],
+         "unclear": "approver could include past owners"}]))
+    assert als == (f"-- @reading {b['nonce']}\n"
+                   "-- @req R1\n"
+                   "fact Owned {\nall b: Book | one b.owner\n}\n"
+                   "-- unclear R1,R2: approver could include past owners\n"
+                   "-- @req R1 R2\n"
+                   "fact NoSelf {\nall e: Expense | no e.approver & e.owner\n}\n")
+
+
+def test_assemble_refuses_unknown_missing_mismatched_and_empty(proj):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    with pytest.raises(rd.ReadingRefused, match="R9"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
+            {"name": "F", "body": "all e: Expense | one e.owner", "req": ["R1", "R9"], "unclear": ""}]))
+    with pytest.raises(rd.ReadingRefused, match="R2"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
+            {"name": "F", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""}]))
+    with pytest.raises(rd.ReadingRefused, match="0123456789ab"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer("0123456789ab", [
+            {"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}]))
+    with pytest.raises(rd.ReadingRefused, match="empty"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
+            {"name": "", "body": "x", "req": ["R1", "R2"], "unclear": ""}]))
+
+
+def test_assemble_refuses_a_leaked_canary(proj):
+    b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
+    recs = [json.loads(ln) for ln in rd._store(proj, "briefs.jsonl").read_text().splitlines()]
+    canary = [r for r in recs if r["nonce"] == b["nonce"]][0]["canary"]
+    with pytest.raises(rd.ReadingRefused, match="canary"):
+        rd.assemble_formalize(proj, proj / "req.md", b["nonce"],
+                              {"nonce": b["nonce"], "canary": canary, "facts": [
+                                  {"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}]})
+
+
+def test_formalize_end_to_end_through_the_recorded_envelope(proj, monkeypatch, tmp_path):
+    """run_fresh_readers with the litellm layer served by the recorded cassette envelope (real field
+    paths), not a hand-shaped stub: JSON answers in, assembled Alloy judged by Alloy out."""
+    from test_judge_cassette import _replay
+
+    def formalize(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return json.dumps({"nonce": n, "canary": "", "facts": [
+            {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+            {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+             "unclear": ""}]})
+
+    def restate(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return json.dumps({"nonce": n, "canary": "", "items": [
+            {"id": "R1", "restatement": "One owner each.", "unclear": False, "why": ""},
+            {"id": "R2", "restatement": "Approvers differ.", "unclear": False, "why": ""}]})
+
+    _replay(monkeypatch, [formalize, formalize, restate, restate])
+    _calibrated_formalize(monkeypatch)
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    assert len(out["readings"]) == 2
+    texts = [open(p).read() for p in out["readings"]]
+    assert all(t.startswith("-- @reading ") and "fact O {" in t for t in texts)
