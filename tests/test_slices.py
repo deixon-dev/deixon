@@ -558,3 +558,10 @@ def test_companions_share_a_spec_without_raising_the_bar(tmp_path):
         choose_slices(root, [top.id], above, companions=[[top.id]])
     with pytest.raises(SliceChoiceRefused, match="unknown proposal"):
         choose_slices(root, [top.id], above, companions=[[top.id, "sl-nope"]])
+
+
+def test_refuse_ungrounded_names_the_hedge_and_passes_grounded_reasons():
+    from deixon_engine.survey.slices import _refuse_ungrounded
+    with pytest.raises(SliceChoiceRefused, match="unchecked assumption"):
+        _refuse_ungrounded("sl-1", "library code, ignore it")
+    _refuse_ungrounded("sl-1", "put closes both files on reading")   # grounded: silent
