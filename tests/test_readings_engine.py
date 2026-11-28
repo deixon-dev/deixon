@@ -172,14 +172,15 @@ def _api_choice(root):
 
 
 def _calibrated_formalize(monkeypatch):
-    """A calibration table for the readings machinery tests: they drive formalize-v3 through the api
+    """A calibration table for the readings machinery tests: they drive formalize through the api
     backend as an unmeasured model, pinned calibrated here so the tests do not depend on the shipped
     table's state."""
-    monkeypatch.setattr(jd, "_calibration_table", lambda: {
-        "version": 1, "judgments": {"readings-formalize-v3": {
-            "calibrated": [{"model": "anthropic/claude-x", "measured": "2026-11-27",
-                            "bar": "test double: readings machinery, not calibration"}],
-            "refuted": []}}})
+    cal = {"model": "anthropic/claude-x", "measured": "2026-11-27",
+           "bar": "test double: readings machinery, not calibration"}
+    table = {"version": 1, "judgments": {
+        "readings-formalize-v4": {"calibrated": [dict(cal)], "refuted": []},
+        "readings-formalize-v4-carried-only": {"calibrated": [dict(cal)], "refuted": []}}}
+    monkeypatch.setattr(jd, "_calibration_table", lambda: table)
 
 
 def _formalize_answer(prompt):
@@ -294,12 +295,19 @@ def test_formalize_brief_demands_one_fenced_block_and_shows_an_example(proj):
     assert "fact Owned { all b: Book | one b.owner }" in b["brief"]
 
 
-def test_formalize_reader_records_version_3(proj, reader):
+def test_formalize_reader_records_version_4_carried_only_by_default(proj, reader):
     rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
     recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
     formalize = [r for r in recs if r["prompt_version"].startswith("readings-formalize-")]
-    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v3"
+    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v4-carried-only"
                                        for r in formalize)
+
+
+def test_explicit_full_variant_records_v4(proj, reader):
+    rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", formalize_variant="full")
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    formalize = [r for r in recs if r["prompt_version"] == "readings-formalize-v4"]
+    assert len(formalize) == 2
 
 
 # ------------------------------------------------- v3: the engine assembles the file
@@ -344,12 +352,14 @@ def test_brief_records_its_protocol(proj):
 
 
 def test_assembled_brief_stamps_the_formalize_contract(proj):
-    assert rd.FORMALIZE_CONTRACT == "readings-formalize-v3"
+    assert rd.FORMALIZE_CONTRACT == "readings-formalize-v4"
+    assert rd.FORMALIZE_CONTRACTS == {"full": "readings-formalize-v4",
+                                      "carried-only": "readings-formalize-v4-carried-only"}
     rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
     recs = [json.loads(ln) for ln in rd._store(proj, "briefs.jsonl").read_text().splitlines()]
     by_nonce = {r["nonce"]: r for r in recs}
-    assert by_nonce[b["nonce"]]["contract"] == "readings-formalize-v3"
+    assert by_nonce[b["nonce"]]["contract"] == "readings-formalize-v4"
     file_nonce = [n for n in by_nonce if n != b["nonce"]][0]
     assert "contract" not in by_nonce[file_nonce]
 
@@ -358,28 +368,66 @@ def test_assemble_refuses_a_stale_contract_and_a_file_brief(proj, monkeypatch):
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
     f = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als")
     answer = _json_answer(b["nonce"], [{"name": "F", "body": "x", "req": ["R1", "R2"], "unclear": ""}])
-    monkeypatch.setattr(rd, "FORMALIZE_CONTRACTS", {"full": "readings-formalize-v4"})
+    monkeypatch.setattr(rd, "FORMALIZE_CONTRACTS", {"full": "readings-formalize-v9"})
     with pytest.raises(rd.ReadingRefused, match="new brief"):
         rd.assemble_formalize(proj, proj / "req.md", b["nonce"], answer)
     monkeypatch.setattr(rd, "FORMALIZE_CONTRACTS",
-                        {"full": "readings-formalize-v3",
-                         "carried-only": "readings-formalize-v3-carried-only"})
+                        {"full": "readings-formalize-v4",
+                         "carried-only": "readings-formalize-v4-carried-only"})
     with pytest.raises(rd.ReadingRefused, match="Alloy file"):
         rd.assemble_formalize(proj, proj / "req.md", f["nonce"], answer)
 
 
-def test_assemble_v3_renders_the_golden_file(proj):
+def test_assemble_v4_renders_the_golden_file(proj):
     b = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)
-    als = rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
+    out = rd.assemble_formalize(proj, proj / "req.md", b["nonce"], _json_answer(b["nonce"], [
         {"name": "Owned", "body": "all b: Book | one b.owner", "req": ["R1"], "unclear": ""},
         {"name": "NoSelf", "body": "all e: Expense | no e.approver & e.owner", "req": ["R1", "R2"],
          "unclear": "approver could include past owners"}]))
-    assert als == (f"-- @reading {b['nonce']}\n"
-                   "-- @req R1\n"
-                   "fact Owned {\nall b: Book | one b.owner\n}\n"
-                   "-- unclear R1,R2: approver could include past owners\n"
-                   "-- @req R1 R2\n"
-                   "fact NoSelf {\nall e: Expense | no e.approver & e.owner\n}\n")
+    assert out["als"] == (f"-- @reading {b['nonce']}\n"
+                          "-- @req R1\n"
+                          "fact Owned {\nall b: Book | one b.owner\n}\n"
+                          "-- unclear R1,R2: approver could include past owners\n"
+                          "-- @req R1 R2\n"
+                          "fact NoSelf {\nall e: Expense | no e.approver & e.owner\n}\n")
+    assert out["stripped"] == [] and out["dropped"] == []
+
+
+def _strip_events(root, nonce):
+    return [json.loads(ln) for ln in rd._store(root, "results.jsonl").read_text().splitlines()
+            if json.loads(ln).get("event") == "formalize-strip"
+            and json.loads(ln).get("nonce") == nonce] if rd._store(root, "results.jsonl").exists() else []
+
+
+def test_assemble_strips_in_doc_extras_with_a_recorded_warning(tmp_path):
+    root = _proj3(tmp_path)
+    b = rd.brief(root, "formalize", root / "req.md", root / "m.als", assembled=True)
+    out = rd.assemble_formalize(root, root / "req.md", b["nonce"], _json_answer(b["nonce"], [
+        {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1", "R3"], "unclear": ""},
+        {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+         "unclear": ""}]))
+    assert "-- @req R1\n" in out["als"] and "R3" not in out["als"]
+    assert out["stripped"] == ["R3"] and out["dropped"] == []
+    (event,) = _strip_events(root, b["nonce"])
+    assert event["stripped"] == ["R3"] and event["engine_run"] is True
+
+
+def test_assemble_refuses_garbage_and_reports_drops(tmp_path):
+    root = _proj3(tmp_path)
+    b = rd.brief(root, "formalize", root / "req.md", root / "m.als", assembled=True)
+    with pytest.raises(rd.ReadingRefused, match="R9"):
+        rd.assemble_formalize(root, root / "req.md", b["nonce"], _json_answer(b["nonce"], [
+            {"name": "F", "body": "x", "req": ["R1", "R2", "R9"], "unclear": ""}]))
+    out = rd.assemble_formalize(root, root / "req.md", b["nonce"], _json_answer(b["nonce"], [
+        {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+        {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+         "unclear": ""},
+        {"name": "Extra", "body": "some e: Expense", "req": ["R3"], "unclear": ""}]))
+    assert "fact Extra" not in out["als"]
+    assert out["stripped"] == ["R3"] and out["dropped"] == ["Extra"]
+    with pytest.raises(rd.ReadingRefused, match="no facts"):
+        rd.assemble_formalize(root, root / "req.md", b["nonce"], _json_answer(b["nonce"], [
+            {"name": "Only", "body": "some e: Expense", "req": ["R3"], "unclear": ""}]))
 
 
 def test_assemble_refuses_unknown_missing_mismatched_and_empty(proj):
@@ -437,14 +485,15 @@ def test_upgraded_formalize_agrees_on_structure_despite_prose(proj, monkeypatch,
              "unclear": ""}]
     _stub_litellm(monkeypatch, script=[formalize(run1), formalize(run2), restate, restate])
     monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {
-        "readings-formalize-v3": {"tier": "verified", "calibrated": [], "refuted": []}}})
+        "readings-formalize-v4": {"tier": "verified", "calibrated": [], "refuted": []}}})
     _api_choice(proj)
     (tmp_path / "k.key").write_text("sk-test")
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
-    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1)
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1,
+                               formalize_variant="full")
     assert out["proven_fresh"] and out["compared"]["agree"]
     recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
-    formalize = [r for r in recs if r["prompt_version"] == "readings-formalize-v3"]
+    formalize = [r for r in recs if r["prompt_version"] == "readings-formalize-v4"]
     assert len(formalize) == 1
     assert formalize[0]["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
     assert formalize[0]["provenance"]["consensus-upgraded"] is True
@@ -466,12 +515,13 @@ def test_formalize_split_refuses_naming_the_split(proj, monkeypatch, tmp_path):
     _stub_litellm(monkeypatch, script=[formalize(["R1"]), formalize(["R2"]),
                                          formalize(["R1", "R2"])])
     monkeypatch.setattr(jd, "_calibration_table", lambda: {"version": 1, "judgments": {
-        "readings-formalize-v3": {"tier": "verified", "calibrated": [], "refuted": []}}})
+        "readings-formalize-v4": {"tier": "verified", "calibrated": [], "refuted": []}}})
     _api_choice(proj)
     (tmp_path / "k.key").write_text("sk-test")
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
     with pytest.raises(rd.ReadingRefused, match="formalize judges split") as ei:
-        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1)
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1,
+                             formalize_variant="full")
     assert "R1" in str(ei.value) and "judge.jsonl" in str(ei.value)
 
 
@@ -500,7 +550,7 @@ def test_carried_only_brief_redacts_unlisted_requirements(tmp_path):
     assert "R3" not in b["brief"].split("Requirements:")[1].split("Scope:")[0]
     assert "out of scope" in b["brief"]
     recs = [json.loads(ln) for ln in rd._store(root, "briefs.jsonl").read_text().splitlines()]
-    assert recs[-1]["contract"] == "readings-formalize-v3-carried-only"
+    assert recs[-1]["contract"] == "readings-formalize-v4-carried-only"
 
 
 def test_unknown_and_misplaced_variants_refuse(tmp_path):
@@ -525,7 +575,7 @@ def test_run_fresh_readers_variant_records_and_assembles(tmp_path, monkeypatch):
     assert out["proven_fresh"] and out["compared"]["agree"]
     recs = [json.loads(ln) for ln in (root / ".deixon" / "judge.jsonl").read_text().splitlines()]
     formalize = [r for r in recs if r["prompt_version"].startswith("readings-formalize-")]
-    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v3-carried-only"
+    assert len(formalize) == 2 and all(r["prompt_version"] == "readings-formalize-v4-carried-only"
                                        for r in formalize)
 
 
@@ -540,7 +590,102 @@ def test_tool_passes_the_formalize_variant(tmp_path, monkeypatch):
     out = run(str(root), str(root / "m.als"), str(root / "req.md"), formalize_variant="carried-only")
     assert out["proven_fresh"]
     recs = [json.loads(ln) for ln in (root / ".deixon" / "judge.jsonl").read_text().splitlines()]
-    assert any(r["prompt_version"] == "readings-formalize-v3-carried-only" for r in recs)
+    assert any(r["prompt_version"] == "readings-formalize-v4-carried-only" for r in recs)
+
+
+def test_runner_surfaces_strip_warnings(tmp_path, monkeypatch):
+    from test_judge import _stub_litellm
+    root = _proj3(tmp_path)
+
+    def formalize(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return {"content": json.dumps({"nonce": n, "canary": "", "facts": [
+            {"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1", "R3"],
+             "unclear": ""},
+            {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+             "unclear": ""}]}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+    def restate(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return {"content": json.dumps({"nonce": n, "canary": "", "items": [
+            {"id": f"R{i}", "restatement": f"R{i} says.", "unclear": False, "why": ""}
+            for i in (1, 2, 3)]}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+    _stub_litellm(monkeypatch, script=[formalize, restate, restate])
+    _calibrated_formalize(monkeypatch)
+    _api_choice(root)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    out = rd.run_fresh_readers(root, root / "m.als", root / "req.md", readers=1)
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    assert len(out["warnings"]) == 1 and "R3" in out["warnings"][0]
+
+
+def _repair_answers():
+    bad = [{"name": "O", "body": "all e Expense | one e.owner", "req": ["R1"], "unclear": ""},
+           {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+            "unclear": ""}]
+    good = [{"name": "O", "body": "all e: Expense | one e.owner", "req": ["R1"], "unclear": ""},
+            {"name": "A", "body": "all e: Expense | no e.approver & e.owner", "req": ["R2"],
+             "unclear": ""}]
+    return bad, good
+
+
+def _repair_script(*facts_list):
+    def answer(facts):
+        def one(prompt):
+            import re
+            n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+            return {"content": json.dumps({"nonce": n, "canary": "", "facts": facts}),
+                    "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+        return one
+    return [answer(f) for f in facts_list]
+
+
+def _restate_pair():
+    def restate(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        return {"content": json.dumps({"nonce": n, "canary": "", "items": [
+            {"id": f"R{i}", "restatement": f"R{i} says.", "unclear": False, "why": ""}
+            for i in (1, 2)]}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+    return [restate, restate]
+
+
+def test_repair_loop_fixes_an_alloy_slip_and_records_both_versions(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+    bad, good = _repair_answers()
+    calls = _stub_litellm(monkeypatch, script=_repair_script(bad, good) + _restate_pair())
+    _calibrated_formalize(monkeypatch)
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    out = rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1,
+                               formalize_variant="full")
+    assert out["proven_fresh"] and out["compared"]["agree"]
+    recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
+    versions = [r["prompt_version"] for r in recs if "formalize" in r["prompt_version"]]
+    assert versions == ["readings-formalize-v4", "readings-formalize-v4-repair"]
+    assert "type-check" in calls[1]["messages"][0]["content"]
+
+
+def test_repair_exhaustion_refuses_with_the_last_error(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+    bad, _ = _repair_answers()
+    _stub_litellm(monkeypatch, script=_repair_script(bad, bad, bad))
+    _calibrated_formalize(monkeypatch)
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    with pytest.raises(rd.ReadingRefused, match="type-check") as ei:
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md", readers=1,
+                             formalize_variant="full")
+    assert "3 attempts" in str(ei.value)
 
 
 def test_formalize_end_to_end_through_the_recorded_envelope(proj, monkeypatch, tmp_path):

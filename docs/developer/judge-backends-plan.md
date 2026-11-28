@@ -151,6 +151,15 @@ as one contract (e.g. `readings-formalize-v3`, stamped on assembled briefs). A c
 flip a verdict MUST bump the contract: old briefs then refuse loudly (re-brief), old table rows
 stand harmlessly, and the new contract starts uncalibrated. Message-only changes need no bump.
 
+**v4: redaction by default, repair, strip-and-warn (landed).** Engine-run formalize readers see
+only carried requirements' text (`carried-only` is the default brief; `full` stays available):
+measured to eliminate systematic extra ids with bodies intact. Each assembled file is Alloy
+type-checked before comparison, with up to two repair re-asks carrying Alloy's error (recorded
+`{contract}-repair` calls, unknown to the table); exhaustion refuses naming the last error.
+Assembly strips unlisted-but-documented ids with a recorded warning (facts left empty are dropped
+and named); ids in no document still refuse. Both v4 contracts ship tiered with empty rows, so
+unlisted models answer corroborated from day one; all v3 rows stand as measured.
+
 Whichever backend answers, the engine owns the same things: the prompt
 version, the schema, validation with retry on unparseable output, a
 recorded hash-keyed response, and the provenance label. The interface is

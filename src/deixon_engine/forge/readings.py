@@ -34,6 +34,7 @@ put to the person.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -44,7 +45,7 @@ from pathlib import Path
 
 from ..alloy.text import AlloyModel, Paragraph, load_model, read_model
 from ..checker.alloy import command_errors, render_instance, run_alloy_text
-from ..errors import Refusal, SpecError
+from ..errors import BackendUnavailable, Refusal, SpecError
 from ..layout import state_path
 from .requirements import Requirements, load_requirements, read_requirements
 
@@ -617,11 +618,14 @@ RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
 #: the formalize contracts, brief variant by version string: the assembled brief text + JSON shape
 #: + assembly validation, versioned as one. A verdict-affecting validation change MUST bump these
 #: (old briefs then refuse loudly, forcing a re-brief); the calibration table keys rows by version,
-#: so old rows stand and a new contract starts uncalibrated. ``carried-only`` is diagnostic: it shows
-#: only carried requirements' text, testing whether visible unlisted ids cause the extras.
-FORMALIZE_CONTRACTS = {"full": "readings-formalize-v3",
-                       "carried-only": "readings-formalize-v3-carried-only"}
+#: so old rows stand and a new contract starts uncalibrated. v4 strips unlisted-but-documented
+#: ids with a recorded warning (garbage still refuses) and repairs Alloy slips with feedback.
+FORMALIZE_CONTRACTS = {"full": "readings-formalize-v4",
+                       "carried-only": "readings-formalize-v4-carried-only"}
 FORMALIZE_CONTRACT = FORMALIZE_CONTRACTS["full"]
+
+#: repair rounds after the first formalize answer per reader: each re-asks with Alloy's error.
+MAX_FORMALIZE_REPAIRS = 2
 
 
 #: what an engine-run formalize reader answers: fact entries the engine assembles into the Alloy
@@ -683,11 +687,13 @@ def _render_formalize(nonce: str, facts: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, answer: dict) -> str:
+def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, answer: dict) -> dict:
     """Assemble an engine-run formalize reading: validate the reader's JSON against its brief (it answers
-    this brief, the document is current, the canary never appears, every carried id is covered and no
-    other id is carried, names and bodies are non-empty) and render the ``.als`` file for
-    ``compare_readings``. Repeats across facts are allowed: two facts may elaborate one requirement."""
+    this brief, the document is current, the canary never appears, every carried id is covered, names and
+    bodies are non-empty) and render the ``.als`` file for ``compare_readings``. Returns ``{"als",
+    "stripped", "dropped"}``: ids in the document but not carried are stripped with a recorded warning
+    (facts left with no carried id are dropped and named); ids in no document are garbage and refuse.
+    Repeats across facts are allowed: two facts may elaborate one requirement."""
     b = _brief(root, nonce, "formalize")
     _current(b, requirements)
     if b.get("protocol", "file") != "assembled":
@@ -704,31 +710,62 @@ def assemble_formalize(root: str | Path, requirements: str | Path, nonce: str, a
     if _leaked(b, json.dumps(answer)):
         raise ReadingRefused("the reading copied the canary: its reader saw the drafting conversation, so it is not "
                              "a fresh reading. Re-run the reader with only the brief as its prompt")
+    if len([f for f in answer["facts"] if isinstance(f, dict)]) != len(answer["facts"]):
+        raise ReadingRefused("every fact is {name, body, req, unclear}")
+    facts = copy.deepcopy(answer["facts"])
     carry = b.get("carry", [])
-    facts = [f for f in answer["facts"] if isinstance(f, dict)]
+    doc_ids = set(read_requirements(Path(requirements).read_text()).items)
     got = [str(i) for f in facts for i in f.get("req", []) if isinstance(f.get("req"), list)]
-    missing, unknown = [i for i in carry if i not in got], sorted(set(got) - set(carry))
-    if missing or unknown:
-        raise ReadingRefused(f"the formalize answer must carry every brief id once covered: missing "
-                             f"{missing or 'none'}, unknown {unknown or 'none'}")
+    unknown = sorted(set(got) - set(carry))
+    garbage = [i for i in unknown if i not in doc_ids]
+    if garbage:
+        raise ReadingRefused(f"the formalize answer carries ids in no requirement: {', '.join(garbage)}")
+    stripped = sorted(set(unknown) - set(garbage))
+    dropped = []
+    if stripped:
+        cut = set(stripped)
+        kept = []
+        for f in facts:
+            if isinstance(f.get("req"), list):
+                f["req"] = [i for i in f["req"] if str(i) not in cut]
+            if isinstance(f.get("req"), list) and not f["req"]:
+                dropped.append(str(f.get("name", "?")))
+            else:
+                kept.append(f)
+        facts = kept
+        _append(root, "results.jsonl", {"event": "formalize-strip", "doc": b["doc"], "nonce": nonce,
+                                        "stripped": stripped, "dropped": dropped, "engine_run": True,
+                                        "at": time.time()})
+    if not facts:
+        raise ReadingRefused("no facts about carried requirements: every fact concerned only stripped ids")
+    got = [str(i) for f in facts for i in f.get("req", []) if isinstance(f.get("req"), list)]
+    missing = [i for i in carry if i not in got]
+    if missing:
+        raise ReadingRefused(f"the formalize answer must carry every brief id: missing {', '.join(missing)}")
     empty = [f.get("name", "?") for f in facts
              if not str(f.get("name", "")).strip() or not str(f.get("body", "")).strip()
              or not isinstance(f.get("req"), list) or not f.get("req")]
     if empty:
         raise ReadingRefused(f"empty name, body, or req in {len(empty)} fact(s)")
-    if len(facts) != len(answer["facts"]):
-        raise ReadingRefused("every fact is {name, body, req, unclear}")
-    return _render_formalize(nonce, facts)
+    return {"als": _render_formalize(nonce, facts), "stripped": stripped, "dropped": dropped}
+
+
+def _repair_prompt(brief: str, answer: dict, error: str) -> str:
+    """A follow-up brief: the same brief plus the failed answer and Alloy's error, asking for a fix."""
+    return (f"{brief}\n\nYour previous answer:\n{json.dumps(answer)}\n\nIt failed Alloy type-check with this "
+            f"error:\n{error[:2000]}\n\nFix ONLY what the error names; keep the same facts, ids, and coverage, "
+            "still answering the same brief (same nonce). Answer with JSON only.")
 
 
 def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | Path, *, readers: int = 2,
-                      timeout: float = 600, formalize_variant: str = "full") -> dict:
+                      timeout: float = 600, formalize_variant: str = "carried-only") -> dict:
     """Run ``readers`` formalize readers and one restate reader as judge calls, then compare and record
     them as engine-run: the readings the gate counts when an engine-run backend is configured. Formalize readers
-    answer JSON fact entries (constrained on the api backend); the engine assembles and Alloy-checks the file.
-    ``formalize_variant`` selects the brief variant (``carried-only`` is diagnostic: carried text only).
-    Refused without an engine-run backend (then hand the briefs to fresh subagents), and when the judge choice
-    is hand-back only."""
+    answer JSON fact entries (constrained on the api backend); the engine assembles, type-checks, and repairs
+    (bounded re-asks with Alloy's error) each file before Alloy compares them. ``formalize_variant`` selects
+    the brief variant (``full`` shows all requirements' text). ``warnings`` names stripped ids and dropped
+    facts per reader. Refused without an engine-run backend (then hand the briefs to fresh subagents), and
+    when the judge choice is hand-back only."""
     from ..judge import JUDGE_ENV, READER_ENV, JudgeCall, JudgeRefused, backend_status, effective_order, judge
     from ..survey.policy import load_policy
     pol = load_policy(root).judge
@@ -744,30 +781,53 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
     if readers < 1:
         raise ReadingRefused("at least one formalize reader")
     req_text, model_text = Path(requirements).read_text(), Path(model).read_text()
+    vocab_text = vocabulary(load_model(model)).text
     out_dir = _store(root, "engine").parent / "engine"
     out_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
+    paths, warnings = [], []
     for _ in range(readers):
         b = brief(root, "formalize", requirements, model, assembled=True, variant=formalize_variant)
-        try:
-            res = judge(root, JudgeCall(call_id=b["nonce"],
-                                        prompt_version=FORMALIZE_CONTRACTS[formalize_variant],
-                                        prompt=b["brief"], schema=FORMALIZE_SCHEMA,
-                                        input={"requirements": req_text, "model": model_text},
-                                        timeout_s=timeout, compare=_formalize_agrees),
-                        only=("api", "command"), replay=False)
-        except JudgeRefused as exc:
-            raise ReadingRefused(f"a formalize reader failed: {exc}") from exc
-        if res["status"] == "split":
-            c = res["consensus"]
-            runs = "; ".join(
-                f"run {i}: [{', '.join(sorted({str(x) for f in o.get('facts', []) if isinstance(f, dict) for x in (f.get('req') or [])})) or 'none'}]"
-                for i, o in enumerate(res["output"]["split"], 1))
-            raise ReadingRefused(f"formalize judges split ({c['agree']} of {c['runs']} runs must agree): "
-                                 f"{runs}. Re-run; full outputs in judge.jsonl.")
+        base = FORMALIZE_CONTRACTS[formalize_variant]
+        answer, last_error = None, None
+        for attempt in range(1 + MAX_FORMALIZE_REPAIRS):
+            version = base if attempt == 0 else f"{base}-repair"
+            prompt = b["brief"] if attempt == 0 else _repair_prompt(b["brief"], answer, last_error)
+            call_id = b["nonce"] if attempt == 0 else f"{b['nonce']}-repair-{attempt}"
+            try:
+                res = judge(root, JudgeCall(call_id=call_id, prompt_version=version,
+                                            prompt=prompt, schema=FORMALIZE_SCHEMA,
+                                            input={"requirements": req_text, "model": model_text},
+                                            timeout_s=timeout, compare=_formalize_agrees),
+                            only=("api", "command"), replay=False)
+            except JudgeRefused as exc:
+                raise ReadingRefused(f"a formalize reader failed: {exc}") from exc
+            if res["status"] == "split":
+                c = res["consensus"]
+                runs = "; ".join(
+                    f"run {i}: [{', '.join(sorted({str(x) for f in o.get('facts', []) if isinstance(f, dict) for x in (f.get('req') or [])})) or 'none'}]"
+                    for i, o in enumerate(res["output"]["split"], 1))
+                raise ReadingRefused(f"formalize judges split ({c['agree']} of {c['runs']} runs must agree): "
+                                     f"{runs}. Re-run; full outputs in judge.jsonl.")
+            asm = assemble_formalize(root, requirements, b["nonce"], res["output"])
+            try:
+                checked = run_alloy_text(f"{vocab_text}\n{asm['als']}", timeout=60.0)
+            except SpecError as exc:
+                last_error, answer = str(exc).split(": ", 1)[-1], res["output"]
+                continue
+            except BackendUnavailable as exc:
+                raise ReadingRefused(f"Alloy was unavailable for a formalize reading: {exc}") from exc
+            if checked.timed_out:
+                raise ReadingRefused("Alloy timed out type-checking a formalize reading")
+            break
+        else:
+            raise ReadingRefused(f"formalize reader failed Alloy type-check after {1 + MAX_FORMALIZE_REPAIRS} "
+                                 f"attempts: {last_error}")
         p = out_dir / f"{b['nonce']}.als"
-        p.write_text(assemble_formalize(root, requirements, b["nonce"], res["output"]))
+        p.write_text(asm["als"])
         paths.append(str(p))
+        if asm["stripped"] or asm["dropped"]:
+            warnings.append(f"reader {b['nonce']}: stripped unlisted ids {', '.join(asm['stripped']) or 'none'}"
+                            + (f"; dropped facts {', '.join(asm['dropped'])}" if asm["dropped"] else ""))
     compared = compare_readings(root, model, requirements, paths, engine=True)
     s = brief(root, "restate", requirements)
     restate = JudgeCall(call_id=s["nonce"], prompt_version="readings-restate-v1", prompt=s["brief"],
@@ -783,7 +843,8 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
         raise ReadingRefused(f"restate judges split ({restate.agree} of {restate.max_runs} runs must agree): "
                              f"{flags}. Clarify the requirements or re-run; full outputs in judge.jsonl.")
     restated = record_reading(root, requirements, res["output"], engine=True)
-    return {"compared": compared, "restated": restated, "proven_fresh": True, "readings": paths}
+    return {"compared": compared, "restated": restated, "proven_fresh": True, "readings": paths,
+            "warnings": warnings}
 
 
 def proof(root: str | Path, requirements: str | Path) -> str | None:

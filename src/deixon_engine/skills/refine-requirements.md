@@ -101,6 +101,7 @@ the person, who never reads Alloy. These are obligations: a MUST here is a must-
    - **Readers the engine runs.** When the person set a judge command (`DEIXON_JUDGE_COMMAND`, or
      `DEIXON_READER_COMMAND` for readers) or chose the API, call `run_fresh_readers` instead of the two steps
      below. It runs every reader itself, and only its readings count (**checked**). Ask its findings as below.
+     Report its `warnings` (stripped ids, dropped facts) in passing; they need no questions.
      Without an engine-run backend, the readings you hand over count, labelled "recorded, not proven fresh":
      say so in the final report (**no check**).
    - **Two independent readings, judged by Alloy.** Call `reader_brief(kind="formalize")` twice and
