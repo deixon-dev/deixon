@@ -44,7 +44,7 @@ real code: statically by default, or by replay where running code is in scope. E
 
 The engine is `src/deixon_engine/`, the MCP server is `python -m deixon_engine.mcp`, skills are in
 `src/deixon_engine/skills/` (shipped in the wheel), the Python scheduler shim in `shims/python/`. Run the tests
-with `python3 -m pytest` (Python 3.12+, Java 17+). CI (`.github/workflows/ci.yml`) runs a fast tier on every push and
+with `python3 -m pytest` (Python 3.12+, Java 17+, `pytest-xdist`: the suite runs on 4 workers; `-n0` runs it serially). CI (`.github/workflows/ci.yml`) runs a fast tier on every push and
 pull request, and the full suite plus the release gate weekly, on `v*` tags and by hand. `.mcp.json` registers the deixon server for sessions opened
 in this repository; `docs/user-manual/getting-started.md` walks through a first run.
 

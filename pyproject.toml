@@ -33,3 +33,7 @@ deixon_engine = ["tools/dx-java-extract.jar", "tools/*.java", "tools/PROVENANCE.
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+# 4 workers, whole files per worker: the suite is CPU-bound and sequential runs take
+# 30+ minutes locally, 60-90 on CI. CI runners have 4 cores; 4 also bounds load so
+# timing-sensitive tests see comparable conditions everywhere. `-n0` runs serially.
+addopts = ["-n", "4", "--dist", "loadfile"]

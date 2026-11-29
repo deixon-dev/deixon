@@ -46,7 +46,7 @@ jobs:
         with:
           go-version-file: src/deixon_engine/tools/go-extract/go.mod
       - name: Install
-        run: python -m pip install -e . pytest setuptools wheel
+        run: python -m pip install -e . pytest pytest-xdist setuptools wheel
       - name: Solver jars from the project mirror
         # Upstream TLA+ rebuilds its v1.8.0 pre-release under the same tag; the mirror holds the pinned
         # bytes. gh authenticates, so this works while the repository is private; the engine still
@@ -92,7 +92,7 @@ jobs:
         with:
           go-version-file: src/deixon_engine/tools/go-extract/go.mod
       - name: Install
-        run: python -m pip install -e . pytest build setuptools wheel
+        run: python -m pip install -e . pytest pytest-xdist build setuptools wheel
       - name: Solver jars from the project mirror
         # Upstream TLA+ rebuilds its v1.8.0 pre-release under the same tag; the mirror holds the pinned
         # bytes. gh authenticates, so this works while the repository is private; the engine still
