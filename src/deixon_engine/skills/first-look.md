@@ -250,7 +250,10 @@ is one nothing checks, so it is yours to get right.
        proposal's `why`, state, functions, writers and contexts, and the tree. Never give them its rank, score or
        signals.
      - Each verdict is `survivor` or `falsified` with the mechanism. A survivor carries `plausibility`,
-       `consequence` and `exposure` (1-3; the scales are in `choose_slices`).
+       `consequence` and `exposure` (integers 1-3: plausibility 3 = possible as written, 2 = with
+       uncommon legitimate use, 1 = only under unusual use; consequence 3 = crash/hang/corruption/leak,
+       2 = wrong or stale value, 1 = cosmetic; exposure 3 = core or start-up path, 2 = common feature,
+       1 = optional module or rare configuration).
      - The refusal names the 10% of falsified verdicts that a different subagent must read again. A second
        `survivor` keeps the proposal.
      - Choose by judgement order. Every survivor above your lowest choice in that order is chosen or skipped with a

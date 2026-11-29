@@ -1514,24 +1514,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def report_finding(root: str, title: str, status: str, subject: str, property: str, catalogue: str,
                        reproduction_id: str | None = None, profile: str = "none",
                        confirmation_id: str | None = None, supersedes: str | None = None) -> dict:
-        """Record a finding. status is 'bug' (cites a reproduction that failed in counterexample order while its
-        control held, or a static confirmation whose verdict is confirmed and whose kind is not deterministic),
-        'deterministic defect' (cites a one-thread reproduction that failed on every run, a self-deadlock, or a
-        confirmed static confirmation shown single-threaded: no second thread needed), 'structural defect' (cites a
-        confirmed structural confirmation: an Alloy instance checked against the code), or 'model-level finding'.
-        A bug covers the race kind (two threads, whether by a switch inside a call or by their schedule) and, for
-        tasks of one event loop, the ordering kind; the kind is recorded. A static confirmation's kind comes from
-        TLC re-checking the model with whole calls and then with one thread alone (race, deterministic, or
-        undetermined with ``kind_reason``; never a default race). ``catalogue``
-        must be a property-catalogue meta-pattern id or alias (refused otherwise, with the list). A bug must
-        reach the evidence level the person's policy requires. Each claim is checked against the
-        reproduction or confirmation record and refused if it does not match.
-        ``supersedes`` names an earlier finding this one replaces (its index, or its title when one finding in
-        force has it): the earlier one is withdrawn, its reason naming the new finding, and moves to the first-look
-        report's ``withdrawn_findings``. Refused when it names no finding in force, and when the earlier one is
-        a bug, a deterministic defect or statically confirmed and the new one is weaker (a lower status or
-        evidence): withdraw it first with ``withdraw_finding``, which asks the person. To retract a finding without a
-        replacement, use ``withdraw_finding``."""
+        """Record a finding. ``status`` is 'bug' (a failing reproduction with a held control, or a
+        confirmed non-deterministic static confirmation), 'deterministic defect' (single-threaded
+        evidence), 'structural defect' (a confirmed Alloy instance checked against the code), or
+        'model-level finding'; the kind is recorded. ``catalogue`` must be a meta-pattern id or
+        alias (refused otherwise, with the list). A bug must reach the policy's required evidence
+        level, and every claim is checked against the cited record. ``supersedes`` names an earlier
+        finding in force to replace (refused when it names none, or when the new finding is weaker
+        than a bug, deterministic defect or confirmed one -- withdraw that first). To retract
+        without a replacement, use ``withdraw_finding``."""
         log = FindingLog(root)
         kwargs = dict(title=title, status=status, subject=subject, property=property, catalogue=catalogue,
                       reproduction_id=reproduction_id, profile=profile, confirmation_id=confirmation_id)
@@ -2045,19 +2036,14 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                              drop_properties: list[str] | None = None,
                              drop_alloy_properties: list[str] | None = None, sign: bool = False,
                              ctx: Context = None) -> dict:
-        """Snapshot a repo revision into the golden store: every modelled slice's canonical
-        hash plus every property accepted in the store (TLA "Spec.tla:Spec.cfg", Alloy
-        "Model.als:Check"), each re-checked at ``ref`` -- the baselines later runs are judged
-        against. Accepted properties are kept whether or not they are passed; one passed must
-        already be accepted through golden_review, or nothing is written. A property leaves the
-        store only when named in ``drop_properties`` / ``drop_alloy_properties``; one whose files
-        are gone at ``ref`` is refused until dropped. A drop needs the person's yes: this tool
-        asks them by elicitation, quoting each property's English claim; until they say yes nothing
-        is written and the property keeps guarding (no elicitation possible: refused, the question
-        stays open; their no: kept, recorded). Every drop is logged in the store's ``dropped``. Per-domain
-        limits (temporal/structural) cap how many accepted properties each domain may hold.
-        With a registry, the approval line names who decided (driver key, else git email);
-        ``sign`` additionally signs it (DEIXON_DRIVER_KEY names the driver.key file)."""
+        """Snapshot a repo revision into the golden store: every modelled slice's canonical hash plus
+        every accepted property, each re-checked at ``ref``. Properties are TLA "Spec:Cfg" or Alloy
+        "Model:Check"; a passed one must already be accepted through golden_review, or nothing is
+        written. A property leaves only when named in ``drop_properties`` / ``drop_alloy_properties``
+        (files gone at ``ref`` are refused until dropped); drops need the person's yes by elicitation
+        (no elicitation: refused, question open; their no: kept). Drops are logged; per-domain limits
+        cap holdings. With a registry the approval names who decided; ``sign`` signs it
+        (DEIXON_DRIVER_KEY names the key file)."""
         from ..guard.jit import alloy_claims, approve as _approve, property_claims
 
         def pairs(xs):
@@ -2146,15 +2132,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Lint, model-check and falsify a TLA+ module. Returns a verdict that names its bounds (with TLC's
         counterexample under ``trace`` when a property is violated or the model deadlocks), or a refusal.
         ``warnings`` lists what a lint downgraded (a dead action in a cfg marked ``\\* @control <reason>``).
-        Each action's ``\\* @at <file>: <fragment> [within <Class.method>] [occurrence <N>]`` names the one line
-        its step happens at: the line of ``file`` (relative to the repository root) containing ``fragment``. Quote
-        the fragment ("...") to keep leading spaces. ``within`` limits the search to one function, method or
-        class, written as a dotted name (``Transport.run``, ``Channel._send_eof``; a module prefix such as
-        ``paramiko.transport.Transport.run`` is accepted and dropped); it needs the file to parse, directly or through the Python 2 rewrite. ``occurrence N``
-        picks the N-th matching line (1-based) when the fragment occurs more than once (``self._send_kex_init()
-        within Transport.run occurrence 2``); both may be given, in either order. The lint refuses an ``@at`` that
-        does not name exactly one line (TAG-AT-UNRESOLVED / TLA-AT-UNRESOLVED, with the candidate lines). On Go
-        code use plain fragments: ``within`` needs a Python parse and refuses on Go files."""
+        Steps are located by ``@at <file>: <fragment> [within <Class.method>] [occurrence N]``
+        tags on the actions (model-slice skill, section 5) or ``<Spec>.points.json`` beside the
+        spec; the lint refuses an ``@at`` that does not name exactly one line. ``within`` limits
+        the search to one function or method (``Transport.run``); ``occurrence N`` picks the N-th
+        matching line."""
         try:
             module, cfg = _paths(None, None, None, module, cfg)
             v, run = check_tla(module, cfg, profile=profile, neighbours=neighbours or {})
@@ -3553,19 +3535,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @progress.tracked("propose_slices", progress.propose_slices_stages)
     @_needs_run()
     def propose_slices(root: str, limit: int | None = 20, view: str = "evidence") -> dict:
-        """Ranked slice proposals for the depth stage, read statically: race candidates (with their GIL
-        verdict and sharing questions) and static bug patterns, weighted by function-level git history and a
-        weak census prior, with docstring claims as hints to test. Each proposal lists its properties, state,
-        functions, every writer of that state, modules and whether it needs a composition spec, plus what the
-        person can do with it (``actions``: confirm at depth, fix guidance gated by its sharing questions,
-        dismiss with a reason). All proposals are saved to .deixon/slices/proposals.json; the top
-        ``limit`` are returned (``limit`` null returns every proposal). ``view`` sorts the returned lists:
-        "evidence" (the ranking), "fix" (actionable slices first), or "eval" (depth-valuable slices first);
-        ranks are kept in every view and the choose bar still reads ``rank``. When the person
-        has answered F2 for a public object (``usage_questions``) or written .deixon/answers.yaml, each sharing
-        question those answers settle (through F2 for the classes the object reaches, per class, or in the file)
-        carries ``answered`` ({shared, by}); a proposal whose every signal those answers settle not-shared moves
-        to the ``closed_by_answers`` appendix, ranks kept; the ranking itself is unchanged."""
+        """Ranked slice proposals for the depth stage, read statically: race candidates and bug
+        patterns weighted by git history, with docstring claims as hints. Each lists properties,
+        state, functions, writers, modules, composition need, and person ``actions``. Saved to
+        proposals.json; the top ``limit`` are returned (null returns all). ``view`` re-sorts
+        (evidence/fix/eval); ranks are kept and the choose bar reads ``rank``. Sharing answers
+        settle questions in place (``answered``) and move fully-settled proposals to
+        ``closed_by_answers``; the ranking itself is unchanged."""
         _check_view(view)
         from ..sharing import SharingAnswers
         from ..survey.slices import partition_closed
@@ -3599,55 +3575,23 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                       over_budget_reason: str | None = None, screened: list[dict] | None = None,
                       below_screen_reason: str | None = None, below_budget_reason: str | None = None,
                       reserved_override_reason: str | None = None, scope: str | None = None) -> dict:
-        """Record which proposed slices you will model. Proposals come in two tracks (race signals; bug
-        patterns), and the bar applies within each: refused unless every proposal ranked above your
-        lowest-ranked choice in that track is chosen or skipped as {id, reason} with a non-empty reason.
-        The structural track (Alloy classes) is scored and barred the same way, with its own depth budget
-        (structural_depth_slices, default 2: scores across tracks are not commensurable, so the pools stay
-        separate) and the shared depth threshold; companion pairs may not span the structural track and a
-        temporal track (one spec cannot be both Alloy and TLA+).
-        ``own`` adds slices of your own reading, each {description, functions, property, reason}; they use
-        budget, so the scored-track proposals they displace need reasons too. ``companions`` lists pairs
-        [a, b] linked by a shared function, writer or state item, by a join, or by a direct call from one's
-        function to the other's (chains allowed), modelled in one spec: all are chosen, only the highest-ranked raises its track's bar, and the group is one budget
-        slot. A choice over the budget (depth_slices) is refused unless ``over_budget_reason`` says why.
-        ``screened`` is the falsification screen: {id, verdict, reason} per proposal, verdict 'survivor' or
-        'falsified'. Every proposal in the top screen_slices of its track (default 50, scaled: top 10%, floor 50)
-        must carry one with a non-empty reason; chosen proposals must be screened survivors; a falsified verdict
-        with a reason counts as skipped.
-        ``below_screen_reason`` is ONE reason for every depth-eligible proposal below the screen (track rank over
-        the effective screen depth) that you neither chose, skipped nor screened: each is recorded as skipped with it (owed debt), so you do not
-        write one skip per unexamined proposal. It never covers a proposal inside the screen.
-        ``scope`` "scoped" is a scoped screen: verdicts for the choice plus the floor quota (5 screened
-        low-history proposals per track) instead of the top-of-track blanket, for bounded sessions; everything
-        else is recorded as scoped debt for a later full read. It contradicts a full read and a disabled screen.
-        A full read (policy ``screen_slices: all``, set with set_scan_policy) screens EVERY scored- and pattern-track
-        proposal; each survivor then carries ``plausibility``, ``consequence`` and ``exposure`` (integers 1-3:
-        plausibility 3 = possible as written, 2 = with uncommon legitimate use, 1 = only under unusual use;
-        consequence 3 = crash/hang/corruption/leak, 2 = wrong or stale value, 1 = cosmetic; exposure 3 = core or
-        start-up path, 2 = common feature, 1 = optional module or rare configuration); the refusal names the 10%
-        of falsified verdicts (by hash) that need ``second: {verdict, reason}`` from another reader (a second
-        'survivor' overturns the first and needs its ratings); the bar applies in judgement order (rating product,
-        then plausibility, then rank); and ``below_budget_reason`` is ONE reason for every unchosen survivor below
-        your lowest chosen survivor in that order. With ``depth_fraction`` the budget is
-        max(depth_slices, ceil(depth_fraction * survivors)), capped by ``depth_max``.
-        Depth-eligible proposals (score at/above depth_threshold, default 1.5, or the discounted kin of an
-        eligible one; see each proposal's ``eligible`` flag) must EACH be chosen, skipped with a reason, or
-        screened-falsified -- a skip below your spend line is recorded owed-debt, not a gap. A discounted kin
-        may be skipped as ``kin of <representative id>`` (the cited id must be eligible, list the skipped
-        proposal as kin, and be itself accounted for). Choosing a below-threshold proposal needs
-        ``over_budget_reason``. propose_slices shows the top 20 by default: pass ``limit`` null to see every
-        proposal before choosing.
-        Writes .deixon/slices/<id>.yaml per chosen slice and appends the choice, skips, screen and
-        reasons to choices.jsonl.
-        Shapes: ``chosen`` is a list of proposal ids (``["sl-2397a32d49"]``); ``skipped`` is a LIST of objects
-        ``{"id": <proposal id>, "reason": <non-empty text>}``, one per skipped proposal
-        (``[{"id": "sl-df78e12ad6", "reason": "handler closes both files on reading"}]``), never a map from id
-        to reason; ``screened`` is a LIST of ``{"id", "verdict", "reason"}``; ``own`` is a list of
-        ``{"description", "functions", "property", "reason"}``; ``companions`` a list of id pairs
-        (``[["sl-a", "sl-b"]]``). With policy ``reserved_severity_slot`` a full read reserves one slot for
-        the most severe survivor (consequence desc, then product asc): refused unless it is chosen or
-        ``reserved_override_reason`` says why its consequence rating is wrong (recorded)."""
+        """Record which proposed slices you will model (first-look skill: the screen and the choice).
+        Refused unless every proposal ranked above your lowest-ranked choice in its track is chosen
+        or skipped with a non-empty reason; depth-eligible proposals below it need the same, and
+        ``screened`` verdicts ({id, verdict, reason}; 'survivor' or 'falsified') must cover the screen.
+        The structural track is barred separately with its own depth budget; companions never span
+        tracks. ``skipped`` is a LIST of ``{"id": <proposal id>, "reason": <non-empty text>}``,
+        never a map from id to reason; ``screened`` is a LIST of ``{"id", "verdict", "reason"}``.
+        ``companions`` pairs model in one spec; ``own`` adds your own reading (displaced proposals
+        need reasons too). One
+        ``below_screen_reason`` covers all unexamined depth-eligible proposals below the screen as owed
+        debt; one ``below_budget_reason`` covers unchosen survivors below your lowest choice (judgement
+        order on a full read). A discounted kin may be skipped as ``kin of <id>`` (the cited id must
+        be eligible and itself accounted for). Over-budget and below-threshold choices need
+        ``over_budget_reason``; with a reserved severity slot the pick must be chosen or refused via
+        ``reserved_override_reason``. ``scope`` "scoped" screens only the choice plus the floor quota,
+        recording the rest as scoped debt. Writes .deixon/slices/<id>.yaml per chosen slice and appends
+        the record to choices.jsonl."""
         from ..survey.slices import choose_slices as _choose
         try:
             return _choose(root, chosen, skipped or [], own, companions=companions,
@@ -3667,7 +3611,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         whether to read every proposal (``screen_slices`` "all", or a number per track; default 50 scales to top
         10% per track, floor 50), the share of
         screen survivors to model (``depth_fraction``: 0.10, 0.15, 0.20 or 0.25), a cap (``depth_max``), and whether
-        one modelled case goes to the most severe survivor whatever its rank (``reserved_severity_slot``).
+        one modelled case goes to the most severe survivor whatever its rank (``reserved_severity_slot``). The
+        budget is max(depth_slices, ceil(depth_fraction × survivors)), capped by ``depth_max``.
         ``clear`` names keys to remove (back to the default). Other keys and sections are kept; values are
         validated as the policy loader validates them. A setting that reads less than the default (a
         screen number other than 50, the screen off with 0, a depth cap below 3) counts only with the person's
@@ -3745,32 +3690,18 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                           module: str | None = None, slice: str | None = None) -> dict:
         """The mechanical TLA+ skeleton of one slice (the default) or of a whole module, byte-identical for the
         same code.
-        Per slice (use this): ``slice`` is a slice id from choose_slices (``sl-...`` or ``own-...``): its functions
-        and writers become ``functions`` and its state items are declared; or pass ``functions`` yourself (dotted
-        names, private ones allowed: pkg.mod.Class._helper; the proposer's ``#<line>`` suffix is accepted and
-        dropped). A per-slice skeleton has one candidate action per listed function, except a private helper only
-        other listed functions call, which is inlined into their actions (``inlined``); VARIABLES for the slice's
-        racing state only (the slice's state items, and what one listed function writes and another reads or
-        writes, or the concurrency facts hold a race candidate on) and for the locks the listed functions acquire
-        (by the facts' lock ids); the rest they write is named in the header and under ``not_declared``, for you
-        to add if the property needs it; and only the @bound constants they (or the functions they call) read.
-        ``module`` names the TLA+ module and the file (default: from the slice's state), so each slice has its
-        own spec. Delete any generated element your property does not need.
-        Without ``slice`` and ``functions``: one skeleton for the whole bundle, a FALSE placeholder per exported
-        operation (fit for a small module only).
-        ``write`` defaults to False: the skeleton comes back as ``text`` and nothing is written. With write=True
-        the file is ``<module>.tla`` in the bundle's spec directory, the ``.deixon/`` directory of the
-        bundle's first package (``code/pkg/.deixon/`` for a package ``pkg`` under ``code/``;
-        ``code/rpyc/core/.deixon/`` for a bundle ``rpyc.core+rpyc.utils``; never the repository root's
-        ``.deixon/``), and its absolute
-        path is returned under ``path``. Onto an existing spec it is merged:
-        generated elements replaced, @origin agent elements and the agent's header kept; a generated name that
-        clashes with an agent definition or declaration, a generated placeholder for a function an agent element
-        already models, a generated variable or constant your spec does not declare (you deleted it), and a
-        generated variable whose @code target one of your variables already models are skipped and listed in
-        ``skipped``. With ``slice`` the result also carries ``coverage``: whether the skeleton declares the
-        slice's racing state ("covered", "pruned" or "disjoint"), with what is missing and where it went,
-        so you can add the functions that write it (a warning, never a refusal)."""
+        Per slice (use this): ``slice`` is a slice id from choose_slices, or pass ``functions``
+        yourself (dotted names, private ones allowed; the proposer's ``#<line>`` suffix is accepted
+        and dropped). One candidate action per listed function (helpers only they call are inlined);
+        VARIABLES for the slice's racing state and acquired locks only — what else they write is named
+        under ``not_declared`` for you to add. ``module`` names the module and file (default: from the
+        slice's state). Without either: one skeleton for the whole bundle, a FALSE placeholder per
+        exported operation (small modules only).
+        ``write`` defaults to False (nothing written, skeleton as ``text``); with write=True the file
+        lands in the bundle's spec directory (never the repository root's ``.deixon/``) and merges onto
+        any existing spec (generated replaced, agent elements kept; skips listed under ``skipped`` —
+        model-slice skill, section 1). With ``slice`` the result also carries ``coverage`` of the
+        slice's racing state (a warning, never a refusal)."""
         inputs, lang = _inputs_for(root)      # Go trees reach the skeleton's Go branch
         index = inputs.index if inputs is not None else build_index(root)
         try:
@@ -3890,15 +3821,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``module`` and ``cfg`` are paths, or bare names (``TsCancel``, ``TsCancel.cfg``) looked up in the
         bundle's spec directories (the cfg beside the spec first); refused, with the candidates, when a
         name matches no file or several.
-        Each action's ``\\* @at <file>: <fragment> [within <Class.method>] [occurrence <N>]`` names the one line
-        its step happens at: the line of ``file`` (relative to the repository root) containing ``fragment``. Quote
-        the fragment ("...") to keep leading spaces. ``within`` limits the search to one function, method or
-        class, written as a dotted name (``Transport.run``, ``Channel._send_eof``; a module prefix such as
-        ``paramiko.transport.Transport.run`` is accepted and dropped); it needs the file to parse, directly or through the Python 2 rewrite. ``occurrence N``
-        picks the N-th matching line (1-based) when the fragment occurs more than once (``self._send_kex_init()
-        within Transport.run occurrence 2``); both may be given, in either order. The lint refuses an ``@at`` that
-        does not name exactly one line (TAG-AT-UNRESOLVED / TLA-AT-UNRESOLVED, with the candidate lines). On Go
-        code use plain fragments: ``within`` needs a Python parse and refuses on Go files."""
+        Steps are located by ``@at <file>: <fragment> [within <Class.method>] [occurrence N]``
+        tags on the actions (model-slice skill, section 5) or ``<Spec>.points.json`` beside the
+        spec; the lint refuses an ``@at`` that does not name exactly one line. ``within`` limits
+        the search to one function or method (``Transport.run``); ``occurrence N`` picks the N-th
+        matching line."""
         if backend is None:
             backend = "auto"
         if backend not in ("auto", "tlc", "apalache"):
@@ -4058,52 +3985,23 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Run the module spec; replay its counterexample on the real code under the deterministic scheduler,
         then a control; record the reproduction and return a failing test.
 
-        The control is, by default, the threads one after another in sorted name order (for a deadlock: the
-        model's shortest completing schedule). ``control`` overrides it: a list of thread names (a serial
-        order) or of [thread, step] pairs (a schedule). The reproduction says which control ran. When every
-        replay fails and the control does not hold, the serial orders decide (after a serial control, the
-        other orders; after a [thread, step] schedule, every serial order; not for a deadlock): a failure in
-        every order with two threads taking part is still a race (``finding_kind``); only a one-thread trace
-        is a deterministic defect. A failure in some orders only is ``order_dependent`` (with ``passing_order``)
-        and counts as reproduced; an order that hangs while none passes leaves the control inconclusive, never
-        deterministic. The result's ``kind`` is ``deterministic`` (one thread, or a self-deadlock) or ``race``
-        (only an interleaving fails, and it gets a GIL verdict; or whole calls in one order fail with no switch
-        inside a call needed, and GIL CPython reaches it), with a ``label``. A worker exception in a control or
-        serial order that ``check`` does not read is a
-        harness error (``error`` says "harness error ..."; not reproduced, no kind), never a property failure. A
-        deadlock's ``control`` may be a serial order that completes on the real code. A thread may park inside a
-        ``Condition.wait`` (or Event, queue, semaphore) mid-schedule when another thread's next step wakes it.
-        A single-thread self-deadlock reproduces with no control; an untagged ``Done``
-        guarded on every thread being finished is inferred as the saturation step (the note says so), and
-        harness ``# @step`` markers count as points. Each replay runs in a
-        child process with a hard timeout: a replay that hangs is recorded as ``hang (timeout Ns): <every
-        thread's stack>`` and the tool still returns; ``threads_left`` names threads the code left blocked,
-        and the failing test then replays in a subprocess. Serial orders get a shorter hard timeout, and stop
-        after two hung orders with "serial orders cannot complete: callers wait on <thread>"; a race that rests
-        on a given control alone is labelled "race (control given; no serial order completed)". A relative
-        ``harness`` resolves against the spec's directory, then ``root``, never the working directory.
+        The control defaults to the threads one after another in sorted name order (a deadlock: the
+        model's shortest completing schedule); ``control`` overrides it with a serial order or a schedule.
+        Serial orders break ties: failure everywhere with two threads in play is still a race; one thread
+        only is deterministic; some orders only is ``order_dependent``. The result's ``kind`` is
+        ``deterministic``, ``race`` (with a GIL verdict) or ``order_dependent`` (with ``passing_order``).
+        A worker exception the ``check`` does not read is a harness error, never a property failure.
+        A relative ``harness`` resolves against the spec's directory, then ``root``.
 
         **One event loop.** A loop harness (``LOOP = True``, or ``async def`` workers) runs its
         workers as tasks of one asyncio event loop in one OS thread (``mode`` "loop"); the schedule picks which task
         resumes at each await, ``CANCEL`` steps cancel a task at its await, and a task that blocks the loop's thread
-        is a hang starting "loop-blocked" that names it. A task waits at the innermost await of the code under test
-        (not inside asyncio, e.g. ``wait_for``'s own ``return await fut``): put points there. A task's first step
-        is named by a ``# @step`` marker on the worker's ``async def`` line, or a label its run passes before it
-        first suspends; later labels that segment passes, in order, are its next consecutive steps; a label on its
-        first await names resuming from it. With the spec, serial orders of whole tasks are only
-        those TLC finds the spec can run: an order it forbids is not run (``serial_skipped``, with a note), one it
-        cannot decide runs marked "not checked against the spec" and its failure is not counted. ``setup`` and
-        ``check`` may be ``async def`` (awaited on the replay's loop, ``setup`` before the workers start). The
-        harness is imported only in child processes, never in this server's process. In a serial order a task's own ``CANCEL`` step is
-        delivered at the same arrival at its await as in the counterexample (after the resumes that share it). A
-        harness whose import fails is recorded in the mode its source declares, and the error names the missing
-        module, or the removed stdlib name (``asyncio.coroutine``) and the boundary's ``python_target`` note.
-        The spec's ``\\* @loop`` tag names the loop (``loop``). A
-        loop replay's kind is ``ordering`` ("tasks of one event loop interleave only at their awaits") or
-        ``deterministic``, with ``gil_reachable`` "n/a"; never ``race``. A spec that declares ``@loop`` threads
-        replayed by a thread harness (asyncio emulated with threads) is ``undetermined``, not a race, when it
-        needs a switch inside a call; a schedule-dependent race stands, its serial orders being loop behaviours.
-        Refused unless the person's evidence policy allows running code (choose_evidence_policy)."""
+        is a hang starting "loop-blocked" that names it. Put points at the innermost await of the code under test
+        (not inside asyncio); a task's first step is named by a ``# @step`` marker on the worker's ``async def``
+        line. ``setup`` and ``check`` may be ``async def``. The spec's ``\\* @loop`` tag names the loop.
+        A loop replay's kind is ``ordering`` or ``deterministic``, with ``gil_reachable`` "n/a"; never ``race``.
+        Refused unless the person's evidence policy allows running code (choose_evidence_policy).
+        """
         try:
             require_running_allowed(root)
         except Refusal as exc:
@@ -4375,19 +4273,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def confirm_counterexample(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
                                profile: str | None = None) -> dict:
         """Statically confirm a module spec's counterexample against the code, without running anything:
-        runs the spec through module_check to get TLC's trace, then checks each preemption (execution contexts,
-        locks held, a thread switch point under the person's Python runtime) and each step's writes against the
-        code. Steps are located by @at tags on the actions or <Spec>.points.json. Returns confirmed / refuted /
-        uncertain with the reasons, assumptions and open questions; branch conditions are checked only in part. A
-        confirmed result is evidence "statically confirmed" (report_finding with confirmation_id). Allowed
-        under a static-only evidence policy. The runtime comes from the deployment model's python_runtime
-        (service/profile; without them, the model ``.deixon/answers.yaml``'s ``deployment.profile`` names, or
-        the only confirmed stored model), else it is unknown and both verdicts are given; ``runtime_judged``
-        says which runtime(s) were judged and why (absent only with no model, no answers file and no stored model).
-        On a Go tree the switch rule is the Go memory model's (any statements of different goroutines may
-        interleave) and no runtime is judged. A spec's ``\\* @loop <name>: <threads>``
-        tag declares threads to be tasks of one asyncio event loop: checked against the code, then judged by the
-        asyncio switch rules (deixon_engine/skills/model-slice.md, "One event loop")."""
+        runs the spec to get TLC's trace, then checks each preemption and each step's writes against
+        the code. Steps are located by @at tags or <Spec>.points.json. Returns confirmed / refuted /
+        uncertain with reasons, assumptions and open questions; branch conditions are checked only in
+        part. A confirmed result is "statically confirmed" evidence. The runtime is judged from the
+        deployment model (service/profile), else the answers file, else the stored model, else unknown
+        with both verdicts; ``runtime_judged`` says what was judged. On Go trees no runtime is judged.
+        ``@loop`` threads are judged by the asyncio rules (model-slice skill, "One event loop")."""
         from ..confirm import confirm_counterexample as _confirm
         from ..deploy.model import gil_specialisation, python_runtime
         inputs, lang = _inputs_for(root)
@@ -4540,21 +4432,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     async def answer_question(root: str, question_id: str, ctx: Context = None) -> dict:
-        """Ask the person one typed question by elicitation and store the answer, keyed by its stable subject (never
-        by the facts' question number). ``question_id``:
-        - ``QP<n>`` from the concurrency facts: the start method of a process start (fork / spawn / forkserver; the
-          answer sets that start's method, so its process context and fork sites follow it) or, for an unresolved
-          target, the function the process runs (a dotted name; a project function becomes the child context);
-        - ``QL<n>``: is the lock one object in both processes, held around both accesses? (yes/no; it changes the
-          candidate's rank and note, and the question is no longer raised);
-        - ``loop:<class>``: a project event loop's question, yes/no;
-        - ``option:<name>`` (F1, the value set, or 'default'); ``usage:<object>`` or ``F2:<object>`` (F2 (a): none /
-          loop / threads / both); ``lifecycle:<object>`` (F2 (b), yes/no); or any subject itself
-          (``start_method:<function>``, ``process_target:<function>``, ``process_lock:<state>``);
-        - ``progress:<op>`` or ``F4:<op>`` (F4: must the operation return: yes / no, and within how many seconds);
-          ``failure:<kind>`` or ``F5:<kind>`` (F5: must the code survive it, yes/no; ``sigterm``: drain / kill / no;
-          kinds in ``temporal_questions``). These drive the skeleton's fairness and failure scaffold.
-        With ``.deixon/answers.yaml`` present, its answer is recorded instead, labelled with its client."""
+        """Ask the person one typed question by elicitation and store the answer, keyed by its stable
+        subject. ``question_id``: ``QP<n>`` (a process start's method, or an unresolved target's
+        function); ``QL<n>`` (is the lock one object, held around both accesses? yes/no);
+        ``loop:<class>`` (yes/no); ``option:<name>``, ``usage:``/``F2:``, ``lifecycle:``, or a bare
+        subject; ``progress:``/``F4:`` and ``failure:``/``F5:`` drive the skeleton's fairness and
+        failure scaffold (kinds in ``temporal_questions``). With ``.deixon/answers.yaml`` present,
+        its answer is recorded instead, labelled with its client."""
         h = headless_answer("answer_question", {"root": root, "question_id": question_id},
                             elicitable=_elicitation_ready(ctx) is None)
         if h is not None:
@@ -4773,19 +4657,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     def first_look_report(root: str, service: str | None = None, profile: str | None = None) -> dict:
-        """The first look within the budget in .deixon/policy.yaml: bugs, model-level findings,
-        structural weaknesses, coverage map — in that order. Its checker time covers the checks run inside
-        this call only, not checks made through other tools. A spec/cfg pair whose content, neighbours, cited
-        code and profile are unchanged since its last check is not re-run (its verdict is marked ``cached``
-        and costs no budget); the budget block says how many were re-checked and reused, and any overrun.
-        ``service`` defaults to the root directory's name; ``profile`` is the deployment profile the depth
-        checks run under, as for the other tools (``library`` for a library with no stored model), else the
-        production-like profile when there is one.
-        Every check under a ``\\* @control <reason>`` cfg, or of a control spec (``<Spec>Control.tla`` beside
-        ``<Spec>.tla``, or a spec whose cfgs are all control cfgs), is listed under ``depth.controls``. A deadlock
-        is explained by a finding whose property names a deadlock ("deadlock", "deadlock freedom", ...) on the
-        same spec, or that cites its reproduction or confirmation. An ``owed`` entry with ``beyond_budget`` is
-        owed to the next sweep, not a gap in this look."""
+        """The first look within the policy budget: bugs, model-level findings, structural
+        weaknesses, coverage map. Checker time covers this call's checks only; unchanged specs are
+        not re-run (verdict ``cached``, free). ``service`` defaults to the root name; ``profile``
+        as for the other tools. Control checks list under ``depth.controls``; a deadlock needs an
+        explaining finding on the same spec; ``beyond_budget`` entries are owed to the next sweep,
+        not gaps."""
         from ..survey.report import first_look
         try:
             return first_look(root, service, profile=profile)

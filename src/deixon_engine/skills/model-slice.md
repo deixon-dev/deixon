@@ -252,7 +252,10 @@ agent's own adapter as implementer guidance; its results are not verdicts.
     `within Assembler.get` names the implementation. When a class defines a method twice (a
     debug variant under an `if`), `within Resource.acquire` picks the definition that contains
     the fragment; if both or neither do, name one by its place in the file:
-    `within Resource.acquire.2` (the error lists the choices with their lines).
+    `within Resource.acquire.2` (the error lists the choices with their lines). A module prefix
+    is accepted and dropped (`paramiko.transport.Transport.run`); quote the fragment (`"..."`)
+    to keep leading spaces; `within` and `occurrence` may come in either order. On Go code
+    use plain fragments: `within` needs a Python parse and refuses on Go files.
   - A thread's final `pc` label, when it names an action, ends that thread's last step's region at
     that action's `@at` line: name it after the lower-case action, in any spec, not only deadlocks.
     A `pc` over `1..N` prints as a tuple and is read as one.
