@@ -106,7 +106,9 @@ class JudgeCall:
     budget and time. ``prompt_version`` pins the prompt text (fixed in the engine); ``call_id`` names
     the call. A ``None`` schema means a text answer (no JSON validation). ``agree``/``max_runs``
     ask for consensus (that many matching answers within that many runs, stopping early); ``compare``
-    decides what matching means (equality by default). ``temperature``/``seed`` pass to the api
+    decides what matching means (equality by default). The consensus upgrade for unproven models
+    requires an explicit ``compare``: without one the call is refused, never silently upgraded.
+    ``temperature``/``seed`` pass to the api
     backend when set (provider default when not); the command backend cannot honor them.
     ``allow_uncalibrated`` (None: the policy's) lets a tabled version answer on an unlisted model,
     flagged; it never bypasses a refuted model."""
@@ -698,6 +700,12 @@ def judge(root: str | Path, call: JudgeCall, *, only=None, replay: bool = True) 
                                    + "; ".join(f"{s['backend']}: {s['reason']}" for s in skipped))
         elif (calibration_flag == "uncalibrated-model" and pol.uncalibrated_requires_consensus
                 and agree < 2):
+            if call.compare is None:
+                raise JudgeRefused(
+                    f"consensus upgrade needs an explicit compare for {call.prompt_version}: "
+                    "default equality splits free-text answers on wording alone, which is not "
+                    "agreement. Pass compare= to the call, or set "
+                    "uncalibrated_requires_consensus false to answer single-flagged.")
             agree, max_runs, upgraded = 2, max(3, max_runs), True
     if runnable == "hand-back" and agree > 1:
         raise JudgeRefused("consensus needs a model backend (hand-back answers are identical)")

@@ -868,7 +868,7 @@ def test_policy_allow_answers_an_unlisted_model_flagged_with_its_source(tmp_path
     _stub_litellm(monkeypatch)
     _api_policy(tmp_path, allow=True)
     _key_file(tmp_path, monkeypatch)
-    out = judge(tmp_path, _call(), only=("api",))
+    out = judge(tmp_path, _call(compare=lambda a, b: a == b), only=("api",))
     assert out["provenance"]["backend"] == "api"
     assert out["provenance"]["uncalibrated-model"] is True
     assert out["provenance"]["allow_source"] == "policy"
@@ -879,7 +879,8 @@ def test_call_allow_widens_and_call_deny_narrows_one_call(tmp_path, monkeypatch)
     _stub_litellm(monkeypatch)
     _api_policy(tmp_path)
     _key_file(tmp_path, monkeypatch)
-    out = judge(tmp_path, _call(allow_uncalibrated=True), only=("api",), replay=False)
+    out = judge(tmp_path, _call(allow_uncalibrated=True, compare=lambda a, b: a == b),
+                only=("api",), replay=False)
     assert out["provenance"]["backend"] == "api"
     assert out["provenance"]["allow_source"] == "call"
     _api_policy(tmp_path, allow=True)
@@ -983,7 +984,7 @@ def test_verified_tier_answers_unlisted_with_tier_marker_and_upgraded_consensus(
     _stub_litellm(monkeypatch)
     _api_policy(tmp_path)
     _key_file(tmp_path, monkeypatch)
-    out = judge(tmp_path, _call(), only=("api",))
+    out = judge(tmp_path, _call(compare=lambda a, b: a == b), only=("api",))
     assert out["provenance"]["backend"] == "api"
     assert out["provenance"]["uncalibrated-model"] is True
     assert out["provenance"]["tier"] == "verified"
@@ -991,6 +992,16 @@ def test_verified_tier_answers_unlisted_with_tier_marker_and_upgraded_consensus(
     assert out["provenance"]["consensus-upgraded"] is True
     assert out["consensus"] == {"agree": 2, "runs": 2, "verdict": "agreed"}
     assert out["attempts"] == 2
+
+
+def test_upgrade_without_compare_is_refused_not_silently_exact_matched(tmp_path, monkeypatch):
+    monkeypatch.setattr(jd, "_calibration_table",
+                        lambda: _table("screen-v1", tier="verified", calibrated=[OTHER]))
+    _stub_litellm(monkeypatch)
+    _api_policy(tmp_path)
+    _key_file(tmp_path, monkeypatch)
+    with pytest.raises(JudgeRefused, match="explicit compare"):
+        judge(tmp_path, _call(), only=("api",))
 
 
 def test_explicit_call_deny_blocks_tier_leniency(tmp_path, monkeypatch):
@@ -1070,7 +1081,7 @@ def test_upgraded_budget_names_the_upgrade_as_cause(tmp_path, monkeypatch):
     _api_policy(tmp_path)
     _key_file(tmp_path, monkeypatch)
     with pytest.raises(JudgeBudgetRefused, match="consensus-upgraded"):
-        judge(tmp_path, _call(budget_tokens=9000), only=("api",))
+        judge(tmp_path, _call(budget_tokens=9000, compare=lambda a, b: a == b), only=("api",))
     _api_policy(tmp_path, requires=False)          # the same budget fits a single run
     out = judge(tmp_path, _call(call_id="c2", input={"slice": "s-2"}), only=("api",))
     assert out["provenance"]["backend"] == "api" and out["attempts"] == 1
