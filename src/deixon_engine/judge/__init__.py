@@ -491,6 +491,9 @@ def _check_schema_shape(schema, path: str = "$") -> None:
         _check_schema_shape(schema["items"], f"{path}[]")
     if "enum" in schema and not isinstance(schema["enum"], list):
         raise JudgeRefused(f"bad output schema: {path}.enum must be a list")
+    if "minLength" in schema and (not isinstance(schema["minLength"], int)
+                                  or isinstance(schema["minLength"], bool) or schema["minLength"] < 0):
+        raise JudgeRefused(f"bad output schema: {path}.minLength must be a non-negative integer")
 
 
 _ARTICLE = {"object": "an", "array": "an", "string": "a", "number": "a", "integer": "an", "boolean": "a"}
@@ -502,7 +505,8 @@ def _must_be(path: str, t: str, obj) -> str:
 
 def _schema_error(schema: dict, obj, path: str = "$") -> str | None:
     """Why ``obj`` violates ``schema`` (the small subset judges use: type, properties, required,
-    items, enum; unknown keywords ignored), or None. Schemas themselves are checked at entry."""
+    items, enum, minLength; unknown keywords ignored), or None. Schemas themselves are checked
+    at entry."""
     t = schema.get("type")
     if t in _TYPES and not isinstance(obj, _TYPES[t]):
         return _must_be(path, t, obj)
@@ -532,6 +536,8 @@ def _schema_error(schema: dict, obj, path: str = "$") -> str | None:
                 return err
     if "enum" in schema and obj not in schema["enum"]:
         return f"{path} must be one of {schema['enum']!r}, got {obj!r}"
+    if "minLength" in schema and isinstance(obj, str) and len(obj) < schema["minLength"]:
+        return f"{path} must be at least {schema['minLength']} characters, got {obj!r}"
     return None
 
 

@@ -268,6 +268,11 @@ def test_schema_checks_types_enums_and_nesting():
     nested = {"type": "object", "properties": {"o": {"type": "object", "required": ["x"]}}}
     assert _schema_error(nested, {"o": {}}) == "$.o is missing required 'x'"
     assert _schema_error({"type": "object", "unknown_keyword": 1}, {}) is None   # ignored, forward-compatible
+    assert _schema_error({"type": "string", "minLength": 1}, "") == \
+        "$ must be at least 1 characters, got ''"
+    assert _schema_error({"type": "string", "minLength": 1}, "x") is None
+    with pytest.raises(JudgeRefused, match="minLength must be a non-negative integer"):
+        jd._check_schema_shape({"type": "string", "minLength": -1})
 
 
 # ---------------------------------------------------------------- stage 2: dispatch

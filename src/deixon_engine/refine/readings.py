@@ -291,7 +291,8 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
                 "it uses a word it does not define, and say why.\n\nAnswer with JSON only:\n"
                 f'{{"nonce": "{nonce}", "canary": "", "items": [{{"id": "R1", "restatement": "...", '
                 '"unclear": false, "why": ""}]}\n'
-                f"One item per requirement id, every id. {_CANARY_RULE} Put it in \"canary\".\n\n"
+                f"One item per requirement id, every id, each with a non-empty restatement in your own "
+                f"words (empty restatements are refused). {_CANARY_RULE} Put it in \"canary\".\n\n"
                 f"Requirements:\n{doc}\n")
     else:
         if not items:
@@ -611,9 +612,16 @@ def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
 RESTATE_SCHEMA = {"type": "object", "required": ["nonce", "items"],
                   "properties": {"nonce": {"type": "string"},
                                  "items": {"type": "array",
-                                           "items": {"type": "object", "required": ["id", "unclear"],
+                                           "items": {"type": "object",
+                                                     "required": ["id", "restatement", "unclear"],
                                                      "properties": {"id": {"type": "string"},
+                                                                    "restatement": {"type": "string",
+                                                                                    "minLength": 1},
                                                                     "unclear": {"type": "boolean"}}}}}}
+
+#: the restate contract version. Brief text, JSON shape, and validation version as one (the
+#: versioning rule): v2 requires non-empty restatement content, which v1's shape admitted without.
+RESTATE_CONTRACT = "readings-restate-v2"
 
 #: the formalize contracts, brief variant by version string: the assembled brief text + JSON shape
 #: + assembly validation, versioned as one. A verdict-affecting validation change MUST bump these
@@ -665,10 +673,15 @@ def _formalize_agrees(a: dict, b: dict) -> bool:
 
 
 def _restate_agrees(a: dict, b: dict) -> bool:
-    """Whether two restate answers agree on what matters: the nonce, the canary, and per item
-    the id and the unclear flag. Restatement prose and item order may differ."""
+    """Whether two restate answers agree on what matters: the nonce, the canary, per item
+    the id and the unclear flag, and non-empty restatements on both sides. Restatement prose
+    and item order may differ, but vacuous answers never agree with anything."""
     if a.get("nonce") != b.get("nonce") or a.get("canary") != b.get("canary"):
         return False
+    for o in (a, b):
+        for i in o.get("items", []):
+            if not str(i.get("restatement", "")).strip():
+                return False
     key = lambda o: sorted((i.get("id"), bool(i.get("unclear"))) for i in o.get("items", []))
     return key(a) == key(b)
 
@@ -833,7 +846,7 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
                             + (f"; dropped facts {', '.join(asm['dropped'])}" if asm["dropped"] else ""))
     compared = compare_readings(root, model, requirements, paths, engine=True)
     s = brief(root, "restate", requirements)
-    restate = JudgeCall(call_id=s["nonce"], prompt_version="readings-restate-v1", prompt=s["brief"],
+    restate = JudgeCall(call_id=s["nonce"], prompt_version=RESTATE_CONTRACT, prompt=s["brief"],
                         schema=RESTATE_SCHEMA, input={"requirements": req_text}, timeout_s=timeout,
                         agree=2, max_runs=3, compare=_restate_agrees)
     try:

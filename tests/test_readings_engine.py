@@ -269,21 +269,49 @@ def test_restate_split_refuses_with_per_run_flags(proj, monkeypatch, tmp_path):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
     assert "R2" in str(ei.value) and "judge.jsonl" in str(ei.value)
     recs = [json.loads(ln) for ln in (proj / ".deixon" / "judge.jsonl").read_text().splitlines()]
-    restate = [r for r in recs if r["prompt_version"] == "readings-restate-v1"]
+    restate = [r for r in recs if r["prompt_version"] == "readings-restate-v2"]
     assert len(restate) == 1 and restate[0]["consensus"]["verdict"] == "split"
 
 
+def test_vacuous_restatements_fail_the_reader_instead_of_agreeing(proj, monkeypatch, tmp_path):
+    from test_judge import _stub_litellm
+
+    def vacuous(prompt):
+        import re
+        n = re.search(r'"nonce": "([0-9a-f]{12})', prompt).group(1)
+        items = [{"id": f"R{i}", "restatement": "", "unclear": False, "why": ""} for i in (1, 2)]
+        return {"content": json.dumps({"nonce": n, "canary": "", "items": items}),
+                "prompt_tokens": 10, "completion_tokens": 5, "model": "anthropic/claude-x"}
+
+    _stub_litellm(monkeypatch, script=[_formalize_answer, _formalize_answer, vacuous, vacuous, vacuous])
+    _calibrated_formalize(monkeypatch)
+    _api_choice(proj)
+    (tmp_path / "k.key").write_text("sk-test")
+    monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
+    with pytest.raises(rd.ReadingRefused, match="restate reader failed"):
+        rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
+
+
 @pytest.mark.parametrize("a, b, agrees", [
-    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}]},
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "says x"}]},
      {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": " OTHER PROSE "}]}, True),
-    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}, {"id": "R2", "unclear": True}]},
-     {"nonce": "n", "canary": "", "items": [{"id": "R2", "unclear": True}, {"id": "R1", "unclear": False}]}, True),
-    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}]},
-     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": True}]}, False),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "a"},
+                                            {"id": "R2", "unclear": True, "restatement": "b"}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R2", "unclear": True, "restatement": "b"},
+                                            {"id": "R1", "unclear": False, "restatement": "a"}]}, True),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "x"}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": True, "restatement": "x"}]}, False),
     ({"nonce": "n", "canary": "", "items": []},
      {"nonce": "o", "canary": "", "items": []}, False),
     ({"nonce": "n", "canary": "", "items": []},
      {"nonce": "n", "canary": "x", "items": []}, False),
+    # vacuous answers never agree, even identically empty ones
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": ""}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": ""}]}, False),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "x"}]}, False),
+    ({"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "   "}]},
+     {"nonce": "n", "canary": "", "items": [{"id": "R1", "unclear": False, "restatement": "x"}]}, False),
 ])
 def test_restate_agreement_ignores_prose_and_order(a, b, agrees):
     assert rd._restate_agrees(a, b) is agrees and rd._restate_agrees(b, a) is agrees
