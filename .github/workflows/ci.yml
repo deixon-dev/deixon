@@ -103,7 +103,7 @@ jobs:
           gh release download solvers-v1 -R "$GITHUB_REPOSITORY" -p tla2tools.jar
           -D "$HOME/.cache/deixon/tools" --clobber
       - name: Full suite
-        run: python -m pytest -q -p no:cacheprovider -rfE
+        run: python -m pytest -q -p no:cacheprovider -rfE --durations=15
       - name: Release gate — build the wheel
         run: python -m build --wheel --outdir dist
       - name: Release gate — fresh-venv smoke
