@@ -542,6 +542,16 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                              "confirmation": "owed: the changed deployment model must be confirmed by a person",
                              "rechecks": rechecks}
 
+    from .baseline import attach_skeletons
+    from .touched import head_proposals
+    bprops = base_proposals(base_root, base)
+    try:
+        hprops = head_proposals(head_root, head)
+    except Exception:
+        hprops = None                   # touched_proposals retries, then notes why not
+    tp = touched_proposals(head_root, head, touched, proposals=hprops, base_proposals=bprops)
+    if hprops is not None:
+        attach_skeletons(tp["proposals"], hprops, bprops, base, head, base_model, model)
     return {
         "base": str(base_root), "head": str(head_root),
         "touched": {"symbols": touched, "modules": touched_modules, "deployment_files": deploy_changes},
@@ -556,7 +566,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "drift": drift,
         "unmodelled": unmodelled,
         "deployment": deployment,
-        "touched_proposals": touched_proposals(head_root, head, touched, base_proposals=base_proposals(base_root, base)),
+        "touched_proposals": tp,
         "precondition_calls": precondition_calls(base_root, head_root, base, head, touched, head=head_facts),
         "stale_models": _stale(by_spec, head_facts, touched),
     }
