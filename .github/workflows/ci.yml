@@ -58,6 +58,10 @@ jobs:
           -D "$HOME/.cache/deixon/tools" --clobber
       - name: Leak check (public rules)
         run: python tools/dev/leak_check.py --root . --allow tools/dev/leak-allow.txt
+      - name: Coordination state stays out (CLAUDE.md 3)
+        run: |
+          test ! -e docs/project/coordination
+          test -z "$(find . -name 'ROSTER*' -not -path './.git/*')"
       - name: Fast tests
         run: >
           python -m pytest -q -p no:cacheprovider

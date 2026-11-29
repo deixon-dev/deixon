@@ -8,6 +8,11 @@ structural bugs, and review of changes).
 
 1. `GOVERNANCE.md` — the rules. Rule 1: a MUST is a must-do, and it is also checked.
 2. `README.md` and `docs/developer/engine-design.md` — what the engine is and how it is built.
+3. Multi-agent coordination: live state (roster, workstreams, handoffs) lives in the private
+   records, never here — ask the owner where the coordination board is, join it, and check
+   peers before touching shared files. NEVER commit coordination state here: no session names
+   or ids, roster rows, handoffs, workstream notes, or paths into private records; this repo
+   carries specs and code only.
 
 ## What this repository is
 
