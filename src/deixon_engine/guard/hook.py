@@ -369,6 +369,22 @@ def _review_lines(res: dict, name: str) -> list[str]:
     return lines
 
 
+def drift_line(repo: str, res: dict, ref: str | None = None) -> str | None:
+    """The report's skeleton-drift line for a review result. Headless follow-up is mechanical
+    only: collect the tripwire's drifted entries and queue them for graduation (an agent drains
+    the queue in a later session). Never raises; None when nothing drifted."""
+    try:
+        from ..review.drift_queue import collect, record
+        found = collect(res)
+        if not found:
+            return None
+        r = record(repo, found, ref)
+        return (f"  skeleton drift: {len(found)} flagged "
+                f"({len(r['queued'])} queued, {len(r['skipped'])} already queued)")
+    except Exception as e:                       # advisory: an error is written, never raised
+        return f"  skeleton drift queue unavailable: {type(e).__name__}: {e}"
+
+
 def review_section(repo: str, parent: str | None, commit: str, out: Path,
                    service: str | None = None, timeout: int = REVIEW_TIMEOUT) -> str:
     """E3: the report's change-review section for ``parent..commit``. Never raises:
@@ -400,7 +416,11 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         if "refused" in res:
             return f"  review refused: {res.get('reason', res)}"
         (out / name).write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
-        return "\n".join([f"  service: {svc}"] + _review_lines(res, name))
+        lines = [f"  service: {svc}"] + _review_lines(res, name)
+        dl = drift_line(root, res, commit)
+        if dl is not None:
+            lines.append(dl)
+        return "\n".join(lines)
     finally:
         if mine:
             clear_stateless(root)

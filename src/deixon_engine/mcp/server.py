@@ -4740,6 +4740,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run("root")
+    def drift_queue(root: str) -> dict:
+        """Skeleton drift a headless run queued, still awaiting graduation: id, track, ref and time
+        per slice, sorted by id. A slice with a screening record drops out (graduated); re-drift
+        after that surfaces in the review's skeleton entries, not here. Graduate each with the
+        both-sides flow (model-slice skill). Read-only and headless-safe."""
+        from ..review.drift_queue import pending
+        return {"pending": pending(root)}
+
+    @server.tool()
     @_needs_run()
     def composition_check(root: str, spec: str, cfg: str, client: str | None = None) -> dict:
         """Check a composition spec: published interfaces only, and the properties no single module owns."""

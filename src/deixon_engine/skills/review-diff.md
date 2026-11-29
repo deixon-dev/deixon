@@ -82,6 +82,10 @@ names another.
    - A `structural` proposal flagged "in its functions" through `container_callers` means the
      change adds or changes a caller of a method that writes that structure. The lazy check
      takes it as an Alloy model (below).
+   - A `drift-queued` status means a headless run flagged skeleton drift and queued the slice
+     for graduation. Drain the queue with `drift_queue(root)` and graduate each pending slice
+     (`model-slice.md`, "Completing a drifted slice"); a slice with a screening record drops
+     out of the queue on its own.
 7. **Precondition calls** (`precondition_calls`): every call the change adds from a function
    it touched to a method whose doc states a precondition, with the sentence and its kind
    (`argument` or `lifecycle`).

@@ -551,6 +551,29 @@ This repository runs it over `src/deixon_engine`, against the committed store
 look like a package change. The full test suite, about 22 minutes, stays on demand:
 `python3 -m pytest`.
 
+### Skeleton drift and graduation
+
+Modelled slices get before/after verdicts on every change. Unmodelled code gets a
+tripwire instead: the review regenerates each touched proposal's skeleton on both trees
+and compares shapes — `drifted` (shape changed, with a capped diff), `identical` (code
+moved, shape stable), `new` (no base proposal), or `unavailable`. Regeneration is
+on demand, so there is no stored copy to go stale. A drifted flag is a proposal, not a
+finding: no checker has judged it yet.
+
+Graduating a drifted slice means giving it specs on both sides: the agent completes the
+head spec for head code, authors the same slice for base code (usually a copy with the
+drifted parts adapted — the skeleton diff says what moved), and compares the two
+verdicts (`diff_check_slice`): the change breaks, restores, or leaves the property, or
+the failure predates it. The pair stays model-level until the failing side's
+counterexample is confirmed against the code; only then is it a defect or a fix, and
+only then does the head spec become a golden property.
+
+A headless run — the post-commit hook — has no agent to do that work, so its follow-up
+is mechanical only: it queues the drifted slices (`skeleton drift: N flagged` in the
+report) and the next interactive session drains the queue (`drift_queue`) and graduates
+each. A queued slice shows as `drift-queued` in later reviews until a screening record
+resolves it.
+
 ### Examples
 
 **4a. Hypothetical: a refactor that changes who writes shutdown state.**

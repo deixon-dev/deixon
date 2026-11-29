@@ -28,9 +28,18 @@ NAMED = "named"                                                            # laz
 
 def _statuses(root: Path, lazy: bool = True) -> dict[str, str]:
     """Proposal id -> its status in ``.deixon/slices/choices.jsonl``, the newest record winning; with ``lazy``,
-    a lazy check's verdict (``lazy.jsonl``) overrides it."""
-    f = state_path(root, "slices", "choices.jsonl")
+    a lazy check's verdict (``lazy.jsonl``) overrides it. A headless run's drift queue (``drift.jsonl``) applies
+    first, so any screening record overrides ``drift-queued``."""
     out: dict[str, str] = {}
+    dq = state_path(root, "slices", "drift.jsonl")
+    for line in (dq.read_text(errors="replace").splitlines() if dq.exists() else []):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get("id"):
+            out[rec["id"]] = "drift-queued"
+    f = state_path(root, "slices", "choices.jsonl")
     for line in (f.read_text(errors="replace").splitlines() if f.exists() else []):
         try:
             rec = json.loads(line)
