@@ -4724,6 +4724,22 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run("repo")
+    def diff_check_slice(repo: str, base_ref: str, spec: str, base_spec: str,
+                         service: str, profile: str | None = None) -> dict:
+        """Check a drifted slice on both sides and compare verdicts. ``spec`` is the completed
+        head spec in the working tree; ``base_spec`` the same slice authored for base code (copy
+        the head spec and adapt the drifted parts); each side's cfg sits next to its spec. The
+        base side runs on an export of ``base_ref``. Reports ``head``, ``base``, and ``direction``
+        (breaks/restores/same/pre-existing/unknown). Refuses unless each side's cfg names
+        properties beyond TypeOK; each side is checked against its own tree only."""
+        from ..review.bothsides import diff_check_slice as _both
+        try:
+            return _both(repo, base_ref, spec, base_spec, service, profile)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
     @_needs_run()
     def composition_check(root: str, spec: str, cfg: str, client: str | None = None) -> dict:
         """Check a composition spec: published interfaces only, and the properties no single module owns."""

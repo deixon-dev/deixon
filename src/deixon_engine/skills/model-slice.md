@@ -804,6 +804,24 @@ Rules:
 - **One object under two names** (a queue created in one class and passed to another): tag either
   name; the facts map aliases to one canonical state item.
 
+## Completing a drifted slice (both sides)
+
+A review flags a skeleton-only slice as drifted when its shape changed (the tripwire's
+`skeleton` entry, with the diff). To graduate it into a blocking baseline:
+
+1. Complete the head spec for head code, sections 1–5 as usual.
+2. Author the same slice for base code: copy the head spec and adapt the drifted parts
+   (the skeleton diff says what moved). Each side's cfg sits next to its spec, same stem.
+   A base verdict is meaningless unless its spec models base code: never transplant head
+   property text onto a regenerated base skeleton and call that a base check.
+3. Compare with `diff_check_slice(repo, base_ref, spec, base_spec, service, profile)`:
+   each side is checked against its own tree (`breaks`/`restores`/`same`/`pre-existing`,
+   or `unknown` when a side cannot be checked).
+4. Confirm the failing side's counterexample (`confirm_counterexample`: head on `breaks`,
+   base on `restores`) before reporting; only a `confirmed` result is a defect or a fix.
+   Then graduate the head spec with `golden_review` and `golden_approve`, following
+   `change-guard.md`.
+
 ## Reporting
 
 Report outcomes, not artifacts (`start.md` step 3): the finding in the person's words —

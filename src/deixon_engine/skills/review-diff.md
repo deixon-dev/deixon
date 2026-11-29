@@ -104,6 +104,14 @@ By default, whenever the change touches a proposal, unless the person says not t
    instead). If TLC finds a counterexample, call `confirm_on_both(base_root, head_root,
    bundle, spec, cfg, proposal)`. It is recorded in `.deixon/slices/lazy.jsonl`, so the
    next review shows the slice as `lazy-checked`.
+   - When the change edits the modelled function itself, one spec cannot model both
+     trees faithfully: write one spec per side (`model-slice.md`, "Completing a drifted
+     slice") and compare with `diff_check_slice(repo, base_ref, spec, base_spec,
+     service, profile)` instead of `confirm_on_both`. The pair is model-level until
+     confirmed: on `breaks`, confirm the head counterexample with `confirm_counterexample`
+     before reporting; on `restores`, confirm the base one. Then report `breaks` as
+     introduced, `restores` as fixed, `pre-existing` as existing, `same` as neither,
+     and `unknown` as open (say which side could not be checked and why).
    - **A structural slice** (`kind: "alloy"`) comes as an Alloy skeleton of its class on both
      trees (`base_path`, `head_path`). Write each tree's model: the operations its code has
      (the head model adds the touched callers' paths, cited with `@code`) and the claim (the
