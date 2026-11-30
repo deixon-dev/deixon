@@ -3305,10 +3305,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     async def choose_evidence_policy(root: str, ctx: Context = None) -> dict:
-        """Ask the person how deixon may gather evidence (static only, run the code locally, run against a
-        named test environment, read logs or traces) and what a bug must reach. By elicitation only: an agent
-        cannot choose, and until the person does, deixon reads code only. Once policy.yaml records the person's
-        choice (``decided_by``), it is not asked again: the recorded choice is returned."""
+        """Retired: deixon is static-only. It reads the person's code and never runs it, and a bug must be
+        statically confirmed (confirm_counterexample). Do not call this tool. A call still records the person's
+        answer, but the recorded choice is inert: the reproduce tools refuse every fresh call whatever it says."""
         h = headless_answer("choose_evidence_policy", {"root": root}, elicitable=_elicitation_ready(ctx) is None)
         if h is not None:
             return h
@@ -3997,8 +3996,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def reproduce_counterexample(root: str, bundle: str, module: str, cfg: str, harness: str,
                                  service: str | None = None, profile: str | None = None,
                                  touched: list[str] | None = None, control: list | None = None) -> dict:
-        """Run the module spec; replay its counterexample on the real code under the deterministic scheduler,
-        then a control; record the reproduction and return a failing test.
+        """Retired: deixon is static-only and never runs the person's code. Every fresh call is refused; only
+        replaying a recorded run reaches the replay below. Confirm a counterexample with confirm_counterexample.
+
+        What a recorded run's replay does: run the module spec; replay its counterexample on the real code under
+        the deterministic scheduler, then a control; record the reproduction and return a failing test.
 
         The control defaults to the threads one after another in sorted name order (a deadlock: the
         model's shortest completing schedule); ``control`` overrides it with a serial order or a schedule.
@@ -4015,7 +4017,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         (not inside asyncio); a task's first step is named by a ``# @step`` marker on the worker's ``async def``
         line. ``setup`` and ``check`` may be ``async def``. The spec's ``\\* @loop`` tag names the loop.
         A loop replay's kind is ``ordering`` or ``deterministic``, with ``gil_reachable`` "n/a"; never ``race``.
-        Refused unless the person's evidence policy allows running code (choose_evidence_policy).
+        Refused on every fresh call (static-only), whatever the evidence policy records.
         """
         try:
             require_running_allowed(root)
@@ -4049,8 +4051,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def reproduce_composition_counterexample(root: str, spec: str, cfg: str, harness: str,
                                              control: list | None = None) -> dict:
-        """reproduce_counterexample for a composition spec: run it over the published interfaces and replay
-        its counterexample on the real code. A relative ``harness`` resolves against the spec's directory, then
+        """Retired: deixon is static-only and never runs the person's code. Every fresh call is refused; only
+        replaying a recorded run reaches the replay below. Confirm with confirm_composition_counterexample.
+
+        What a recorded run's replay does: reproduce_counterexample for a composition spec: run it over the
+        published interfaces and replay its counterexample on the real code. A relative ``harness`` resolves against the spec's directory, then
         ``root``. Refused unless every step is one thread's step, the thread a key of the spec's per-thread pc
         (a step parameterised by an order id or a key cannot be bound). A loop harness and the spec's ``@loop``
         tags work as in reproduce_counterexample (one event loop: kind ``ordering`` or ``deterministic``, GIL n/a;
