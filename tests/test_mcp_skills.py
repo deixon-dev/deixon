@@ -33,6 +33,7 @@ def test_the_server_sends_instructions_naming_the_first_skill_and_the_plain_word
     instr = _with_client(lambda c: _async(c.instructions))
     assert instr == INSTRUCTIONS
     assert "read_skill" in instr and "'start'" in instr and "never heard of formal specs" in instr
+    assert "never from the wheel's folder directly" in instr
     for name in ("first-look", "model-slice", "review-diff", "change-guard", "refine-requirements"):
         assert f"'{name}'" in instr and name in SHIPPED
 

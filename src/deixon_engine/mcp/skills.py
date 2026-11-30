@@ -34,6 +34,8 @@ URI = "skill://deixon/{name}"
 INSTRUCTIONS = (
     "deixon checks software with TLA+ and Alloy models. It ships agent skills: the rules for using its tools. "
     "Read a skill before the work it covers: call read_skill (or read the resource skill://deixon/<name>). "
+    "Read skills only this way, never from the wheel's folder directly: copied files go stale, and only "
+    "the served sha256 tells. "
     "Start with 'start' unless the person names a task: 'first-look' for a codebase, 'model-slice' for one "
     "property, 'review-diff' for a change, 'change-guard' for a golden store, 'refine-requirements' for prose "
     "requirements. A MUST in a skill is a must-do. Every report to the person MUST be readable by someone who "
