@@ -1,4 +1,4 @@
-# Accepted leak-check hits (rule path[:line]).
+# Accepted leak-check hits (rule path[:line], or rule path ~ snippet).
 # Fake connection-string addresses in a deployment fixture (no real host, no password).
 email tests/fixtures/shop/config/prod/database.yaml
 email tests/fixtures/shop/deploy/prod/shop.yaml

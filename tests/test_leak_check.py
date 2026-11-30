@@ -15,6 +15,7 @@ def test_leak_check_fires_on_each_planted_kind():
     r = subprocess.run([sys.executable, str(CHECK), "selftest"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "DID NOT FIRE" not in r.stdout
+    assert "allow ~snippet: accepts the moved line" in r.stdout
 
 
 def test_repository_has_no_private_content():

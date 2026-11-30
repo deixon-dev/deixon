@@ -13,7 +13,8 @@ Generic rules (public: they name no private folder):
 With --deny, every line of FILE (case-insensitive; a # at a word start begins a comment, so repo#123 is a token) is
 a forbidden token. The caller supplies the deny list; this repository does not hold one, and the scan says nothing
 about what a deny list names.
-With --allow, each line "RULE PATH[:LINE]" accepts one hit; accepted hits are reported but don't fail.
+With --allow, each line "RULE PATH[:LINE]" accepts one hit, or "RULE PATH ~ SNIPPET" accepts a hit on any
+line containing SNIPPET (so an allowed line survives edits above it); accepted hits are reported but don't fail.
 Exits 1 on any unaccepted hit. Binary files are skipped, and so are environment droppings
 (.git, virtualenvs, build/, dist/, target/, egg-info, __pycache__, .pytest_cache,
 node_modules):
@@ -70,13 +71,13 @@ def scan(root: Path, deny: list[str]) -> list[dict]:
         for i, line in enumerate(lines, 1):
             for rule, pat in GENERIC:
                 for m in pat.finditer(line):
-                    hits.append({"rule": rule, "path": rel, "line": i, "match": m.group(0)})
+                    hits.append({"rule": rule, "path": rel, "line": i, "match": m.group(0), "text": line})
             for m in EMAIL.finditer(line):
                 if not EMAIL_OK.search(m.group(0)):
-                    hits.append({"rule": "email", "path": rel, "line": i, "match": m.group(0)})
+                    hits.append({"rule": "email", "path": rel, "line": i, "match": m.group(0), "text": line})
             for d, pat in deny_re:
                 if pat.search(line):
-                    hits.append({"rule": "deny", "path": rel, "line": i, "match": d})
+                    hits.append({"rule": "deny", "path": rel, "line": i, "match": d, "text": line})
     return hits
 
 
@@ -84,6 +85,11 @@ def accepted(hit: dict, allow: list[str]) -> bool:
     for a in allow:
         rule, _, where = a.partition(" ")
         if rule != hit["rule"]:
+            continue
+        if " ~ " in where:
+            p, _, snip = where.partition(" ~ ")
+            if p == hit["path"] and snip and snip in hit.get("text", ""):
+                return True
             continue
         p, _, ln = where.partition(":")
         if p == hit["path"] and (not ln or int(ln) == hit["line"]):
@@ -112,6 +118,16 @@ def selftest() -> int:
         hits = scan(root, [])
         ok &= all(accepted(h, ["email plant.txt:1"]) for h in hits) and bool(hits)
         print("allow list: " + ("accepts the named hit" if ok else "FAILED"))
+        (root / "moved.txt").write_text("padding\nthe HeldOutProject guard line\n")
+        moved = [h for h in scan(root, ["heldoutproject"]) if h["path"] == "moved.txt"]
+        snip_ok = (len(moved) == 1 and moved[0]["line"] == 2
+                   and accepted(moved[0], ["deny moved.txt ~ HeldOutProject guard line"]))
+        (root / "moved.txt").write_text("the HeldOutProject case elsewhere\n")
+        moved2 = [h for h in scan(root, ["heldoutproject"]) if h["path"] == "moved.txt"]
+        snip_ok = snip_ok and len(moved2) == 1 and not accepted(
+            moved2[0], ["deny moved.txt ~ HeldOutProject guard line"])
+        print("allow ~snippet: " + ("accepts the moved line, refuses other lines" if snip_ok else "FAILED"))
+        ok &= snip_ok
         (root / ".venv" / "bin").mkdir(parents=True)
         (root / ".venv" / "bin" / "activate").write_text("#!/Users/someone/x\nmail a.person@mailhost.net\n")
         venv_hits = [h for h in scan(root, ["heldoutproject"]) if h["path"].startswith(".venv/")]
