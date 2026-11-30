@@ -56,16 +56,38 @@ def test_structural_ids_can_be_screened_and_skipped(tmp_path):
     assert out["record"]["chosen"] == [{"id": "sl-s1", "rank": 1, "track": "scored", "track_rank": 1}]
 
 
-def test_a_below_threshold_structural_choice_needs_over_budget_reason(tmp_path):
+def test_a_below_threshold_structural_survivor_needs_no_over_budget_reason(tmp_path):
     root, d = _write(tmp_path, _scored(), _structural())
     skips = [{"id": "sl-s1", "reason": "x"}, {"id": "sl-s2", "reason": "x"}]
-    with pytest.raises(SliceChoiceRefused, match="below the depth threshold"):
-        choose_slices(root, ["sl-t1"], skips, screened=_sv(["sl-s1", "sl-s2", "sl-t1", "sl-t2"]))
-    out = choose_slices(root, ["sl-t1"], skips, screened=_sv(["sl-s1", "sl-s2", "sl-t1", "sl-t2"]),
-                        over_budget_reason="only Alloy-shaped class on this tree")
+    out = choose_slices(root, ["sl-t1"], skips, screened=_sv(["sl-s1", "sl-s2", "sl-t1", "sl-t2"]))
     assert (d / "sl-t1.yaml").exists()
     assert out["record"]["chosen"][0]["track"] == "structural"
     assert out["budget"]["slots"] == 1
+    assert out["record"]["budget"]["below_threshold_survivors"] == ["sl-t1"]
+
+
+def test_skip_folded_into_names_a_chosen_proposal_and_is_recorded(tmp_path):
+    root, d = _write(tmp_path, _scored(), _structural())
+    out = choose_slices(root, ["sl-s1", "sl-t1"],
+                        [{"id": "sl-s2", "reason": "covered by the lifecycle slice",
+                          "folded_into": "sl-s1"},
+                         {"id": "sl-t2", "reason": "glance"}],
+                        screened=_sv(["sl-s1", "sl-s2", "sl-t1", "sl-t2"]))
+    rec = json.loads((d / "choices.jsonl").read_text().splitlines()[-1])
+    skip = next(s for s in rec["skipped"] if s["id"] == "sl-s2")
+    assert skip["folded_into"] == "sl-s1"
+    assert "folded_into" not in next(s for s in rec["skipped"] if s["id"] == "sl-t2")
+
+
+def test_folded_into_unknown_or_unchosen_is_refused(tmp_path):
+    root, d = _write(tmp_path, _scored(), _structural())
+    allv = _sv(["sl-s1", "sl-s2", "sl-t1", "sl-t2"])
+    with pytest.raises(SliceChoiceRefused, match="not a proposal id"):
+        choose_slices(root, ["sl-s1"], [{"id": "sl-s2", "reason": "x", "folded_into": "sl-nope"}],
+                      screened=allv)
+    with pytest.raises(SliceChoiceRefused, match="not chosen"):
+        choose_slices(root, ["sl-s1"], [{"id": "sl-s2", "reason": "x", "folded_into": "sl-t1"}],
+                      screened=allv)
 
 
 def test_the_bar_applies_within_the_structural_track(tmp_path):

@@ -146,15 +146,17 @@ def test_cluster_skip_cites_its_representative(tmp_path):
                                   {"id": D, "reason": "x"}], screened=screen)
 
 
-def test_below_threshold_choice_needs_a_reason(tmp_path):
+def test_below_threshold_survivor_needs_no_reason_but_unscreened_still_refuses(tmp_path):
     root = _write(tmp_path, [_prop(A, 5.0, tr=1, elig=True), _prop(D, 1.0, tr=2, elig=False)])
     screen = _screen([A, D])
-    with pytest.raises(SliceChoiceRefused, match="below the depth threshold"):
-        choose_slices(root, [A, D], [], screened=screen)
+    out = choose_slices(root, [A, D], [], screened=screen)
+    assert out["record"]["budget"]["below_threshold_chosen"] == []
+    assert out["record"]["budget"]["below_threshold_survivors"] == [D]
+    assert out["record"]["budget"]["below_threshold_reason"] is None
+    with pytest.raises(SliceChoiceRefused, match="chosen without a screen verdict"):
+        choose_slices(root, [A, D], [], screened=_screen([A]))
     out = choose_slices(root, [A, D], [], over_budget_reason="a hunch about teardown", screened=screen)
-    assert out["record"]["budget"]["below_threshold_chosen"] == [D]
-    assert out["record"]["budget"]["below_threshold_reason"] == "a hunch about teardown"
-    assert out["record"]["budget"]["over_budget_reason"] is None   # slots fit; only the threshold bit
+    assert out["record"]["budget"]["over_budget_reason"] is None   # slots fit; survivor bypass needs no reason
 
 
 def test_old_proposals_file_recomputes_eligibility(tmp_path):

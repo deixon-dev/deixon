@@ -27,6 +27,7 @@ touches, in every track, unscreened first (``review/touched.py``).
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -219,15 +220,52 @@ def _spec_key(path: Path) -> tuple | None:
     return ("tla", names) if names else None
 
 
-def _unmodelled_detail(syms: list[tuple[str, str, str]], base_symbols, proposals: list[dict]) -> list[dict]:
+def _fold_claims(root: str | Path) -> dict[str, str]:
+    """Skipped proposal id -> folded_into target, newest record winning (choices.jsonl)."""
+    from ..layout import state_path
+    out: dict[str, str] = {}
+    f = state_path(root, "slices", "choices.jsonl")
+    for line in f.read_text(errors="replace").splitlines() if f.exists() else ():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        for s in rec.get("skipped") or ():
+            if isinstance(s, dict) and s.get("id") and s.get("folded_into"):
+                out[s["id"]] = s["folded_into"]
+    return out
+
+
+def _fold_failures(folds: dict[str, str], hprops: list[dict] | None, cited: dict) -> set[str]:
+    """Folded symbols whose fold-in claim already fails: skipped as covered by a target whose
+    specs exist yet cite nothing of them. A target with no specs yet is pending, not failed."""
+    if not folds or hprops is None:
+        return set()
+    hby = {p["id"]: p for p in hprops}
+    out = set()
+    for sid, tgt in folds.items():
+        tfuncs = hby.get(tgt, {}).get("functions", [])
+        if tfuncs and any(f in cited for f in tfuncs):
+            sfuncs = hby.get(sid, {}).get("functions", [])
+            out.update(f for f in sfuncs if f not in cited)
+    return out
+
+
+def _unmodelled_detail(syms: list[tuple[str, str, str]], base_symbols, proposals: list[dict],
+                       fold_failed: frozenset = frozenset()) -> list[dict]:
     """Structured unmodelled report (report-and-continue: never a refusal). One entry per touched
     function/method no spec cites: the symbol, its kind (consumers filter noise like lambdas),
     whether it post-dates the base tree, the covering proposal if any, and the reason no spec
-    covers it: never-proposed, post-date, proposed-unexamined, below-cutoff-survivor,
+    covers it: fold-in-failed (skipped as folded into a modelled proposal whose specs cite
+    nothing of it), never-proposed, post-date, proposed-unexamined, below-cutoff-survivor,
     screened-out (falsified), skipped, lazy-examined, drift-queued, or chosen-but-tag-free."""
     out = []
     for sym, module, kind in sorted(syms):
         post_date = sym not in base_symbols
+        if sym in fold_failed:
+            out.append({"symbol": sym, "module": module, "kind": kind, "post_date": post_date,
+                        "proposal": None, "proposal_status": None, "reason": "fold-in-failed"})
+            continue
         cover = sorted((p for p in proposals if sym in (p.get("functions") or ())), key=lambda p: p["id"])
         if not cover:
             reason = "post-date" if post_date else "never-proposed"
@@ -641,7 +679,8 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
     tp = touched_proposals(head_root, head, touched, proposals=hprops, base_proposals=bprops)
     if hprops is not None:
         attach_skeletons(tp["proposals"], hprops, bprops, base, head, base_model, model)
-    detail = _unmodelled_detail(unmodelled_syms, base.symbols, tp["proposals"])
+    detail = _unmodelled_detail(unmodelled_syms, base.symbols, tp["proposals"],
+                                frozenset(_fold_failures(_fold_claims(head_root), hprops, cited)))
     return {
         "base": str(base_root), "head": str(head_root),
         "touched": {"symbols": touched, "modules": touched_modules, "deployment_files": deploy_changes},

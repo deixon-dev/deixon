@@ -260,7 +260,8 @@ eligible proposal must be chosen, skipped with a reason, or screened-falsified w
 reason -- a skip below the spend line is owed-debt, recorded as such; a discounted kin
 may be skipped as ``kin of <representative id>`` (validated strictly: the cited id
 exists, is eligible, lists the skipped proposal as kin, and is itself accounted for).
-Choosing a below-threshold proposal needs ``over_budget_reason``. The count of modelled
+Choosing a below-threshold proposal needs ``over_budget_reason``, unless it is a screened
+survivor (surviving falsification substitutes for score). The count of modelled
 slices thus adapts to the evidence instead of padding to, or stopping at, a fixed
 number; spend order stays the evidence rank, and the threshold never reorders it.
 Each proposal also records ``severity`` (its consequence class from its properties:
@@ -420,6 +421,8 @@ GO_WINDOW = ("no interpreter lock: the Go memory model allows a goroutine switch
 # needs shared memory or the main thread's loop (its candidates' ``gil`` is "reachable" too).
 NODE_WINDOW = ("no interpreter lock: worker threads run on separate heaps (only SharedArrayBuffers cross them); "
                "on one event loop another task can run at a suspension (await) inside the window")
+LEAN_WINDOW = ("no interpreter lock: Lean Tasks run on several OS threads, so a switch can land anywhere inside "
+               "the window, unless a Task join or another happens-before edge orders it")
 PROCESS_LOCK = 0.5
 PROCESS_LABEL = "separate processes (GIL n/a)"
 PROCESS_LOCK_LABEL = "a lock in common, maybe not one object across processes (a question)"
@@ -2687,7 +2690,8 @@ SLOT_RULE = ("one slot per chosen proposal outside a companion group, one per co
              "of pairs, however many members: they are modelled in one spec), one per own slice; choose_slices "
              "refuses more than depth_slices unless over_budget_reason is given; every depth-eligible proposal "
              "(score at/above depth_threshold, or kin of one) must be chosen, skipped with a reason, or "
-             "screened-falsified, and choosing below the threshold needs over_budget_reason")
+             "screened-falsified, and choosing below the threshold needs over_budget_reason (screened "
+             "survivors bypass it: surviving falsification substitutes for score)")
 
 
 # a full read (``screen_slices: all``)
@@ -2892,6 +2896,7 @@ def _why_top(members, writers, top, runtime: str = "") -> str:
                   JAVA_WINDOW if runtime == "java" else \
                   GO_WINDOW if runtime == "go" else \
                   NODE_WINDOW if runtime == "node" else \
+                  LEAN_WINDOW if runtime == "lean" else \
                   {"reachable": "CPython with the GIL can switch inside the window",
                    "unknown": "whether the GIL can switch inside the window is unknown",
                    "no-window": "each access is atomic under the GIL, so only the order between contexts is open",
@@ -3022,7 +3027,7 @@ def _refuse_unscreened(ranked, by_id, chosen, screen: dict[str, tuple[str, str]]
     falsified = sorted(c for c in chosen if c in screen and screen[c][0] == "falsified")
     unscreened = sorted(c for c in chosen if c not in screen)
     parts = []
-    for t in (SCORED, PATTERN):
+    for t in (SCORED, PATTERN, STRUCTURAL):
         marked = [x for x in ranked if x["track"] == t and x.get("floor")]
         need = min(FLOOR_QUOTA, len(marked))
         have = sum(1 for x in marked if x["id"] in screen and screen[x["id"]][1])
@@ -3127,7 +3132,10 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
     eligibility: every depth-eligible proposal (score at/above ``depth_threshold``, or the
     discounted kin of an eligible one) must be chosen, skipped with a reason, or screened-falsified
     with a reason; a discounted kin may be skipped as ``kin of <representative id>`` (validated
-    strictly); choosing a below-threshold proposal needs ``over_budget_reason``.
+    strictly); choosing a below-threshold proposal needs ``over_budget_reason``, unless it is a
+    screened survivor (surviving falsification substitutes for score). A skip may name
+    ``folded_into`` (a chosen proposal id, validated strictly): the claim that the chosen slice
+    covers it, which the review later falsifies when its specs cite nothing of it.
 
     ``below_screen_reason`` is one reason for every depth-eligible
     scored- and pattern-track proposal below the screen (track rank over the effective ``screen_slices`` depth)
@@ -3178,10 +3186,19 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
     if not chosen and not own:
         raise SliceChoiceRefused("choose at least one slice")
     skips: dict[str, str] = {}
+    folded: dict[str, str] = {}
     for s in skipped or []:
         if not isinstance(s, dict) or "id" not in s:
             raise SliceChoiceRefused(f"each skip is {{id, reason}}; got {s!r}")
         skips[s["id"]] = str(s.get("reason") or "").strip()
+        if s.get("folded_into") is not None:
+            tgt = str(s["folded_into"]).strip()
+            if tgt not in by_id:
+                raise SliceChoiceRefused(f"skip of {s['id']} folds into {tgt}, which is not a proposal id")
+            if tgt not in chosen:
+                raise SliceChoiceRefused(f"skip of {s['id']} folds into {tgt}, which is not chosen: "
+                                         f"a fold-in claim needs a modelled target")
+            folded[s["id"]] = tgt
     screen: dict[str, tuple[str, str]] = {}
     ratings: dict[str, tuple[int, int, int]] = {}
     seconds: dict[str, tuple] = {}
@@ -3402,7 +3419,12 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
         if rep not in chosen and not eff.get(rep):
             raise SliceChoiceRefused(f"skip of {sid} cites kinship with {rep}, which is itself unaccounted: "
                                      f"choose {rep}, or skip it with a reason, too")
-    below = sorted(c for c in chosen if not elig.get(c) and by_id[c]["track"] != SEQUENTIAL)  # scored tracks share the threshold; sequential stays unscored
+    survived = {k for k, (verdict, _v) in screen.items() if verdict == "survivor"}
+    # screened survivors bypass the threshold: surviving falsification substitutes for score (b1)
+    below = sorted(c for c in chosen if not elig.get(c) and c not in survived
+                   and by_id[c]["track"] != SEQUENTIAL)  # scored tracks share the threshold; sequential stays unscored
+    bypassed = sorted(c for c in chosen if not elig.get(c) and c in survived
+                      and by_id[c]["track"] != SEQUENTIAL)
 
     missing, unexplained = [], []
     for x in ranked + whole:
@@ -3485,7 +3507,9 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
               "skipped": [{"id": k, "rank": by_id[k]["rank"], "reason": v,
                            **({"below_screen": True} if k in below_set else {}),
                            **({"scoped": True} if scoped and k in below_set else {}),
-                           **({"below_budget": True} if k in budget_set else {})} for k, v in skips.items()],
+                           **({"below_budget": True} if k in budget_set else {}),
+                           **({"folded_into": folded[k]} if k in folded else {})}
+                          for k, v in skips.items()],
               "screen": [{"id": k, "rank": by_id[k]["rank"], "track": by_id[k]["track"],
                           "track_rank": by_id[k]["track_rank"], "verdict": v, "reason": r,
                           **(dict(zip(RATINGS, ratings[k])) if k in ratings else {}),
@@ -3515,7 +3539,8 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
                          "structural_over_budget": s_over,
                          "structural_over_budget_reason": reason if s_over else None,
                          "below_threshold_chosen": below,
-                         "below_threshold_reason": reason if below else None}}
+                         "below_threshold_reason": reason if below else None,
+                         "below_threshold_survivors": bypassed}}
     if scoped:
         record["scope"] = "scoped"
     if blanket:
