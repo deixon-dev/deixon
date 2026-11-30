@@ -21,7 +21,7 @@ hand-written element counts as agent). The marks are what the rules below read.
 
 ### TLA+ skeleton — `src/deixon_engine/skeleton/tla.py`
 
-Reads the code index (Python, Java, Go, Node) and, when given, the confirmed deployment
+Reads the code index (Python, Java, Go, Node, Lean) and, when given, the confirmed deployment
 model. For a slice (`generate(..., functions=[...], module=...)`) it writes constants,
 variables with `@code` tags, platform `INSTANCE` lines, candidate `@bound` constants, and
 one placeholder action per function. For the shop slice under the prod profile:
@@ -185,7 +185,7 @@ different artifacts with a checked handoff between them
 
 | path | on real code |
 |---|---|
-| TLA+ skeleton | yes, in all four languages |
+| TLA+ skeleton | yes, in all five languages |
 | Alloy class skeleton | yes, rarely |
 | requirements-mode specs | yes; agent-written by design |
 | Alloy data model | yes, including candidate asserts with violated verdicts |

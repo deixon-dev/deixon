@@ -22,7 +22,7 @@ later changes against regressions.
 
 ## Two modes
 
-- **From code**: point it at an existing Python, Java, Go, or Node.js codebase. It takes a first look, models the
+- **From code**: point it at an existing Python, Java, Go, Node.js, or Lean codebase. It takes a first look, models the
   riskiest slices as small TLA+ and Alloy specs, checks them, and confirms each counterexample against the real code
   before calling it a bug. It also reviews diffs and guards changes against a golden store of accepted properties.
 - **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, finds
@@ -44,7 +44,7 @@ Pick your track:
 - **Worked examples** — [the blog series](https://deixon-dev.github.io/deixon-blog/)
   for runs on real code with their evidence.
 - **Tool development** — [engine-design.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/engine-design.md)
-  for how the engine turns four languages into one facts contract;
+  for how the engine turns five languages into one facts contract;
   [spec-production.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/spec-production.md) for who writes
   which part of a spec and how far each path has met real code;
   [judge-backends-plan.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/judge-backends-plan.md) for the
@@ -143,6 +143,7 @@ Guided paths:
   result reproducible via `tools/dev/walkthrough/tix.py`
 - `docs/user-manual/change-at-a-distance-scenarios.md`, `java-external-state-failure-model-run.md` — deeper scenario and Java runs
 - `docs/user-manual/node-first-slice-run.md` — one Node slice from proposal to TLC verdict on a message subscriber
+- `docs/user-manual/lean-audit.md` — auditing Lean packages: trust inventory, extern seam, slices to TLC verdicts
 - `docs/user-manual/bot-teams.md` — no person in the loop: a driver bot answers through a signed envelope
 - `docs/user-manual/egm-and-fresh-readers.md` — fresh readers, and working with the Elephant-Goldfish Model
 

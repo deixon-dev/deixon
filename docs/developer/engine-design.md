@@ -1,6 +1,6 @@
 # Engine design: the language-neutral facts contract (V1 → V2)
 
-Developer reference for how deixon turns four languages' code
+Developer reference for how deixon turns five languages' code
 into one facts contract before any spec is generated. User-facing
 documentation lives in `docs/user-manual/`. This file
 describes the mechanism as it stands after the V2 cutover (V1 and
@@ -56,7 +56,7 @@ Every consumer downstream is written against these shared types:
 - `src/deixon_engine/skeleton/tla.py` builds TLA+ skeletons
   from CodeIndex + the slice record (functions, writers, state);
   `src/deixon_engine/skeleton/alloy.py` does the same for
-  Alloy, re-extracting raw for Java/Go field types when needed.
+  Alloy, re-extracting raw for Java/Go/Lean field types when needed.
 - Confirmation shares one orchestration core with per-language
   query classes answering reachability/lock questions; census,
   coverage, review, and guard all read the same CodeIndex.
@@ -65,12 +65,12 @@ Every consumer downstream is written against these shared types:
 
 The unification is real but not total, and the gaps are
 documented, not hidden. CodeIndex still carries Python-shaped
-concepts (`py2_files`, dotted modules) that Java/Go fill by
+concepts (`py2_files`, dotted modules) that Java/Go/Lean fill by
 convention; Java field symbols ride in an `_members` index
 extra; Go package-level variables have no resolvable symbol
 (the GRUN-filed gap that left 5 real caddy findings
 model-level). The TLA+ skeleton's `_Source` helper parses
-Python AST, so on Java/Go trees it degrades to prose-plus-TODO
+Python AST, so on Java/Go/Lean trees it degrades to prose-plus-TODO
 in places rather than resolving. In short: slices are converted
 to language-neutral Inputs before any spec is generated, but a
 handful of `index.language` branches remain where the languages
@@ -121,16 +121,16 @@ Node pairing arms read (`awaits`/`switch_points` on fn rows, top-level
 the same tagged JSON codec. What grew is `_derived`, now
 a union key set every language reads (phase 3a):
 
-| key | Python producer | Java/Go/Node producer |
+| key | Python producer | Java/Go/Node/Lean producer |
 |---|---|---|
 | `function_contexts`, `intent`, handoff/blocking tables, `contexts`, `mro`, `subclasses` | `derive()` (J0) | `_Build` from rows |
 | `docstring_claims` | `derive()` | `{}` (no equivalent) |
-| `structural` | `python_structural` | `java/go_structural`; Node `{}` (no deriver — the N3 Alloy arm reads rows directly) |
+| `structural` | `python_structural` | `java/go/lean_structural`; Node `{}` (no deriver — the N3 Alloy arm reads rows directly) |
 | `containers` | none (Java-only) | `r.containers()` |
 | `preconditions` | none (Java-only) | Java extractor; Go and Node `{}` |
 | `usage` (phase 3b) | `family_tables` (`deploy/usage.py:86`) | `{}` (the Java, Go and Node families live in `deploy/java_usage.py`, `deploy/go_usage.py`, `deploy/node_usage.py`) |
 | `canon` (phase 3b) | alias map | `{}` (no equivalent) |
-| `contracts` (phase 3c) | none (claims ride `docstring_claims`) | normalized extractor rows (Java/Go; Node emits none, the consumer is generic) |
+| `contracts` (phase 3c) | none (claims ride `docstring_claims`) | normalized extractor rows (Java/Go; Node and Lean emit none, the consumer is generic) |
 
 ### The `_engine` collapse (phase 3b)
 
@@ -177,7 +177,7 @@ Access objects designed over rows (phase-4 work).
 - The init track's R1/R2/R3 rules moved to
   `_init_rule_candidates`
   (`index/patterns.py:3013`) over a fact-provider seam;
-  Python's AST reader is one provider. Java/Go/Node providers
+  Python's AST reader is one provider. Java/Go/Node/Lean providers
   are future work: there is no init-shaped ground truth for
   them yet, R2/R3 need unemitted expression rows,
   and Go has no initializer concept.
@@ -206,7 +206,7 @@ index, and confirm's facts.
 | Go package vars | Unresolvable | Resolved via shared `_members` |
 | F2 usage on raw paths | Empty (no engine) | Served from `_derived["usage"]` |
 | Aliases on raw paths | Identity (unmerged) | Merged via `_derived["canon"]` |
-| Stated contracts | Did not exist | Emitted and consumed (hints + demotion, Java/Go; Node emits none) |
+| Stated contracts | Did not exist | Emitted and consumed (hints + demotion, Java/Go; Node and Lean emit none) |
 | Init rules | Python AST, inline | Same behavior behind a provider seam |
 | Confirm without engine | Would crash or half-answer | Refuses explicitly, tested |
 | Unchanged seams | `py2_files`/dotted modules, `_Source` Python-AST, per-language branches where semantics differ | Same — plus the recorded exceptions above |
