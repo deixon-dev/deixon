@@ -2187,7 +2187,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         possible answers when there is a small set, listed numbered in the form's text, to be typed or copied
         (a plain text field, which every client that shows forms shows). A typed choice or its number is
         recorded as that choice; any other answer comes back with ``needs_follow_up``: confirm what it means,
-        showing the exact edit, before editing anything."""
+        showing the exact edit, before editing anything. A question-shaped answer ('what?') pauses for
+        discussion instead of recording: the question stays open."""
         if kind not in QUESTION_KINDS + ("custom",):
             return {"refused": "AnswerRefused", "reason": f"unknown question kind {kind!r}"}
         try:
@@ -2233,6 +2234,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"id": q.id, "status": "open", "reason": f"the person chose to {result.action}"}
         info = getattr(ctx.session.client_params, "client_info", None)
         typed = result.data.answer
+        if _asks_help(typed, anchored=True):
+            return {"id": q.id, "status": "open", "reason": DISCUSS_REASON,
+                    **_paused_for_discussion(root, None, {"question": q.id}, question, result,
+                                             "ask_user")}
         picked = match_choice(typed, q.choices) if q.choices else None
         follow_up = bool(q.choices) and picked is None
         q = log.record_answer(q.id, picked or typed, via="elicitation",

@@ -54,6 +54,24 @@ def test_ask_user_decline_leaves_the_question_open(tmp_path, tools):
     assert out["id"] in json.dumps(opened)
 
 
+def test_ask_user_question_shaped_answer_pauses_instead_of_recording(tmp_path, tools):
+    root = str(tmp_path / 'r')
+    out = asyncio.run(tools['ask_user'].fn(root, 'custom', 'How many workers?', ['R1'], ctx=_ctx('what?')))
+    assert out['status'] == 'open' and out['paused_for_discussion'] is True
+    assert out['their_question'] == {'answer': 'what?'} and 'ask_user' in out['next']
+    opened = tools['open_questions'].fn(root)
+    assert out['id'] in json.dumps(opened)
+    again = asyncio.run(tools['ask_user'].fn(root, 'custom', 'How many workers?', ['R1'], ctx=_ctx('two')))
+    assert again['status'] == 'answered' and again['answer'] == 'two'
+
+
+def test_ask_user_question_shaped_answer_pauses_with_choices_too(tmp_path, tools):
+    root = str(tmp_path / 'r')
+    out = asyncio.run(tools['ask_user'].fn(root, 'custom', 'Pick one', ['R1'],
+                                           choices=['aaa', 'bbb'], ctx=_ctx('what?')))
+    assert out['status'] == 'open' and out['paused_for_discussion'] is True
+
+
 def test_ask_user_non_choice_answer_needs_follow_up(tmp_path, tools):
     root = str(tmp_path / "r")
     out = asyncio.run(tools["ask_user"].fn(root, "custom", "Pick one", ["R1"],
