@@ -104,6 +104,10 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> lis
     of a fact, and of an assert, which then holds only because its trigger can never happen."""
     found = []
     scope = _probe_scope(model)
+    # each probe reads only its own run: the model's own commands would re-solve for
+    # nothing, so they are stripped (per-probe invocations stay: one timeout each).
+    bare = model.without([(p.start, p.end) for p in model.paragraphs
+                          if p.kind in ("run", "check")])
     for p in model.of("fact") + model.of("assert"):
         forms = _formulas(p.body)
         for i, body in enumerate(forms):
@@ -111,7 +115,7 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> lis
             if not m:
                 continue
             label = f"__trigger_{p.line}_{i}"
-            probe = model.text + f"\nrun {label} {{ some {m.group('decls')} | {m.group('trigger')} }} for {scope}\n"
+            probe = bare + f"\nrun {label} {{ some {m.group('decls')} | {m.group('trigger')} }} for {scope}\n"
             try:
                 run = run_alloy_text(probe, timeout=timeout)
             except Exception:
@@ -134,7 +138,9 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> lis
 def _fact_is_vacuous(model: AlloyModel, f: Paragraph, timeout: float) -> bool:
     """True when, without the fact, nothing violates it: it excludes nothing. Probed at the model's own
     scope (a fact violable only above scope 3 is not vacuous)."""
-    text = model.without([(f.start, f.end)]) + f"\nrun __vacuity {{ not {{ {f.body} }} }} for {_probe_scope(model)}\n"
+    spans = [(f.start, f.end)] + [(p.start, p.end) for p in model.paragraphs
+                                       if p.kind in ("run", "check")]
+    text = model.without(spans) + f"\nrun __vacuity {{ not {{ {f.body} }} }} for {_probe_scope(model)}\n"
     run = run_alloy_text(text, timeout=timeout)
     cmd = next(c for c in run.commands if c.label == "__vacuity")
     return cmd.sat is False

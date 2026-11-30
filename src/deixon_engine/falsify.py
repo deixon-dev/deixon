@@ -226,14 +226,26 @@ def falsify_alloy(model: AlloyModel, *, timeout: float = 60, budget: int = 40,
                   deadline: float | None = None) -> list[Refutation]:
     checks = [c for c in model.of("check") if c.target]
     results = {c.target: Refutation(c.target, False) for c in checks}
+    # runs never refute a check and refuted checks need no re-run: strip both from each
+    # variant (coordinates survive: without() blanks in place). Same questions, fewer
+    # commands; refuted/by/tried are unchanged (tried only grows while unrefuted).
+    noisy = [(p.start, p.end) for p in model.paragraphs
+             if p.kind == "run" or (p.kind == "check" and not p.target)]
     for m in alloy_variants(model)[:budget]:
         if all(r.refuted for r in results.values()):
             break
         if deadline is not None and time.monotonic() > deadline:
             raise BudgetExhausted(partial=list(results.values()),
                                   skipped=[t for t, r in results.items() if not r.refuted])
+        drop = noisy + [(p.start, p.end) for p in model.of("check")
+                        if p.target and results[p.target].refuted]
+        chars = list(m.text)
+        for s, e in drop:
+            for k in range(s, e):
+                if chars[k] != "\n":
+                    chars[k] = " "
         try:
-            run = run_alloy_text(m.text, timeout=timeout)
+            run = run_alloy_text("".join(chars), timeout=timeout)
         except SpecError:
             continue          # dropping a binder's line leaves its body unbound; that is no model, so no try
         for c in run.commands:
