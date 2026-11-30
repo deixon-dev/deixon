@@ -359,7 +359,7 @@ meta_patterns:
       - "<SomeoneCompletes> is a state predicate that stays true once reached (a finished actor), or the final stutter after Done violates it."
     questions:
       - Can retries or back-offs between components repeat forever? What breaks the tie?
-    code_signals: [census:retry]
+    code_signals: [census:retry, pattern:arithmetic-retry]
     aliases: []
     overlaps: [termination, deadlock]
     remedies:

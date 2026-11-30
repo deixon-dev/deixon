@@ -35,6 +35,12 @@ Java-only detectors below.
   remove the peeked value between the peek and the install, so a stale already-done value is installed and
   re-sent. No dataflow: the peeked value need not be the CAS argument. Located at the CAS;
   the state is the CAS receiver when it is a field.
+- **arithmetic-retry** (lost update). In one
+  function, a ``Math.min``/``Math.max`` call and a write to a retry-deadline field (a name ending in
+  ``availableAt``/``retryAt``/``nextRetry``/``nextAttempt``/``backoffUntil``/``rescheduleAt``/``visibleAt``,
+  underscores ignored; ``unavailable*`` excluded): a computed retry time. Skipped when the function
+  also calls a random API (jittered: workers do not march in lockstep) and for constructor writes.
+  No dataflow: the capped value need not reach the field. Located at the write; the state is the field.
 - **wait-cycle** (deadlock freedom). Two wait edges that
   close a loop. A guarded edge: an untimed ``wait()`` inside a ``while`` loop (the test names the guard field),
   with the guard's write and a ``notify``/``notifyAll`` in the same class; a ``wait`` with no guard+notify triple
@@ -97,7 +103,7 @@ MAX_PER_START = 20
 _SIMPLE = re.compile(r"^[a-z_$][\w$]*$")
 #: the pattern kinds only Java emits (Python's are ``index.patterns.KINDS``); the catalogue's signal vocabulary reads both
 JAVA_KINDS = ("split-critical-section", "partial-update-on-throw", "dynamic-lock-order", "argument-reread",
-              "wait-cycle", "stale-install")
+              "wait-cycle", "stale-install", "arithmetic-retry")
 #: JDK readers whose result another thread may change between two calls -> the state they read
 SNAPSHOT = {("java.lang.Throwable", "getStackTrace"): "stackTrace", ("java.lang.Throwable", "getSuppressed"): "suppressed",
             ("java.lang.Thread", "getStackTrace"): "stackTrace", ("java.lang.Thread", "getState"): "state",
@@ -419,6 +425,55 @@ _LIFECYCLE = {"close", "stop", "shutdown"}
 _NONOWNER_OUT = re.compile(r"if\s*\([^;{}]*(!=|!.*equals)\s*Thread\.currentThread|"
                            r"Thread\.currentThread\s*\(\s*\)\s*(!=|!.*equals)")
 MAX_WAIT_PAIRS = 20              #: pairs kept per guarded wait (the per-start cycle cap, applied to the mixed graph)
+
+
+#: field-name stems holding a computed retry time (deadline arithmetic): a write to one is the
+#: schedule half of a retry. Matched case-insensitively, underscores ignored, at the name's end
+#: after stripping one time-unit suffix (``availableAtMs``).
+_RETRY_DEADLINES = ("availableat", "retryat", "nextretry", "nextattempt", "backoffuntil",
+                    "rescheduleat", "visibleat")
+_TIME_UNITS = ("millis", "micros", "nanos", "seconds", "ms", "sec")
+
+
+def _deadline_write(state: str) -> bool:
+    stem = (state.rsplit(".", 1)[-1] or "").lower().replace("_", "")
+    for u in _TIME_UNITS:
+        if stem.endswith(u):
+            stem = stem[: -len(u)]
+            break
+    return stem.endswith(_RETRY_DEADLINES) and "unavailable" not in stem
+
+
+_JITTER_CALLS = {"nextInt", "nextDouble", "nextLong", "nextBoolean", "nextGaussian",
+                "nextFloat", "random"}
+
+
+def arithmetic_retries(q) -> list[Pattern]:
+    """A capped delay computed and written to a retry-deadline field (module docstring)."""
+    out = []
+    for f, g in q.r.fns.items():
+        calls = g.get("calls", [])
+        if any((c.get("method") or "") in _JITTER_CALLS for c in calls):
+            continue                                # jittered: workers do not march in lockstep
+        caps = [c for c in calls
+                if (c.get("method") or "") in ("min", "max")
+                and (c.get("text") or "").lstrip().startswith("Math.")]
+        if not caps:
+            continue
+        for a in g.get("accesses", []):
+            if a.get("rw") != "write" or a.get("construction"):
+                continue
+            if not _deadline_write(a.get("state") or ""):
+                continue
+            c = caps[0]
+            out.append(Pattern(
+                "arithmetic-retry", f, g["file"], a["line"], a["state"], "lost update",
+                f"`{(c.get('text') or '').strip()[:60]}` (line {c['line']}) caps a delay that is written "
+                f"to `{a['state']}` (line {a['line']}): a computed retry time with no jitter in sight — "
+                f"workers that fail together retry together (livelock's remedy), and an uncapped path "
+                f"beside it would retry forever (termination's).",
+                tuple()))
+    return out
 
 
 def _guarded_waits(q) -> list[dict]:
@@ -879,5 +934,5 @@ def java_patterns(raw: dict, root, built=None) -> list[Pattern]:
     from ..queries import JavaQueries
     q = JavaQueries(root, raw, built)
     return sorted(lock_order_cycles(q) + split_sections(q) + partial_updates(q) + dynamic_lock_order(q)
-                  + argument_rereads(q) + wait_cycles(q) + stale_installs(q),
+                  + argument_rereads(q) + wait_cycles(q) + stale_installs(q) + arithmetic_retries(q),
                   key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))
