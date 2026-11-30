@@ -28,9 +28,10 @@ class BindingRefused(Refusal):
 
 
 def language_of(root: str | Path) -> str:
-    """``java``/``go``/``node``/``python``, in the engine's precedence (Java first)."""
+    """``java``/``go``/``node``/``lean``/``python``, in the engine's precedence (Java first)."""
     from ..index.go import is_go_tree
     from ..index.java import is_java_tree
+    from ..index.lean import is_lean_tree
     from ..index.node import is_node_tree
     if is_java_tree(root):
         return "java"
@@ -38,6 +39,8 @@ def language_of(root: str | Path) -> str:
         return "go"
     if is_node_tree(root):
         return "node"
+    if is_lean_tree(root):
+        return "lean"
     return "python"
 
 
@@ -62,6 +65,9 @@ class _Code:
         elif self.language == "node":
             from ..queries import NodeQueries
             self.queries = NodeQueries(root)
+        elif self.language == "lean":
+            from ..queries import LeanQueries
+            self.queries = LeanQueries(root)
 
     def resolves(self, ref: str) -> bool:
         """A ``@code`` ref names something in the code (``sql:`` refs name database state

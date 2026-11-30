@@ -42,8 +42,9 @@ _TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghos
                   r"([^@\n]*)")
 _TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
-# ``Class.method$lambda#56:24`` (an ``@`` would end the tag)
-_CODE_REF = re.compile(r"[A-Za-z_](?:[\w./:#$-]*\w)?")
+# ``Class.method$lambda#56:24`` (an ``@`` would end the tag); parens for extractor state keys such as
+# a Lean ref's ``VAR(r)`` (a ``(comment`` still ends the tag: it cannot start one)
+_CODE_REF = re.compile(r"[A-Za-z_](?:[\w./:#$()\-]*[\w)])?")
 _IDENT = re.compile(r"[A-Za-z_]\w*")
 
 

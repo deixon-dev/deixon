@@ -38,6 +38,8 @@ NMM = ("Node memory model: worker threads preempt freely on separate heaps (only
        "deferred callbacks, which the candidate's node-loop windows name; a located step below is the line to read")
 GMM = ("Go memory model: no interpreter lock, so any two statements of different goroutines may interleave; a located "
        "step (@at) is read between its location and the next, an unlocated one over its whole functions")
+LMM = ("Lean memory model: no interpreter lock, so any two statements of different Tasks may interleave; a located "
+       "step (@at) is read between its location and the next, an unlocated one over its whole functions")
 
 
 from .index.guards import (Flow, Guard, flows_between, flows_over, flows_through_call,  # noqa: E402
@@ -1208,6 +1210,214 @@ class GoQueries:
     def flows(self, a: Site, b: Site) -> Flow:
         """Unknown — the extractor reads no defs. Flows only add branch notes, never move verdicts."""
         return Flow("unknown", why="the Go extractor reads no value-flow rows")
+
+
+class LeanQueries:
+    """The queries answered from a Lean tree's raw facts: ``GoQueries``' shape over the shared ``_Raw`` /
+    ``_Build`` layer. Tasks are the contexts (``task`` starts); ``pool_size`` is empty (no pools);
+    ``blocking_at`` is None in v0 (``Task.get`` joins need extractor rows); ``flows`` is unknown
+    (flows only add branch notes, never move verdicts); ``guards`` are empty (match/if not yet).
+    Access rows are declaration-granular, so windows span whole declarations and degrade gracefully."""
+
+    language = "lean"
+
+    def __init__(self, root: str | Path, raw: dict | None = None, built: tuple | None = None):
+        from .facts.raw import _Build, _Raw
+        from .index.lean import extract
+        self.root = Path(root)
+        if built is not None:
+            self.r, self.b = built
+        else:
+            self.r = _Raw(raw if raw is not None else extract(self.root), self.root)
+            self.b = _Build(self.r)
+        self.ctx = {c.id: c for c in self.b.ctxs}
+        self._region: dict[str, list[str]] = {}
+        self._locks = {a["lock"] for f in self.r.fns.values() for a in f["acquires"]}
+        self._sources: dict[str, list[str]] = {}
+
+    def is_function(self, f: str) -> bool:
+        return self.name(f) in self.r.fns
+
+    @staticmethod
+    def name(f: str) -> str:
+        """A function as the facts name it: the proposer's ``#<line>`` suffix dropped (no Lean name
+        holds ``#``)."""
+        return f.split("#", 1)[0]
+
+    def contexts(self, f: str) -> set[str]:
+        return {cid for cid, (entry, _) in self.b.closures.items() if f in entry}
+
+    def one_thread(self, context: str) -> bool | None:
+        c = self.ctx.get(context)
+        if c is None or context == "caller":
+            return False if context == "caller" else None
+        if c.workers == 1:
+            return True
+        return None                                  # a Task site may run in a loop: not provably one task
+
+    def entry_locks(self, f: str, context: str) -> frozenset:
+        entry = self.b.closures.get(context, ({}, {}))[0]
+        return frozenset(entry.get(f, frozenset()))
+
+    def region(self, f: str) -> list[str]:
+        """``f`` and every function it reaches over resolved calls."""
+        if f not in self._region:
+            seen, known, work = [], set(), [f]
+            while work:
+                q = work.pop()
+                if q in known or q not in self.r.fns:
+                    continue
+                known.add(q)
+                seen.append(q)
+                for c in self.r.fns[q]["calls"]:
+                    work += [g for g in self.r.call_targets(c) if g not in known]
+            self._region[f] = seen
+        return self._region[f]
+
+    def function_at(self, file: str, line: int) -> str | None:
+        """The innermost project function of ``file`` whose lines hold ``line``."""
+        hits = [(f["end"] - f["start"], q) for q, f in self.r.fns.items()
+                if f["file"] == file and f["start"] <= line <= f["end"]]
+        return min(hits)[1] if hits else None
+
+    def held_at(self, f: str, line: int, before: bool = False) -> tuple[frozenset, frozenset]:
+        """(The locks surely held at ``line`` of ``f``, the locks perhaps held there): held on entry from every
+        context reaching ``f``, or inside an acquisition span of ``f`` that holds the line (the Lean extractor
+        emits no acquisitions in v0, so entry only)."""
+        ctxs = self.contexts(f)
+        entry = frozenset.intersection(*[self.entry_locks(f, c) for c in ctxs]) if ctxs else frozenset()
+        sure = set(entry)
+        maybe = set()
+        for a in self.r.fns[f]["acquires"] if f in self.r.fns else []:
+            end = a.get("end") or 0
+            if before and a["line"] == line:
+                continue
+            if end and a["line"] <= line <= end:
+                sure.add(a["lock"])
+            elif not end and a["line"] <= line:
+                maybe.add(a["lock"])
+        return frozenset(sure), frozenset(maybe - sure)
+
+    def region_locks(self, f: str) -> set[str]:
+        return {a["lock"] for q in self.region(f) for a in self.r.fns[q]["acquires"]}
+
+    def lock_names(self, a: dict) -> set[str]:
+        """A Lean lock answers to its one name: no aliasing."""
+        return {a["lock"]}
+
+    def interleaving_point(self, a: str, b: str) -> tuple[bool, str]:
+        return True, LMM
+
+    def writes(self, f: str, state: str) -> list[Site]:
+        region = self.region(f)
+        return [Site(q, self.r.fns[q]["file"], a["line"]) for q in region for a in self.r.fns[q]["accesses"]
+                if a["state"] == state and a["rw"] == "write"]
+
+    def reads(self, f: str, state: str) -> list[Site]:
+        region = self.region(f)
+        return [Site(q, self.r.fns[q]["file"], a["line"]) for q in region for a in self.r.fns[q]["accesses"]
+                if a["state"] == state and a["rw"] == "read"]
+
+    def makes_call(self, f: str, call: str) -> CallMatch:
+        method = call.rsplit(".", 1)[-1]
+        resolved, by_name = [], []
+        for q in self.region(f):
+            for c in self.r.fns[q]["calls"]:
+                ts = self.r.call_targets(c)
+                site = Site(q, self.r.fns[q]["file"], c["line"])
+                if any(t == call for t in ts):
+                    resolved.append(site)
+                elif not ts and c.get("method") == method:
+                    by_name.append(site)
+        if resolved:
+            return CallMatch(True, "resolved", resolved)
+        if by_name:
+            return CallMatch(True, "by method name on an unresolved receiver", by_name)
+        return CallMatch(False)
+
+    def unresolved_calls(self, f: str) -> list[Site]:
+        return [Site(q, self.r.fns[q]["file"], c["line"]) for q in self.region(f) for c in self.r.fns[q]["calls"]
+                if c["status"] == "unresolved"]
+
+    def is_lock(self, state: str) -> bool:
+        return state in self._locks
+
+    def window(self, segs: list[tuple[str, int, int]]) -> dict:
+        """What the segments run, each (function, first line, line after the last): the states written
+        (state -> sites), the locks taken or released, and the calls with no known target. A project call made on a
+        segment line brings its whole region. Segments widen to their function: access rows are
+        declaration-granular, so a line window could never meet them; matching is same-function
+        (disclosed in ``LIMITS["lean"]``)."""
+        wide = []
+        for f, lo, hi in segs:
+            g = self.r.fns.get(f)
+            wide.append((f, g["start"], g["end"] + 1) if g else (f, lo, hi))
+        segs = wide
+        writes: dict[str, list[Site]] = {}
+        locks: set[str] = set()
+        unresolved: list[Site] = []
+        called: list[str] = []
+        for f, lo, hi in segs:
+            g = self.r.fns.get(f)
+            if g is None:
+                continue
+            for a in g["accesses"]:
+                if a["rw"] == "write" and lo <= a["line"] < hi:
+                    writes.setdefault(a["state"], []).append(Site(f, g["file"], a["line"]))
+            for a in g["acquires"]:
+                if lo <= a["line"] < hi or lo <= (a.get("end") or 0) < hi:
+                    locks |= self.lock_names(a)
+            for c in g["calls"]:
+                if lo <= c["line"] < hi:
+                    if c["status"] == "unresolved":
+                        unresolved.append(Site(f, g["file"], c["line"]))
+                    called += self.r.call_targets(c)
+        reached: set[str] = set()
+        for t in called:
+            for q in self.region(t):
+                reached.add(q)
+                g = self.r.fns[q]
+                for a in g["accesses"]:
+                    if a["rw"] == "write":
+                        writes.setdefault(a["state"], []).append(Site(q, g["file"], a["line"]))
+                locks |= {a["lock"] for a in g["acquires"]}
+                unresolved += [Site(q, g["file"], c["line"]) for c in g["calls"] if c["status"] == "unresolved"]
+        return {"writes": writes, "locks": locks, "unresolved": unresolved}
+
+    def span(self, f: str) -> tuple[int, int] | None:
+        g = self.r.fns.get(f)
+        return (g["start"], g["end"]) if g else None
+
+    def pool_starts(self, context: str) -> list[dict]:
+        """Lean has no pools (tasks start bare): always empty."""
+        return []
+
+
+    def pool_size(self, context: str) -> list:
+        """Lean has no pools: always empty."""
+        return []
+
+    def _line(self, file: str, line: int) -> str:
+        if file not in self._sources:
+            try:
+                self._sources[file] = (self.root / file).read_text(errors="replace").splitlines()
+            except OSError:
+                self._sources[file] = []
+        src = self._sources[file]
+        return src[line - 1] if 0 < line <= len(src) else ""
+
+    def blocking_at(self, f: str, line: int, _seen: frozenset = frozenset()) -> dict | None:
+        """None in v0: ``Task.get`` joins need extractor rows (follow-up); without them blocking is unknown,
+        never asserted."""
+        return None
+
+    def guards(self, f: str, line: int) -> list[Guard]:
+        """Empty in v0: match/if guards are not read yet."""
+        return []
+
+    def flows(self, a: Site, b: Site) -> Flow:
+        """Unknown — the extractor reads no defs. Flows only add branch notes, never move verdicts."""
+        return Flow("unknown", why="the Lean extractor reads no value-flow rows")
 
 
 class PythonQueries:

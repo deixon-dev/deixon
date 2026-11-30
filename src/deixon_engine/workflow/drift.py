@@ -52,6 +52,9 @@ def queries_for(root: Path, language: str):
     if language == "node":
         from ..queries import NodeQueries
         return NodeQueries(root), None
+    if language == "lean":
+        from ..queries import LeanQueries
+        return LeanQueries(root), None
     from ..confirm import _Code
     from ..index.concurrency import concurrency_facts
     from ..index.python import build_index
@@ -317,7 +320,7 @@ def _atomicity_candidates(q, code, bound: list[dict], variables: dict, runtime: 
                           "assumptions": [LOCK_ASSUMPTION] + scope_note})
             detail[a["action"]] = {"result": "uncertain", "reason": "possibly covered"}
             continue
-        if q.language in ("java", "go", "node"):
+        if q.language in ("java", "go", "node", "lean"):
             sw, why = q.interleaving_point(f"{rfn}:{rl}", f"{wfn}:{wl}")
             sw = bool(sw)
         elif runtime == "cpython-free-threaded":

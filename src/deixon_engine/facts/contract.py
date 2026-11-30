@@ -31,7 +31,7 @@ from ..index.python import CodeIndex, Module, Site, Symbol
 from ..index.sqla import SqlaColumn, SqlaModel
 
 VERSION = 1
-LANGUAGES = ("python", "java", "go", "node")
+LANGUAGES = ("python", "java", "go", "node", "lean")
 _CLASSES = {c.__name__: c for c in (Access, Candidate, ConcurrencyFacts, Context, LoopCandidate, ProcessCandidate,
                                     Question, Window, Pattern, CodeIndex, Module, Site, Symbol,
                                     DjangoModel, DjangoField,

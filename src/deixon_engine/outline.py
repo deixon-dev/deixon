@@ -85,7 +85,7 @@ def _sections(conf: dict) -> dict[str, Any]:
 
 def outline_test(conf: dict, language: str) -> str:
     """Render ``conf`` (a Confirmation record) as a test outline in ``language``
-    (``python`` | ``java`` | ``go`` | ``node``; anything else renders Python). Never
+    (``python`` | ``java`` | ``go`` | ``node`` | ``lean``; anything else renders Python). Never
     raises on a thin record: missing sections become TODOs."""
     if not isinstance(conf, dict):
         to_dict = getattr(conf, "to_dict", None)
@@ -99,6 +99,8 @@ def outline_test(conf: dict, language: str) -> str:
         return _go(s)
     if language == "node":
         return _node(s)
+    if language == "lean":
+        return _lean(s)
     return _python(s)
 
 
@@ -136,6 +138,38 @@ describe("{name} counterexample order", () => {{
     // It fails while the bug exists and passes once it is fixed.
   }});
 }});
+'''
+
+
+def _lean(s: dict) -> str:
+    sched = "\n".join(f'  [{st["thread"]!r}, {st["step"]!r}],  -- {st["at"]}' for st in s["steps"])
+    sched = sched or "  -- TODO(schedule): no counterexample schedule recorded"
+    setup = "\n".join(f"--   {fn}" for fn in s["setup"]) or "--   TODO(setup): no setup named"
+    asserts = "\n".join(f"    -- - {a}" for a in s["asserts"]) or "    -- TODO(assert): no variables recorded"
+    caveats = "\n".join(f"-- {c}" for c in s["caveats"])
+    caveats = f"\n{caveats}" if caveats else ""
+    kind = f"\n-- kind: {s['kind']} ({s['kind_reason']})" if s["kind"] else ""
+    name = _ident(s["violated"])
+    return f'''-- {s["subject"]}: test outline for {s["violated"]} ({s["source"]} {s["id"]}).
+--
+-- {_head(s)}
+-- To run it, fill the TODOs below in a `lake exe` driver.
+-- NOT EXECUTED: static outline, never run by deixon.
+
+-- The counterexample order: [thread, step] with each step's code location.
+-- SCHEDULE =
+{sched}
+
+-- Definitions under test (run these in setup):
+{setup}
+{kind}{caveats}
+
+-- {name} counterexample order: replay the schedule.
+-- TODO(setup): run one Task per id in SCHEDULE order (IO.asTask),
+-- pausing each at its listed code location (Task.get to join).
+-- TODO(assert): {s["violated"]} must hold; in particular:
+{asserts}
+-- It fails while the bug exists and passes once it is fixed.
 '''
 
 

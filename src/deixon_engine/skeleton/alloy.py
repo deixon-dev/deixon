@@ -356,6 +356,37 @@ def _go_fields_and_ops(raw: dict, struct_name: str) -> tuple[list[_Field], list[
     return fields, ops, notes
 
 
+def _lean_fields_and_ops(raw: dict, struct_name: str) -> tuple[list[_Field], list[str], list[str]] | None:
+    """A Lean structure's state and operations, from the extractor's raw rows (the Java division).
+    Field types are s-expressions (``index.lean_types``); namespaced functions (``S.f``) are the
+    operations, projections included (they read as getters: TODO stubs)."""
+    from ..index.lean_types import head, is_int, is_map, is_rel, is_sync
+    cls = next((c for c in raw.get("classes", []) if c["name"] == struct_name), None)
+    if cls is None:
+        return None
+    fields, notes = [], []
+    for f in sorted(cls.get("fields", []), key=lambda f: f["line"]):       # declaration order
+        t, name = (f.get("type") or "").strip(), f["name"]
+        show = head(t) or (t[:47] + "..." if len(t) > 50 else t) or "untyped"
+        if is_map(t):
+            fields.append(_Field(name, MAP, f"line {f['line']}"))           # a map, as a function
+        elif is_rel(t):
+            fields.append(_Field(name, "set Elem", f"line {f['line']}"))
+        elif is_int(t):
+            fields.append(_Field(name, "Int", f"line {f['line']}"))
+        elif is_sync(t):
+            notes.append(f"{name}: shared-state handle, omitted (temporal model's business)")
+        else:
+            notes.append(f"{name}: {show}, not a container or an integer: omitted")
+    own = [fn for fn in raw.get("functions", []) if fn["q"].rsplit(".", 1)[0] == struct_name]
+    # operations are written down: generated helpers (casesOn/recOn/noConfusion/sizeOf,
+    # all unpositioned) are not operations
+    ops = list(dict.fromkeys(fn["q"].rsplit(".", 1)[-1] for fn in sorted(own, key=lambda fn: fn["start"])
+                             if fn.get("kind") == "method" and fn.get("public") and not fn.get("static")
+                             and fn.get("file") and "$" not in fn["q"]))
+    return fields, ops, notes
+
+
 def generate(index: CodeIndex, class_ref: str, *, pattern: str,
              module: str | None = None, raw: dict | None = None) -> Skeleton:
     """The Alloy skeleton for ``class_ref`` (a qualified class name) under
@@ -388,6 +419,11 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
             from ..index.node import extract
             raw = extract(index.root)
         derived = _node_fields_and_ops(raw, sym.name)
+    elif lang == "lean":     # the Lean extractor's structure rows (s-expression field types)
+        if raw is None:
+            from ..index.lean import extract
+            raw = extract(index.root)
+        derived = _lean_fields_and_ops(raw, sym.name)
     else:
         pytree = index.source_ast(sym.file)
         derived = _fields_and_ops(pytree, class_name)
@@ -412,9 +448,10 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
             notes.append(f"{m}: not an Alloy identifier, omitted")
     ops = kept_ops
     # mechanical bodies for decidable methods (Python by ast,
-    # Java/Go/Node by tree-sitter, Node's grammar by file suffix). Unavailable
-    # grammars or undecidable shapes stay stubs; a verify mismatch demotes to
-    # a stub, never a wrong op.
+    # Java/Go/Node by tree-sitter, Node's grammar by file suffix; Lean has no
+    # mechanical extraction in v0: elaborated-term translation is the follow-up).
+    # Unavailable grammars or undecidable shapes stay stubs; a verify mismatch
+    # demotes to a stub, never a wrong op.
     extracted: dict[str, object] = {}
     guards: dict[str, object] = {}
     if lang == "python":
@@ -448,7 +485,7 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
                         continue
                     (guards if ex.kind == "guard" else extracted)[m] = ex
     if not fields:
-        where = {"java": "declared", "go": "declared"}.get(lang, "assigned in __init__")
+        where = {"java": "declared", "go": "declared", "lean": "declared"}.get(lang, "assigned in __init__")
         detail = f" Omitted: {'; '.join(notes)}." if notes else ""
         raise Refusal(f"{class_ref} holds no container or scalar state {where}; "
                       "a structural skeleton has nothing to relate. If the state lives "

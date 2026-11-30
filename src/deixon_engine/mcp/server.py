@@ -4739,14 +4739,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         Lean, duplicate C). ``c_dirs`` defaults to the tree's ``c/``. Refused off a Lean tree, or when
         no C dir exists."""
         from ..review.lean_seam import check, gate
-        try:
-            inputs, lang = _inputs_for(root)
-            if lang != "lean" or inputs is None:
-                raise Refusal(f"not a Lean tree: {root}")
-            from ..index.lean import extract
-            doc = extract(root)
-        except Refusal as exc:
-            return _refusal(exc)
+        inputs, lang = _inputs_for(root)
+        if lang != "lean" or inputs is None:
+            return _refusal(Refusal(f"not a Lean tree: {root}"))
+        from ..index.lean import extract
+        doc = extract(root)
         dirs = [Path(root) / d for d in (c_dirs or ["c"])]
         live = [d for d in dirs if d.is_dir()]
         if not live:

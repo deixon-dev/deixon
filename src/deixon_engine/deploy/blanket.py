@@ -44,6 +44,7 @@ def _inputs(root: str):
     default, native under DEIXON_NATIVE_PYTHON), mirroring the MCP server's routing."""
     from ..index.go import is_go_tree
     from ..index.java import is_java_tree
+    from ..index.lean import is_lean_tree
     from ..index.node import is_node_tree
     if is_java_tree(root):
         from ..facts.raw import inputs_from_raw
@@ -61,6 +62,10 @@ def _inputs(root: str):
         from ..index.node import node_inputs
         node = node_inputs(root)
         return node.index, node.facts, "node", node_families(root, facts=node.facts)
+    if is_lean_tree(root):
+        from ..index.lean import lean_inputs
+        lean = lean_inputs(root)
+        return lean.index, lean.facts, "lean", None
     import os
     if os.environ.get("DEIXON_NATIVE_PYTHON"):
         from ..index.concurrency import concurrency_facts

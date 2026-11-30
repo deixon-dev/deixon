@@ -52,7 +52,7 @@ from pathlib import Path
 from .. import memguard, progress
 from ..index.concurrency import Access, Candidate, ConcurrencyFacts, Context, Question, Window
 from ..index.python import CodeIndex, Module, Symbol, _package_bundles
-from ..index.structure import go_structural, java_structural
+from ..index.structure import go_structural, java_structural, lean_structural
 from ..review.preconditions import java_preconditions
 from .contract import Inputs, _dec
 
@@ -72,7 +72,10 @@ GIL_NOTE = {"java": "Java has no interpreter lock: the memory model allows any i
              "go": "Go has no interpreter lock: the memory model allows any interleaving between the two accesses "
                    "unless a lock, a channel operation or another happens-before edge orders them",
              "node": "Node has no interpreter lock: worker threads run on separate heaps (only SharedArrayBuffers "
-                     "and workerData cross them); the main thread is one cooperative event loop"}
+                     "and workerData cross them); the main thread is one cooperative event loop",
+             "lean": "Lean has no interpreter lock: Tasks run on multiple OS threads, so any interleaving between "
+                    "the two accesses is possible unless a Task join, an atomic or another happens-before edge "
+                    "orders them"}
 LIMITS = {"java": [
     "v0: overloaded methods are merged into one function per name and class",
     "v0: no happens-before edges (Thread.start/join, executor submit/get, latches), no allocation sites, no "
@@ -94,10 +97,19 @@ LIMITS = {"java": [
     "event handlers (.on/.once/addListener) and error-first callbacks are not modeled (the last two are "
     "deferral edges)",
     "v0: computed require()/import() specifiers, eval and generated code are not seen",
+], "lean": [
+    "v0: call/access/start rows are declaration-granular (elaborated terms carry no spans); "
+    "confirm windows widen to whole functions",
+    "v0: ref identity is spelling-based (the s-expression of the ref argument), not aliasing",
+    "v0: no happens-before edges (Task.get joins unseen); proof-term edges included (erasure unmodeled)",
+    "v0: private declarations, recursors and quotients are not modeled",
+    "v0: structural track is structures-only (parent-link + invariant-doc); co-write needs update attribution",
+    "v0: calls name project targets only (no unresolved-call rows, so no unknown-call uncertainty)",
 ]}
 #: source suffix per raw language, for ``_index`` dotted names
 _SUFFIX = {"java": (".java",), "go": (".go",),
-           "node": (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx")}
+           "node": (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"),
+           "lean": (".lean",)}
 _PRIO = {"thread": 0, "caller": 2, "callback": 3}
 # library interfaces whose methods the library calls on its own thread, by knowledge: type (or type prefix, for
 # nested ones) -> the methods (None: every method of the implementing class)
@@ -1289,6 +1301,16 @@ def _index(r: _Raw, root: Path) -> CodeIndex:
     for q, f in r.fns.items():
         symbols[q] = Symbol(q, "method", module_of.get(dotted.get(f["file"], ""), ""), f["file"], f["start"], f["end"],
                             f["digest"])
+    if r.lang == "lean":
+        # Lean access states (ref spellings like `VAR(r)`) are index symbols, so `@code` can cite the
+        # state a variable models (the TLA lint resolves refs through the index): first site wins.
+        for q in sorted(r.fns):
+            f = r.fns[q]
+            for a in f["accesses"]:
+                s = a.get("state") or ""
+                if s and s not in symbols:
+                    symbols[s] = Symbol(s, "attribute", module_of.get(dotted.get(f["file"], ""), ""),
+                                        f["file"], a["line"], a["line"], "")
     for rel, d in dotted.items():
         if d not in symbols:
             text = ""
@@ -1466,6 +1488,8 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
         structural, preconditions = java_structural(raw, root), java_preconditions(raw, root)
     elif r.lang == "go":                              # structural lands; preconditions stay empty
         structural, preconditions = go_structural(raw, root), {}
+    elif r.lang == "lean":                          # structural lands; preconditions stay empty
+        structural, preconditions = lean_structural(raw, root), {}
     elif r.lang == "python":              # native _derived shape exactly (union deferred)
         structural, preconditions = None, None
     else:
@@ -1642,3 +1666,8 @@ def go_census(raw: dict, root: str | Path):
 def node_census(raw: dict, root: str | Path):
     """The census of a Node tree (``_census_from_raw`` with Node strings)."""
     return _census_from_raw(raw, Path(root).resolve(), "node")
+
+
+def lean_census(raw: dict, root: str | Path):
+    """The census of a Lean tree (``_census_from_raw`` with Lean strings)."""
+    return _census_from_raw(raw, Path(root).resolve(), "lean")

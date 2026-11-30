@@ -32,3 +32,9 @@ tests/fixtures/**/.deixon/
 
 # Local, private agent instructions; never committed
 CLAUDE.local.md
+
+# Lake (Lean) build outputs in spikes
+.lake/
+
+# Spike scratch (dev notes, throwaway fixtures): never committed, never swept
+spikes/

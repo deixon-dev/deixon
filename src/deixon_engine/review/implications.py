@@ -40,7 +40,7 @@ OUTLINE_SCOPE = ("Found by model checking during a change review; the counterexa
 
 DEADLOCK_CLAIM = "the system never reaches a state where no step can happen (TLC's deadlock check)"
 
-_LANG = {".py": "python", ".java": "java", ".go": "go",
+_LANG = {".py": "python", ".java": "java", ".go": "go", ".lean": "lean",
         **{s: "node" for s in NODE_SOURCE_SUFFIXES}}
 
 

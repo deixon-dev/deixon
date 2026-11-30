@@ -35,6 +35,12 @@ def test_wheel_ships_the_go_extractor_sources(tmp_path):
         assert f"deixon_engine/tools/go-extract/{f}" in names, f
 
 
+def test_wheel_ships_the_lean_extractor_source(tmp_path):
+    names = _wheel_names(tmp_path)
+    for f in ("Main.lean", "lakefile.lean", "lean-toolchain"):
+        assert f"deixon_engine/tools/lean-extract/{f}" in names, f
+
+
 def test_wheel_ships_jar_skills_shim_and_catalogue(tmp_path):
     names = _wheel_names(tmp_path)
     assert "deixon_engine/tools/dx-java-extract.jar" in names

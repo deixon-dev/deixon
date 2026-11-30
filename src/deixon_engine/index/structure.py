@@ -211,6 +211,63 @@ def go_structural(raw: dict, root: str | Path) -> list[dict]:
     return _order(out)
 
 
+# ---------------------------------------------------------------- Lean (structure rows; v0: no co-write)
+
+_LEAN_DOC = re.compile(r"/--(.*?)-/", re.S)
+
+
+def _lean_docs(root: Path, rel: str, cache: dict) -> dict[int, str]:
+    """End line -> text of each ``/--`` doc block (a doc ends at or just before its declaration)."""
+    if rel not in cache:
+        try:
+            text = (root / rel).read_text(errors="replace")
+        except OSError:
+            text = ""
+        d = {}
+        for m in _LEAN_DOC.finditer(text):
+            end = text.count("\n", 0, m.end()) + 1
+            d[end] = " ".join(m.group(1).split())
+        cache[rel] = d
+    return cache[rel]
+
+
+def lean_structural(raw: dict, root: str | Path) -> list[dict]:
+    """Structural candidates from Lean structure rows (``java_structural``'s division minus
+    co-write: v0 has no function-to-field write attribution, so only parent-link (a field of the
+    structure's own type, bare or Option-wrapped) and invariant-doc fire. Inductives are not
+    candidates in v0 (their Alloy shape is algebraic, not State-fields); co-write needs update
+    attribution."""
+    from .lean_types import is_map, is_rel, is_self_link
+    root = Path(root)
+    cache: dict = {}
+    used: set[tuple[str, int]] = set()
+    out = []
+    structs = sorted((c for c in raw.get("classes", []) if c.get("kind") == "struct"),
+                     key=lambda c: (c["file"], c["start"]))
+    for c in structs:
+        cls = c["name"]
+        fields = {f["name"]: (is_map(f.get("type") or "") or is_rel(f.get("type") or ""))
+                  for f in c.get("fields", [])}
+        parents = [f["name"] for f in c.get("fields", [])
+                   if is_self_link(f.get("type") or "", cls)]
+        # back-4, not the shared 8, and each doc block documents one
+        # declaration: Lean declarations pack tighter than Java classes, and
+        # a bare window attributes one struct's doc to the next
+        docs = _lean_docs(root, c["file"], cache)
+        doc, at = "", None
+        for back in range(0, 4):
+            if c["start"] - back in docs and (c["file"], c["start"] - back) not in used:
+                at = c["start"] - back
+                doc = docs[at]
+                break
+        if at is not None:
+            used.add((c["file"], at))
+        x = _candidate(cls, c["file"], c["start"], fields, {}, parents, doc)
+        if x:
+            out.append(x)
+    return _order(out)
+
+
 # ---------------------------------------------------------------- Python (the class's AST)
 
 _PY_CONT_CALLS = {"dict", "list", "set", "defaultdict", "OrderedDict", "deque", "Counter", "frozenset",

@@ -52,24 +52,28 @@ GO_LIBRARY_DIMENSIONS = ("go_runtime", "library_usage")
 # a Node tree's model asks the runtime, never Python
 NODE_LIBRARY_DIMENSIONS = ("node_runtime", "library_usage")
 PYTHON_ONLY = ("python_runtime", "gil_specialisation")
-LANGUAGES = ("python", "java", "go", "node")
+LANGUAGES = ("python", "java", "go", "node", "lean")
 KINDS = ("service", "library", "greenfield")
 
 
 def tree_language(root) -> str:
     """The language a tree's deployment model is of: ``java`` for a Java tree (``index.java.is_java_tree``),
     else ``go`` for a Go tree (``index.go.is_go_tree``), else ``node`` for a Node tree
-    (``index.node.is_node_tree``), else ``python``. Java is checked first, then Go, so every
+    (``index.node.is_node_tree``), else ``lean`` for a Lean tree (``index.lean.is_lean_tree``),
+    else ``python``. Java is checked first, then Go, so every
     tree classified before Node support keeps its classification unless it carries ``package.json`` or JS/TS
     sources without Python."""
     from ..index.go import is_go_tree
     from ..index.java import is_java_tree
+    from ..index.lean import is_lean_tree
     from ..index.node import is_node_tree
     if root and is_java_tree(root):
         return "java"
     if root and is_go_tree(root):
         return "go"
-    return "node" if root and is_node_tree(root) else "python"
+    if root and is_node_tree(root):
+        return "node"
+    return "lean" if root and is_lean_tree(root) else "python"
 
 
 def library_dimensions(root) -> tuple[str, ...]:
@@ -233,7 +237,7 @@ class DeploymentModel:
     # the copies the spec's cfg declares (``Instances = 1``), which a check uses instead of the profile's
     # (``bound_to_cfg``); never stored
     cfg_copies: tuple[int, str] | None = field(default=None, compare=False, repr=False)
-    language: str = "python"             # "java"/"go"/"node" for a non-Python tree
+    language: str = "python"             # "java"/"go"/"node"/"lean" for a non-Python tree
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -241,10 +245,11 @@ class DeploymentModel:
         if self.language not in LANGUAGES:
             raise ValueError(f"language must be one of {LANGUAGES}, got {self.language!r}")
         for d in self.dimensions():
-            if self.language in ("java", "go", "node") and d in PYTHON_ONLY:
+            if self.language in ("java", "go", "node", "lean") and d in PYTHON_ONLY:
                 why = {"java": "the JVM runs no Python interpreter and has no interpreter lock",
                        "go": "the Go toolchain builds no Python and goroutines share no interpreter lock",
-                       "node": "Node.js runs no Python interpreter and its event loop shares no interpreter lock"}
+                       "node": "Node.js runs no Python interpreter and its event loop shares no interpreter lock",
+                       "lean": "Lean builds no Python and Tasks share no interpreter lock"}
                 self.values.setdefault(d, Value("", f"{self.language.capitalize()}: {why[self.language]}",
                                                     "not-applicable"))
             if self.kind == "library" and d not in self.library_dimensions():

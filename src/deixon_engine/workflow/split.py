@@ -633,6 +633,10 @@ def _confirmed_drift(root, base, split, conf, cfg_path, marker, inv, run, servic
             from ..confirm_node import confirm_counterexample as confirm_lang
             from ..queries import NodeQueries
             conf_out = confirm_lang(NodeQueries(root), run, spec, cfg, subject=subject)
+        elif language == "lean":
+            from ..confirm_lean import confirm_counterexample as confirm_lang
+            from ..queries import LeanQueries
+            conf_out = confirm_lang(LeanQueries(root), run, spec, cfg, subject=subject)
         else:
             from ..confirm import confirm_counterexample as confirm_lang
             index = build_index(root)

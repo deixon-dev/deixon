@@ -89,6 +89,8 @@ def _proposals(root: Path, index) -> list[dict]:
         from ..index.go import go_inputs as _inputs
     elif lang == "node":    # Node proposes from the extractor, as Java/Go do
         from ..index.node import node_inputs as _inputs
+    elif lang == "lean":    # Lean proposes from the extractor, as the rest do
+        from ..index.lean import lean_inputs as _inputs
     else:
         _inputs = None
     if _inputs is not None:
