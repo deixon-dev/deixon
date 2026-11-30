@@ -195,12 +195,58 @@ def gate_spec_edits(base_text: str | None, head_text: str, touched: set[str], he
 
 # -- the review ----------------------------------------------------------------------------
 
+_ALS_MODULE = re.compile(r"^\s*module\s+([A-Za-z_][\w/]*)", re.M)
+
+
+def _spec_key(path: Path) -> tuple | None:
+    """A renamed spec's pairing key. TLA checkers require module-name==filename, so a working
+    rename changes both: pair by the cfg's declared properties (minus ``TypeOK``), the comparable
+    unit breaks/restores is computed over. Alloy has no such rule, so a file rename keeps its
+    ``module`` line: pair by it. None when there is nothing comparable (no properties, no module
+    line, unreadable)."""
+    if path.suffix == ".als":
+        try:
+            m = _ALS_MODULE.search(path.read_text(errors="replace"))
+        except OSError:
+            return None
+        return ("als", m.group(1)) if m else None
+    from ..tla.cfg import read_cfg
+    try:
+        names = frozenset(n for n in read_cfg(path.with_suffix(".cfg").read_text()).declared()
+                          if n != "TypeOK")
+    except Exception:
+        return None               # best effort: an unreadable cfg simply does not pair
+    return ("tla", names) if names else None
+
+
+def pair_renamed_specs(hs: dict[str, Path], bs: dict[str, Path]) -> dict[str, str]:
+    """Head relpath -> base relpath for specs present on exactly one side with equal pairing keys
+    (a rename). Unique matches only: zero or several candidates pair nothing, so an ambiguous
+    rename stays a deletion plus an addition rather than a wrong differential. Same suffix and
+    same bundle only; cross-bundle moves are out of scope."""
+    out: dict[str, str] = {}
+    base_only = sorted(k for k in bs if k not in hs)
+    for h in sorted(k for k in hs if k not in bs):
+        if Path(h).suffix not in (".tla", ".als"):
+            continue
+        key = _spec_key(hs[h])
+        if key is None:
+            continue
+        cands = [b for b in base_only if Path(b).suffix == Path(h).suffix and _spec_key(bs[b]) == key]
+        if len(cands) == 1:
+            out[h] = cands[0]
+            base_only.remove(cands[0])
+    return out
+
+
 @dataclass
 class ModuleReview:
     bundle: str
     specs: dict[str, list[str]] = field(default_factory=dict)          # spec path -> plain-words diff
     checks: dict[str, dict] = field(default_factory=dict)              # spec path -> head verdict summary
     base_checks: dict[str, dict] = field(default_factory=dict)
+    renamed: dict[str, str] = field(default_factory=dict)              # head relpath -> base relpath, paired across
+                                                                       # a rename when relpaths differ (audited here)
     restores: list[str] = field(default_factory=list)
     breaks: list[str] = field(default_factory=list)
     interface: dict = field(default_factory=dict)
@@ -404,10 +450,13 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
 
     # 2. the gate, before anything is checked
     problems = []
+    renames: dict[tuple, dict[str, str]] = {}
     for b, hs, bs, changed in spec_bundles:
+        renames[b] = pair_renamed_specs(hs, bs)
         for k in changed:
             if k.endswith(".tla") and k in hs:
-                problems += [f"{k}: {p}" for p in gate_spec_edits(bs[k].read_text(errors="replace") if k in bs else None,
+                bpath = bs[k] if k in bs else (bs[renames[b][k]] if k in renames[b] else None)
+                problems += [f"{k}: {p}" for p in gate_spec_edits(bpath.read_text(errors="replace") if bpath else None,
                                                                   hs[k].read_text(errors="replace"), tset, head, b,
                                                                   model)]
     if problems:
@@ -418,23 +467,25 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
     stop_reasons, client_rechecks, out_of_clone = [], [], []
     for b, hs, bs, changed in spec_bundles:
         mr = ModuleReview(bundle_name(b))
+        mr.renamed = renames[b]
         for k in sorted(hs):
+            bpath = bs[k] if k in bs else (bs[renames[b][k]] if k in renames[b] else None)
             if k.endswith(".als"):                        # Alloy models are diffed and re-checked too
-                _review_als(mr, k, hs[k], bs.get(k), implications, head_index=head, base_index=base)
+                _review_als(mr, k, hs[k], bpath, implications, head_index=head, base_index=base)
                 continue
             if not k.endswith(".tla"):
                 continue
             cfg_h = hs[k].with_suffix(".cfg")
-            cfg_b = bs[k].with_suffix(".cfg") if k in bs else None
-            mr.specs[k] = spec_diff(bs[k].read_text(errors="replace") if k in bs else None, hs[k].read_text(errors="replace"),
+            cfg_b = bpath.with_suffix(".cfg") if bpath else None
+            mr.specs[k] = spec_diff(bpath.read_text(errors="replace") if bpath else None, hs[k].read_text(errors="replace"),
                                     cfg_b.read_text(errors="replace") if cfg_b and cfg_b.exists() else "",
                                     cfg_h.read_text(errors="replace") if cfg_h.exists() else "")
             if not cfg_h.exists():
                 continue
             hk, bk = {}, {}
             mr.checks[k] = _check(head, b, hs[k], model, keep=hk)
-            if k in bs and cfg_b and cfg_b.exists():
-                mr.base_checks[k] = _check(base, b, bs[k], base_model, keep=bk)
+            if bpath is not None and cfg_b and cfg_b.exists():
+                mr.base_checks[k] = _check(base, b, bpath, base_model, keep=bk)
                 bo, ho = mr.base_checks[k], mr.checks[k]
                 failed = ("violated", "deadlock")     # a deadlock is the failure of deadlock-freedom
 
@@ -443,7 +494,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                 if bo.get("outcome") in failed and ho.get("outcome") == "clean":
                     mr.restores.append(name(bo))
                     mr.origins[k] = "resolved"
-                    implications.append(tla_entry(name(bo), "restores", k, "resolved", bk.get("run"), bs[k], base))
+                    implications.append(tla_entry(name(bo), "restores", k, "resolved", bk.get("run"), bpath, base))
                 if bo.get("outcome") == "clean" and ho.get("outcome") in failed:
                     mr.breaks.append(name(ho))
                     mr.origins[k] = "introduced"
