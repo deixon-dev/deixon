@@ -219,6 +219,42 @@ def _spec_key(path: Path) -> tuple | None:
     return ("tla", names) if names else None
 
 
+def _unmodelled_detail(syms: list[tuple[str, str, str]], base_symbols, proposals: list[dict]) -> list[dict]:
+    """Structured unmodelled report (report-and-continue: never a refusal). One entry per touched
+    function/method no spec cites: the symbol, its kind (consumers filter noise like lambdas),
+    whether it post-dates the base tree, the covering proposal if any, and the reason no spec
+    covers it: never-proposed, post-date, proposed-unexamined, below-cutoff-survivor,
+    screened-out (falsified), skipped, lazy-examined, drift-queued, or chosen-but-tag-free."""
+    out = []
+    for sym, module, kind in sorted(syms):
+        post_date = sym not in base_symbols
+        cover = sorted((p for p in proposals if sym in (p.get("functions") or ())), key=lambda p: p["id"])
+        if not cover:
+            reason = "post-date" if post_date else "never-proposed"
+            out.append({"symbol": sym, "module": module, "kind": kind, "post_date": post_date,
+                        "proposal": None, "proposal_status": None, "reason": reason})
+            continue
+        p = cover[0]
+        st = p.get("status") or "unscreened"
+        if st == "chosen":
+            reason = "chosen-but-tag-free"
+        elif st == "screened: falsified":
+            reason = "screened-out"
+        elif st.startswith("screened:"):
+            reason = "below-cutoff-survivor"
+        elif st.startswith("skipped:"):
+            reason = "skipped"
+        elif st.startswith("lazy-checked:"):
+            reason = "lazy-examined"
+        elif st == "drift-queued":
+            reason = "drift-queued"
+        else:
+            reason = "proposed-unexamined"
+        out.append({"symbol": sym, "module": module, "kind": kind, "post_date": post_date,
+                    "proposal": p["id"], "proposal_status": st, "reason": reason})
+    return out
+
+
 def pair_renamed_specs(hs: dict[str, Path], bs: dict[str, Path]) -> dict[str, str]:
     """Head relpath -> base relpath for specs present on exactly one side with equal pairing keys
     (a rename). Unique matches only: zero or several candidates pair nothing, so an ambiguous
@@ -551,6 +587,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         for sp in specs:
             by_spec.setdefault(sp, set()).add(sym)
     drift, unmodelled = [], []
+    unmodelled_syms = []
     for sym in touched:
         if sym in cited:
             specs_changed = any(cs in ms.specs and ms.specs[cs] for ms in modules for cs in cited[sym])
@@ -560,6 +597,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
             s = head.symbols.get(sym) or base.symbols.get(sym)
             if s.kind in ("function", "method"):
                 unmodelled.append(f"{sym} ({s.module}): no spec cites it")
+                unmodelled_syms.append((sym, s.module, s.kind))
 
     head_facts = None                             # the head tree's call facts, built once
     if touched:
@@ -603,6 +641,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
     tp = touched_proposals(head_root, head, touched, proposals=hprops, base_proposals=bprops)
     if hprops is not None:
         attach_skeletons(tp["proposals"], hprops, bprops, base, head, base_model, model)
+    detail = _unmodelled_detail(unmodelled_syms, base.symbols, tp["proposals"])
     return {
         "base": str(base_root), "head": str(head_root),
         "touched": {"symbols": touched, "modules": touched_modules, "deployment_files": deploy_changes},
@@ -616,6 +655,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "implications": implications,
         "drift": drift,
         "unmodelled": unmodelled,
+        "unmodelled_detail": detail,
         "deployment": deployment,
         "touched_proposals": tp,
         "precondition_calls": precondition_calls(base_root, head_root, base, head, touched, head=head_facts),
