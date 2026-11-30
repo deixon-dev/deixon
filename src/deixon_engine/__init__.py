@@ -4,4 +4,4 @@ Everything checkable lives here: the checker runtime, lints,
 falsification, bound probes, traceability and verdicts. Judgement lives in skills.
 """
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
