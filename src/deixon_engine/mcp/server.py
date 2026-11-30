@@ -1131,6 +1131,11 @@ def _headless_dimension(root, service, profile, dimension, elicitable) -> dict |
     store = DeploymentStore(root)
     stored = store.load(service, profile) if store.path(service, profile).exists() else None
     _, sources, fprov = _union(root)
+    # Non-library profiles need a stored model to attach answers to (only library models synthesize,
+    # so the envelope/file answer waits when none is proposed yet): None here keeps the question open
+    # and the agent proposes, then the re-ask succeeds. Same requirement as elicitation (record_answer
+    # raises there); the difference is loud-vs-silent, and silence is this function's fall-through
+    # contract, not loss — the envelope answer waits in the file. E2 ruling.
     m = stored if stored is not None else (apply_answers_file(DeploymentModel.library(service, root), root)
                                            if profile in LIBRARY_PROFILES else None)
     if m is None or dimension not in m.values:
