@@ -65,7 +65,7 @@ SITES = {
     ("repro.py", "FindingLog._resolve"): 4,
     ("survey/report.py", "first_look"): 20, ("survey/report.py", "_explained"): 0,       # control markers: +1
     ("survey/report.py", "_approvals_open"): 4,                    # the "answers file not read" line
-    ("survey/slices.py", "choose_slices"): 49,      # structural scoring: +2 (structural over-budget site, split temporal site); scoped mode: +3 (scope value, full-read combo, disabled-screen combo)
+    ("survey/slices.py", "choose_slices"): 51,      # structural scoring: +2 (structural over-budget site, split temporal site); scoped mode: +3 (scope value, full-read combo, disabled-screen combo); folded_into: +2 (unknown id, unchosen target)
     ("mcp/server.py", "set_scan_policy"): 0, ("mcp/server.py", "gate_change"): 2,
     ("mcp/server.py", "golden_approve"): 4, ("mcp/server.py", "lazy_check"): 3,   # drop elicitation: +2
     ("review/diff.py", "review"): 0, ("guard/jit.py", "approve"): 5,             # drop elicitation: +1

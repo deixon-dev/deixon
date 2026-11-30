@@ -155,7 +155,8 @@ def test_the_budget_is_checked_and_an_override_is_recorded(tmp_path):
                                        "over_budget_reason": "two independent subsystems, each needs its own spec",
                                        "structural_over_budget": False,
                                        "structural_over_budget_reason": None,
-                                       "below_threshold_chosen": [], "below_threshold_reason": None}
+                                       "below_threshold_chosen": [], "below_threshold_reason": None,
+                                       "below_threshold_survivors": []}
     # a companion pair is one slot: three proposals plus a companion fit the budget of 3
     out = choose_slices(root, ["sl-1", "sl-2", "sl-3"], [{"id": p, "reason": "x"} for p in ("sl-4", "sl-5")],
                         companions=[["sl-1", "sl-6"]], screened=screen)

@@ -19,6 +19,7 @@ VARIABLES
     \\* @code pkg.t.a
     x
 Init == x = 0
+\\* @code pkg.t.a
 Next == x' = x + 1
 ====
 """
