@@ -19,6 +19,12 @@ The rules, listed so a reader can check a finding by hand:
   an instance loaded from the database (``x.c = x.c - n`` then ``x.save()``, or ``….update(c=x.c + 1)``), in a
   function with no ``select_for_update`` and with no ``F()`` in the value: the ``db-rmw`` sites of
   ``index/django.py``. Two requests that load the row before either writes both write from the old value.
+- **sql-shared-write** (lost update; raw SQL). A table column both read (``SELECT``) and written
+  (``UPDATE``/``INSERT``/``DELETE``) through ``execute`` calls: the ``sql-read``/``sql-write`` sites of
+  ``index/python.py``. One pattern per writer function, the rest as involved functions. Two
+  workers that read the row before either writes both write from the old value (the database
+  platform's lost update, ``Db_ReadCommitted``); like ``db-read-modify-write`` this fires on the
+  shape, and screening disposes of single-threaded uses.
 - **wait-without-predicate-loop** (eventual progress). ``c.wait(...)`` where ``c`` is a condition
   variable, known from its construction: a ``Condition(...)`` or ``condition_object()`` call, a
   project function that returns one, or a factory parameter whose call sites pass ``Condition`` /
@@ -224,7 +230,8 @@ KINDS = ("wait-without-predicate-loop", "late-binding-closure-in-loop", "create-
          "lock-order-cycle", "callback-under-lock", "join-own-thread", "process-global-state",
          "blocking-under-lock", "stop-without-join", "sync-lock-across-await", "thread-local-across-await",
          "conditional-store-unconditional-read", "restore-skipped-on-error", "terminate-under-guard",
-         "blocking-under-guard", "discarded-task", "db-read-modify-write")
+         "blocking-under-guard", "discarded-task", "db-read-modify-write",
+         "sql-shared-write")
 PROPERTY = {
     "wait-without-predicate-loop": "eventual progress",
     "late-binding-closure-in-loop": "exactly-once",
@@ -243,6 +250,7 @@ PROPERTY = {
     "blocking-under-guard": "deadlock freedom",
     "discarded-task": "ordering",
     "db-read-modify-write": "lost update",
+    "sql-shared-write": "lost update",
 }
 # process-global interpreter state changed through stdlib APIs that take no lock: resolved name -> what changes
 GLOBAL_STATE = {
@@ -326,7 +334,8 @@ def bug_patterns(index: CodeIndex, analysis: _Analysis | None = None) -> list[Pa
     out = d.waits() + d.closures() + d.cleanup() + d.lock_cycles() + d.callbacks_under_lock() + d.own_joins() \
         + d.process_global() + d.blocking_under_lock() + d.stops_without_join() + d.sync_locks_across_await() \
         + d.thread_locals_across_await() + d.attr_inits() + d.save_restore() + d.terminates_under_guard() \
-        + d.blocking_under_guard() + d.discarded_tasks() + db_read_modify_writes(d.an.index)
+        + d.blocking_under_guard() + d.discarded_tasks() + db_read_modify_writes(d.an.index) \
+        + sql_shared_writes(d.an.index)
     return sorted(set(out), key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))
 
 
@@ -346,6 +355,37 @@ def db_read_modify_writes(index: CodeIndex) -> list[Pattern]:
             f"`select_for_update` in the function and no `F()` expression: two requests that load the row before "
             f"either writes both write from the old value, and one update is lost (the database platform's "
             f"lost update, `Db_ReadCommitted`).", functions=others))
+    return out
+
+
+def sql_shared_writes(index: CodeIndex) -> list[Pattern]:
+    """Each raw-SQL table column both read and written through ``execute`` calls. Unlike
+    ``db-read-modify-write`` (one function, proven dataflow) this fires on sharing alone: the
+    written value may or may not derive from the read, so the screen disposes. ``DELETE`` sites
+    (table-wide) are not covered yet."""
+    out = []
+    readers: dict[str, set[str]] = {}
+    for s in index.of("sql-read"):
+        readers.setdefault(s.target, set()).add(s.function)
+    for s in index.of("sql-write"):
+        if s.target.endswith(".*"):
+            continue
+        if "f()" in (s.note or ""):
+            continue          # atomic server-side update (Django F()): no read-modify-write hazard
+        table = s.target.split(".", 1)[0]
+        rds = sorted(readers.get(table, set()))
+        if not rds:
+            continue
+        fn = s.function.rsplit(".", 1)[-1]
+        who = ", ".join(sorted({w.rsplit(".", 1)[-1] for w in rds}))
+        others = tuple(sorted((set(rds) | {x.function for x in index.of("sql-write")
+                                           if x.target == s.target}) - {s.function}))
+        out.append(Pattern(
+            "sql-shared-write", s.function, s.file, s.line, s.target, "lost update",
+            f"`{fn}` writes `{s.target}`, a column its table also reads with `SELECT` ({who}): if "
+            f"the written value derives from a read, two workers that read the row before either "
+            f"writes both write from the old value (the database platform's lost update, "
+            f"`Db_ReadCommitted`).", functions=others))
     return out
 
 

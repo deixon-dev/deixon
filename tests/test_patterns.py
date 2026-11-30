@@ -92,6 +92,9 @@ EXPECTED = {
     ("discarded-task", "pat.tasks.Conn.bad_imported_name"),
     ("discarded-task", "pat.tasks.Conn.bad_ensure"),
     ("db-read-modify-write", "pat.dbrows.bad_withdraw"),         # ORM pattern
+    ("sql-shared-write", "pat.dbrows.bad_withdraw"),            # same bug via raw-SQL sharing
+    ("sql-shared-write", "pat.sqlqueue.reclaim_job"),           # raw-SQL lease, shared column
+    ("sql-shared-write", "pat.sqlqueue.fail_job"),
 }
 
 

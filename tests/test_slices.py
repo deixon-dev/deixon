@@ -560,6 +560,15 @@ def test_companions_share_a_spec_without_raising_the_bar(tmp_path):
         choose_slices(root, [top.id], above, companions=[[top.id, "sl-nope"]])
 
 
+def test_raw_sql_lease_surfaces_on_the_pattern_track():
+    res = propose_slices(build_index(FIX / "sqllease"), root=FIX / "sqllease", history_root=None)
+    got = [p for p in res if p.track == "pattern"]
+    assert got, "no pattern-track proposals for the lease shape"
+    assert "jobs.state" in {s for p in got for s in p.state}
+    fns = {f for p in got for f in p.functions}
+    assert {"lq.queue.fetch_job", "lq.queue.reclaim_job", "lq.queue.fail_job"} <= fns
+
+
 def test_refuse_ungrounded_names_the_hedge_and_passes_grounded_reasons():
     from deixon_engine.survey.slices import _refuse_ungrounded
     with pytest.raises(SliceChoiceRefused, match="unchecked assumption"):
