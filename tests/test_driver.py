@@ -384,6 +384,22 @@ def test_deployment_record_confirm_and_profile_through_the_driver(tmp_path, monk
         store.confirm("svc", "library", shown="x", via="driver-envelope", elicitation={"action": "accept"})
 
 
+def test_malformed_answers_file_does_not_silence_envelope_deployment(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    priv, _, kid = _keys(monkeypatch, root=root)
+    p = answers_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("[unclosed")
+    _write_envelope(root, {"driver": {"id": "req-bot"},
+                           "answers": {"deployment": {"profile": "default",
+                                                      "dimensions": {"threads": "8 threads"}}}}, priv, kid)
+    m = apply_answers_file(DeploymentModel("svc", "default"), root)
+    assert m.values["threads"].value == "8 threads"
+    assert m.values["threads"].source == "answered by driver:req-bot (driver.json)"
+    fix = file_profile(root, "svc", "library")
+    assert fix["profile"] == "default" and fix["client"] == "driver:req-bot"
+
+
 def test_evidence_policy_chosen_headless_through_the_driver(tmp_path, monkeypatch):
     from deixon_engine.mcp.server import headless_answer
     from deixon_engine.survey.policy import load_policy

@@ -74,13 +74,14 @@ def apply_answers_file(m: DeploymentModel, root: str | Path, *, with_file: bool 
     left unknown. A file value for a dimension the engine *inferred* (or found not applicable) that differs from it
     corrects it: labelled "corrected by <client>", the inferred value kept in the source. A person's elicited answer
     is never overridden. Nothing is written; ``m`` is returned unchanged when the file has nothing for it.
-    ``with_file`` False (a file the run did not begin with) applies the driver envelope's answers only."""
+    ``with_file`` False (a file the run did not begin with) applies the driver envelope's answers only. A
+    malformed file is ignored, never fatal: the envelope's answers still apply."""
     from .answers import AnswersFileError, load_answers_file, provenance
     from ..driver.envelope import union_answers
     try:
         af = load_answers_file(root) if with_file else None
     except AnswersFileError:
-        return m
+        af = None     # a malformed file must not veto the envelope's answers (typed-path parity)
     merged, sources = union_answers(root, af)
     dep = (merged or {}).get("deployment")
     if not dep or canonical_profile(str(dep.get("profile", ""))) != canonical_profile(m.profile):
@@ -114,14 +115,15 @@ def elicited(m: DeploymentModel) -> bool:
 def file_profile(root: str | Path, service: str | None, profile: str, *, with_file: bool = True) -> dict | None:
     """The answers file's ``deployment.profile`` when it differs from ``profile`` (a proposed one) and so
     corrects it: ``{"profile": <the file's>, "was": <profile>, "client": ..., "label": "corrected by <client>"}``.
-    None when there is no (readable) file, it names no profile or the same one, it names another service, or a person
-    answered or confirmed the stored ``profile`` model by elicitation (the person's choice wins over the file)."""
+    None when neither a readable file nor the envelope names a correcting profile, it names another service,
+    or a person answered or confirmed the stored ``profile`` model by elicitation (the person's choice wins over
+    the file). A malformed file is ignored, never fatal: the envelope's profile still corrects."""
     from .answers import AnswersFileError, load_answers_file, provenance
     from ..driver.envelope import union_answers
     try:
         af = load_answers_file(root) if with_file else None
     except AnswersFileError:
-        return None
+        af = None     # a malformed file must not veto the envelope's profile (typed-path parity)
     merged, sources = union_answers(root, af)
     dep = (merged or {}).get("deployment") or {}
     fp = str(dep.get("profile") or "").strip()
