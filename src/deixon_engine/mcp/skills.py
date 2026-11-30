@@ -11,6 +11,15 @@ MCP features still reaches them:
 - the ``read_skill`` tool, for clients that show only tools.
 
 All four read the same files, so none can drift from the wheel's copy.
+
+Why the files stay shipped (skills-delivery ruling): a same-user local server cannot
+withhold bytes from same-user agents — anything this process can read, the agent's
+processes can read too. Embedding the text in code, encrypting it, or fetching it at
+runtime would only move the same readable bytes (editable installs and repo checkouts
+expose the sources regardless), while a network fetch would break offline and
+air-gapped use and a separate user or remote server would break the local install.
+MCP delivery is the supported path (the instructions say so); the files are its
+source, and every channel serves identical bytes.
 """
 
 from __future__ import annotations
