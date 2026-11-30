@@ -116,6 +116,19 @@ def test_a_step_whose_code_never_writes_the_variable_mismatches(q, tmp_path):
     assert c.verdict == "mismatch" and any("never does" in r for r in c.reasons)
 
 
+def test_a_pause_with_no_await_on_the_loop_is_uncertain_not_confirmed(tmp_path):
+    from deixon_engine.queries import NodeQueries
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "package.json").write_text('{"name": "fx-sync", "version": "1.0.0"}')
+    (tree / "sync.js").write_text("let total = 0;\n\nfunction bumpSync() {\n  const t = total;\n"
+                                  "  total = t + 1;\n}\n\nmodule.exports = { bumpSync };\n")
+    q2 = NodeQueries(tree)
+    assert q2.contexts("sync.bumpSync") == {"caller"} and q2.awaits("sync.bumpSync") == []
+    c = _confirm(q2, tmp_path, "SyncPause", "sync.bumpSync", "sync.bumpSync", x="sync.total")
+    assert c.verdict == "uncertain", (c.verdict, c.reasons)
+    assert any("no await" in r for r in c.reasons), c.reasons
+
 def test_node_queries_answer_from_facts(q):
     assert q.language == "node"
     assert q.contexts("counter.bump") == {"caller"}

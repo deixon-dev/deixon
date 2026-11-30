@@ -74,8 +74,15 @@ def _contexts_check(q: CodeQueries, fa: list[str], fb: list[str], sa: str, sb: s
                                  f"contexts by class, not by instance"})
     only = next(iter(ca))
     if only == "caller" and getattr(q, "language", "") == "node":
-        return Check("contexts", "pass", f"{sa} and {sb} both run on the main loop: it re-enters one "
-                                         f"through the other's awaits (the pairing windows name them)",
+        awaits = getattr(q, "awaits", None)
+        if callable(awaits) and any(awaits(f) for f in fa):
+            return Check("contexts", "pass", f"{sa} and {sb} both run on the main loop: it re-enters one "
+                                             f"through the other's awaits (the pairing windows name them)",
+                         {"a": sorted(ca), "b": sorted(cb)})
+        return Check("contexts", "uncertain", f"{sa} and {sb} run only on the main loop and {sa} has no "
+                                              f"await: the loop runs it to completion with no suspension point, "
+                                              f"so this pause holds only as task order, which the facts do not "
+                                              f"show (promise chains and queue order are not modeled)",
                      {"a": sorted(ca), "b": sorted(cb)})
     if only == "caller":
         return Check("contexts", "depends", f"{sa} and {sb} are reached only from the user's own threads (caller "
