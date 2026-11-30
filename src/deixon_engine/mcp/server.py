@@ -102,9 +102,22 @@ def _node_census(root: str):
     return node_census(extract(root), root)
 
 
+def _lean_inputs(root: str):
+    """The dxfacts inputs of a Lean tree, or None for any other tree (callers check the rest first)."""
+    from ..index.lean import is_lean_tree, lean_inputs
+    return lean_inputs(root) if is_lean_tree(root) else None
+
+
+def _lean_census(root: str):
+    """A Lean tree's census from the extractor's facts, as ``census_report`` gives it."""
+    from ..facts.raw import lean_census
+    from ..index.lean import extract
+    return lean_census(extract(root), root)
+
+
 def _inputs_for(root: str):
-    """The dxfacts inputs of a Java or Go tree with its language ("java"/"go"), or Node.
-    Java first, then Go. A tree that is none of these is routed through raw v2 rows
+    """The dxfacts inputs of a Java, Go, Node or Lean tree with its language.
+    Java first, then Go, Node, Lean. A tree that is none of these is routed through raw v2 rows
     by default (the Python emitter; byte-identical to the direct pipeline by the differential gate), unless
     DEIXON_NATIVE_PYTHON is set (escape hatch: the legacy direct pipeline)."""
     java = _java_inputs(root)
@@ -116,6 +129,9 @@ def _inputs_for(root: str):
     node = _node_inputs(root)
     if node is not None:
         return node, "node"
+    lean = _lean_inputs(root)
+    if lean is not None:
+        return lean, "lean"
     if os.environ.get("DEIXON_NATIVE_PYTHON"):
         return None, None
     from ..facts.pyemit import inputs as _py_inputs
@@ -3038,6 +3054,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             index = inputs.index
         if lang == "node":              # Node names over the Node index (a Python index of it is empty)
             index = inputs.index
+        if lang == "lean":              # Lean names over the Lean index (a Python index of it is empty)
+            index = inputs.index
         try:
             qa = QuestionAnswers(root).all()
         except DriverRefused:
@@ -3506,7 +3524,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if ext is not None:        # the extractor's facts, as propose_slices reads them
             out = json.loads(ext.facts.to_json(detail=detail))
             if bundle:
-                noun = {"java": "Java", "go": "Go"}.get(lang, "Node")
+                noun = {"java": "Java", "go": "Go", "lean": "Lean"}.get(lang, "Node")
                 out["note"] = (f"bundle {bundle!r} is not applied on a {noun} tree: "
                                "these are the whole tree's facts")
             return out
@@ -3535,8 +3553,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``unmodelled``). ``parse`` counts the files, the unparsed ones and those parsed only through the Python 2
         rewrite."""
         ext, lang = _inputs_for(root)
-        if ext is not None and lang in ("java", "go", "node"):  # the extractor's index, with its census
-            cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" else _node_census(root)
+        if ext is not None and lang in ("java", "go", "node", "lean"):  # the extractor's index, with its census
+            cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" \
+                else _node_census(root) if lang == "node" else _lean_census(root)
             return {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
                     "parse": parse_summary(ext.index)}
         index = ext.index if ext is not None else build_index(root)   # Python-through-raw flows here
@@ -3740,7 +3759,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                         facts = concurrency_facts(index)
                     except Exception:            # noqa: BLE001 - the skeleton falls back to the ast rule
                         facts = None
-            elif lang in ("java", "go"):
+            elif lang in ("java", "go", "lean"):
                 facts = inputs.facts
             else:
                 facts = None
@@ -3856,6 +3875,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             require_classified(module, cfg)
             from ..skeleton.tla import require_claims
             require_claims(module, cfg)
+            from ..skeleton.tla import require_code_tags
+            require_code_tags(module)
             model, basis = _model_basis(root, service, profile, index)
             model, difference = _cfg_bound(model, cfg)
             v, run, notes = check_module_spec(index, b, module, cfg, model, touched=touched or [],
@@ -4130,7 +4151,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def generate_alloy_skeleton(root: str, class_ref: str, pattern: str, module: str | None = None,
                                 write: bool = False) -> dict:
-        """The structural (Alloy) skeleton of one class, Python, Java or Node, under a structural
+        """The structural (Alloy) skeleton of one class, Python, Java, Node or Lean, under a structural
         meta-pattern: relational-properties, hierarchy-containment, consistency-coherence, access-control or
         constraint-satisfaction. Its State has the class's containers as relations (a map as ``Elem -> lone Elem``)
         and its integers as Int; one Op_ predicate per public method, with frame conditions; a trace fact citing the
@@ -4141,7 +4162,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..layout import module_spec_dir
         java = _java_inputs(root)
         node = _node_inputs(root) if java is None else None   # Node (Go keeps the old path: its own gap)
-        index = java.index if java is not None else node.index if node is not None else build_index(root)
+        lean = _lean_inputs(root) if java is None and node is None else None
+        index = java.index if java is not None else node.index if node is not None \
+            else lean.index if lean is not None else build_index(root)
         try:
             sk = generate(index, class_ref, pattern=pattern, module=module)
         except Refusal as exc:
@@ -4314,6 +4337,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             require_classified(module, cfg)
             from ..skeleton.tla import require_claims
             require_claims(module, cfg)
+            from ..skeleton.tla import require_code_tags
+            require_code_tags(module)
             model, _ = _cfg_bound(model, cfg)      # the cfg's Instances, as module_check checks it
             v, run, _ = check_module_spec(index, b, module, cfg, model, falsify=False)
             if lang == "java":              # Java's checks, through the query interface
@@ -4332,6 +4357,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 from ..confirm_node import confirm_counterexample as _confirm_node
                 from ..queries import NodeQueries
                 conf = _confirm_node(NodeQueries(root), run, module, cfg, subject=v.subject)
+                FindingLog(root).record_confirmation(conf)
+                return _confirmation(conf, v)
+            if lang == "lean":            # Lean's checks, through the same interface
+                from ..confirm_lean import confirm_counterexample as _confirm_lean
+                from ..queries import LeanQueries
+                conf = _confirm_lean(LeanQueries(root), run, module, cfg, subject=v.subject)
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             # the re-check of whether the failure needs a pause is bound to the same deployment
@@ -4698,6 +4729,31 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"due": next_sweep(root)}
         except Refusal as exc:
             return _refusal(exc)
+
+    @server.tool()
+    @_needs_run("root")
+    def check_extern_seam(root: str, c_dirs: list[str] | None = None) -> dict:
+        """The Lean<->C `@[extern]` seam: every extern declaration paired with its C function, arity and
+        basic type families checked. Returns the buckets (ok, mismatch, unpaired either side, duplicate
+        and unparseable C, needs-human) with ``passed`` and the gate ``failures`` (mismatch, unpaired
+        Lean, duplicate C). ``c_dirs`` defaults to the tree's ``c/``. Refused off a Lean tree, or when
+        no C dir exists."""
+        from ..review.lean_seam import check, gate
+        try:
+            inputs, lang = _inputs_for(root)
+            if lang != "lean" or inputs is None:
+                raise Refusal(f"not a Lean tree: {root}")
+            from ..index.lean import extract
+            doc = extract(root)
+        except Refusal as exc:
+            return _refusal(exc)
+        dirs = [Path(root) / d for d in (c_dirs or ["c"])]
+        live = [d for d in dirs if d.is_dir()]
+        if not live:
+            return _refusal(Refusal(f"no C sources: none of {', '.join(c_dirs or ['c'])} exists under {root}"))
+        report = check(doc, live)
+        failures = gate(report)
+        return {"passed": not failures, "failures": failures, "report": report}
 
     @server.tool()
     @_needs_run("base_root")

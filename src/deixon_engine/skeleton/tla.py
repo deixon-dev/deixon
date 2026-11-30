@@ -2477,6 +2477,40 @@ def require_claims(module: str | Path, cfg: str | Path) -> None:
                        "restatement of the formula")
 
 
+class CodeTagRefused(Refusal):
+    """An action with no @code tag (nothing attributes it to code)."""
+
+
+def _is_action_body(body: str) -> bool:
+    """The review's action test (a prime or UNCHANGED), minus full-line comments, so a commented
+    mention never classifies a definition."""
+    code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("\\*"))
+    return "'" in code or "UNCHANGED" in code
+
+
+def require_code_tags(module: str | Path) -> None:
+    """Refuse checking a spec whose actions lack @code tags: every action except a terminally
+    named one (Done and confirm.py's TERMINAL_PCS: completion, not a code step) needs the
+    function it models, so the review can attribute it and confirmation can locate it. Ghost-only
+    bookkeeping still counts as a step; tag it too."""
+    from ..confirm import TERMINAL_PCS
+    from ..tla.text import read_module
+    try:
+        text = Path(module).read_text()
+    except OSError:
+        return                          # unreadable paths are the caller's error
+    try:
+        mod = read_module(text)
+    except Exception:  # noqa: BLE001 - unparseable specs are the lint's error
+        return
+    missing = sorted(name for name, d in mod.definitions.items()
+                     if _is_action_body(d.body or "") and name.lower() not in TERMINAL_PCS
+                     and not (d.tags and d.tags.code))
+    if missing:
+        raise CodeTagRefused(f"cannot check {module}: no @code tag on action(s): "
+                             f"{', '.join(missing)}. Cite the function each step models.")
+
+
 class ScopeRefused(Refusal):
     """A clean verdict over slice writers the spec does not model (model them, or
     declare the narrow scope in the spec)."""
