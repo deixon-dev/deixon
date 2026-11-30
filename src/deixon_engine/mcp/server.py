@@ -1074,6 +1074,8 @@ def _headless_judge(root: str) -> dict | None:
     if "enabled" in items:
         items["enabled"] = yes_no(items["enabled"])   # yes/no/true/false/1/0 spellings, like sharing answers
     items.setdefault("backends", ["api", "command", "hand-back"])   # absent: try everything configured
+    # (differs from elicitation-yes, which records hand-back-only until judge_setup: a headless
+    # chooser names full config or accepts everything; api fails closed without key+model. E1 ruling.)
     j = write_judge(root, {**items, "decided_by": prov})
     _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "answered", f"answered by {prov['client']}")
     return {"status": "chosen", "judge": asdict(j), "answered_by": prov["client"]}
@@ -3364,6 +3366,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"status": "chosen", "judge": asdict(j),
                     "note": "the person declined: direct calls stay off (hand-back); never asked again"}
         try:
+            # A yes records hand-back-only (stage 1: consent without configuration); judge_setup
+            # adds backends once provider/model/key exist. Headless bare-yes defaults the other way
+            # (try everything configured): intended divergence, both fail safe (E1 ruling).
             j = write_judge(root, {"enabled": result.data.yes, "backends": ["hand-back"],
                                    "decided_by": {**_evidence(ctx, "accept"), "typed": result.typed}})
         except Refusal as exc:
