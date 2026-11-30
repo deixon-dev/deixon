@@ -20,6 +20,7 @@ toolchain file; bare ``.lean`` files without a package are not readable in v0
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -65,13 +66,17 @@ def helper(override: str | Path | None = None) -> Path:
     return SRC
 
 
+@functools.lru_cache(maxsize=None)
 def _toolchain() -> str:
-    """A Lean toolchain of at least ``MIN_LEAN``; ``LeanError`` when none is usable (soft probe)."""
+    """A Lean toolchain of at least ``MIN_LEAN``; ``LeanError`` when none is usable (soft probe).
+
+    Cached per process: the toolchain is static for a run, and re-probing on every
+    ``extract`` call multiplies elan spawns (one stalled past 30 s under full-suite load)."""
     binary = shutil.which("lean")
     if binary is None:
         raise LeanError("`lean` is not on PATH (an elan toolchain is required to read Lean trees)")
     try:
-        r = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LeanError(f"probing `lean` failed: {exc}")
     m = re.search(r"version (\d+)\.(\d+)\.", (r.stdout or "") + (r.stderr or ""))
@@ -83,9 +88,11 @@ def _toolchain() -> str:
     return binary
 
 
+@functools.lru_cache(maxsize=None)
 def _lean_lib(binary: str) -> str:
+    """The toolchain's library dir, cached per process alongside ``_toolchain`` (same reason)."""
     try:
-        r = subprocess.run([binary, "--print-prefix"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([binary, "--print-prefix"], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LeanError(f"`lean --print-prefix` failed: {exc}")
     prefix = (r.stdout or "").strip().splitlines()

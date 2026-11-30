@@ -30,6 +30,17 @@ def test_is_lean_tree_needs_a_package():
     assert not is_lean_tree(Path(__file__).parent / "fixtures" / "go")
 
 
+def test_toolchain_probes_are_cached_per_process():
+    from deixon_engine.index import lean
+    lean._toolchain.cache_clear()
+    lean._lean_lib.cache_clear()
+    first, second = lean._toolchain(), lean._toolchain()
+    assert first == second
+    assert lean._toolchain.cache_info()[:2] == (1, 1)      # one probe, one hit
+    assert lean._lean_lib(first) == lean._lean_lib(first)
+    assert lean._lean_lib.cache_info()[:2] == (1, 1)
+
+
 def test_doc_shape(raw):
     assert raw["dxfacts_raw"] == 1 and raw["language"] == "lean"
     fns = {f["q"]: f for f in raw["functions"]}

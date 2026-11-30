@@ -18,7 +18,10 @@ ENV = {"PATH": "/usr/bin:/bin", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "HOME": os.environ.get("HOME", "/tmp")}
 
 
-def _commit_file(repo, rel, text, env=None, timeout=20):
+# The commit window must survive a thrashed machine, not just a quiet one: the gate runs
+# 274 files cold on shared runners, where process spawn once stalled past 20 s. A hung commit
+# still trips this; normal commits return in about a second.
+def _commit_file(repo, rel, text, env=None, timeout=60):
     (repo / rel).write_text(text)
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True, text=True)
     t0 = time.time()
