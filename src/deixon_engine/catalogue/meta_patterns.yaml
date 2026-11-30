@@ -73,7 +73,7 @@ meta_patterns:
       - May an operation be applied twice (retries, redelivery)? Is there an idempotency key?
     code_signals: [race:lost update, census:multi-writer, census:check-then-act, census:retry,
                    pattern:late-binding-closure-in-loop, datamodel:schema-code contradiction,
-                   pattern:db-read-modify-write]
+                   pattern:db-read-modify-write, pattern:sql-shared-write]
     aliases: [lost update, exactly-once]
     overlaps: [atomicity, interleaving, progress]
     remedies:

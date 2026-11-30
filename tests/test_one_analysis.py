@@ -55,8 +55,9 @@ def test_patterns_from_a_used_analysis_equal_fresh_ones():
     idx = build_index(FIX)
     facts = C.concurrency_facts(idx)
     # 64 once owntask's own create_task left basic's two untyped `self._loop` receivers unreported;
-    # 68 with four bad loop-else cases in attrinits.py; 69 with pat/dbrows.py's db-read-modify-write
-    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 69
+    # 68 with four bad loop-else cases in attrinits.py; 69 with pat/dbrows.py's db-read-modify-write;
+    # 73 with sql-shared-write (dbrows bad_withdraw plus three sqlqueue.py lease sites)
+    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 73
 
 
 def test_a_caller_that_brings_facts_or_a_provider_is_not_handed_the_analysis(built):
