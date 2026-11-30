@@ -3,9 +3,9 @@
 Every tool that asks the person (``ask_deployment_question``, ``confirm_deployment_model``,
 ``answer_sharing_question``, ``choose_evidence_policy``) records the question here when it is
 asked — before it knows whether the question can reach the person. A question refused because
-no elicitation was possible (a client without MCP elicitation, or the shell CLI, which refuses
-every elicitation tool) is recorded at the time of the refusal, with the reason, so it is never
-lost: ``open_questions`` lists it until the answer is stored.
+no elicitation was possible (a client without MCP elicitation, or a headless caller,
+which refuses every elicitation tool) is recorded at the time of the refusal, with the
+reason, so it is never lost: ``open_questions`` lists it until the answer is stored.
 
 Append-only JSON lines in ``.deixon/asked.jsonl``. A record says only that a question was
 asked; whether it is answered is read from where the answer lives, never from this log:

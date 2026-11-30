@@ -800,7 +800,7 @@ def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]
 # concurrency facts, twice on a refusal, although only a facts question id (QP<n>, QL<n>, Q<n>) or a project loop
 # needs them; a subject (option:<name>, usage:<object>, progress:<op> ...) resolves without facts. Facts are cached
 # per root and fingerprint in the process, and the ids' resolutions in ``.deixon/cache/questions.json`` for the
-# shell CLI (a new process per call). The fingerprint covers every non-hidden file under the root (path, size,
+# headless callers (a new process per call). The fingerprint covers every non-hidden file under the root (path, size,
 # mtime), the answers files' bytes (the facts read them) and the engine's own sources.
 
 _FACTS_CACHE: dict[str, tuple[str, object, object]] = {}   # resolved root -> (fingerprint, index, facts)
@@ -1003,7 +1003,7 @@ def _record_driver_free_answer(root: str, log, q):
 def headless_answer(tool: str, args: dict, *, elicitable: bool) -> dict | None:
     """The result of an elicitation tool without asking: the answer the person's answers file gives (recorded in
     the store it belongs to, labelled with the file's client), or, when the person cannot be asked (``elicitable``
-    False: a client without elicitation, the shell CLI), the answer already stored. An evidence policy the person
+    False: a client without elicitation, or a headless caller), the answer already stored. An evidence policy the person
     already chose (``policy.yaml`` with ``decided_by``) is never asked again. None when the person must be asked."""
     root = args.get("root")
     if not root:
@@ -1596,7 +1596,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Every question asked of the person that has no answer yet: requirements questions (ask_user), and
         every question code mode asked by elicitation — deployment and library questions, deployment
         confirmations, sharing questions and the evidence policy — including those refused because no
-        elicitation was possible (a client without elicitation, or the shell CLI), recorded at the refusal.
+        elicitation was possible (a client without elicitation, or a headless caller), recorded at the refusal.
         Each code-mode entry names the tool that asks it and why it is still open."""
         from ..refine.analysis import origin_of
         refine = [{**asdict(q), "tool": "ask_user", "origin": origin_of(q.kind)} for q in QuestionLog(root).open()]

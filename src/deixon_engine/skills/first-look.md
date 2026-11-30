@@ -445,7 +445,7 @@ returned them (**No check**: submit the draft to `check_report_draft`). Do not s
 
 ## Reference: answers written before the run (`.deixon/answers.yaml`)
 
-A client that cannot elicit (the shell CLI, a headless run) cannot reach the person. The person
+A client that cannot elicit (a headless run) cannot reach the person. The person
 (or a script acting for them) may then write their answers before the run in
 `<root>/.deixon/answers.yaml`. The engine reads it as the person's answers: every elicitation
 tool returns the file's answer, records it where answers live, and labels it "answered by

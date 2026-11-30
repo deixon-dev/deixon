@@ -1,6 +1,6 @@
 """A Java tree's raw facts and the inputs built from them, kept
-in the tree's state folder so the extractor and ``inputs_from_raw`` run once per tree, not once per engine call (the
-shell CLI is a new process per call; on a large tree a build takes minutes).
+in the tree's state folder so the extractor and ``inputs_from_raw`` run once per tree, not once per engine call (a
+headless caller is a new process per call; on a large tree a build takes minutes).
 
 A thin wrapper over the shared ``index.rawcache`` core, passing Java's exact constants — entry names,
 key domains, ``*.java`` sources, ``DX_JAVA_CACHE`` — so every byte is as before. ``heavy_slot`` is the

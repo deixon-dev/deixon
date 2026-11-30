@@ -12,8 +12,8 @@ review report is the record the gate checks::
 the output is never trusted) and ``check_report`` verifies, per entry: the property broke
 or restored there; the scenario quotes the implication's counterexample scenario exactly;
 a present claim is quoted in the sentence, and a missing one is said to be missing. An
-empty scenario quotes empty (Alloy breaks carry no scenario until item 6 closes that
-hole); the gate cannot demand what the review does not produce.
+empty scenario quotes empty (Alloy entries carry State/Result scenarios like the rest);
+the gate cannot demand what the review does not produce.
 
 Out-of-clone clients are owed the same way: ``check_report`` also verifies that every
 client the review lists under ``out_of_clone_clients`` is named in the report's

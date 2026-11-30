@@ -11,7 +11,7 @@ as an assumption until a person answers it.
                  several threads at once?", "shared": true, "comment": "...", "elicitation": {...}}}}
 
 Written only through ``SharingAnswers.record``, which refuses anything that did not arrive by MCP
-elicitation (the ``answer_sharing_question`` tool); the shell CLI refuses that tool, since a shell
+elicitation (the ``answer_sharing_question`` tool); a headless caller refuses that tool, since it
 cannot reach the person. Answers are keyed by the object's class (``about``), never by the facts'
 question number, which changes as the code does.
 """
