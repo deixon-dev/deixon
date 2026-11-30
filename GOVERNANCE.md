@@ -98,7 +98,8 @@ no shell CLI, no second client surface. A non-interactive caller (git hooks, CI)
 headless client (`mcp/headless.py`), which speaks the protocol to a spawned server. Three carve-outs are
 permanent, each for a reason no protocol call can satisfy: driver key tooling (`driver/__main__.py`) stays
 host-side because the private key never enters the workspace; the replay shims (`dxshim` for Python,
-the Java replay harness) are imported in-process by harnesses because replay adopts live threads;
+the Java replay harness) are imported in-process by harnesses because replay adopts live threads (deixon is
+static-only: fresh replays are refused, so they run only when a recorded run is replayed);
 hook entry points (`guard/hook.py`,
 `workflow/hook.py`, `survey/gate.py`) stay executable because git invokes them, and each enters the engine
 only through headless calls. Skills and the user manual never teach a removed CLI again.

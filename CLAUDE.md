@@ -37,7 +37,7 @@ above, so the rules bind as written (GOVERNANCE.md Rule 1). When in doubt, leave
 
 Mechanism where translation is deterministic, the user's agent where judgement is needed, and real checkers judge.
 No claim survives without falsification. A model-level finding is not a bug until it is confirmed against the
-real code: statically by default, or by replay where running code is in scope. Every fact has one home, joined by
+real code, statically: deixon never runs the user's code. Every fact has one home, joined by
 `@req` and `@code` tags. Small module specs, composed through interfaces.
 
 ## Where things go

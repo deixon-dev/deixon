@@ -168,14 +168,16 @@ is clean, so the interleaving — not the model — is the finding.
 ## Finding vs bug
 
 A *model-level finding* is a hypothesis: the checker broke something.
-It becomes a *bug* only when reproduced on real code (race: only an
-interleaving fails) or statically confirmed, at the evidence level the
-person's policy requires. A one-thread failure is a *deterministic
-defect*, a narrower verdict. Recorded via `report_finding`, never by
-hand-waving.
+It becomes a *bug* only when statically confirmed: each step of the
+counterexample is checked against the real code's source (can the threads
+run at once, which locks they hold, where a thread can be switched out, what
+each step writes). deixon never runs your code; the test outline it writes
+is marked NOT EXECUTED, and running it is your call. A one-thread failure is
+a *deterministic defect*, a narrower verdict. Recorded via `report_finding`,
+never by hand-waving.
 
-Example: a lost wake-up stays model-level until a replay hangs the real
-sender — then it is a bug.
+Example: a lost wake-up stays model-level until confirmation shows, in the
+real code, that the waiter can miss the notify — then it is a bug.
 
 Confirmation also reads branch conditions along each step's path
 (Python and Java; Node and Go hold at locks, switches, and writes). A
@@ -337,16 +339,16 @@ Example: slice proposals over a 120-file tree open at ~7 s; when the
 history stage runs long, the ETA stretches instead of the percent
 stalling unexplained — the run is slow, not stuck.
 
-## Deployment model and evidence policy
+## Deployment model and evidence
 
 The *deployment model* records what the code runs as: threads or event
 loops, runtimes, replicas, options set to non-default values. Checks
-run under it, so a verdict always names its conditions. The *evidence
-policy* records what the person allows: static reading only, running
-code locally, or a named test environment — and what a bug must reach.
-Both are set by the person, never assumed by the agent.
+run under it, so a verdict always names its conditions. Evidence is
+static: deixon reads the code and never runs it, so every verdict is at
+most "statically confirmed". The deployment model is set by the person,
+never assumed by the agent.
 
 Example: the pool's library model (single process, hundreds of threads
 on one pool) is why its TLA+ check uses two threads and strong
-fairness; a static-only policy would have kept every verdict at
-"statically confirmed", never "reproduced".
+fairness; every verdict stays "statically confirmed", because deixon
+never runs the code.

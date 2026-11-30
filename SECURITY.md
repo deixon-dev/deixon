@@ -25,8 +25,8 @@ print(deixon_engine.__version__)"`) or commit.
 
 ## Scope
 
-deixon reads code trees you point it at, runs model checkers and, for replay, runs code from those trees under a
-deterministic scheduler. Of special interest:
+deixon reads code trees you point it at and runs model checkers over models of them. It never runs code from those
+trees: confirmation is static. Of special interest:
 
 - anything that lets a scanned tree run code or write outside its own temporary or `.deixon/` folders without
   being asked;

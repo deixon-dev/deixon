@@ -6,7 +6,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
 - **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
-- **Bug** — a finding reproduced on real code (or statically confirmed), at the person's evidence bar. Nothing else earns the word.
+- **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code. Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
 - **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.
 - **Feature grounding** — a feature's `@grounded` targets resolve to published interface operations or accepted golden properties; the feature instances interfaces instead of copying them (`check_grounding`). Not intent grounding.
@@ -15,7 +15,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Deployment model** — what the code runs as (threads, runtime, replicas, options). Every verdict names its conditions.
 - **Drop log** — the golden store's `dropped` list: every guard property dropped, with who approved it. A property the person accepted is dropped only with their yes.
 - **EGM (Elephant-Goldfish Model)** — Google's open-source design-review plugin ([repo](https://github.com/google/elephant-goldfish-model)): a long "Elephant" session drafts, fresh "Goldfish" agents review the document alone. deixon works with it upstream and downstream.
-- **Evidence policy** — what the person allows: read-only, run locally, or a test environment — and what a bug must reach.
+- **Evidence policy** — retired: deixon is static-only. It reads code and never runs it, and a bug must be statically confirmed. A policy file recording another choice is ignored.
 - **Estimate** — a long call's opening time bid from tree size, with a refined ETA as stages complete.
 - **E0 / E1 / E2 / E3** — the workflow's four entries: adoption on existing code, new system from prose, change with stated intent, check-in. Each runs stages S1–S5 in order toward a golden copy.
 - **Falsifiable** — a requirement carried by a property shown able to fail. Unrefuted properties ship no findings.
@@ -27,7 +27,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Intent item** — one claim in a change's intent record for the merge gate. "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
 - **Judge** — one narrow model judgement through a fixed prompt, schema, and bounded input, answered by the person's configured backend and recorded hash-keyed. A judge output is a proposal, never a verdict.
 - **Judge backend** — one way a judge call gets answered: hand-back (the default), command, or API.
-- **Model-level finding** — a hypothesis: the checker broke something, not yet reproduced on code.
+- **Model-level finding** — a hypothesis: the checker broke something, not yet confirmed against the code.
 - **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
 - **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, or the agent.
 - **Owed slice** — a module with risk and no real verdict yet. It stays owed until a check gives one: a violation, or a property shown able to fail.
