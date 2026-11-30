@@ -16,8 +16,9 @@ deixon catches two classes of hard-to-spot failures:
 deixon is an MCP server, installed as a Python wheel, that works through your coding agent. It practises
 lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model
 checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness) and
-**Alloy** for structure (relations, data models, schema constraints). Every counterexample is confirmed against the
-real code before it is called a bug, and accepted properties guard later changes against regressions.
+**Alloy** for structure (relations, data models, schema constraints). Every counterexample is checked step by step
+against the real code's source before it is called a bug: deixon never runs your code. Accepted properties guard
+later changes against regressions.
 
 ## Two modes
 
@@ -29,8 +30,8 @@ real code before it is called a bug, and accepted properties guard later changes
 
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is
-not a bug until it is confirmed against real code — executed replay where
-execution is in scope, static confirmation otherwise.
+not a bug until it is confirmed against the real code, statically: deixon reads
+your code and never runs it.
 
 Pick your track:
 
@@ -55,7 +56,7 @@ Pick your track:
 |---|---|
 | First look | Cheap structural census, coverage map, and ranked slice proposals over a whole tree |
 | Slice modeling | Mechanical TLA+/Alloy skeletons per slice, checked with TLC (Apalache on escalation for data-heavy slices) and the Alloy Analyzer |
-| Bug reproduction | Counterexamples confirmed against real code: executed replay under a deterministic scheduler where available (Python threads/asyncio, with GIL reachability verdicts); static confirmation elsewhere |
+| Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
 | Change guard | Golden store of accepted properties; advisory post-commit hook |
 | Requirements | Prose-to-spec refinement with user-resolved questions, acceptance scenarios, model-derived tests |
@@ -165,13 +166,13 @@ runner (they spawn a JVM and attach via JDWP); where spawn or loopback IPC is bl
 - `tools/` — the MCP launcher, the Java replay jar, and a few developer scripts
 - `docs/user-manual/` — user guides; `docs/developer/` — engine design notes
 
-`GOVERNANCE.md` holds the rules the code is built to (real checkers, falsification, reproduction before bug,
+`GOVERNANCE.md` holds the rules the code is built to (real checkers, falsification, confirmation before bug,
 traceability, one home per fact).
 
 ## Status
 
-Active research project. The Python path is the most exercised; Java support covers indexing, confirmation,
-replay, and structural checks.
+Active research project. The Python path is the most exercised; Java support covers indexing, static
+confirmation, and structural checks.
 
 ## Why "deixon"?
 
