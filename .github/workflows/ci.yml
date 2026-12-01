@@ -138,10 +138,10 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
-  # E3 (2026-12-01): main is releasable with the Lean stack on it. Lean support
-  # (extractor, queries, confirm, seam check, MCP wiring) ships as v0
-  # capabilities with documented limits, not as a release bar: tags cut from
-  # main publish the wheel as built. Revisited only by a new ruling.
+  # E4 (2026-12-01): E3 is reversed -- main is not releasable while it carries the
+  # Lean stack. Do not cut release tags from main until a later ruling re-opens it;
+  # v0.6.0 was stopped and its tag deleted under this block; nothing was published.
+  # Revisited only by a new ruling.
   release:
     needs: full
     if: startsWith(github.ref, 'refs/tags/v')
