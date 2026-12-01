@@ -177,9 +177,11 @@ Access objects designed over rows (phase-4 work).
 - The init track's R1/R2/R3 rules moved to
   `_init_rule_candidates`
   (`index/patterns.py`) over a fact-provider seam;
-  Python's AST reader and Java's tree-sitter reader
-  (`index/init_providers.py`, `<init>` baseline) are providers.
-  Go/Node/Lean providers are future work: there is no init-shaped
+  Python's AST reader, Java's tree-sitter reader (`<init>`
+  baseline) and Node's tree-sitter reader (`constructor`
+  baseline, TypeScript parameter properties)
+  (`index/init_providers.py`) are providers.
+  Go/Lean providers are future work: there is no init-shaped
   ground truth for them yet, and Go has no initializer concept
   (a `NewT` constructor is the planned stand-in).
 

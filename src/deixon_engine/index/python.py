@@ -125,7 +125,8 @@ class Symbol:
 
 #: Init-track providers by index language (``index/init_providers.py`` registers its own at import:
 #: ``patterns.py`` must not import that module -- ``test_patterns`` pins its import surface).
-#: ``(source_text, class_start_line, simple_name) -> facts | None``. Mutated, never rebound.
+#: ``(source_text, class_start_line, simple_name, rel_path) -> facts | None``
+#: (``rel_path`` picks the grammar where one language has several). Mutated, never rebound.
 INIT_PROVIDERS: dict = {}
 
 
