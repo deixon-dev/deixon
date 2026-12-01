@@ -189,7 +189,7 @@ different artifacts with a checked handoff between them
 | Alloy class skeleton | yes, rarely |
 | requirements-mode specs | yes; agent-written by design |
 | Alloy data model | yes, including candidate asserts with violated verdicts |
-| platform modules | yes for database isolation (`Db_ReadCommitted`); queues and replicas not yet |
+| platform modules | yes for database isolation, queues and replicas (skeletons INSTANCE `Db_*`, `Queue_*`, `Db_*Replica*`; Cache/Session/Deploy still comments) |
 | interfaces and composition | built and tested on `shop` (`tests/test_change_review.py`); not yet on real code |
 
 **How agents use the skeleton in practice.** Agents often read the skeleton and then write the module afresh, with

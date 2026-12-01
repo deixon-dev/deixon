@@ -1522,12 +1522,16 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     per_instance = bool(in_proc or locks or attr_writes or slice_locks)
     if chosen is None:
         uses_db = bool(sql_writes or mine("sql-read"))
+        uses_queue = bool(mine("consumer"))
     else:
         # a slice gets the database platform only when its code runs SQL: a listed function (or one nested in it),
         # or a bundle function they call; another class's SQL in the same module is not this slice's (a
         # MemoryStorage beside a SqliteStorage)
         touch = set(reached)
         uses_db = any(by_chosen(s) or s.function in touch for s in mine("sql-write") + mine("sql-read"))
+        # same rule for the queue platform: a listed function (or one nested in it) consumes, or a
+        # bundle function they call does
+        uses_queue = any(by_chosen(s) or s.function in touch for s in mine("consumer"))
 
     def tagged(*lines: str) -> str:
         """A declaration's comment lines: each tag on its own line, prose on lines of its own after them."""
@@ -1701,22 +1705,54 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
         constants += [("DbKeys", tagged("@origin generated", "database keys the spec models (TODO(agent))")),
                       ("DbVals", tagged("@origin generated", "values those keys hold (TODO(agent))"))]
         variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("db", "valid", "rowlock")]
+        repl = next((m for m in ("Db_AsyncReplicaRead", "Db_SyncReplicaRead")
+                     if model is not None and m in model.platform_modules()), None)
+        if repl is not None:
+            platform += ["\\* @origin generated", f"\\* platform: {repl} (deployment {model.profile}: "
+                                                  f"replica reads {model.get('db_replica_reads')})"]
+            platform.append(f"Repl == INSTANCE {repl} WITH Keys <- DbKeys, Vals <- DbVals")
+            variables += [(v, tagged("@origin generated", "platform state", classify))
+                          for v in ("primary", "replica")]
     if pods:
         platform += ["\\* @origin generated", f"\\* platform: Pod_CrashRestart (deployment {model.profile}: "
                                                  f"{model.get('failure')})"]
         platform.append("Pod == INSTANCE Pod_CrashRestart WITH Instances <- 1..Instances")
         constants.append(("MaxCrashes", tagged("@origin generated", "@bound MaxCrashes crashes")))
         variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("up", "crashes")]
+    queue_instanced: set[str] = set()
+    if uses_queue and model is not None:
+        mods = model.platform_modules()
+        delivery = next((m for m in ("Queue_AtLeastOnce", "Queue_AtMostOnce") if m in mods), None)
+        ordering = next((m for m in ("Queue_OrderedPerPartition", "Queue_Unordered") if m in mods), None)
+        if delivery is not None:
+            queue_instanced.add(delivery)
+            platform += ["\\* @origin generated", f"\\* platform: {delivery} (deployment {model.profile}: "
+                                                  f"messaging {model.get('messaging')})"]
+            platform.append("Queue == INSTANCE " + delivery + " WITH Msgs <- QMsgs")
+            constants.append(("QMsgs", tagged("@origin generated", "message ids the spec models (TODO(agent))")))
+            variables += [(v, tagged("@origin generated", "platform state", classify))
+                          for v in ("queued", "inflight")]
+        if ordering is not None:
+            queue_instanced.add(ordering)
+            platform += ["\\* @origin generated", f"\\* platform: {ordering} (deployment {model.profile}: "
+                                                  f"messaging {model.get('messaging')})"]
+            platform.append("OQueue == INSTANCE " + ordering + " WITH OMsgs <- QMsgs, MaxLen <- QMaxLen")
+            if delivery is None:
+                constants.append(("QMsgs", tagged("@origin generated", "message ids the spec models (TODO(agent))")))
+            constants.append(("QMaxLen", tagged("@origin generated", "@bound QMaxLen queued messages")))
+            variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("oq",)]
     if model is not None:
         for pm in model.platform_modules():
-            if not pm.startswith("Db_") and pm != "Pod_CrashRestart":
-                platform += ["\\* @origin generated", f"\\* platform: {pm} is implied by deployment {model.profile}; "
-                                                         "INSTANCE it if the slice involves it (platform/LIBRARY.json)"]
+            if pm.startswith("Db_") or pm == "Pod_CrashRestart" or pm in queue_instanced:
+                continue               # instanced above (or, for Db, instanced or deliberately silent)
+            platform += ["\\* @origin generated", f"\\* platform: {pm} is implied by deployment {model.profile}; "
+                                                     "INSTANCE it if the slice involves it (platform/LIBRARY.json)"]
 
     _require_unique(variables, constants)
     var_names = sorted({v for v, _ in variables})
     # an action never takes a structural name, a declared name or one already defined
-    taken = set(STRUCTURAL) | set(var_names) | {c for c, _ in constants} | {"Db", "Pod"}
+    taken = set(STRUCTURAL) | set(var_names) | {c for c, _ in constants} | {"Db", "Pod", "Queue", "OQueue",
+                                                                                "Repl"}
     defs: list[_Def] = []
     elements: dict[str, list[str]] = {}
     defs.append(_Def("vars", ["@origin generated"], "<<" + ", ".join(var_names) + ">>"))

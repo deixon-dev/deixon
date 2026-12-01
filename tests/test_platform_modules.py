@@ -71,3 +71,116 @@ def test_deployment_answers_name_library_modules(dim, answer, module):
     m.values[dim] = Value(answer, "answered by a person", "answered")
     assert module <= set(m.platform_modules())
     assert set(m.platform_modules()) <= {e.module for e in entries()} | {e.stronger for e in entries()}
+
+
+# --------------------------------------------- skeleton instantiation: queues and replicas
+
+QBIZ = '''
+"""Event-bus notices, consumed from the bus."""
+
+import sqlite3
+
+
+seen = []
+
+
+def on_order_paid(event):
+    seen.append(event["id"])
+
+
+class Notifier:
+    def start(self, bus):
+        bus.subscribe("order-paid", on_order_paid)
+
+
+class Plain:
+    def work(self, x):
+        return x + 1
+
+
+class Ledger:
+    def __init__(self, filename):
+        self.conn = sqlite3.connect(filename)
+
+    def record(self, key, value):
+        self.conn.execute("INSERT INTO kv (key, value) VALUES (?, ?)", (key, value))
+
+    def fetch(self, key):
+        row = self.conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return row
+'''
+
+
+@pytest.fixture
+def qbiz(tmp_path):
+    from deixon_engine.index.python import build_index  # noqa: PLC0415 (fixture-local, like siblings)
+
+    root = tmp_path / "qb"
+    (root / "qpkg").mkdir(parents=True)
+    (root / "qpkg" / "__init__.py").write_text("")
+    (root / "qpkg" / "biz.py").write_text(QBIZ)
+    return root, build_index(str(root))
+
+
+def _model(**dims):
+    m = DeploymentModel("qpkg", "default")
+    for d, v in dims.items():
+        m.values[d] = Value(v, "a test", "answered")
+    return m
+
+
+def _sk(index, root, model, module, functions):
+    from deixon_engine.skeleton.tla import generate
+
+    return generate(index, ("qpkg",), model, module=module,
+                  functions=[f"qpkg.biz.{f}" for f in functions]).text
+
+
+def test_consumer_slice_instantiates_the_named_queue_modules(qbiz):
+    root, index = qbiz
+    m = _model(messaging="at-least-once, ordered per partition")
+    sk = _sk(index, root, m, "Ntf", ["Notifier.start", "on_order_paid"])
+    assert "Queue == INSTANCE Queue_AtLeastOnce WITH Msgs <- QMsgs" in sk
+    assert "OQueue == INSTANCE Queue_OrderedPerPartition WITH OMsgs <- QMsgs, MaxLen <- QMaxLen" in sk
+    for v in ("queued", "inflight", "oq", "QMsgs", "QMaxLen"):
+        assert v in sk, v
+
+
+def test_non_consumer_slice_keeps_the_queue_comment(qbiz):
+    root, index = qbiz
+    m = _model(messaging="at-least-once, ordered per partition")
+    sk = _sk(index, root, m, "Pln", ["Plain.work"])
+    assert "INSTANCE Queue_" not in sk and "    queued" not in sk
+    assert "platform: Queue_AtLeastOnce is implied by deployment default" in sk
+
+
+def test_consumer_slice_without_a_messaging_answer_names_no_queue_module(qbiz):
+    root, index = qbiz
+    sk = _sk(index, root, DeploymentModel("qpkg", "default"), "Ntf",
+            ["Notifier.start", "on_order_paid"])
+    assert "Queue_AtLeastOnce" not in sk and "INSTANCE Queue_" not in sk
+
+
+def test_sql_slice_with_replica_reads_instantiates_the_replica_module(qbiz):
+    root, index = qbiz
+    m = _model(db_isolation="read_committed", db_replica_reads="async replica serves reads")
+    sk = _sk(index, root, m, "Ldg", ["Ledger.record", "Ledger.fetch"])
+    assert "Db == INSTANCE Db_ReadCommitted" in sk
+    assert "Repl == INSTANCE Db_AsyncReplicaRead WITH Keys <- DbKeys, Vals <- DbVals" in sk
+    for v in ("primary", "replica"):
+        assert f"    {v}" in sk, v
+
+
+def test_sql_slice_without_replica_reads_gets_no_replica(qbiz):
+    root, index = qbiz
+    m = _model(db_isolation="read_committed", db_replica_reads="no")
+    sk = _sk(index, root, m, "Ldg", ["Ledger.record", "Ledger.fetch"])
+    assert "Db == INSTANCE Db_ReadCommitted" in sk
+    assert "INSTANCE Db_AsyncReplicaRead" not in sk and "    primary" not in sk
+
+
+def test_in_memory_slice_with_a_replica_answer_gets_no_replica(qbiz):
+    root, index = qbiz
+    m = _model(db_replica_reads="async replica serves reads")
+    sk = _sk(index, root, m, "Pln", ["Plain.work"])
+    assert "INSTANCE Db_AsyncReplicaRead" not in sk and "    primary" not in sk
