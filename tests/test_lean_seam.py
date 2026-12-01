@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
-
-import pytest
 
 FIX = Path(__file__).parent / "fixtures" / "lean" / "confirm"
 
@@ -94,13 +91,10 @@ def test_unparseable_c_is_counted_never_silent(tmp_path):
     assert sorted(rep["unpaired_c"]) == ["call", "user"]
 
 
-@pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
-                    reason="needs the Lean toolchain")
 def test_fixture_good_bad_missing_dup():
-    from deixon_engine.index import lean
+    from conftest import lean_facts_doc
     from deixon_engine.review.lean_seam import check, gate
-    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
-    rep = check(lean.extract(FIX), [FIX / "c"])
+    rep = check(lean_facts_doc(FIX), [FIX / "c"])
     assert [r["decl"] for r in rep["ok"]] == ["Confirm.goodExt"]
     assert [(m["decl"], m["problems"]) for m in rep["mismatch"]] == [
         ("Confirm.arityExt", ["arity: lean 2 vs C 1"])]

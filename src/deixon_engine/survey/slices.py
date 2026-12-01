@@ -2250,6 +2250,11 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         sources["settled"] = settled
     sources["seconds"] = f"{time.perf_counter() - t0:.2f}"
     progress.complete_stage("grouping")
+    _derived = getattr(facts, "_derived", None) or {}
+    if isinstance(_derived, dict) and _derived.get("provenance", {}).get("reader") == "lean-text":
+        for p in list(out) + list(structural):
+            p.why += ("\n(text-weak facts: unreviewed candidates — confirmation needs "
+                      "person-exported facts)")
     if limit is None:
         return Proposals(out, sources, notes, total=len(out), budget=budget, track_totals=seen_in, init=init,
                          structural=structural)

@@ -51,3 +51,34 @@ def copy_with_local_steps(src_dir: Path, module: str, dest: Path) -> Path:
     for f in (f"{module}.cfg", "requirements.md"):
         (dest / f).write_text((src_dir / f).read_text())
     return dest
+
+
+def lean_facts_doc(fixture: Path) -> dict:
+    """A committed person-export-shaped facts file (option D test stand-in for elaborated facts)."""
+    import json
+    return json.loads((fixture / "facts.json").read_text())
+
+
+def run_lean_exporter(root: Path) -> dict:
+    """Run the shipped metaprogram over a built tree (tests only, needs the toolchain)."""
+    import json
+    import shutil
+    import subprocess
+
+    from deixon_engine.index.lean import _modules
+    root = root.resolve()
+    lean = shutil.which("lean")
+    assert lean is not None, "needs the Lean toolchain"
+    prefix = subprocess.run([lean, "--print-prefix"], capture_output=True, text=True,
+                            timeout=120).stdout.strip().splitlines()
+    assert prefix, "`lean --print-prefix` printed nothing"
+    lib = str(Path(prefix[0]) / "lib" / "lean")
+    build_lib = str(root / ".lake" / "build" / "lib" / "lean")
+    tool = ROOT / "src" / "deixon_engine" / "tools" / "lean-extract" / "Main.lean"
+    mods = _modules(root)
+    assert mods, f"no Lean modules under {root}"
+    r = subprocess.run([lean, "--run", str(tool), str(root), "--target-lib", build_lib, *mods],
+                       capture_output=True, text=True, timeout=1800, cwd=root,
+                       env={**os.environ, "LEAN_PATH": os.pathsep.join([build_lib, lib])})
+    assert r.returncode == 0, f"exporter failed ({r.returncode}): {r.stderr[-2000:]}"
+    return json.loads(r.stdout)

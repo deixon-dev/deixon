@@ -131,6 +131,7 @@ a union key set every language reads (phase 3a):
 | `usage` (phase 3b) | `family_tables` (`deploy/usage.py:86`) | `{}` (the Java, Go and Node families live in `deploy/java_usage.py`, `deploy/go_usage.py`, `deploy/node_usage.py`) |
 | `canon` (phase 3b) | alias map | `{}` (no equivalent) |
 | `contracts` (phase 3c) | none (claims ride `docstring_claims`) | normalized extractor rows (Java/Go; Node and Lean emit none, the consumer is generic) |
+| `provenance` (option D) | absent (engine-direct reads) | raw `provenance` verbatim when present (Lean text/D2; absence is engine-direct) |
 
 ### The `_engine` collapse (phase 3b)
 

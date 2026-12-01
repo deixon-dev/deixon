@@ -103,32 +103,38 @@ def pkg(tmp_path_factory):
     return root
 
 
-def _confirmed(root: Path, spec: str = "Race"):
+@pytest.fixture(scope="module")
+def pkgdoc(pkg):
+    from conftest import run_lean_exporter
+    return run_lean_exporter(pkg)
+
+
+def _confirmed(root: Path, doc: dict, spec: str = "Race"):
     from deixon_engine.compose.check import check_module_spec
     from deixon_engine.confirm_lean import confirm_counterexample
-    from deixon_engine.index.lean import lean_inputs
+    from deixon_engine.facts.raw import inputs_from_raw
     from deixon_engine.queries import LeanQueries
     from deixon_engine.skeleton.tla import require_classified, require_claims
-    inp = lean_inputs(root)
+    inp = inputs_from_raw(doc, root)
     mod, cfg = str(root / ".deixon" / f"{spec}.tla"), str(root / ".deixon" / f"{spec}.cfg")
     require_classified(mod, cfg)
     require_claims(mod, cfg)
     v, run, _ = check_module_spec(inp.index, ("(default)",), mod, cfg, None, falsify=False)
     assert run.outcome == "invariant", run.outcome
-    return confirm_counterexample(LeanQueries(root), run, mod, cfg, subject=v.subject)
+    return confirm_counterexample(LeanQueries(root, raw=doc), run, mod, cfg, subject=v.subject)
 
 
-def test_lost_update_confirms(pkg):
-    conf = _confirmed(pkg)
+def test_lost_update_confirms(pkg, pkgdoc):
+    conf = _confirmed(pkg, pkgdoc)
     assert conf.verdict == "confirmed", conf.reasons
     assert conf.violated == "NoLostUpdate"
 
 
-def test_step_anchored_at_the_wrong_function_mismatches(pkg):
+def test_step_anchored_at_the_wrong_function_mismatches(pkg, pkgdoc):
     bad = SPEC.replace('@at Confirm.lean: "r.set (v + 1)"', '@at Confirm.lean: "IO.mkRef 0"')
     (pkg / ".deixon" / "RaceBad.tla").write_text(bad.replace("MODULE Race", "MODULE RaceBad"))
     (pkg / ".deixon" / "RaceBad.cfg").write_text(CFG)
-    conf = _confirmed(pkg, "RaceBad")
+    conf = _confirmed(pkg, pkgdoc, "RaceBad")
     assert conf.verdict == "mismatch", conf.verdict
 
 
@@ -164,10 +170,9 @@ TypeOK == tick = 0 /\\ pc \\in [{{{ts}}} -> {{"start", {", ".join(f'"wait{t}"' f
 
 @pytest.fixture(scope="module")
 def qc():
-    from deixon_engine.index import lean
+    from conftest import lean_facts_doc
     from deixon_engine.queries import LeanQueries
-    lean._ensure_build(FIXC)     # tests build fixtures knowingly; the product path never builds
-    return LeanQueries(FIXC)
+    return LeanQueries(FIXC, raw=lean_facts_doc(FIXC))
 
 
 def _confirm_waits(q, tmp_path, name, text):

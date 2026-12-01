@@ -42,7 +42,9 @@ class DriftRefused(Refusal):
 
 def queries_for(root: Path, language: str):
     """(query object, confirm-style code or None). Python builds the code index and the
-    concurrency facts; the others read their extractor's raw layer."""
+    concurrency facts; the others read their extractor's raw layer. Refuses a text-read
+    Lean tree: every drift path (splits, resolution, hooks, MCP) funnels through here,
+    so all of them surface the refusal instead of checking against weak rows."""
     if language == "java":
         from ..queries import JavaQueries
         return JavaQueries(root), None
@@ -53,8 +55,13 @@ def queries_for(root: Path, language: str):
         from ..queries import NodeQueries
         return NodeQueries(root), None
     if language == "lean":
+        from ..index.lean_text import is_weak_raw
         from ..queries import LeanQueries
-        return LeanQueries(root), None
+        q = LeanQueries(root)
+        if is_weak_raw(q.r.raw):
+            raise DriftRefused("these facts were read as text (weak grade): drift needs elaborated "
+                               "facts — have the tree's owner export them (option D step 2) and re-run")
+        return q, None
     from ..confirm import _Code
     from ..index.concurrency import concurrency_facts
     from ..index.python import build_index

@@ -2,7 +2,7 @@
 
 `shareCommon` gives structurally-equal subterms one object, so a visit memo
 keyed by pointer alone drops the second use-site (`b` rows went missing).
-Asserted as sets: row order is not a contract. Needs the Lean toolchain.
+Asserted as sets: row order is not a contract.
 """
 
 from __future__ import annotations
@@ -14,15 +14,11 @@ import pytest
 
 FIX = Path(__file__).parent / "fixtures" / "lean" / "span"
 
-pytestmark = pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
-                                reason="needs the Lean toolchain")
-
 
 @pytest.fixture(scope="module")
 def raw():
-    from deixon_engine.index import lean
-    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
-    return lean.extract(FIX)
+    from conftest import lean_facts_doc
+    return lean_facts_doc(FIX)
 
 
 def _rows(raw, fn):
@@ -49,13 +45,14 @@ def test_order_and_spelling_variants_keep_both_rows(raw):
     assert _rows(raw, "two") == set()
 
 
+@pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
+                    reason="needs the Lean toolchain")
 def test_extraction_is_byte_identical_across_runs():
     import json
 
+    from conftest import run_lean_exporter
     from deixon_engine.index import lean
     lean._ensure_build(FIX)
-    shutil.rmtree(FIX / ".deixon", ignore_errors=True)
-    first = json.dumps(lean.extract(FIX), sort_keys=True)
-    shutil.rmtree(FIX / ".deixon", ignore_errors=True)
-    second = json.dumps(lean.extract(FIX), sort_keys=True)
+    first = json.dumps(run_lean_exporter(FIX), sort_keys=True)
+    second = json.dumps(run_lean_exporter(FIX), sort_keys=True)
     assert first == second

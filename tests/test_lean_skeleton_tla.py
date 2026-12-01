@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
 
 FIX = Path(__file__).parent / "fixtures" / "lean" / "confirm"
 
-pytestmark = pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
-                                reason="needs the Lean toolchain")
-
 
 @pytest.fixture(scope="module")
 def inputs():
-    from deixon_engine.index import lean
-    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
-    return lean.lean_inputs(FIX)
+    from conftest import lean_facts_doc
+    from deixon_engine.facts.raw import inputs_from_raw
+    return inputs_from_raw(lean_facts_doc(FIX), FIX)
 
 
 def _skeleton(inputs):
@@ -43,5 +39,6 @@ def test_a_lean_slice_declares_its_ref_and_placeholders(inputs):
 
 
 def test_the_skeleton_is_byte_identical(inputs):
-    from deixon_engine.index import lean
-    assert _skeleton(inputs).text == _skeleton(lean.lean_inputs(FIX)).text
+    from conftest import lean_facts_doc
+    from deixon_engine.facts.raw import inputs_from_raw
+    assert _skeleton(inputs).text == _skeleton(inputs_from_raw(lean_facts_doc(FIX), FIX)).text

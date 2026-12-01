@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
-
-import pytest
 
 FIX = Path(__file__).parent / "fixtures" / "lean" / "confirm"
 
@@ -61,13 +58,10 @@ def test_plain_struct_and_inductive_stay_silent(tmp_path):
     assert lean_structural(raw, tmp_path) == []
 
 
-@pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
-                    reason="needs the Lean toolchain")
 def test_fixture_chain_and_ledger_fire_acct_silent():
-    from deixon_engine.index import lean
+    from conftest import lean_facts_doc
     from deixon_engine.index.structure import lean_structural
-    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
-    got = {c["class"]: c for c in lean_structural(lean.extract(FIX), FIX)}
+    got = {c["class"]: c for c in lean_structural(lean_facts_doc(FIX), FIX)}
     assert got["Confirm.Chain"]["rules"] == ["parent link"]
     assert got["Confirm.Ledger"]["rules"] == ["invariant doc"]
     assert "Confirm.Acct" not in got

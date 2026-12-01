@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .confirm import Confirmation
+from .confirm import Confirmation, ConfirmRefused
 from .confirm_java import confirm_through_queries
 from .queries import LMM, CodeQueries
 
@@ -17,5 +17,10 @@ from .queries import LMM, CodeQueries
 def confirm_counterexample(q: CodeQueries, run, spec: str | Path, cfg: str | Path, *, subject: str | None = None,
                            pc_var: str = "pc") -> Confirmation:
     """The Lean entry: the shared query-driven confirmation with Lean's tag, memory model and kind note."""
+    from .index.lean_text import is_weak_raw
+    if is_weak_raw(getattr(getattr(q, "r", None), "raw", None)):
+        raise ConfirmRefused("these facts were read as text (weak grade: proposes only): confirmation "
+                             "needs elaborated facts — have the tree's owner export them (option D step 2) "
+                             "and re-run")
     return confirm_through_queries(q, run, spec, cfg, subject=subject, pc_var=pc_var, lang="lean", memmodel=LMM,
                                    kind_note="not decided for Lean: the whole-call re-check is Python's")

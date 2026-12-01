@@ -32,6 +32,19 @@ def test_recorded_pairs(data, want):
     assert file_hash(data) == want
 
 
+@pytest.mark.parametrize("data, want", [
+    # Lean `hash` of `String.toUTF8` of these, printed by the 4.36
+    # toolchain: the source_hashes convention (exact bytes)
+    (b"", 9877294847684254529),
+    (b"\n", 12725806677685968135),
+    (b"--a\n", 15091791436449453859),
+    (b"--x\r\ndef cr : Nat := 1\r\n", 7698927731127862336),
+])
+def test_source_hash_int_matches_the_toolchain(data, want):
+    from deixon_engine.index.lean_hash import source_hash_int
+    assert source_hash_int(data) == want
+
+
 @pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
                     reason="needs the Lean toolchain")
 def test_agrees_with_the_real_toolchain():

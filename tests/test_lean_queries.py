@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
 
 FIX = Path(__file__).parent / "fixtures" / "lean" / "confirm"
 
-pytestmark = pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
-                                reason="needs the Lean toolchain")
-
 
 @pytest.fixture(scope="module")
 def q():
-    from deixon_engine.index import lean
+    from conftest import lean_facts_doc
     from deixon_engine.queries import LeanQueries
-    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
-    return LeanQueries(FIX)
+    return LeanQueries(FIX, raw=lean_facts_doc(FIX))
 
 
 def test_language_and_name(q):

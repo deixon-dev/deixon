@@ -1,0 +1,4091 @@
+{
+ "classes": [
+  {
+   "abstract": false,
+   "bases": [],
+   "ctors": [
+    {
+     "args": [
+      "CONST(String)",
+      "CONST(Nat)"
+     ],
+     "name": "Confirm.Acct.mk"
+    }
+   ],
+   "digest": "2489223712420880839",
+   "end": 53,
+   "fields": [
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 51,
+     "name": "owner",
+     "static": false,
+     "type": "CONST(String)",
+     "type_args": [],
+     "volatile": false
+    },
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 51,
+     "name": "bal",
+     "static": false,
+     "type": "CONST(Nat)",
+     "type_args": [],
+     "volatile": false
+    }
+   ],
+   "file": "Confirm.lean",
+   "kind": "struct",
+   "lib_ancestors": [],
+   "module": "Confirm",
+   "name": "Confirm.Acct",
+   "public": true,
+   "start": 51
+  },
+  {
+   "abstract": false,
+   "bases": [],
+   "ctors": [
+    {
+     "args": [
+      "APP(CONST(Option) CONST(Confirm.Chain))",
+      "CONST(Nat)"
+     ],
+     "name": "Confirm.Chain.mk"
+    }
+   ],
+   "digest": "17170397019184828643",
+   "end": 63,
+   "fields": [
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 61,
+     "name": "next",
+     "static": false,
+     "type": "APP(CONST(Option) CONST(Confirm.Chain))",
+     "type_args": [],
+     "volatile": false
+    },
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 61,
+     "name": "val",
+     "static": false,
+     "type": "CONST(Nat)",
+     "type_args": [],
+     "volatile": false
+    }
+   ],
+   "file": "Confirm.lean",
+   "kind": "struct",
+   "lib_ancestors": [],
+   "module": "Confirm",
+   "name": "Confirm.Chain",
+   "public": true,
+   "start": 61
+  },
+  {
+   "abstract": false,
+   "bases": [],
+   "ctors": [
+    {
+     "args": [
+      "CONST(Nat)",
+      "CONST(Nat)"
+     ],
+     "name": "Confirm.Ledger.mk"
+    }
+   ],
+   "digest": "13273007815099832918",
+   "end": 59,
+   "fields": [
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 57,
+     "name": "total",
+     "static": false,
+     "type": "CONST(Nat)",
+     "type_args": [],
+     "volatile": false
+    },
+    {
+     "assigned": false,
+     "final": false,
+     "init": "",
+     "line": 57,
+     "name": "n",
+     "static": false,
+     "type": "CONST(Nat)",
+     "type_args": [],
+     "volatile": false
+    }
+   ],
+   "file": "Confirm.lean",
+   "kind": "struct",
+   "lib_ancestors": [],
+   "module": "Confirm",
+   "name": "Confirm.Ledger",
+   "public": true,
+   "start": 57
+  }
+ ],
+ "dxfacts_raw": 1,
+ "files": [
+  {
+   "error": null,
+   "package": "",
+   "path": "Confirm.lean"
+  }
+ ],
+ "functions": [
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct._sizeOf_1",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.rec",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "SizeOf.sizeOf",
+    "String",
+    "String._sizeOf_inst",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t CONST(Confirm.Acct) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct._sizeOf_1"
+     ],
+     "text": "Confirm.Acct._sizeOf_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct._sizeOf_inst",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct._sizeOf_1",
+    "SizeOf",
+    "SizeOf.mk"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(CONST(SizeOf) CONST(Confirm.Acct))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 51,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    }
+   ],
+   "class": "",
+   "digest": "2489223712420880839",
+   "end": 53,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Acct.bal",
+   "refs": [
+    "Confirm.Acct",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 51,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Acct) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.casesOn",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Confirm.Acct.rec",
+    "Nat",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive PI(t CONST(Confirm.Acct) SORT(P(u))) PI(t CONST(Confirm.Acct) PI(mk PI(owner CONST(String) PI(bal CONST(Nat) APP(VAR(motive) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))))) APP(VAR(motive) VAR(t)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.ctorIdx",
+   "refs": [
+    "Confirm.Acct",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x._@.Confirm.4037445763._hygCtx._hyg.5 CONST(Confirm.Acct) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 51,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    }
+   ],
+   "class": "",
+   "digest": "2489223712420880839",
+   "end": 53,
+   "file": "Confirm.lean",
+   "kind": "constructor",
+   "module": "Confirm",
+   "public": false,
+   "q": "Confirm.Acct.mk",
+   "refs": [
+    "Confirm.Acct",
+    "Nat",
+    "String"
+   ],
+   "safety": "",
+   "start": 51,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(owner CONST(String) PI(bal CONST(Nat) CONST(Confirm.Acct)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.mk._flat_ctor",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Nat",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(owner CONST(String) PI(bal CONST(Nat) CONST(Confirm.Acct)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk.noConfusion"
+     ],
+     "text": "Confirm.Acct.mk.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.mk.inj",
+   "refs": [
+    "And",
+    "And.intro",
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Confirm.Acct.mk.noConfusion",
+    "Eq",
+    "Nat",
+    "String"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(owner CONST(String) PI(bal CONST(Nat) PI(owner CONST(String) PI(bal CONST(Nat) PI(x._@.Confirm.4037445763._hygCtx._hyg.7 APP(APP(APP(CONST(Eq) CONST(Confirm.Acct)) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) CONST(String)) VAR(owner)) VAR(owner))) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(bal)) VAR(bal))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk.inj"
+     ],
+     "text": "Confirm.Acct.mk.inj"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.mk.injEq",
+   "refs": [
+    "And",
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Confirm.Acct.mk.inj",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.propIntro",
+    "Eq.refl",
+    "Lean.injEq_helper",
+    "Nat",
+    "String"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(owner CONST(String) PI(bal CONST(Nat) PI(owner CONST(String) PI(bal CONST(Nat) APP(APP(APP(CONST(Eq) SORT(Z)) APP(APP(APP(CONST(Eq) CONST(Confirm.Acct)) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal)))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) CONST(String)) VAR(owner)) VAR(owner))) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(bal)) VAR(bal))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.noConfusion"
+     ],
+     "text": "Confirm.Acct.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.mk.noConfusion",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Confirm.Acct.noConfusion",
+    "Eq",
+    "Nat",
+    "String",
+    "id"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(owner CONST(String) PI(bal CONST(Nat) PI(owner' CONST(String) PI(bal' CONST(Nat) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Acct)) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))) APP(APP(CONST(Confirm.Acct.mk) VAR(owner')) VAR(bal'))) PI(k PI(owner_eq APP(APP(APP(CONST(Eq) CONST(String)) VAR(owner)) VAR(owner')) PI(bal_eq APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(bal)) VAR(bal')) VAR(P))) VAR(P))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct._sizeOf_inst"
+     ],
+     "text": "Confirm.Acct._sizeOf_inst"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.mk.sizeOf_spec",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct._sizeOf_inst",
+    "Confirm.Acct.mk",
+    "Eq",
+    "Eq.refl",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "SizeOf.sizeOf",
+    "String",
+    "String._sizeOf_inst",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(owner CONST(String) PI(bal CONST(Nat) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Confirm.Acct)) CONST(Confirm.Acct._sizeOf_inst)) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal)))) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) APP(APP(<shared> APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1)))) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(String)) CONST(String._sizeOf_inst)) VAR(owner)))) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Nat)) CONST(instSizeOfNat)) VAR(bal))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.casesOn"
+     ],
+     "text": "Confirm.Acct.casesOn"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.noConfusionType"
+     ],
+     "text": "Confirm.Acct.noConfusionType"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.noConfusion",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.casesOn",
+    "Confirm.Acct.noConfusionType",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.refl",
+    "Nat",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Acct) PI(t' CONST(Confirm.Acct) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Acct)) VAR(t)) VAR(t')) APP(APP(APP(CONST(Confirm.Acct.noConfusionType) VAR(P)) VAR(t)) VAR(t'))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.casesOn"
+     ],
+     "text": "Confirm.Acct.casesOn"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.noConfusionType",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.casesOn",
+    "Eq",
+    "Nat",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Acct) PI(t' CONST(Confirm.Acct) SORT(P(u)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 51,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    }
+   ],
+   "class": "",
+   "digest": "2489223712420880839",
+   "end": 53,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Acct.owner",
+   "refs": [
+    "Confirm.Acct",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 51,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Acct) CONST(String))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct"
+     ],
+     "text": "Confirm.Acct"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Acct.mk"
+     ],
+     "text": "Confirm.Acct.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Acct.recOn",
+   "refs": [
+    "Confirm.Acct",
+    "Confirm.Acct.mk",
+    "Confirm.Acct.rec",
+    "Nat",
+    "String"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive PI(t CONST(Confirm.Acct) SORT(P(u))) PI(t CONST(Confirm.Acct) PI(mk PI(owner CONST(String) PI(bal CONST(Nat) APP(VAR(motive) APP(APP(CONST(Confirm.Acct.mk) VAR(owner)) VAR(bal))))) APP(VAR(motive) VAR(t)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain._sizeOf_1",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.rec",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "Option",
+    "SizeOf.sizeOf",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t CONST(Confirm.Chain) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain._sizeOf_2",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.rec_1",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "Option",
+    "SizeOf.sizeOf",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t APP(CONST(Option) CONST(Confirm.Chain)) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_2"
+     ],
+     "text": "Confirm.Chain._sizeOf_2"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_inst"
+     ],
+     "text": "Confirm.Chain._sizeOf_inst"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain._sizeOf_2_eq",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain._sizeOf_2",
+    "Confirm.Chain._sizeOf_inst",
+    "Eq",
+    "Eq.refl",
+    "Nat",
+    "Option",
+    "Option._sizeOf_inst",
+    "Option.none",
+    "Option.rec",
+    "Option.some",
+    "SizeOf.sizeOf"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x APP(CONST(Option) CONST(Confirm.Chain)) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(CONST(Confirm.Chain._sizeOf_2) VAR(x))) APP(APP(APP(CONST(SizeOf.sizeOf) APP(CONST(Option) CONST(Confirm.Chain))) APP(APP(CONST(Option._sizeOf_inst) CONST(Confirm.Chain)) CONST(Confirm.Chain._sizeOf_inst))) VAR(x))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_1"
+     ],
+     "text": "Confirm.Chain._sizeOf_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain._sizeOf_inst",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain._sizeOf_1",
+    "SizeOf",
+    "SizeOf.mk"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(CONST(SizeOf) CONST(Confirm.Chain))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.below",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.rec",
+    "Nat",
+    "Option",
+    "PProd",
+    "PUnit"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t CONST(Confirm.Chain) SORT(MAX(S(Z) P(u))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.below_1",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.rec_1",
+    "Nat",
+    "Option",
+    "PProd",
+    "PUnit"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(MAX(S(Z) P(u))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn.go"
+     ],
+     "text": "Confirm.Chain.brecOn.go"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.brecOn.go",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t CONST(Confirm.Chain) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(VAR(motive_1) VAR(t)))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn"
+     ],
+     "text": "Confirm.Chain.brecOn"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn.go"
+     ],
+     "text": "Confirm.Chain.brecOn.go"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.casesOn"
+     ],
+     "text": "Confirm.Chain.casesOn"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn.eq",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.brecOn",
+    "Confirm.Chain.brecOn.go",
+    "Confirm.Chain.casesOn",
+    "Confirm.Chain.mk",
+    "Eq",
+    "Eq.refl",
+    "Nat",
+    "Option"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t CONST(Confirm.Chain) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(APP(APP(CONST(Eq) APP(VAR(motive_1) VAR(t))) APP(APP(APP(APP(APP(CONST(Confirm.Chain.brecOn) VAR(motive_1)) VAR(motive_2)) VAR(t)) VAR(F_1)) VAR(F_2))) APP(APP(VAR(F_1) VAR(t)) PROJ(1 APP(APP(APP(APP(APP(CONST(Confirm.Chain.brecOn.go) VAR(motive_1)) VAR(motive_2)) VAR(t)) VAR(F_1)) VAR(F_2))))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn.go",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.rec",
+    "Nat",
+    "Option",
+    "Option.none",
+    "Option.some",
+    "PProd",
+    "PProd.mk",
+    "PUnit",
+    "PUnit.unit"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t CONST(Confirm.Chain) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(APP(CONST(PProd) APP(VAR(motive_1) VAR(t))) APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn_1.go"
+     ],
+     "text": "Confirm.Chain.brecOn_1.go"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn_1",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.brecOn_1.go",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(VAR(motive_2) VAR(t)))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn_1"
+     ],
+     "text": "Confirm.Chain.brecOn_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.brecOn_1.go"
+     ],
+     "text": "Confirm.Chain.brecOn_1.go"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn_1.eq",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.brecOn_1",
+    "Confirm.Chain.brecOn_1.go",
+    "Eq",
+    "Eq.refl",
+    "Option",
+    "Option.casesOn",
+    "Option.none",
+    "Option.some"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(APP(APP(CONST(Eq) APP(VAR(motive_2) VAR(t))) APP(APP(APP(APP(APP(CONST(Confirm.Chain.brecOn_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) VAR(F_1)) VAR(F_2))) APP(APP(VAR(F_2) VAR(t)) PROJ(1 APP(APP(APP(APP(APP(CONST(Confirm.Chain.brecOn_1.go) VAR(motive_1)) VAR(motive_2)) VAR(t)) VAR(F_1)) VAR(F_2))))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below"
+     ],
+     "text": "Confirm.Chain.below"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.below_1"
+     ],
+     "text": "Confirm.Chain.below_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.brecOn_1.go",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.below",
+    "Confirm.Chain.below_1",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.rec_1",
+    "Nat",
+    "Option",
+    "Option.none",
+    "Option.some",
+    "PProd",
+    "PProd.mk",
+    "PUnit",
+    "PUnit.unit"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(F_1 PI(t CONST(Confirm.Chain) PI(f APP(APP(APP(CONST(Confirm.Chain.below) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_1) VAR(t)))) PI(F_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) PI(f APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t)) APP(VAR(motive_2) VAR(t)))) APP(APP(CONST(PProd) APP(VAR(motive_2) VAR(t))) APP(APP(APP(CONST(Confirm.Chain.below_1) VAR(motive_1)) VAR(motive_2)) VAR(t))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.casesOn",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.rec",
+    "Nat",
+    "Option",
+    "PUnit",
+    "PUnit.unit"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(t CONST(Confirm.Chain) PI(mk PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) APP(VAR(motive_1) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val))))) APP(VAR(motive_1) VAR(t)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.ctorIdx",
+   "refs": [
+    "Confirm.Chain",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x._@.Confirm.1277752330._hygCtx._hyg.6 CONST(Confirm.Chain) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 61,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "17170397019184828643",
+   "end": 63,
+   "file": "Confirm.lean",
+   "kind": "constructor",
+   "module": "Confirm",
+   "public": false,
+   "q": "Confirm.Chain.mk",
+   "refs": [
+    "Confirm.Chain",
+    "Nat",
+    "Option"
+   ],
+   "safety": "",
+   "start": 61,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) CONST(Confirm.Chain)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.mk._flat_ctor",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Nat",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) CONST(Confirm.Chain)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk.noConfusion"
+     ],
+     "text": "Confirm.Chain.mk.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.mk.inj",
+   "refs": [
+    "And",
+    "And.intro",
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.mk.noConfusion",
+    "Eq",
+    "Nat",
+    "Option"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) PI(x._@.Confirm.1277752330._hygCtx._hyg.11 APP(APP(APP(CONST(Eq) CONST(Confirm.Chain)) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val))) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) APP(CONST(Option) CONST(Confirm.Chain))) VAR(next)) VAR(next))) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(val)) VAR(val))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk.inj"
+     ],
+     "text": "Confirm.Chain.mk.inj"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.mk.injEq",
+   "refs": [
+    "And",
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.mk.inj",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.propIntro",
+    "Eq.refl",
+    "Lean.injEq_helper",
+    "Nat",
+    "Option"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) APP(APP(APP(CONST(Eq) SORT(Z)) APP(APP(APP(CONST(Eq) CONST(Confirm.Chain)) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val))) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val)))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) APP(CONST(Option) CONST(Confirm.Chain))) VAR(next)) VAR(next))) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(val)) VAR(val))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.noConfusion"
+     ],
+     "text": "Confirm.Chain.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.mk.noConfusion",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.noConfusion",
+    "Eq",
+    "Nat",
+    "Option",
+    "id"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) PI(next' APP(CONST(Option) CONST(Confirm.Chain)) PI(val' CONST(Nat) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Chain)) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val))) APP(APP(CONST(Confirm.Chain.mk) VAR(next')) VAR(val'))) PI(k PI(next_eq APP(APP(APP(CONST(Eq) APP(CONST(Option) CONST(Confirm.Chain))) VAR(next)) VAR(next')) PI(val_eq APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(val)) VAR(val')) VAR(P))) VAR(P))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_2"
+     ],
+     "text": "Confirm.Chain._sizeOf_2"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_2_eq"
+     ],
+     "text": "Confirm.Chain._sizeOf_2_eq"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain._sizeOf_inst"
+     ],
+     "text": "Confirm.Chain._sizeOf_inst"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.mk.sizeOf_spec",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain._sizeOf_2",
+    "Confirm.Chain._sizeOf_2_eq",
+    "Confirm.Chain._sizeOf_inst",
+    "Confirm.Chain.mk",
+    "Eq",
+    "HAdd.hAdd",
+    "Nat",
+    "Nat.add",
+    "OfNat.ofNat",
+    "Option",
+    "Option._sizeOf_inst",
+    "SizeOf.sizeOf",
+    "congrArg",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Confirm.Chain)) CONST(Confirm.Chain._sizeOf_inst)) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val)))) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) APP(APP(<shared> APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1)))) APP(APP(APP(CONST(SizeOf.sizeOf) APP(CONST(Option) CONST(Confirm.Chain))) APP(APP(CONST(Option._sizeOf_inst) CONST(Confirm.Chain)) CONST(Confirm.Chain._sizeOf_inst))) VAR(next)))) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Nat)) CONST(instSizeOfNat)) VAR(val))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 61,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "17170397019184828643",
+   "end": 63,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Chain.next",
+   "refs": [
+    "Confirm.Chain",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 61,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Chain) APP(CONST(Option) CONST(Confirm.Chain)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.casesOn"
+     ],
+     "text": "Confirm.Chain.casesOn"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.noConfusionType"
+     ],
+     "text": "Confirm.Chain.noConfusionType"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.noConfusion",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.casesOn",
+    "Confirm.Chain.noConfusionType",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.refl",
+    "Nat",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Chain) PI(t' CONST(Confirm.Chain) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Chain)) VAR(t)) VAR(t')) APP(APP(APP(CONST(Confirm.Chain.noConfusionType) VAR(P)) VAR(t)) VAR(t'))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.casesOn"
+     ],
+     "text": "Confirm.Chain.casesOn"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.noConfusionType",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.casesOn",
+    "Eq",
+    "Nat",
+    "Option"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Chain) PI(t' CONST(Confirm.Chain) SORT(P(u)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain.mk"
+     ],
+     "text": "Confirm.Chain.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Chain.recOn",
+   "refs": [
+    "Confirm.Chain",
+    "Confirm.Chain.mk",
+    "Confirm.Chain.rec",
+    "Nat",
+    "Option",
+    "Option.none",
+    "Option.some"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive_1 PI(t CONST(Confirm.Chain) SORT(P(u))) PI(motive_2 PI(t APP(CONST(Option) CONST(Confirm.Chain)) SORT(P(u))) PI(t CONST(Confirm.Chain) PI(mk PI(next APP(CONST(Option) CONST(Confirm.Chain)) PI(val CONST(Nat) PI(next_ih APP(VAR(motive_2) VAR(next)) APP(VAR(motive_1) APP(APP(CONST(Confirm.Chain.mk) VAR(next)) VAR(val)))))) PI(none APP(VAR(motive_2) APP(CONST(Option.none) CONST(Confirm.Chain))) PI(some PI(val CONST(Confirm.Chain) PI(val_ih APP(VAR(motive_1) VAR(val)) APP(VAR(motive_2) APP(APP(CONST(Option.some) CONST(Confirm.Chain)) VAR(val))))) APP(VAR(motive_1) VAR(t))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 61,
+     "status": "proj",
+     "targets": [
+      "Confirm.Chain"
+     ],
+     "text": "Confirm.Chain"
+    }
+   ],
+   "class": "",
+   "digest": "17170397019184828643",
+   "end": 63,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Chain.val",
+   "refs": [
+    "Confirm.Chain",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 61,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Chain) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger._sizeOf_1",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.rec",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "SizeOf.sizeOf",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t CONST(Confirm.Ledger) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger._sizeOf_1"
+     ],
+     "text": "Confirm.Ledger._sizeOf_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger._sizeOf_inst",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger._sizeOf_1",
+    "SizeOf",
+    "SizeOf.mk"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(CONST(SizeOf) CONST(Confirm.Ledger))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.casesOn",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Confirm.Ledger.rec",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive PI(t CONST(Confirm.Ledger) SORT(P(u))) PI(t CONST(Confirm.Ledger) PI(mk PI(total CONST(Nat) PI(n CONST(Nat) APP(VAR(motive) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))))) APP(VAR(motive) VAR(t)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.ctorIdx",
+   "refs": [
+    "Confirm.Ledger",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x._@.Confirm.327623705._hygCtx._hyg.5 CONST(Confirm.Ledger) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 57,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    }
+   ],
+   "class": "",
+   "digest": "13273007815099832918",
+   "end": 59,
+   "file": "Confirm.lean",
+   "kind": "constructor",
+   "module": "Confirm",
+   "public": false,
+   "q": "Confirm.Ledger.mk",
+   "refs": [
+    "Confirm.Ledger",
+    "Nat"
+   ],
+   "safety": "",
+   "start": 57,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(total CONST(Nat) PI(n CONST(Nat) CONST(Confirm.Ledger)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.mk._flat_ctor",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(total CONST(Nat) PI(n CONST(Nat) CONST(Confirm.Ledger)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk.noConfusion"
+     ],
+     "text": "Confirm.Ledger.mk.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.mk.inj",
+   "refs": [
+    "And",
+    "And.intro",
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Confirm.Ledger.mk.noConfusion",
+    "Eq",
+    "Nat"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(total CONST(Nat) PI(n CONST(Nat) PI(total CONST(Nat) PI(n CONST(Nat) PI(x._@.Confirm.327623705._hygCtx._hyg.7 APP(APP(APP(CONST(Eq) CONST(Confirm.Ledger)) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(total)) VAR(total))) APP(APP(<shared> VAR(n)) VAR(n))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk.inj"
+     ],
+     "text": "Confirm.Ledger.mk.inj"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.mk.injEq",
+   "refs": [
+    "And",
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Confirm.Ledger.mk.inj",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.propIntro",
+    "Eq.refl",
+    "Lean.injEq_helper",
+    "Nat"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(total CONST(Nat) PI(n CONST(Nat) PI(total CONST(Nat) PI(n CONST(Nat) APP(APP(APP(CONST(Eq) SORT(Z)) APP(APP(APP(CONST(Eq) CONST(Confirm.Ledger)) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n)))) APP(APP(CONST(And) APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(total)) VAR(total))) APP(APP(<shared> VAR(n)) VAR(n))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.noConfusion"
+     ],
+     "text": "Confirm.Ledger.noConfusion"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.mk.noConfusion",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Confirm.Ledger.noConfusion",
+    "Eq",
+    "Nat",
+    "id"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(total CONST(Nat) PI(n CONST(Nat) PI(total' CONST(Nat) PI(n' CONST(Nat) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Ledger)) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))) APP(APP(CONST(Confirm.Ledger.mk) VAR(total')) VAR(n'))) PI(k PI(total_eq APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(total)) VAR(total')) PI(n_eq APP(APP(APP(CONST(Eq) CONST(Nat)) VAR(n)) VAR(n')) VAR(P))) VAR(P))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger._sizeOf_inst"
+     ],
+     "text": "Confirm.Ledger._sizeOf_inst"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.mk.sizeOf_spec",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger._sizeOf_inst",
+    "Confirm.Ledger.mk",
+    "Eq",
+    "Eq.refl",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "SizeOf.sizeOf",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat",
+    "instSizeOfNat"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(total CONST(Nat) PI(n CONST(Nat) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Confirm.Ledger)) CONST(Confirm.Ledger._sizeOf_inst)) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n)))) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) APP(APP(<shared> APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1)))) APP(APP(APP(CONST(SizeOf.sizeOf) CONST(Nat)) CONST(instSizeOfNat)) VAR(total)))) APP(<shared> VAR(n))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 57,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    }
+   ],
+   "class": "",
+   "digest": "13273007815099832918",
+   "end": 59,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Ledger.n",
+   "refs": [
+    "Confirm.Ledger",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 57,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Ledger) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.casesOn"
+     ],
+     "text": "Confirm.Ledger.casesOn"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.noConfusionType"
+     ],
+     "text": "Confirm.Ledger.noConfusionType"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.noConfusion",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.casesOn",
+    "Confirm.Ledger.noConfusionType",
+    "Eq",
+    "Eq.ndrec",
+    "Eq.refl",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Ledger) PI(t' CONST(Confirm.Ledger) PI(eq APP(APP(APP(CONST(Eq) CONST(Confirm.Ledger)) VAR(t)) VAR(t')) APP(APP(APP(CONST(Confirm.Ledger.noConfusionType) VAR(P)) VAR(t)) VAR(t'))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.casesOn"
+     ],
+     "text": "Confirm.Ledger.casesOn"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.noConfusionType",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.casesOn",
+    "Eq",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(P SORT(P(u)) PI(t CONST(Confirm.Ledger) PI(t' CONST(Confirm.Ledger) SORT(P(u)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger.mk"
+     ],
+     "text": "Confirm.Ledger.mk"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.Ledger.recOn",
+   "refs": [
+    "Confirm.Ledger",
+    "Confirm.Ledger.mk",
+    "Confirm.Ledger.rec",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive PI(t CONST(Confirm.Ledger) SORT(P(u))) PI(t CONST(Confirm.Ledger) PI(mk PI(total CONST(Nat) PI(n CONST(Nat) APP(VAR(motive) APP(APP(CONST(Confirm.Ledger.mk) VAR(total)) VAR(n))))) APP(VAR(motive) VAR(t)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 57,
+     "status": "proj",
+     "targets": [
+      "Confirm.Ledger"
+     ],
+     "text": "Confirm.Ledger"
+    }
+   ],
+   "class": "",
+   "digest": "13273007815099832918",
+   "end": 59,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.Ledger.total",
+   "refs": [
+    "Confirm.Ledger",
+    "Nat"
+   ],
+   "safety": "safe",
+   "start": 57,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(self CONST(Confirm.Ledger) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "17876595945803847755",
+   "end": 45,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.arityExt",
+   "refs": [
+    "HAdd.hAdd",
+    "Nat",
+    "instAddNat",
+    "instHAdd"
+   ],
+   "safety": "safe",
+   "start": 44,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a CONST(Nat) PI(b CONST(Nat) CONST(Nat)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "9957527536442584825",
+   "end": 82,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.awaitTask",
+   "refs": [
+    "Nat",
+    "Task",
+    "Task.get"
+   ],
+   "safety": "safe",
+   "start": 81,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t APP(CONST(Task) CONST(Nat)) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 30,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "10720030170958213839",
+   "end": 32,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.badWF",
+   "refs": [
+    "Bool.false",
+    "Confirm.wfLog.match_1",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "InvImage",
+    "LT.lt",
+    "Lean.Name",
+    "Lean.Name.anonymous",
+    "Lean.Name.num",
+    "Lean.Name.str",
+    "Nat",
+    "Nat.instDiv",
+    "Nat.succ",
+    "OfNat.ofNat",
+    "Unit",
+    "WellFounded.Nat.fix",
+    "id",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instLTNat",
+    "instOfNatNat",
+    "sorryAx"
+   ],
+   "safety": "safe",
+   "start": 30,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a._@._internal._hyg.0 CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.badWF._unsafe_rec"
+     ],
+     "text": "Confirm.badWF._unsafe_rec"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.badWF._unsafe_rec",
+   "refs": [
+    "Confirm.badWF._unsafe_rec",
+    "Confirm.wfLog.match_1",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "Nat",
+    "Nat.instDiv",
+    "OfNat.ofNat",
+    "Unit",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instOfNatNat"
+   ],
+   "safety": "partial",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a._@._internal._hyg.0 CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.badWF"
+     ],
+     "text": "Confirm.badWF"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.badWF.eq_def",
+   "refs": [
+    "Bool.false",
+    "Confirm.badWF",
+    "Confirm.wfLog.match_1",
+    "Eq",
+    "Eq.mpr",
+    "Eq.refl",
+    "Eq.trans",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "InvImage",
+    "LT.lt",
+    "Lean.Name",
+    "Lean.Name.anonymous",
+    "Lean.Name.num",
+    "Lean.Name.str",
+    "Nat",
+    "Nat.instDiv",
+    "Nat.succ",
+    "OfNat.ofNat",
+    "Unit",
+    "WellFounded.Nat.fix",
+    "WellFounded.Nat.fix_eq",
+    "_private.Confirm.0.Confirm.wfLog.match_1._arg_pusher",
+    "congrArg",
+    "congrFun'",
+    "id",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instLTNat",
+    "instOfNatNat",
+    "sorryAx"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x._@.Confirm.1766253814._hygCtx._hyg.5 CONST(Nat) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(CONST(Confirm.badWF) VAR(x._@.Confirm.1766253814._hygCtx._hyg.5))) APP(APP(APP(APP(CONST(Confirm.wfLog.match_1) LAM(x._@.Confirm.1766253814._hygCtx.5.Confirm.1766253814._hygCtx._hyg.16 CONST(Nat) CONST(Nat))) VAR(x._@.Confirm.1766253814._hygCtx._hyg.5)) LAM(_ CONST(Unit) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0))))) LAM(n CONST(Nat) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) APP(CONST(Confirm.badWF) APP(APP(APP(APP(APP(APP(CONST(HDiv.hDiv) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHDiv) CONST(Nat)) CONST(Nat.instDiv))) VAR(n)) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(2)) APP(CONST(instOfNatNat) LITN(2)))))) APP(APP(<shared> LITN(1)) APP(CONST(instOfNatNat) LITN(1))))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "9971333161618861340",
+   "end": 41,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.goodExt",
+   "refs": [
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 40,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(n CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [
+    {
+     "construction": false,
+     "final": false,
+     "held": [],
+     "line": 68,
+     "op": "ST.Ref.get",
+     "recv": "?",
+     "rw": "read",
+     "state": "VAR(r)",
+     "static": false,
+     "sync": false,
+     "value": "?",
+     "via": "attribute",
+     "volatile": false
+    },
+    {
+     "construction": false,
+     "final": false,
+     "held": [],
+     "line": 68,
+     "op": "ST.Ref.set",
+     "recv": "?",
+     "rw": "write",
+     "state": "VAR(r)",
+     "static": false,
+     "sync": false,
+     "value": "?",
+     "via": "attribute",
+     "volatile": false
+    }
+   ],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "7932917343494995667",
+   "end": 70,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.incr",
+   "refs": [
+    "BaseIO",
+    "Bind.bind",
+    "HAdd.hAdd",
+    "IO",
+    "IO.Error",
+    "IO.RealWorld",
+    "IO.Ref",
+    "IO.instMonadLiftSTRealWorldBaseIO",
+    "Monad.toBind",
+    "Nat",
+    "OfNat.ofNat",
+    "ST",
+    "ST.Ref.get",
+    "ST.Ref.set",
+    "Unit",
+    "instAddNat",
+    "instHAdd",
+    "instMonadEIO",
+    "instMonadLiftBaseIOEIO",
+    "instMonadLiftT",
+    "instMonadLiftTOfMonadLift",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 68,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(r APP(CONST(IO.Ref) CONST(Nat)) APP(CONST(IO) CONST(Unit)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "15636945167503134165",
+   "end": 49,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.missingExt",
+   "refs": [
+    "HMul.hMul",
+    "Nat",
+    "OfNat.ofNat",
+    "instHMul",
+    "instMulNat",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 48,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(n CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "15906059669800729963",
+   "end": 66,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.mkCounter",
+   "refs": [
+    "BaseIO",
+    "EIO",
+    "IO",
+    "IO.Error",
+    "IO.Ref",
+    "IO.mkRef",
+    "Nat",
+    "OfNat.ofNat",
+    "instMonadLiftBaseIOEIO",
+    "instMonadLiftT",
+    "instMonadLiftTOfMonadLift",
+    "instOfNatNat",
+    "liftM"
+   ],
+   "safety": "safe",
+   "start": 65,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(CONST(IO) APP(CONST(IO.Ref) CONST(Nat)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "16066940365218608302",
+   "end": 14,
+   "file": "Confirm.lean",
+   "kind": "axiom",
+   "module": "Confirm",
+   "public": false,
+   "q": "Confirm.myAx",
+   "refs": [
+    "Nat"
+   ],
+   "safety": "",
+   "start": 14,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a._@._internal._hyg.0 CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "8741330410347979165",
+   "end": 23,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.ploop",
+   "refs": [
+    "Inhabited",
+    "Inhabited.default",
+    "Inhabited.mk",
+    "Nat"
+   ],
+   "safety": "",
+   "start": 22,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(n CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.ploop._unsafe_rec"
+     ],
+     "text": "Confirm.ploop._unsafe_rec"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.ploop._unsafe_rec",
+   "refs": [
+    "Confirm.ploop._unsafe_rec",
+    "HAdd.hAdd",
+    "Nat",
+    "OfNat.ofNat",
+    "instAddNat",
+    "instHAdd",
+    "instOfNatNat"
+   ],
+   "safety": "partial",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(n CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 75,
+     "status": "proj",
+     "targets": [
+      "Confirm.incr"
+     ],
+     "text": "Confirm.incr"
+    },
+    {
+     "held": [],
+     "line": 75,
+     "status": "proj",
+     "targets": [
+      "Confirm.mkCounter"
+     ],
+     "text": "Confirm.mkCounter"
+    },
+    {
+     "held": [],
+     "line": 75,
+     "status": "proj",
+     "targets": [
+      "Confirm.readCounter"
+     ],
+     "text": "Confirm.readCounter"
+    }
+   ],
+   "class": "",
+   "digest": "12840493487049250372",
+   "end": 79,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.race",
+   "refs": [
+    "BaseIO",
+    "Bind.bind",
+    "Confirm.incr",
+    "Confirm.mkCounter",
+    "Confirm.readCounter",
+    "EIO",
+    "Except",
+    "IO",
+    "IO.Error",
+    "IO.Error.instToString",
+    "IO.Ref",
+    "IO.asTask",
+    "IO.ofExcept",
+    "Monad.toBind",
+    "Nat",
+    "OfNat.ofNat",
+    "Task",
+    "Task.Priority",
+    "Task.get",
+    "Unit",
+    "instMonadEIO",
+    "instMonadLiftBaseIOEIO",
+    "instMonadLiftT",
+    "instMonadLiftTOfMonadLift",
+    "instOfNatNat",
+    "liftM"
+   ],
+   "safety": "safe",
+   "start": 75,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(CONST(IO) CONST(Nat))"
+  },
+  {
+   "accesses": [
+    {
+     "construction": false,
+     "final": false,
+     "held": [],
+     "line": 72,
+     "op": "ST.Ref.get",
+     "recv": "?",
+     "rw": "read",
+     "state": "VAR(r)",
+     "static": false,
+     "sync": false,
+     "value": "?",
+     "via": "attribute",
+     "volatile": false
+    }
+   ],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "16958096047194244011",
+   "end": 73,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.readCounter",
+   "refs": [
+    "BaseIO",
+    "IO",
+    "IO.Error",
+    "IO.RealWorld",
+    "IO.Ref",
+    "IO.instMonadLiftSTRealWorldBaseIO",
+    "Nat",
+    "ST",
+    "ST.Ref.get",
+    "instMonadLiftBaseIOEIO",
+    "instMonadLiftT",
+    "instMonadLiftTOfMonadLift"
+   ],
+   "safety": "safe",
+   "start": 72,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(r APP(CONST(IO.Ref) CONST(Nat)) APP(CONST(IO) CONST(Nat)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 94,
+     "status": "proj",
+     "targets": [
+      "Confirm.awaitTask"
+     ],
+     "text": "Confirm.awaitTask"
+    }
+   ],
+   "class": "",
+   "digest": "16662947883966892086",
+   "end": 95,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.runAwait",
+   "refs": [
+    "Confirm.awaitTask",
+    "Nat",
+    "Task"
+   ],
+   "safety": "safe",
+   "start": 94,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t APP(CONST(Task) CONST(Nat)) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "18185964463756120653",
+   "end": 12,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.sorryNum",
+   "refs": [
+    "Bool.false",
+    "Lean.Name",
+    "Lean.Name.anonymous",
+    "Lean.Name.num",
+    "Lean.Name.str",
+    "Nat",
+    "OfNat.ofNat",
+    "instOfNatNat",
+    "sorryAx"
+   ],
+   "safety": "safe",
+   "start": 11,
+   "static": false,
+   "synchronized": false,
+   "type": "CONST(Nat)"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "2828117586908603382",
+   "end": 20,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.unsafeWrite",
+   "refs": [
+    "IO",
+    "IO.println",
+    "String",
+    "Unit",
+    "instToStringString"
+   ],
+   "safety": "unsafe",
+   "start": 19,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(s CONST(String) APP(CONST(IO) CONST(Unit)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 16,
+     "status": "proj",
+     "targets": [
+      "Confirm.myAx"
+     ],
+     "text": "Confirm.myAx"
+    }
+   ],
+   "class": "",
+   "digest": "10594903016731222604",
+   "end": 16,
+   "file": "Confirm.lean",
+   "kind": "theorem",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.usesAx",
+   "refs": [
+    "Confirm.myAx",
+    "Eq",
+    "Nat",
+    "OfNat.ofNat",
+    "instOfNatNat",
+    "rfl"
+   ],
+   "safety": "",
+   "start": 16,
+   "static": false,
+   "synchronized": false,
+   "type": "APP(APP(APP(CONST(Eq) CONST(Nat)) APP(CONST(Confirm.myAx) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0))))) <shared>)"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "14419921205239533172",
+   "end": 90,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.waitAnyTask",
+   "refs": [
+    "BaseIO",
+    "GT.gt",
+    "IO.waitAny",
+    "List",
+    "List.length",
+    "Nat",
+    "OfNat.ofNat",
+    "Task",
+    "instLTNat",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 90,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(ts APP(CONST(List) APP(CONST(Task) CONST(Nat))) PI(h APP(APP(APP(APP(CONST(GT.gt) CONST(Nat)) CONST(instLTNat)) APP(APP(CONST(List.length) APP(CONST(Task) CONST(Nat))) VAR(ts))) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0)))) APP(CONST(BaseIO) CONST(Nat))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "11747527250685247558",
+   "end": 92,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.waitRestTask",
+   "refs": [
+    "BaseIO",
+    "IO.waitAny'",
+    "LT.lt",
+    "List",
+    "List.length",
+    "Nat",
+    "OfNat.ofNat",
+    "Prod",
+    "Task",
+    "instLTNat",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 92,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(ts APP(CONST(List) APP(CONST(Task) CONST(Nat))) PI(h APP(APP(APP(APP(CONST(LT.lt) CONST(Nat)) CONST(instLTNat)) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0)))) APP(APP(CONST(List.length) APP(CONST(Task) CONST(Nat))) VAR(ts))) APP(CONST(BaseIO) APP(APP(CONST(Prod) CONST(Nat)) APP(CONST(List) APP(CONST(Task) CONST(Nat)))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "9525548614410507268",
+   "end": 85,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.waitTask",
+   "refs": [
+    "BaseIO",
+    "IO.wait",
+    "Nat",
+    "Task"
+   ],
+   "safety": "safe",
+   "start": 84,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(t APP(CONST(Task) CONST(Nat)) APP(CONST(BaseIO) CONST(Nat)))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 25,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog._proof_1"
+     ],
+     "text": "Confirm.wfLog._proof_1"
+    },
+    {
+     "held": [],
+     "line": 25,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "1745860810911365371",
+   "end": 27,
+   "file": "Confirm.lean",
+   "kind": "method",
+   "module": "Confirm",
+   "public": true,
+   "q": "Confirm.wfLog",
+   "refs": [
+    "Confirm.wfLog._proof_1",
+    "Confirm.wfLog.match_1",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "InvImage",
+    "LT.lt",
+    "Nat",
+    "Nat.decLt",
+    "Nat.instDiv",
+    "Nat.succ",
+    "Not",
+    "OfNat.ofNat",
+    "Unit",
+    "WellFounded.Nat.fix",
+    "dite",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instLTNat",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 25,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a._@._internal._hyg.0 CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.wfLog._proof_1",
+   "refs": [
+    "Bool",
+    "Bool.true",
+    "Decidable.byContradiction",
+    "Decidable.decide",
+    "Eq",
+    "Eq.refl",
+    "Eq.symm",
+    "Eq.trans",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "HMul.hMul",
+    "HSub.hSub",
+    "Int",
+    "Int.add_one_le_of_lt",
+    "Int.decLt",
+    "Int.instAdd",
+    "Int.instDecidableEq",
+    "Int.instDiv",
+    "Int.instLEInt",
+    "Int.instLTInt",
+    "Int.instMul",
+    "Int.instNegInt",
+    "Int.instSub",
+    "Int.lt_mul_ediv_self_add",
+    "Int.mul_ediv_self_le",
+    "Int.natCast_add",
+    "Int.natCast_ediv",
+    "Int.sub_nonneg_of_le",
+    "InvImage",
+    "LT.lt",
+    "Lean.Omega.Coeffs.isZero",
+    "Lean.Omega.Coeffs.ofList",
+    "Lean.Omega.Constraint.addInequality_sat",
+    "Lean.Omega.Constraint.combine_sat'",
+    "Lean.Omega.Constraint.isImpossible",
+    "Lean.Omega.Constraint.mk",
+    "Lean.Omega.Constraint.not_sat'_of_isImpossible",
+    "Lean.Omega.Int.add_congr",
+    "Lean.Omega.Int.mul_congr",
+    "Lean.Omega.Int.ofNat_le_of_le",
+    "Lean.Omega.Int.sub_congr",
+    "Lean.Omega.LinearCombo",
+    "Lean.Omega.LinearCombo.add_eval",
+    "Lean.Omega.LinearCombo.coordinate",
+    "Lean.Omega.LinearCombo.coordinate_eval_0",
+    "Lean.Omega.LinearCombo.coordinate_eval_1",
+    "Lean.Omega.LinearCombo.eval",
+    "Lean.Omega.LinearCombo.instAdd",
+    "Lean.Omega.LinearCombo.instSub",
+    "Lean.Omega.LinearCombo.mk",
+    "Lean.Omega.LinearCombo.mul",
+    "Lean.Omega.LinearCombo.mul_eval",
+    "Lean.Omega.LinearCombo.sub_eval",
+    "Lean.Omega.combo_sat'",
+    "Lean.Omega.tidy_sat",
+    "List.cons",
+    "List.decidableBAll",
+    "List.nil",
+    "Nat",
+    "Nat.cast",
+    "Nat.decLt",
+    "Nat.instDiv",
+    "Nat.le_of_not_lt",
+    "Nat.succ",
+    "Ne",
+    "Neg.neg",
+    "Not",
+    "OfNat.ofNat",
+    "Option.none",
+    "Option.some",
+    "Or",
+    "id",
+    "instAddNat",
+    "instDecidableEqBool",
+    "instDecidableNot",
+    "instDecidableOr",
+    "instHAdd",
+    "instHDiv",
+    "instHMul",
+    "instHSub",
+    "instLTNat",
+    "instNatCastInt",
+    "instOfNat",
+    "instOfNatNat",
+    "le_of_le_of_eq",
+    "of_decide_eq_true"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(n CONST(Nat) PI(h._@.Confirm.118482960._hygCtx._hyg.61 APP(CONST(Not) APP(APP(APP(APP(CONST(LT.lt) CONST(Nat)) CONST(instLTNat)) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) VAR(n)) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1))))) APP(APP(<shared> LITN(2)) APP(CONST(instOfNatNat) LITN(2))))) APP(APP(APP(APP(APP(APP(CONST(InvImage) CONST(Nat)) CONST(Nat)) LAM(x1._AT_.Init.WF.1007480251._hygCtx._hyg.20 CONST(Nat) LAM(x2._AT_.Init.WF.1007480251._hygCtx._hyg.20 CONST(Nat) APP(APP(APP(APP(CONST(LT.lt) CONST(Nat)) CONST(instLTNat)) VAR(x1._AT_.Init.WF.1007480251._hygCtx._hyg.20)) VAR(x2._AT_.Init.WF.1007480251._hygCtx._hyg.20))))) LAM(x._@.Confirm.118482960._hygCtx._hyg.62 CONST(Nat) VAR(x._@.Confirm.118482960._hygCtx._hyg.62))) APP(APP(APP(APP(APP(APP(CONST(HDiv.hDiv) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHDiv) CONST(Nat)) CONST(Nat.instDiv))) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) VAR(n)) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1))))) APP(APP(<shared> LITN(2)) APP(CONST(instOfNatNat) LITN(2))))) APP(CONST(Nat.succ) VAR(n)))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog._unsafe_rec"
+     ],
+     "text": "Confirm.wfLog._unsafe_rec"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.wfLog._unsafe_rec",
+   "refs": [
+    "Confirm.wfLog._unsafe_rec",
+    "Confirm.wfLog.match_1",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "LT.lt",
+    "Nat",
+    "Nat.decLt",
+    "Nat.instDiv",
+    "OfNat.ofNat",
+    "Unit",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instLTNat",
+    "instOfNatNat",
+    "ite"
+   ],
+   "safety": "partial",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(a._@._internal._hyg.0 CONST(Nat) CONST(Nat))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog"
+     ],
+     "text": "Confirm.wfLog"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog._proof_1"
+     ],
+     "text": "Confirm.wfLog._proof_1"
+    },
+    {
+     "held": [],
+     "line": 0,
+     "status": "proj",
+     "targets": [
+      "Confirm.wfLog.match_1"
+     ],
+     "text": "Confirm.wfLog.match_1"
+    }
+   ],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "theorem",
+   "module": "",
+   "public": true,
+   "q": "Confirm.wfLog.eq_def",
+   "refs": [
+    "Confirm.wfLog",
+    "Confirm.wfLog._proof_1",
+    "Confirm.wfLog.match_1",
+    "Eq",
+    "Eq.mpr",
+    "Eq.refl",
+    "Eq.trans",
+    "HAdd.hAdd",
+    "HDiv.hDiv",
+    "InvImage",
+    "LT.lt",
+    "Nat",
+    "Nat.decLt",
+    "Nat.instDiv",
+    "Nat.succ",
+    "Not",
+    "OfNat.ofNat",
+    "Unit",
+    "WellFounded.Nat.fix",
+    "WellFounded.Nat.fix_eq",
+    "_private.Confirm.0.Confirm.wfLog.match_1._arg_pusher",
+    "congrArg",
+    "congrFun'",
+    "dite",
+    "id",
+    "instAddNat",
+    "instHAdd",
+    "instHDiv",
+    "instLTNat",
+    "instOfNatNat",
+    "ite"
+   ],
+   "safety": "",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(x._@.Confirm.118482960._hygCtx._hyg.5 CONST(Nat) APP(APP(APP(CONST(Eq) CONST(Nat)) APP(CONST(Confirm.wfLog) VAR(x._@.Confirm.118482960._hygCtx._hyg.5))) APP(APP(APP(APP(CONST(Confirm.wfLog.match_1) LAM(x._@.Confirm.118482960._hygCtx.5.Confirm.118482960._hygCtx._hyg.16 CONST(Nat) CONST(Nat))) VAR(x._@.Confirm.118482960._hygCtx._hyg.5)) LAM(_ CONST(Unit) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0))))) LAM(n CONST(Nat) APP(APP(APP(APP(APP(CONST(ite) CONST(Nat)) APP(APP(APP(APP(CONST(LT.lt) CONST(Nat)) CONST(instLTNat)) APP(APP(APP(APP(APP(APP(CONST(HAdd.hAdd) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHAdd) CONST(Nat)) CONST(instAddNat))) VAR(n)) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(1)) APP(CONST(instOfNatNat) LITN(1))))) APP(APP(<shared> LITN(2)) APP(CONST(instOfNatNat) LITN(2))))) APP(APP(CONST(Nat.decLt) <shared>) <shared>)) APP(APP(<shared> LITN(0)) APP(CONST(instOfNatNat) LITN(0)))) APP(APP(<shared> APP(CONST(Confirm.wfLog) APP(APP(APP(APP(APP(APP(CONST(HDiv.hDiv) CONST(Nat)) CONST(Nat)) CONST(Nat)) APP(APP(CONST(instHDiv) CONST(Nat)) CONST(Nat.instDiv))) <shared>) <shared>))) <shared>))))))"
+  },
+  {
+   "accesses": [],
+   "acquires": [],
+   "calls": [],
+   "class": "",
+   "digest": "",
+   "end": 0,
+   "file": "",
+   "kind": "method",
+   "module": "",
+   "public": true,
+   "q": "Confirm.wfLog.match_1",
+   "refs": [
+    "Nat",
+    "Nat.casesOn",
+    "Nat.succ",
+    "OfNat.ofNat",
+    "Unit",
+    "Unit.unit",
+    "instOfNatNat"
+   ],
+   "safety": "safe",
+   "start": 0,
+   "static": false,
+   "synchronized": false,
+   "type": "PI(motive PI(x._@.Confirm.118482960._hygCtx.5.Confirm.118482960._hygCtx._hyg.16 CONST(Nat) SORT(P(u_1))) PI(x._@.Confirm.118482960._hygCtx.5.Confirm.118482960._hygCtx._hyg.16 CONST(Nat) PI(h_1 PI(_ CONST(Unit) APP(VAR(motive) APP(APP(APP(CONST(OfNat.ofNat) CONST(Nat)) LITN(0)) APP(CONST(instOfNatNat) LITN(0))))) PI(h_2 PI(n CONST(Nat) APP(VAR(motive) APP(CONST(Nat.succ) VAR(n)))) APP(VAR(motive) VAR(x._@.Confirm.118482960._hygCtx.5.Confirm.118482960._hygCtx._hyg.16))))))"
+  }
+ ],
+ "imports": {
+  "Confirm.lean": []
+ },
+ "language": "lean",
+ "lean_trust": {
+  "axioms": [
+   {
+    "axioms": [
+     "sorryAx"
+    ],
+    "decl": "Confirm.badWF"
+   },
+   {
+    "axioms": [
+     "sorryAx"
+    ],
+    "decl": "Confirm.badWF.eq_def"
+   },
+   {
+    "axioms": [
+     "sorryAx"
+    ],
+    "decl": "Confirm.sorryNum"
+   },
+   {
+    "axioms": [
+     "Confirm.myAx"
+    ],
+    "decl": "Confirm.usesAx"
+   }
+  ],
+  "extern": [
+   {
+    "backend": "all",
+    "decl": "Confirm.arityExt",
+    "has_instances": false,
+    "kind": "standard",
+    "lean_arity": 2,
+    "lean_params": [
+     "CONST(Nat)",
+     "CONST(Nat)"
+    ],
+    "lean_result": "CONST(Nat)",
+    "sym": "lean_confirm_arity"
+   },
+   {
+    "backend": "all",
+    "decl": "Confirm.goodExt",
+    "has_instances": false,
+    "kind": "standard",
+    "lean_arity": 1,
+    "lean_params": [
+     "CONST(Nat)"
+    ],
+    "lean_result": "CONST(Nat)",
+    "sym": "lean_confirm_good"
+   },
+   {
+    "backend": "all",
+    "decl": "Confirm.missingExt",
+    "has_instances": false,
+    "kind": "standard",
+    "lean_arity": 1,
+    "lean_params": [
+     "CONST(Nat)"
+    ],
+    "lean_result": "CONST(Nat)",
+    "sym": "lean_confirm_missing"
+   }
+  ],
+  "native_decide": [],
+  "native_lines": {
+   "Confirm.lean": [
+    37
+   ]
+  },
+  "partial": [
+   "Confirm.ploop"
+  ],
+  "sorry_direct": [
+   "Confirm.badWF",
+   "Confirm.badWF.eq_def",
+   "Confirm.sorryNum"
+  ],
+  "sorry_trans": [
+   "Confirm.badWF",
+   "Confirm.badWF.eq_def",
+   "Confirm.sorryNum"
+  ],
+  "unsafe": [
+   "Confirm.unsafeWrite"
+  ]
+ },
+ "limits": [
+  "v0: call/access/start rows are declaration-granular (elaborated terms carry no spans)",
+  "v0: ref identity is the s-expression of the ref argument (spelling, not aliasing)",
+  "v0: private declarations, recursors and quotients are skipped and counted",
+  "v0: native_decide is a line-based word scan (isolated parsing sees builtins only)",
+  "v0: proof-term edges are included (runtime erasure is not modeled)",
+  "v0: join rows are unpaired (no happens-before edges); structure bases are empty; field types are empty"
+ ],
+ "starts": [
+  {
+   "api": "task",
+   "executor": "",
+   "file": "Confirm.lean",
+   "function": "Confirm.race",
+   "kind": "thread",
+   "line": 75,
+   "targets": [
+    "Confirm.incr"
+   ],
+   "text": "IO.asTask",
+   "workers": null
+  }
+ ],
+ "stats": {
+  "axiom_capped": false,
+  "dropped_nonlocal": 0,
+  "emitted": 84,
+  "empty_tasks": 0,
+  "env_total": 66242,
+  "external_refs": 600,
+  "kept_no_module": 0,
+  "skipped_hits": 0,
+  "skipped_import": 50244,
+  "skipped_kind": 4,
+  "skipped_private": 15910,
+  "unmatched_pos": 53
+ },
+ "task_joins": [
+  {
+   "file": "Confirm.lean",
+   "function": "Confirm.awaitTask",
+   "line": 81,
+   "text": "Task.get",
+   "value": "VAR(t)"
+  },
+  {
+   "file": "Confirm.lean",
+   "function": "Confirm.race",
+   "line": 75,
+   "text": "Task.get",
+   "value": "VAR(t)"
+  },
+  {
+   "file": "Confirm.lean",
+   "function": "Confirm.waitAnyTask",
+   "line": 90,
+   "text": "IO.waitAny",
+   "value": "VAR(ts)"
+  },
+  {
+   "file": "Confirm.lean",
+   "function": "Confirm.waitRestTask",
+   "line": 92,
+   "text": "IO.waitAny'",
+   "value": "VAR(ts)"
+  },
+  {
+   "file": "Confirm.lean",
+   "function": "Confirm.waitTask",
+   "line": 84,
+   "text": "IO.wait",
+   "value": "VAR(t)"
+  }
+ ]
+}

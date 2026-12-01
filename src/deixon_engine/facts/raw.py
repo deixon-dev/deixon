@@ -60,8 +60,11 @@ RAW_VERSION = 1
 #: raw documents this engine reads. v1 is what the Java/Go
 #: extractors emit; v2 (additive keys) is what the Python emitter emits.
 #: Every v2-only key is read with a default, so v1 documents behave
-#: byte-identically with or without this tuple.
-READ_VERSIONS = (1, 2)
+#: byte-identically with or without this tuple. v3 is what the Lean
+#: text reader emits (same shape, weak grade via ``provenance``): its
+#: own version so older engines refuse it rather than misread weak
+#: facts as full.
+READ_VERSIONS = (1, 2, 3)
 #: distinct values kept per top-level ``resolve`` call (a fixed constant, never an environment knob: precision must
 #: not vary from one run to the next). Inner calls are path-sensitive (``seen``), so no exact memoization bounds
 #: them; past this many values the answer degrades to "?" (unknown), the direction that misses nothing,
@@ -106,6 +109,17 @@ LIMITS = {"java": [
     "v0: structural track is structures-only (parent-link + invariant-doc); co-write needs update attribution",
     "v0: calls name project targets only (no unresolved-call rows, so no unknown-call uncertainty)",
 ]}
+#: appended to the Lean limits when the facts were read as text (weak
+#: grade): proposes only, and every weakness that shapes reading them
+LEAN_TEXT_LIMITS = [
+    "text-weak: proposes only; confirmation and absence claims need elaborated (person-exported) facts",
+    "text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
+    "text-weak: ref identity is the receiver-name spelling; joins are not rows",
+    "text-weak: trust lists spot words (never absence); sorry in anonymous blocks has no transitive users",
+    "text-weak: nested where-definitions are missed; string interpolation with quotes may mis-split spans",
+    "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",
+    "text-weak: spawn targets resolve to the action head on the same line (closures miss)",
+]
 #: source suffix per raw language, for ``_index`` dotted names
 _SUFFIX = {"java": (".java",), "go": (".go",),
            "node": (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"),
@@ -1477,9 +1491,12 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
         facts._derived = _dec(raw["placed"]["derived"])
         facts._question_subjects = _dec(raw["placed"]["question_subjects"])
     else:
+        lims = list(LIMITS.get(r.lang, []))
+        if raw.get("provenance", {}).get("reader") == "lean-text":
+            lims += list(LEAN_TEXT_LIMITS)
         facts = ConcurrencyFacts(str(root), None, raw.get("language", ""), f"none: {r.lang} (no interpreter lock)",
                                  b.ctxs, cands, questions, calls, 0, round(time.perf_counter() - t0, 3),
-                                 list(LIMITS.get(r.lang, [])), runtime=r.lang or "unknown", functions=b.functions())
+                                 lims, runtime=r.lang or "unknown", functions=b.functions())
     fc: dict[str, set] = {}
     for cid, (entry, _) in b.closures.items():
         for q in entry:
@@ -1508,6 +1525,8 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
             "preconditions": preconditions,           # methods whose doc states a precondition
             "contracts": _contracts(raw),             # stated thread-safety contracts, normalized
         }
+        if "provenance" in raw:                       # no default: absence is engine-direct, and the
+            facts._derived["provenance"] = raw["provenance"]    # V2 differential gate compares _derived exactly
     index = _index(r, root)
     if r.lang == "python":                # transcribed (computed natively in the emitter)
         risk = _dec(raw["placed"]["risk"])
@@ -1584,6 +1603,8 @@ GO_NOT_DETECTED = ("Go: no detector for SQL writes, state machines, retries, tim
                    "those counts are 0 by absence, not measured")
 NODE_NOT_DETECTED = ("Node: no detector for SQL writes, state machines, retries, timeouts, consumers or in-process "
                      "state; those counts are 0 by absence, not measured")
+LEAN_NOT_DETECTED = ("Lean (text-weak facts): no detector for SQL writes, state machines, retries, timeouts, "
+                     "consumers or in-process state; those counts are 0 by absence, not measured")
 
 #: per-language census strings, filled into the one shared census body
 _CENSUS_TEXT = {
@@ -1594,6 +1615,8 @@ _CENSUS_TEXT = {
     "node": {"history": "none: the Node census reads no history", "noun": "JS/TS file(s)",
              "switch": "Node: no interpreter lock; workers are OS threads on separate heaps, the main thread one "
                        "cooperative loop"},
+    "lean": {"history": "none: the Lean census reads no history", "noun": "Lean file(s)",
+             "switch": "Lean: no interpreter lock; any two statements of different Tasks may interleave"},
 }
 
 

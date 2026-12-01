@@ -76,3 +76,12 @@ def import_hash(olean: bytes) -> str:
     Only the olean feeds it (imports need nothing else); verified against real traces
     (``tests/test_lean_hash.py`` pins the composition on live artifacts)."""
     return "%016x" % _mix(1723, file_hash_int(olean))
+
+
+def source_hash_int(data: bytes) -> int:
+    """Our own source-content hash (option D step 2): Lean's builtin ``ByteArray`` hash,
+    MurmurHash64A over exact bytes with seed 11 (no line-ending normalization — both sides
+    hash what they read; the ``_mix`` fold from 7 is the ``Array`` hash, not this one). The
+    metaprogram records it per source in ``source_hashes``; ingestion recomputes it. Pinned
+    against the toolchain (``tests/test_lean_hash.py``)."""
+    return _murmur64a(data, 11)

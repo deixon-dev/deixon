@@ -11,8 +11,8 @@ from pathlib import Path
 from . import rawcache
 from .rawcache import Spec, _ENGINE, heavy_slot, heavy_slots
 
-_SPEC = Spec("lean-raw.json.gz", "lean-inputs.json.gz", "lean.lock", ".lean", "dx-lean-raw 1",
-             "dx-lean-inputs 1", "DX_LEAN_CACHE", "helper", "lean")
+_SPEC = Spec("lean-raw.json.gz", "lean-inputs.json.gz", "lean.lock", ".lean", "dx-lean-raw 2",
+             "dx-lean-inputs 2", "DX_LEAN_CACHE", "reader", "python")
 
 RAW, INPUTS = _SPEC.raw_name, _SPEC.inputs_name
 

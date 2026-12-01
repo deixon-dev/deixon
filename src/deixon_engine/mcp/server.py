@@ -3482,10 +3482,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def census_report(root: str, service: str | None = None) -> dict:
         """Layer 1 of the first look: counted structural weaknesses and deployment mismatches (not bugs). On a Java
         tree the census comes from the extractor's facts, and ``not_detected`` names the kinds Java has no
-        detector for; on a Go tree likewise with the Go census; on a Node tree likewise."""
+        detector for; on a Go tree likewise with the Go census; on a Node tree likewise; on a Lean tree
+        likewise with the text-weak census."""
         import json
         from ..index.go import is_go_tree
         from ..index.java import is_java_tree
+        from ..index.lean import is_lean_tree
         from ..index.node import is_node_tree
         if is_java_tree(root):
             from ..facts.raw import NOT_DETECTED, java_census
@@ -3502,6 +3504,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             from ..facts.raw import NODE_NOT_DETECTED
             out = json.loads(_node_census(root).to_json())
             out["not_detected"] = NODE_NOT_DETECTED
+            return out
+        if is_lean_tree(root):      # the Lean census, as node_census reads Node
+            from ..facts.raw import LEAN_NOT_DETECTED
+            out = json.loads(_lean_census(root).to_json())
+            out["not_detected"] = LEAN_NOT_DETECTED
             return out
         index = build_index(root)
         store = DeploymentStore(root)
@@ -4738,7 +4745,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         and unparseable C, needs-human) with ``passed`` and the gate ``failures`` (mismatch, unpaired
         Lean, duplicate C). ``c_dirs`` defaults to the tree's ``c/``. Refused off a Lean tree, or when
         no C dir exists."""
-        from ..review.lean_seam import check, gate
+        from ..review.lean_seam import SeamRefused, check, gate
         inputs, lang = _inputs_for(root)
         if lang != "lean" or inputs is None:
             return _refusal(Refusal(f"not a Lean tree: {root}"))
@@ -4748,7 +4755,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         live = [d for d in dirs if d.is_dir()]
         if not live:
             return _refusal(Refusal(f"no C sources: none of {', '.join(c_dirs or ['c'])} exists under {root}"))
-        report = check(doc, live)
+        try:
+            report = check(doc, live)
+        except SeamRefused as exc:
+            return _refusal(exc)
         failures = gate(report)
         return {"passed": not failures, "failures": failures, "report": report}
 

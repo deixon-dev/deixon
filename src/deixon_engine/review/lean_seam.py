@@ -14,6 +14,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ..errors import Refusal
+
 C_KEYWORDS = {"if", "while", "for", "switch", "return", "sizeof", "typedef"}
 # last words that mark a statement, not a declaration (`return f(x);` is a call)
 RET_KEYWORDS = C_KEYWORDS | {"case", "goto", "break", "continue", "else", "do"}
@@ -203,8 +205,17 @@ def _conform(extern: dict, c: dict, needs_human: list[dict]) -> list[str]:
     return problems
 
 
+class SeamRefused(Refusal):
+    """The seam check was refused: the facts cannot support it."""
+
+
 def check(doc: dict, c_dirs: list[str | Path]) -> dict:
     """The seam report for an extractor document over C dirs (all buckets sorted, deterministic)."""
+    from ..index.lean_text import is_weak_raw
+    if is_weak_raw(doc):
+        raise SeamRefused("these facts were read as text (weak grade): the seam check needs "
+                          "elaborated extern rows — have the tree's owner export them (option D "
+                          "step 2) and re-run")
     sigs, unsupported, suspicious = collect_c(c_dirs)
     by_sym: dict[str, list[dict]] = {}
     for s in sigs:
