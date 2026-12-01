@@ -1703,10 +1703,12 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
         src = f"deployment {model.profile}: isolation {iso}" if model and iso in DB_ISOLATION_MODULE \
             else "no confirmed isolation: worst case read committed"
         platform += ["\\* @origin generated", f"\\* platform: {db_module} ({src})"]
-        platform.append(f"Db == INSTANCE {db_module} WITH Keys <- DbKeys, Vals <- DbVals, Txns <- 1..Threads")
+        platform.append(f"Db == INSTANCE {db_module} WITH Keys <- DbKeys, Vals <- DbVals, Txns <- 1..Threads, "
+                        f"db <- Db_db, valid <- Db_valid, rowlock <- Db_rowlock")
         constants += [("DbKeys", tagged("@origin generated", "database keys the spec models (TODO(agent))")),
                       ("DbVals", tagged("@origin generated", "values those keys hold (TODO(agent))"))]
-        variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("db", "valid", "rowlock")]
+        variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("Db_db", "Db_valid",
+                                                                                             "Db_rowlock")]
         repl = next((m for m in ("Db_AsyncReplicaRead", "Db_SyncReplicaRead")
                      if model is not None and m in model.platform_modules()), None)
         if repl is not None:
@@ -1719,9 +1721,10 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     if pods:
         platform += ["\\* @origin generated", f"\\* platform: Pod_CrashRestart (deployment {model.profile}: "
                                                  f"{model.get('failure')})"]
-        platform.append("Pod == INSTANCE Pod_CrashRestart WITH Instances <- 1..Instances")
+        platform.append("Pod == INSTANCE Pod_CrashRestart WITH Instances <- 1..Instances, up <- Pod_up, "
+                        "crashes <- Pod_crashes")
         constants.append(("MaxCrashes", tagged("@origin generated", "@bound MaxCrashes crashes")))
-        variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("up", "crashes")]
+        variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("Pod_up", "Pod_crashes")]
     queue_instanced: set[str] = set()
     if uses_queue and model is not None:
         mods = model.platform_modules()

@@ -152,7 +152,7 @@ def test_control_a_slice_whose_code_runs_sql_gets_the_database_platform(storage)
     sk = generate(build_index(storage), ("spkg",), _postgres_model(), module="Sql",
                   functions=["spkg.storage.SqliteStorage.put_data", "spkg.storage.SqliteStorage.pop_data"])
     assert "Db == INSTANCE Db_ReadCommitted" in sk.text
-    assert "    rowlock" in sk.text
+    assert "    Db_rowlock" in sk.text
 
 
 # ---------------------------------------------------------------- 3: module_check checks the cfg's Instances
