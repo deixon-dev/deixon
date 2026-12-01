@@ -97,9 +97,10 @@ def test_unparseable_c_is_counted_never_silent(tmp_path):
 @pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
                     reason="needs the Lean toolchain")
 def test_fixture_good_bad_missing_dup():
-    from deixon_engine.index.lean import extract
+    from deixon_engine.index import lean
     from deixon_engine.review.lean_seam import check, gate
-    rep = check(extract(FIX), [FIX / "c"])
+    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
+    rep = check(lean.extract(FIX), [FIX / "c"])
     assert [r["decl"] for r in rep["ok"]] == ["Confirm.goodExt"]
     assert [(m["decl"], m["problems"]) for m in rep["mismatch"]] == [
         ("Confirm.arityExt", ["arity: lean 2 vs C 1"])]

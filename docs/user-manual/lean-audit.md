@@ -6,8 +6,12 @@ model checkers, confirm findings against the code. This page is the
 workflow; the engine differences are small and all named below.
 
 Prerequisites: an elan Lean toolchain (`MIN_LEAN` in `prereqs.py`, currently
-4.36) and a Lake package that builds (`lake build` must succeed — the
-extractor imports the package's oleans, so it reads built trees).
+4.36) and a Lake package you have built yourself: run `lake build` first.
+The engine never builds — building runs the package's own code — it only
+reads your oleans and sources (importing oleans runs no initializers,
+probed). An unbuilt tree, a tree edited without rebuilding, or a tree
+pinned to a toolchain outside the engine's range refuses with the
+recovering step.
 
 ## 1. Extract and read the trust inventory
 

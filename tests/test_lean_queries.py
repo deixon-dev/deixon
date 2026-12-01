@@ -15,7 +15,9 @@ pytestmark = pytest.mark.skipif(shutil.which("lean") is None or shutil.which("la
 
 @pytest.fixture(scope="module")
 def q():
+    from deixon_engine.index import lean
     from deixon_engine.queries import LeanQueries
+    lean._ensure_build(FIX)      # tests build fixtures knowingly; the product path never builds
     return LeanQueries(FIX)
 
 

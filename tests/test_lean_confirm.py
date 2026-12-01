@@ -90,10 +90,12 @@ CFG = "CONSTANTS Threads = 2 MaxVal = 3\nSPECIFICATION Spec\nINVARIANT TypeOK No
 
 @pytest.fixture(scope="module")
 def pkg(tmp_path_factory):
+    from deixon_engine.index import lean
     root = tmp_path_factory.mktemp("leanrace")
     (root / "Confirm.lean").write_text(PKG)
     (root / "lakefile.lean").write_text(LAKEFILE)
     (root / "lean-toolchain").write_text("leanprover/lean4:v4.36.0\n")
+    lean._ensure_build(root)     # tests build fixtures knowingly; the product path never builds
     specdir = root / ".deixon"
     specdir.mkdir()
     (specdir / "Race.tla").write_text(SPEC)
@@ -162,7 +164,9 @@ TypeOK == tick = 0 /\\ pc \\in [{{{ts}}} -> {{"start", {", ".join(f'"wait{t}"' f
 
 @pytest.fixture(scope="module")
 def qc():
+    from deixon_engine.index import lean
     from deixon_engine.queries import LeanQueries
+    lean._ensure_build(FIXC)     # tests build fixtures knowingly; the product path never builds
     return LeanQueries(FIXC)
 
 
