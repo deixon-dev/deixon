@@ -65,9 +65,23 @@ def test_is_lock_and_window(q):
     assert "VAR(r)" in w["writes"] and w["locks"] == set() and w["unresolved"] == []
 
 
-def test_blocking_guards_and_flows_are_v0_unknowns(q):
-    from deixon_engine.queries import Site
+def test_blocking_answers_joins_by_function(q):
+    b = q.blocking_at("Confirm.awaitTask", 81)
+    assert b["how"] == "call" and b["lock"] is None
+    assert b["what"] == "Task.get VAR(t) in Confirm.awaitTask"
+    assert "not necessarily at line 81" in b["assumption"]
+    assert "returns at once on a finished task" in b["assumption"]
+    assert q.blocking_at("Confirm.waitTask", 84)["how"] == "call"
+    assert q.blocking_at("Confirm.waitAnyTask", 90)["how"] == "call"
+    assert q.blocking_at("Confirm.waitRestTask", 92)["how"] == "call"
+    v = q.blocking_at("Confirm.runAwait", 94)
+    assert v["how"] == "via" and "Confirm.awaitTask" in v["what"] and "Task.get" in v["what"]
     assert q.blocking_at("Confirm.incr", 68) is None
+    assert q.blocking_at("Confirm.Nope", 1) is None
+
+
+def test_guards_and_flows_are_still_v0_unknowns(q):
+    from deixon_engine.queries import Site
     assert q.guards("Confirm.incr", 68) == []
     a = Site("Confirm.incr", "Confirm.lean", 68)
     assert q.flows(a, a).answer == "unknown"

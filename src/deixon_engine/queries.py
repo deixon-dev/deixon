@@ -1215,7 +1215,7 @@ class GoQueries:
 class LeanQueries:
     """The queries answered from a Lean tree's raw facts: ``GoQueries``' shape over the shared ``_Raw`` /
     ``_Build`` layer. Tasks are the contexts (``task`` starts); ``pool_size`` is empty (no pools);
-    ``blocking_at`` is None in v0 (``Task.get`` joins need extractor rows); ``flows`` is unknown
+    ``blocking_at`` answers task joins (``task_joins`` rows) by function; ``flows`` is unknown
     (flows only add branch notes, never move verdicts); ``guards`` are empty (match/if not yet).
     Access rows are declaration-granular, so windows span whole declarations and degrade gracefully."""
 
@@ -1406,9 +1406,38 @@ class LeanQueries:
         src = self._sources[file]
         return src[line - 1] if 0 < line <= len(src) else ""
 
+    def _joinops_of(self, f: str) -> list[dict]:
+        """The extractor's task-join rows of ``f`` (``Task.get``, ``IO.wait``, ``IO.waitAny``)."""
+        return [o for o in self.r.raw.get("task_joins", []) if o.get("function") == f]
+
+    @staticmethod
+    def _join_assumption(f: str, line: int) -> str:
+        return ("a task join blocks until its task finishes (returns at once on a finished task: not checked); "
+                f"rows are declaration-granular, so the join is in {f}, not necessarily at line {line} "
+                "(not checked)")
+
     def blocking_at(self, f: str, line: int, _seen: frozenset = frozenset()) -> dict | None:
-        """None in v0: ``Task.get`` joins need extractor rows (follow-up); without them blocking is unknown,
-        never asserted."""
+        """What ``f`` blocks in, or None: ``{"how", "what", "lock", "assumption"}``.
+
+        - ``call``: a task join in ``f`` (``Task.get``, ``IO.wait``, ``IO.waitAny``);
+        - ``via``: a project call in ``f`` whose region joins.
+        Rows are declaration-granular (see ``window``), so joins match by function, never by line; the
+        assumption records both that and the finished-task return."""
+        name = self.name(f)
+        for j in self._joinops_of(name):
+            return {"how": "call", "what": f"{j['text']} {j.get('value', '?')} in {name}", "lock": None,
+                    "assumption": self._join_assumption(name, line)}
+        g = self.r.fns.get(name)
+        if g is None:
+            return None
+        for c in g["calls"]:
+            for t in self.r.call_targets(c) if c.get("status") == "proj" else []:
+                for q in self.region(t):
+                    if q in _seen:
+                        continue
+                    for j in self._joinops_of(q):
+                        return {"how": "via", "what": f"{c['text']} -> {q}: {j['text']} {j.get('value', '?')}",
+                                "lock": None, "assumption": self._join_assumption(q, line)}
         return None
 
     def guards(self, f: str, line: int) -> list[Guard]:

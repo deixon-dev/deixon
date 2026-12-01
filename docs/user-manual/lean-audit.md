@@ -60,15 +60,21 @@ v0 (their Alloy shape is algebraic, a follow-up).
 Write the spec, `module_check` it with TLC, `confirm_counterexample` the
 trace. Confirmation runs the shared query-driven checks through
 `LeanQueries` under the Lean memory model (no interpreter lock; Tasks
-preempt freely). Two v0 facts shape the verdicts:
+preempt freely). Four v0 facts shape the verdicts:
 
 - Access rows are declaration-granular (elaborated terms carry no
   spans), so confirm windows widen to whole functions: matching is
   same-function, and the pass reasons cite the real site lines.
 - State keys are spellings, so `@code` cites the key (`VAR(r)`), and
   the index carries state symbols for the lint to resolve.
-- `Task.get` joins are not yet rows (`blocking_at` is unknown), match/if
-  guards are not read, and there are no unresolved-call rows.
+- Task joins are rows: `Task.get`, `IO.wait`, `IO.waitAny` and
+  `IO.waitAny'` applications emit `task_joins` rows, and `blocking_at`
+  answers them by function (the same declaration-granular matching as
+  windows). A thread parked in a joiner confirms a deadlock, with the
+  assumption that the join is in the function but not necessarily at
+  the line, and that a join on an already-finished task returns at
+  once. Joins are unpaired: no happens-before edges yet.
+- Match/if guards are not read, and there are no unresolved-call rows.
 
 The fixture race (`incr`/`readCounter` over one `IO.Ref`) goes through
 the whole loop: one proposal (`cross-context VAR(r)`, lost update),
@@ -79,9 +85,11 @@ locations resolved to the `r.get`/`r.set` lines.
 
 ## Limits (v0, all counted or refused, never silent)
 
-Whole-file items: no happens-before edges; proof-term edges included
-(erasure unmodeled); private declarations, recursors, and quotients not
-modeled; structures-only structural track; `native_decide` is a
-comment-stripped line scan; `partial` is syntactic (well-founded
-definitions elaborate identically, so the keyword decides); syntax and
-macro declarations take fallback positions.
+Whole-file items: no happens-before edges (joins are rows, unpaired);
+proof-term edges included (erasure unmodeled); private declarations,
+recursors, and quotients not modeled; structures-only structural track;
+`native_decide` is a comment-stripped line scan; `partial` is syntactic
+(well-founded definitions elaborate identically, so the keyword decides);
+syntax and macro declarations take fallback positions; command spans end
+where isolated parsing gives up, so trailing lines (non-builtin notation,
+`termination_by`) can fall outside a declaration's span.

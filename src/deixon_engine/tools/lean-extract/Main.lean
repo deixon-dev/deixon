@@ -175,6 +175,14 @@ def refWriteSuffixes : List String :=
   [".Ref.set", ".Ref.swap", ".Ref.take", ".Ref.put", ".Ref.modify",
    ".Ref.modifyGet", ".Ref.modifyUnsafe", ".Ref.modifyGetUnsafe"]
 def taskSuffixes : List String := ["Task.spawn", ".asTask"]
+/-- Task joins, matched exactly (not by suffix: a join asserts blocking, so a
+user `Foo.Task.get` must never match). `Task.get` blocks the current thread
+until the task finishes (Init/Core.lean); `IO.wait`/`IO.waitAny`/`IO.waitAny'`
+are the `BaseIO` spellings (Init/System/IO.lean). All elaborate to const
+applications (probed on the 4.36 toolchain: `t.get` is `Task.get` apps, no
+`.proj` node). -/
+def isJoinOp (n : Name) : Bool :=
+  n == `Task.get || n == `IO.wait || n == `IO.waitAny || n == `IO.waitAny'
 
 /-- All term traversals below are visited-set guarded: elaborated terms are
 DAGs with aggressive sharing, and naive tree recursion is exponential on
@@ -222,7 +230,8 @@ structure OpHit where
   deriving Inhabited
 
 def isOpApp (n : Name) : Bool :=
-  hasSuffix n refReadSuffixes || hasSuffix n refWriteSuffixes || hasSuffix n taskSuffixes
+  hasSuffix n refReadSuffixes || hasSuffix n refWriteSuffixes || hasSuffix n taskSuffixes ||
+    isJoinOp n
 
 /-- Every ref/task application node once (outermost only), visited-set
 guarded (see above). A shared node's use-site context is its first: shared
@@ -753,6 +762,7 @@ def main (args : List String) : IO Unit := do
   let mut fnRows : Array String := #[]
   let mut classRows : Array String := #[]
   let mut startRows : Array String := #[]
+  let mut joinRows : Array String := #[]
   let mut skippedHits := 0
   let mut emptyTasks := 0
   let mut externalRefs := 0
@@ -851,6 +861,21 @@ def main (args : List String) : IO Unit := do
                    ("line", toString start), ("text", jstr h.op.toString),
                    ("api", jstr "task"), ("workers", "null"), ("executor", jstr "")]
                 if !startRows.contains row then startRows := startRows.push row
+        else if isJoinOp h.op then
+          match env.find? h.op with
+          | none => skippedHits := skippedHits + 1
+          | some oci =>
+            let i := firstExplicitIdx oci.type
+            match h.args[i]? with
+            | none => skippedHits := skippedHits + 1
+            | some taskArg =>
+              -- the waited task's spelling (a bound task reads `VAR(t)`;
+              -- spawn↔join pairing is future work, the spelling is the key)
+              let row := jobj
+                [("function", jstr q), ("file", jstr file),
+                 ("line", toString start), ("text", jstr h.op.toString),
+                 ("value", jstr (exprSx taskArg h.ctx))]
+              if !joinRows.contains row then joinRows := joinRows.push row
     fnRows := fnRows.push (jobj
       [("q", jstr q), ("class", jstr ""), ("file", jstr file),
        ("module", jstr mod), ("kind", jstr fkind),
@@ -950,7 +975,7 @@ def main (args : List String) : IO Unit := do
      "v0: private declarations, recursors and quotients are skipped and counted",
      "v0: native_decide is a line-based word scan (isolated parsing sees builtins only)",
      "v0: proof-term edges are included (runtime erasure is not modeled)",
-     "v0: no happens-before edges (Task.get); structure bases are empty; field types are empty"])
+     "v0: join rows are unpaired (no happens-before edges); structure bases are empty; field types are empty"])
   IO.eprintln "[extract] emitting"
   let out ← IO.getStdout
   out.putStr "{\"dxfacts_raw\":1,\"language\":"
@@ -963,6 +988,8 @@ def main (args : List String) : IO Unit := do
   writeArr out fnRows
   out.putStr ",\"starts\":"
   writeArr out startRows
+  out.putStr ",\"task_joins\":"
+  writeArr out joinRows
   out.putStr ",\"imports\":"
   out.putStr importsObj
   out.putStr ",\"lean_trust\":{\"sorry_direct\":"

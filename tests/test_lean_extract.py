@@ -76,6 +76,19 @@ def test_race_rows(raw):
     assert (s["kind"], s["function"], s["targets"]) == ("thread", "Confirm.race", ["Confirm.incr"])
 
 
+def test_join_rows(raw):
+    fns = {f["q"]: f for f in raw["functions"]}
+    joins = {(j["function"], j["text"], j["value"]) for j in raw["task_joins"]}
+    assert joins == {("Confirm.race", "Task.get", "VAR(t)"),
+                     ("Confirm.awaitTask", "Task.get", "VAR(t)"),
+                     ("Confirm.waitTask", "IO.wait", "VAR(t)"),
+                     ("Confirm.waitAnyTask", "IO.waitAny", "VAR(ts)"),
+                     ("Confirm.waitRestTask", "IO.waitAny'", "VAR(ts)")}
+    for j in raw["task_joins"]:
+        assert j["file"] == "Confirm.lean" and j["line"] == fns[j["function"]]["start"]
+    assert "Confirm.runAwait" not in {j["function"] for j in raw["task_joins"]}
+
+
 def test_positions_point_into_the_fixture(raw):
     for f in raw["functions"]:
         if not f["file"]:

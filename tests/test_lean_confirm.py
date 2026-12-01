@@ -128,3 +128,72 @@ def test_step_anchored_at_the_wrong_function_mismatches(pkg):
     (pkg / ".deixon" / "RaceBad.cfg").write_text(CFG)
     conf = _confirmed(pkg, "RaceBad")
     assert conf.verdict == "mismatch", conf.verdict
+
+
+FIXC = Path(__file__).parent / "fixtures" / "lean" / "confirm"
+
+
+def _waits_spec(threads: dict[str, tuple[str, str]]) -> str:
+    """Each thread runs one call and parks at its location; nothing ever wakes it."""
+    acts, names = [], []
+    for t, (fn, frag) in threads.items():
+        name = "Go" + t.capitalize()
+        names.append(name)
+        acts.append(f"\\* @code Confirm.{fn}\n\\* @at Confirm.lean: \"{frag}\"\n"
+                    f"{name} == pc[\"{t}\"] = \"start\" /\\ pc' = [pc EXCEPT ![\"{t}\"] = \"wait{t}\"] "
+                    "/\\ UNCHANGED tick\n")
+        # the label it parks at names the action that would run next, which never becomes enabled
+        acts.append(f"\\* @code Confirm.{fn}\n\\* @at Confirm.lean: \"{frag}\"\n"
+                    f"Wait{t} == pc[\"{t}\"] = \"wait{t}\" /\\ FALSE /\\ UNCHANGED <<pc, tick>>\n")
+    ts = ", ".join(f'"{t}"' for t in threads)
+    return f"""---- MODULE WaitsDeadlock ----
+\\* two variables: TLC prints a one-variable state without its conjunct bullet, which checker.tlc does not read
+VARIABLES
+    pc,
+    \\* @ghost
+    tick
+Init == pc = [t \\in {{{ts}}} |-> "start"] /\\ tick = 0
+{"".join(acts)}
+Next == {" \\/ ".join(names)}
+TypeOK == tick = 0 /\\ pc \\in [{{{ts}}} -> {{"start", {", ".join(f'"wait{t}"' for t in threads)}}}]
+====
+"""
+
+
+@pytest.fixture(scope="module")
+def qc():
+    from deixon_engine.queries import LeanQueries
+    return LeanQueries(FIXC)
+
+
+def _confirm_waits(q, tmp_path, name, text):
+    from deixon_engine.checker.tlc import run_tlc
+    from deixon_engine.confirm_lean import confirm_counterexample
+    spec, cfg = tmp_path / f"{name}.tla", tmp_path / f"{name}.cfg"
+    spec.write_text(text)
+    cfg.write_text("INIT Init\nNEXT Next\nINVARIANT TypeOK\n")
+    run = run_tlc(spec, cfg)
+    assert run.outcome == "deadlock", run.outcome
+    return confirm_counterexample(q, run, spec, cfg)
+
+
+@pytest.mark.parametrize("threads, verdict, why", [
+    ({"a": ("awaitTask", "Task.get t")}, "confirmed", None),
+    ({"w": ("waitTask", "IO.wait t")}, "confirmed", None),
+    ({"n": ("waitAnyTask", "IO.waitAny ts h")}, "confirmed", None),
+    ({"r": ("waitRestTask", "IO.waitAny' ts h")}, "confirmed", None),
+    ({"v": ("runAwait", "awaitTask t")}, "confirmed", None),
+    ({"i": ("incr", "r.set (v + 1)")}, "uncertain", "makes no blocking call"),
+])
+def test_a_thread_parked_at_a_task_join_and_its_lookalikes(qc, tmp_path, threads, verdict, why):
+    c = _confirm_waits(qc, tmp_path, "WaitsDeadlock", _waits_spec(threads))
+    assert c.verdict == verdict, (c.verdict, c.reasons)
+    if why:
+        assert any(why in r for r in c.reasons)
+
+
+def test_a_join_deadlock_carries_its_assumption(qc, tmp_path):
+    c = _confirm_waits(qc, tmp_path, "WaitsDeadlock", _waits_spec({"a": ("awaitTask", "Task.get t")}))
+    assert c.verdict == "confirmed"
+    assert any("not necessarily at line" in a and "Confirm.awaitTask" in a
+               for a in c.assumptions), c.assumptions

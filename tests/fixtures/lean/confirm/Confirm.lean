@@ -1,9 +1,9 @@
 /-
 Committed fixture for the Lean pipeline tests (extractor, queries,
-structural, seam): one sorry, one axiom (+ user), unsafe/partial defs,
+structural, seam, confirm): one sorry, one axiom (+ user), unsafe/partial defs,
 native_decide, three `@[extern]` decls (good / arity-mismatch / missing;
 stubs in `c/`), two silent structures, one invariant-doc struct, one
-self-linked struct, and a Task/IO.Ref race.
+self-linked struct, a Task/IO.Ref race, four Task joins, one via-helper.
 -/
 
 namespace Confirm
@@ -77,5 +77,21 @@ def race : IO Nat := do
   let t ← IO.asTask (incr r) 0
   let _ ← IO.ofExcept t.get
   readCounter r
+
+def awaitTask (t : Task Nat) : Nat :=
+  Task.get t
+
+def waitTask (t : Task Nat) : BaseIO Nat :=
+  IO.wait t
+
+-- single-line: isolated parsing sees builtins only, so a command span ends where
+-- recovery gives up; with `<`/`>` notation in the signature a body on the next
+-- line would fall outside the span (as `termination_by` lines already do).
+def waitAnyTask (ts : List (Task Nat)) (h : ts.length > 0) : BaseIO Nat := IO.waitAny ts h
+
+def waitRestTask (ts : List (Task Nat)) (h : 0 < ts.length) : BaseIO (Nat × List (Task Nat)) := IO.waitAny' ts h
+
+def runAwait (t : Task Nat) : Nat :=
+  awaitTask t
 
 end Confirm

@@ -101,7 +101,7 @@ LIMITS = {"java": [
     "v0: call/access/start rows are declaration-granular (elaborated terms carry no spans); "
     "confirm windows widen to whole functions",
     "v0: ref identity is spelling-based (the s-expression of the ref argument), not aliasing",
-    "v0: no happens-before edges (Task.get joins unseen); proof-term edges included (erasure unmodeled)",
+    "v0: join rows are unpaired (no happens-before edges); proof-term edges included (erasure unmodeled)",
     "v0: private declarations, recursors and quotients are not modeled",
     "v0: structural track is structures-only (parent-link + invariant-doc); co-write needs update attribution",
     "v0: calls name project targets only (no unresolved-call rows, so no unknown-call uncertainty)",
