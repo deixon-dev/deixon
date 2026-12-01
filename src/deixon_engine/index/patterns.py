@@ -224,8 +224,7 @@ import re
 from dataclasses import dataclass
 
 from .concurrency import Context, _Analysis, _Fn, _cm_kind, _last_name, _text, _Walk
-from .init_providers import provider_for
-from .python import CodeIndex
+from .python import INIT_PROVIDERS, CodeIndex
 
 KINDS = ("wait-without-predicate-loop", "late-binding-closure-in-loop", "create-without-cleanup",
          "lock-order-cycle", "callback-under-lock", "join-own-thread", "process-global-state",
@@ -3072,7 +3071,7 @@ def _init_provider(index: CodeIndex, sym):
             return None
         node = next((n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.lineno == sym.start), None)
         return _PythonInitFacts(_InitClass(node)) if node is not None else None
-    provider = provider_for(lang)
+    provider = INIT_PROVIDERS.get(lang)
     if provider is None:
         return None
     return provider(index.source_text(sym.file), sym.start, sym.name.rsplit(".", 1)[-1])

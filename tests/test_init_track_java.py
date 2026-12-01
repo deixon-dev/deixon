@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("tree_sitter_java", reason="needs tree-sitter-java")
+
 from deixon_engine.index import patterns
 from deixon_engine.index.init_providers import java_facts
 from deixon_engine.index.java import JAR, java_inputs

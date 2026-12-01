@@ -332,6 +332,7 @@ from ..catalogue import for_signal
 
 from ..errors import Refusal
 from ..index import py2 as _py2
+from ..index import init_providers as _init_providers  # noqa: F401 (registers the Java init-track provider)
 from .. import progress
 from ..index.python import CodeIndex, bundle_name
 from ..layout import STATE, state_path, state_rel

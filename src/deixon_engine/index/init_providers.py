@@ -4,8 +4,8 @@ Each provider implements the surface the init-track rules read -- methods, the
 initializer's name, transitive/direct writes, readers, zero-defaults, dividers,
 comparisons (see ``_PythonInitFacts`` in ``index/patterns.py``) -- from its own
 language's parse, so the rules never touch that language's AST. Providers
-register in ``_PROVIDERS`` by index language; a future Lean provider plugs in
-the same way.
+register in ``index.python.INIT_PROVIDERS`` by index language; a future Lean
+provider plugs in the same way.
 
 Conformance: every provider must satisfy the synthetic-provider contract pinned
 by ``tests/test_v2_init_seam.py`` (R1/R2/R3 over the surface, no AST), and each
@@ -15,6 +15,8 @@ language carries ground-truth fixtures under ``tests/fixtures/<lang>/inittrack``
 from __future__ import annotations
 
 import re
+
+from .python import INIT_PROVIDERS
 
 try:
     import tree_sitter as _ts
@@ -545,12 +547,11 @@ def java_facts(source: str, start: int, simple_name: str | None = None):
     return _JavaFacts(src, cls)
 
 
-_PROVIDERS = {
-    "java": java_facts,
-    # "go" and "node" follow; a Lean provider plugs in here the same way.
-}
+# Registration at import (the rules reach providers only through INIT_PROVIDERS).
+INIT_PROVIDERS["java"] = java_facts
+# "go" and "node" follow; a Lean provider plugs in here the same way.
 
 
 def provider_for(language: str):
     """The init-track provider for an index language, or None (no provider yet)."""
-    return _PROVIDERS.get(language)
+    return INIT_PROVIDERS.get(language)
