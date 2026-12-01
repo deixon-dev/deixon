@@ -97,18 +97,28 @@ them, so an address identifies its object exactly. -/
 def exprKey (e : Expr) : Nat :=
   unsafe (ptrAddrUnsafe e).toNat
 
+/-- A binder stack's identity: same object, same names (stacks are alive for
+the whole walk and the runtime does not move them, as for `exprKey`). Two
+stacks with equal names but different objects miss: redoing work, never
+wrong rows (row emission dedups downstream). -/
+def ctxKey (ctx : List Name) : Nat :=
+  unsafe (ptrAddrUnsafe ctx).toNat
+
 /-- Already-visited check for compound nodes (atoms bypass it: leaves cost
-nothing, and sharing them would corrupt output). -/
-def memoHit (e : Expr) (seen : Std.HashSet Nat) : Bool × Std.HashSet Nat :=
-  let p := exprKey e
+nothing, and sharing them would corrupt output). Keyed by node and binder
+stack: `shareCommon` gives structurally-equal subterms one object, so the
+same node recurs under different binders with different spellings. -/
+def memoHit (e : Expr) (ctx : List Name) (seen : Std.HashSet (Nat × Nat))
+    : Bool × Std.HashSet (Nat × Nat) :=
+  let p := (exprKey e, ctxKey ctx)
   if seen.contains p then (true, seen) else (false, seen.insert p)
 
 /-- `ctx` is the binder stack, innermost first: `BVAR(i)` resolves to `ctx[i]?`.
 Caller passes `[]` at a declaration's top level; traversals extend it.
-Visited-set guarded (see above); a revisited shared node renders
-`<shared>`, so output stays linear and deterministic. -/
+Visited-set guarded (see above); a node revisited under the same binder
+stack renders `<shared>`, so output stays linear and deterministic. -/
 partial def exprSxGo
-    : Expr → List Name → Std.HashSet Nat → String × Std.HashSet Nat
+    : Expr → List Name → Std.HashSet (Nat × Nat) → String × Std.HashSet (Nat × Nat)
   | e, ctx, seen =>
     match e with
     | .bvar i =>
@@ -122,7 +132,7 @@ partial def exprSxGo
     | .lit (.natVal n) => (s!"LITN({n})", seen)
     | .lit (.strVal s) => (s!"LITS({s})", seen)
     | _ =>
-      let (hit, seen) := memoHit e seen
+      let (hit, seen) := memoHit e ctx seen
       if hit then ("<shared>", seen)
       else
         match e with
@@ -233,14 +243,16 @@ def isOpApp (n : Name) : Bool :=
   hasSuffix n refReadSuffixes || hasSuffix n refWriteSuffixes || hasSuffix n taskSuffixes ||
     isJoinOp n
 
-/-- Every ref/task application node once (outermost only), visited-set
-guarded (see above). A shared node's use-site context is its first: shared
-subterms under differing binders keep one spelling, a documented
-approximation that keeps whole-env runs linear. -/
+/-- Every ref/task application node once per use-site binder stack,
+visited-set guarded (see above). The stack joins the key because
+`shareCommon` gives structurally-equal subterms one object: without it
+the second use-site of a shared node is skipped and its rows are lost
+(`a` outer and `b` inner read as one `BVAR 1` object). Same key means
+same rows, so a skip loses nothing. -/
 partial def findAppsGo (e : Expr) (record : Bool) (ctx : List Name)
-    (acc : Array OpHit) (seen : Std.HashSet (Nat × Bool))
-    : Array OpHit × Std.HashSet (Nat × Bool) :=
-  let p := (exprKey e, record)
+    (acc : Array OpHit) (seen : Std.HashSet (Nat × Bool × Nat))
+    : Array OpHit × Std.HashSet (Nat × Bool × Nat) :=
+  let p := (exprKey e, record, ctxKey ctx)
   if seen.contains p then (acc, seen)
   else
     let seen := seen.insert p
