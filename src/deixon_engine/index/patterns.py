@@ -224,6 +224,7 @@ import re
 from dataclasses import dataclass
 
 from .concurrency import Context, _Analysis, _Fn, _cm_kind, _last_name, _text, _Walk
+from .init_providers import provider_for
 from .python import CodeIndex
 
 KINDS = ("wait-without-predicate-loop", "late-binding-closure-in-loop", "create-without-cleanup",
@@ -3026,7 +3027,7 @@ class _InitClass:
 class _PythonInitFacts:
     """The Python fact provider: the init-track rules read ONLY this surface, never AST.
 
-    The provider contract a future Java/Go provider implements instead of this AST adapter:
+    The provider contract the Java provider implements over its own parse (Go/Node follow):
     ``methods`` (name -> def line), ``initializer`` (the initializer's method name), ``writes(m)``
     (fields set by m, transitively through intra-class calls), ``direct_writes(m)`` (fields m itself
     sets), ``readers(f, besides)`` (methods reading f), ``zero`` (fields the initializer defaults
@@ -3062,16 +3063,19 @@ class _PythonInitFacts:
 
 
 def _init_provider(index: CodeIndex, sym):
-    """One class's init facts, or None (provider selection: only Python has a provider -- the
-    initializer concept and the divisor/comparison rows a Java/Go provider needs are future work)."""
-    if getattr(index, "language", "python") != "python":
+    """One class's init facts, or None (provider selection by index language)."""
+    lang = getattr(index, "language", "python")
+    if lang == "python":
+        try:
+            tree = index.source_ast(sym.file)
+        except SyntaxError:
+            return None
+        node = next((n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.lineno == sym.start), None)
+        return _PythonInitFacts(_InitClass(node)) if node is not None else None
+    provider = provider_for(lang)
+    if provider is None:
         return None
-    try:
-        tree = index.source_ast(sym.file)
-    except SyntaxError:
-        return None
-    node = next((n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.lineno == sym.start), None)
-    return _PythonInitFacts(_InitClass(node)) if node is not None else None
+    return provider(index.source_text(sym.file), sym.start, sym.name.rsplit(".", 1)[-1])
 
 
 def _init_rule_candidates(c, cls: str, file: str) -> list[dict]:
@@ -3121,7 +3125,7 @@ def _init_rule_candidates(c, cls: str, file: str) -> list[dict]:
 def init_candidates(index: CodeIndex) -> list[dict]:
     """The init track's candidates (the rules above): ``{rule, signal, property, class, state, fields, functions,
     readers, file, line, evidence}``, in the track's fixed order (R2, R3, R1; then more readers first; then name).
-    Python only: an index of another language gives none (no Java/Go provider yet)."""
+    Python and Java: an index of another language gives none (no Go/Node provider yet)."""
     out = []
     for sym in sorted((s for s in index.symbols.values() if s.kind == "class"), key=lambda s: s.name):
         c = _init_provider(index, sym)

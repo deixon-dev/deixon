@@ -176,11 +176,12 @@ Access objects designed over rows (phase-4 work).
   are user facts, contracts are claims to test.
 - The init track's R1/R2/R3 rules moved to
   `_init_rule_candidates`
-  (`index/patterns.py:3013`) over a fact-provider seam;
-  Python's AST reader is one provider. Java/Go/Node/Lean providers
-  are future work: there is no init-shaped ground truth for
-  them yet, R2/R3 need unemitted expression rows,
-  and Go has no initializer concept.
+  (`index/patterns.py`) over a fact-provider seam;
+  Python's AST reader and Java's tree-sitter reader
+  (`index/init_providers.py`, `<init>` baseline) are providers.
+  Go/Node/Lean providers are future work: there is no init-shaped
+  ground truth for them yet, and Go has no initializer concept
+  (a `NewT` constructor is the planned stand-in).
 
 ### Routing: what goes through raw, what stays native
 
