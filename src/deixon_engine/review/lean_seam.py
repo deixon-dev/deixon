@@ -216,13 +216,18 @@ def check(doc: dict, c_dirs: list[str | Path]) -> dict:
         raise SeamRefused("these facts were read as text (weak grade): the seam check needs "
                           "elaborated extern rows — have the tree's owner export them (option D "
                           "step 2) and re-run")
+    trust = doc.get("lean_trust")
+    if not isinstance(trust, dict) or "extern" not in trust:
+        raise SeamRefused("the seam check needs a closed extern list (lean_trust.extern): this "
+                          "document has none — have the tree's owner export elaborated facts "
+                          "(option D step 2) and re-run")
     sigs, unsupported, suspicious = collect_c(c_dirs)
     by_sym: dict[str, list[dict]] = {}
     for s in sigs:
         by_sym.setdefault(s["name"], []).append(s)
     ok, mismatch, unpaired_lean, needs_human = [], [], [], []
     used: set[str] = set()
-    for e in sorted(doc.get("lean_trust", {}).get("extern", []), key=lambda e: e["decl"]):
+    for e in sorted(trust["extern"], key=lambda e: e["decl"]):
         decl, sym = e["decl"], e.get("sym")
         if e["kind"] != "standard" or e["backend"] not in CHECK_BACKENDS:
             needs_human.append({"decl": decl, "sym": sym,

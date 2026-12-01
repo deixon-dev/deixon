@@ -42,19 +42,31 @@ def is_lean_tree(root: str | Path) -> bool:
     return any((root / n).exists() for n in ("lakefile.lean", "lakefile.toml", "lean-toolchain"))
 
 
+def _fixture_lock_path(root: Path) -> Path:
+    """The cross-process lock file for one fixture root (parallel-safe tests)."""
+    import hashlib
+    import tempfile
+    key = hashlib.sha1(str(Path(root).resolve()).encode()).hexdigest()[:16]
+    return Path(tempfile.gettempdir()) / f"deixon-lean-{key}.lock"
+
+
 def _ensure_build(root: Path) -> None:
     """``lake build`` in ``root`` (incremental), tests only: fixtures are the tests' own code, built knowingly.
 
     Nothing in the product path calls this (a test fails if it ever does): building runs the
-    package's own code, and product reads never build."""
+    package's own code, and product reads never build. Serialized per fixture root: xdist
+    workers build and export the same fixtures concurrently, and concurrent ``lake build``
+    in one dir fails transiently."""
+    from ..registry.folder import locked_file
     lake = shutil.which("lake")
     if lake is None:
         raise LeanError("`lake` is not on PATH (the test fixture cannot be built)")
-    try:
-        r = subprocess.run([lake, "build"], cwd=root, capture_output=True, text=True,
-                           timeout=_BUILD_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise LeanError(f"`lake build` in {root} timed out after {_BUILD_TIMEOUT} s")
+    with locked_file(_fixture_lock_path(root)):
+        try:
+            r = subprocess.run([lake, "build"], cwd=root, capture_output=True, text=True,
+                               timeout=_BUILD_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise LeanError(f"`lake build` in {root} timed out after {_BUILD_TIMEOUT} s")
     if r.returncode != 0:
         raise LeanError(f"`lake build` in {root} failed: {(r.stderr or r.stdout or '')[-2000:]}")
 

@@ -133,3 +133,26 @@ def test_regeneration_matches_checked_in_facts(fix):
     from deixon_engine.index import lean
     lean._ensure_build(fix)
     assert _scrub(run_lean_exporter(fix)) == _scrub(lean_facts_doc(fix))
+
+
+def test_fixture_lock_keyed_by_root(tmp_path):
+    from deixon_engine.index.lean import _fixture_lock_path
+    a = tmp_path / "a"
+    a.mkdir()
+    assert _fixture_lock_path(a) == _fixture_lock_path(a)
+    assert _fixture_lock_path(a) != _fixture_lock_path(tmp_path)
+
+
+def test_fixture_lock_excludes(tmp_path):
+    import errno
+    import fcntl
+
+    from deixon_engine.index.lean import _fixture_lock_path
+    from deixon_engine.registry.folder import locked_file
+    p = tmp_path / "x"
+    p.mkdir()
+    with locked_file(_fixture_lock_path(p)):
+        with open(_fixture_lock_path(p), "a+b") as f:
+            with pytest.raises(OSError) as e:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert e.value.errno in (errno.EACCES, errno.EAGAIN)

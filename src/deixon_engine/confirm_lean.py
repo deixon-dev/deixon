@@ -18,7 +18,11 @@ def confirm_counterexample(q: CodeQueries, run, spec: str | Path, cfg: str | Pat
                            pc_var: str = "pc") -> Confirmation:
     """The Lean entry: the shared query-driven confirmation with Lean's tag, memory model and kind note."""
     from .index.lean_text import is_weak_raw
-    if is_weak_raw(getattr(getattr(q, "r", None), "raw", None)):
+    raw = getattr(getattr(q, "r", None), "raw", None)
+    if not isinstance(raw, dict) or not raw:
+        raise ConfirmRefused("confirmation needs elaborated facts but the query carries no facts "
+                             "document — re-run with facts present")
+    if is_weak_raw(raw):
         raise ConfirmRefused("these facts were read as text (weak grade: proposes only): confirmation "
                              "needs elaborated facts — have the tree's owner export them (option D step 2) "
                              "and re-run")

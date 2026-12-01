@@ -29,7 +29,7 @@ import re
 from pathlib import Path
 
 from .alloy.text import AlloyModel, load_model
-from .confirm import Check, Confirmation
+from .confirm import Check, Confirmation, ConfirmRefused
 from .errors import Refusal
 
 KINDS = ("mapping", "reachability", "effects", "shape")
@@ -331,6 +331,11 @@ def confirm_alloy_instance(index, facts, model: str | Path, label: str, *,
     ``ConfirmAlloyRefused`` when the label names no violated check (nothing to
     confirm) and ``LintRejected``/``SpecError`` from the check itself.
     """
+    from .index.lean_text import is_weak_facts
+    if is_weak_facts(facts):
+        raise ConfirmRefused("these facts were read as text (weak grade: proposes only): confirmation "
+                             "needs elaborated facts — have the tree's owner export them (option D step 2) "
+                             "and re-run")
     from .gates import check_alloy
     path = Path(model)
     text = path.read_text()

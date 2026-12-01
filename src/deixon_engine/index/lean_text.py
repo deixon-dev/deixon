@@ -51,6 +51,11 @@ _REF_TAILS = (".get", ".ptrEq", ".set", ".swap", ".take", ".put", ".modify",
 _TASK_SPELLS = ("Task.spawn", "IO.asTask", "Base.asTask", "ST.asTask")
 _MKREF_RE = re.compile(rf"\blet\s+({_ID})\s*←[^:\n]*mkRef\b")
 _BINDER_RE = re.compile(rf"\(\s*({_ID}(?:\s+{_ID})*)\s*:\s*([^()]+?)\)")
+# `{...}`/`[...]` binders (colon forms only: `[Monad m]` binds no value name).
+# The colon must not open `:=`, or struct instances (`{ x := v }`) would bind
+# field names; the paren form keeps matching `(x := v)` (named args are locals)
+_BRACE_BINDER_RE = re.compile(rf"[\{{\[]\s*({_ID}(?:\s+{_ID})*)\s*:(?!=)\s*([^\n\}}\]]+?)[\}}\]]")
+_VARIABLE_RE = re.compile(r"^\s*variable\b")
 
 
 def _is_identch(c: str) -> bool:
@@ -234,8 +239,8 @@ def _scan_file(rel: str, text: str) -> dict:
     for i, ln in enumerate(code):
         if not ln.strip():
             continue
-        if "$" in ln:
-            continue  # macro/syntax template line (antiquotations), never a real command
+        if _ANTIQ_RE.search(ln):
+            continue  # macro/syntax template line, never a real command
         stripped, attrsegs = _strip_leading_attrs(ln)
         if attrsegs:
             same_line_attrs[i] = attrsegs
@@ -342,13 +347,30 @@ def _scan_file(rel: str, text: str) -> dict:
             end -= 1
         decls.append({"q": q, "kind": kw, "start": i + 1, "end": end + 1,
                       "attrs": attrs, "prefix": prefix, "idx": pos, "atop": top})
+    # `variable` binders apply file-wide (section scoping and include/omit are
+    # not tracked: over-approximation, in the propose direction)
+    var_refs: set[str] = set()
+    var_locals: set[str] = set()
+    for ln in code:
+        if not _VARIABLE_RE.match(ln):
+            continue
+        for rx in (_BINDER_RE, _BRACE_BINDER_RE):
+            for m in rx.finditer(ln):
+                var_locals.update(m.group(1).split())
+                if "Ref" in m.group(2):
+                    var_refs.update(m.group(1).split())
     return {"rel": rel, "imports": imports, "decls": decls, "code": code, "lines": lines,
-            "attr_cmds": attr_cmds, "exports": exports}
+            "attr_cmds": attr_cmds, "exports": exports,
+            "var_refs": sorted(var_refs), "var_locals": sorted(var_locals)}
 
 
 _EXTERN_RE = re.compile(r"@\[[^\]]*?\bextern\s+\"([^\"]+)\"")
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
 _SORRY_WORDS = ("sorry", "admit")
+# `$` glued to an ident start, paren or bracket is an antiquotation (macro
+# template); `$` with space after it is application (`id $ sorry`) and reads
+# normally — uncertain shapes read and over-report, never skip
+_ANTIQ_RE = re.compile(r"\$([^\W\d]|[(\[])")
 
 
 def _comment_only_stripped(text: str) -> list[str]:
@@ -404,6 +426,9 @@ def _ref_names(code: list[str], d: dict) -> set[str]:
         for m in _BINDER_RE.finditer(code[ln - 1]):
             if "Ref" in m.group(2):
                 names.update(m.group(1).split())
+        for m in _BRACE_BINDER_RE.finditer(code[ln - 1]):
+            if "Ref" in m.group(2):
+                names.update(m.group(1).split())
     for ln in range(d["start"], d["end"] + 1):
         m = _MKREF_RE.search(code[ln - 1])
         if m:
@@ -418,6 +443,8 @@ def _local_names(code: list[str], d: dict) -> set[str]:
     out: set[str] = set()
     for ln in range(d["start"], d["end"] + 1):
         for m in _BINDER_RE.finditer(code[ln - 1]):
+            out.update(m.group(1).split())
+        for m in _BRACE_BINDER_RE.finditer(code[ln - 1]):
             out.update(m.group(1).split())
         for m in re.finditer(rf"\b(?:let|fun)\s+({_ID})", code[ln - 1]):
             out.add(m.group(1))
@@ -544,6 +571,12 @@ def emit_tree(sources: dict[str, str]) -> dict:
         for ln in _native_lines("\n".join(sc["lines"])):
             enc = _enclosing(named, ln)
             native.append({"file": rel, "line": ln, "decl": enc["q"] if enc else None})
+        if not word_shadowed:
+            sorry_words = set(_SORRY_WORDS)
+            for ln0, ln in enumerate(code, 1):
+                if set(_WORD_RE.findall(ln)) & sorry_words:
+                    enc = _enclosing(named, ln0)
+                    sorry.append({"file": rel, "line": ln0, "decl": enc["q"] if enc else None})
         for d in named:
             stats["decls"] += 1
             kind, q = d["kind"], d["q"]
@@ -572,14 +605,11 @@ def emit_tree(sources: dict[str, str]) -> dict:
                 if got is not None:
                     extern.append({"decl": q, "sym": got, "file": rel, "line": d["start"]})
                     break
-            refs = _ref_names(code, d)
-            locals_ = _local_names(code, d)
+            refs = _ref_names(code, d) | set(sc["var_refs"])
+            locals_ = _local_names(code, d) | set(sc["var_locals"])
             targets: dict[str, int] = {}
             accesses: list[dict] = []
             for ln in range(d["start"], d["end"] + 1):
-                line_words = set(_WORD_RE.findall(code[ln - 1]))
-                if not word_shadowed and line_words & set(_SORRY_WORDS):
-                    sorry.append({"file": rel, "line": ln, "decl": q})
                 idents = _DOTTED_RE.findall(code[ln - 1])
                 spans = [(m.group(0), m.start()) for m in _DOTTED_RE.finditer(code[ln - 1])]
                 for pos_i, (ident, at) in enumerate(spans):
@@ -674,11 +704,12 @@ def emit_tree(sources: dict[str, str]) -> dict:
              "native_spotted": sorted(native, key=lambda r: (r["file"], r["line"])),
              "extern_spotted": sorted(seen_extern.values(), key=lambda r: (r["decl"], r["sym"]))}
     limits = ["text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
-              "text-weak: ref identity is the receiver-name spelling; joins are not rows",
-              "text-weak: trust lists spot words (never absence); sorry in anonymous blocks has no transitive users",
-              "text-weak: nested where-definitions are missed; string interpolation with quotes may mis-split spans",
+              "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` binders apply file-wide",
+              "text-weak: trust lists spot words (never absence); sorry outside named declarations is unattributed, no transitive users",
+              "text-weak: nested where-definitions are missed; lines with antiquotations (`$x`, `$(...)`) are skipped as macro templates; string interpolation with quotes may mis-split spans",
               "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",
-              "text-weak: spawn targets resolve to the action head on the same line (closures miss)"]
+              "text-weak: spawn targets resolve to the action head on the same line (closures miss)",
+              "text-weak: calls/accesses/spawns come from named declaration spans only; anonymous blocks, metacommands and `#...` lines contribute trust spots, not edges"]
     return {"dxfacts_raw": 3, "language": "lean",
             "provenance": {"reader": READER},
             "files": [{"path": rel, "package": _dir_of_rel(rel), "error": None}

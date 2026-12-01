@@ -100,3 +100,15 @@ def test_fixture_good_bad_missing_dup():
         ("Confirm.arityExt", ["arity: lean 2 vs C 1"])]
     assert [u["decl"] for u in rep["unpaired_lean"]] == ["Confirm.missingExt"]
     assert len(gate(rep)) == 3
+
+
+def test_gradeless_or_externless_doc_refuses():
+    import pytest
+
+    from deixon_engine.index.lean_text import emit_tree
+    from deixon_engine.review.lean_seam import SeamRefused, check
+    stripped = emit_tree({"A.lean": "def f : Nat := 1\n"})
+    del stripped["provenance"]
+    for bad in ({}, {"lean_trust": {}}, {"lean_trust": {"extern_spotted": []}}, stripped):
+        with pytest.raises(SeamRefused, match="closed extern list"):
+            check(bad, [])

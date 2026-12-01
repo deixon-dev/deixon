@@ -1640,6 +1640,13 @@ def _load_patterns(index: CodeIndex, analysis=None):
     return list(bug_patterns(index, analysis))
 
 
+def _mark_text_weak(out, init, structural) -> None:
+    """Append the weak-facts label to every proposal on all three tracks (init included)."""
+    for p in list(out) + list(init) + list(structural):
+        p.why += ("\n(text-weak facts: unreviewed candidates — confirmation needs "
+                  "person-exported facts)")
+
+
 _DEFAULT = object()
 
 
@@ -2252,9 +2259,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
     progress.complete_stage("grouping")
     _derived = getattr(facts, "_derived", None) or {}
     if isinstance(_derived, dict) and _derived.get("provenance", {}).get("reader") == "lean-text":
-        for p in list(out) + list(structural):
-            p.why += ("\n(text-weak facts: unreviewed candidates — confirmation needs "
-                      "person-exported facts)")
+        _mark_text_weak(out, init, structural)
     if limit is None:
         return Proposals(out, sources, notes, total=len(out), budget=budget, track_totals=seen_in, init=init,
                          structural=structural)

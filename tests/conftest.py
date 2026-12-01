@@ -65,7 +65,8 @@ def run_lean_exporter(root: Path) -> dict:
     import shutil
     import subprocess
 
-    from deixon_engine.index.lean import _modules
+    from deixon_engine.index.lean import _fixture_lock_path, _modules
+    from deixon_engine.registry.folder import locked_file
     root = root.resolve()
     lean = shutil.which("lean")
     assert lean is not None, "needs the Lean toolchain"
@@ -77,8 +78,9 @@ def run_lean_exporter(root: Path) -> dict:
     tool = ROOT / "src" / "deixon_engine" / "tools" / "lean-extract" / "Main.lean"
     mods = _modules(root)
     assert mods, f"no Lean modules under {root}"
-    r = subprocess.run([lean, "--run", str(tool), str(root), "--target-lib", build_lib, *mods],
-                       capture_output=True, text=True, timeout=1800, cwd=root,
-                       env={**os.environ, "LEAN_PATH": os.pathsep.join([build_lib, lib])})
+    with locked_file(_fixture_lock_path(root)):   # never export while a worker builds this root
+        r = subprocess.run([lean, "--run", str(tool), str(root), "--target-lib", build_lib, *mods],
+                           capture_output=True, text=True, timeout=1800, cwd=root,
+                           env={**os.environ, "LEAN_PATH": os.pathsep.join([build_lib, lib])})
     assert r.returncode == 0, f"exporter failed ({r.returncode}): {r.stderr[-2000:]}"
     return json.loads(r.stdout)

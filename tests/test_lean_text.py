@@ -270,7 +270,32 @@ def test_confirm_refuses_weak_facts(textroot):
     from deixon_engine.queries import LeanQueries
     q = LeanQueries(textroot, raw=lean.extract(textroot))
     with pytest.raises(ConfirmRefused, match="weak grade"):
-        confirm_counterexample(q, None, None, None)
+        confirm_counterexample(q, None, "spec", "cfg")
+
+
+def test_confirm_refuses_missing_or_empty_doc():
+    import pytest
+
+    from types import SimpleNamespace
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_lean import confirm_counterexample
+    for raw in (None, {}):
+        with pytest.raises(ConfirmRefused, match="no facts document"):
+            confirm_counterexample(SimpleNamespace(r=SimpleNamespace(raw=raw)),
+                                   None, "spec", "cfg")
+
+
+def test_alloy_confirm_refuses_weak_facts(textroot):
+    import pytest
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_alloy import confirm_alloy_instance
+    from deixon_engine.facts.raw import inputs_from_raw
+    from deixon_engine.index import lean
+    facts = inputs_from_raw(lean.extract(textroot), textroot).facts
+    with pytest.raises(ConfirmRefused, match="weak grade"):
+        confirm_alloy_instance(None, facts, "model.als", "check1")
 
 
 def test_grade_survives_the_codec(textroot):
@@ -334,14 +359,28 @@ def test_every_proposal_track_marks_weak(textroot):
     inp = inputs_from_raw(lean.extract(textroot), textroot)
     props = propose_slices(inp.index, facts=inp.facts, patterns=lambda ix: inp.patterns,
                            census_risk=inp.census_risk)
-    seen: dict[str, list] = {}
-    for p in list(props) + list(props.init) + list(props.structural):
-        seen.setdefault(p.track, []).append(p)
-        assert "text-weak facts" in p.why
-    assert set(seen) <= {"scored", "pattern", "sequential", "structural"}
+    tracks = {"out": list(props), "init": list(props.init), "structural": list(props.structural)}
+    seen: set[str] = set()
+    for name, ps in tracks.items():
+        for p in ps:
+            seen.add(p.track)
+            assert "text-weak facts" in p.why, name
+    assert seen <= {"scored", "pattern", "sequential", "structural"}
     assert "scored" in seen and "structural" in seen
     assert props.init == []                # sequential track is Python-only
     assert [p for p in props if p.track == "pattern"] == []   # Lean has no pattern track
+
+
+def test_weak_label_covers_all_three_tracks():
+    from deixon_engine.survey.slices import SliceProposal, _mark_text_weak
+
+    def _p():
+        return SliceProposal(id="sl-x", rank=1, score=0.0, why="evidence.", properties=[],
+                             state=[], functions=[], writers={}, contexts=[], modules=[],
+                             needs_composition=False, sharing_questions=[], gil="", signals=[])
+    outs, inits, structs = [_p()], [_p()], [_p()]
+    _mark_text_weak(outs, inits, structs)
+    assert all("text-weak facts" in p.why for p in outs + inits + structs)
 
 
 def test_seam_refuses_weak_doc():
@@ -393,3 +432,72 @@ def test_census_report_names_weak_on_lean(tmp_path):
     tools = build_server(prerequisite_problems=[])._tool_manager._tools
     out = tools["census_report"].fn(root=str(tmp_path))
     assert "text-weak" in out["not_detected"]
+
+
+def test_dollar_application_reads_antiquotation_skips():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("def t1 : Nat := id $ 3\n"
+           "theorem t2 : True := id $ trivial\n"
+           "abbrev t3 := id $ 5\n"
+           "instance : Inhabited Nat := id $ default\n"
+           "macro_rules | `(tactic| done) => `(tactic| exact $prf)\n"
+           "syntax \"def\" $nm \" := \" $val : command\n"
+           "def $n := 0\n"
+           "def outer : Nat :=\n"
+           "  let q := `(\n"
+           "  def $m : Nat := 0\n"
+           "  )\n"
+           "  0\n")
+    d = emit_tree({"A.lean": src})
+    names = sorted(f["q"] for f in d["functions"])
+    assert names == ["outer", "t1", "t2", "t3"], names
+    assert d["lean_trust"].get("sorry_spotted", []) == []
+
+
+def test_sorry_outside_named_decls_spotted_unattributed():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("def named : Nat := 1\n"
+           "example : True := sorry\n"
+           "instance : Inhabited Nat := ⟨sorry⟩\n"
+           "#eval (sorry : Nat)\n")
+    d = emit_tree({"A.lean": src})
+    got = [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]]
+    assert got == [(2, None), (3, None), (4, None)], got
+    assert d["lean_trust"]["sorry_trans_spotted"] == []
+
+
+def test_variable_and_brace_ref_binders_spotted():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("variable (g : IO.Ref Nat)\n"
+           "variable {h : IO.Ref Nat}\n"
+           "def useVar : IO Nat := g.get\n"
+           "def useVarBrace : IO Nat := h.get\n"
+           "def useImp {r : IO.Ref Nat} : IO Nat := r.get\n"
+           "def useInst [s : IO.Ref Nat] : IO Nat := s.get\n"
+           "def val : Nat := 1\n"
+           "def useStruct : Nat :=\n"
+           "  let cfg := { val := (1 : Nat) }\n"
+           "  val + 1\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    acc = lambda q: {(a["rw"], a["state"], a["line"]) for a in fns[q]["accesses"]}
+    assert acc("useVar") == {("read", "VAR(g)", 3)}
+    assert acc("useVarBrace") == {("read", "VAR(h)", 4)}
+    assert acc("useImp") == {("read", "VAR(r)", 5)}
+    assert acc("useInst") == {("read", "VAR(s)", 6)}
+    calls = {(c["targets"][0], c["line"]) for c in fns["useStruct"]["calls"]}
+    # first line wins per target; the field-position `val` reads as a call
+    # (name-resolution over-approx, as before) — a bound `val` would give none
+    assert calls == {("val", 9)}
+
+
+def test_anonymous_and_meta_lines_yield_spots_not_edges():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("def withSorry : Nat := sorry\n"
+           "example : Nat := withSorry\n"
+           "#eval withSorry\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    assert sorted(fns) == ["withSorry"]   # the example yields no row, so no edge
+    assert [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]] == [(1, "withSorry")]
+    assert d["lean_trust"]["sorry_trans_spotted"] == []

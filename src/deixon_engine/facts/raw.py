@@ -114,11 +114,12 @@ LIMITS = {"java": [
 LEAN_TEXT_LIMITS = [
     "text-weak: proposes only; confirmation and absence claims need elaborated (person-exported) facts",
     "text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
-    "text-weak: ref identity is the receiver-name spelling; joins are not rows",
-    "text-weak: trust lists spot words (never absence); sorry in anonymous blocks has no transitive users",
-    "text-weak: nested where-definitions are missed; string interpolation with quotes may mis-split spans",
+    "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` binders apply file-wide",
+    "text-weak: trust lists spot words (never absence); sorry outside named declarations is unattributed, no transitive users",
+    "text-weak: nested where-definitions are missed; lines with antiquotations (`$x`, `$(...)`) are skipped as macro templates; string interpolation with quotes may mis-split spans",
     "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",
     "text-weak: spawn targets resolve to the action head on the same line (closures miss)",
+    "text-weak: calls/accesses/spawns come from named declaration spans only; anonymous blocks, metacommands and `#...` lines contribute trust spots, not edges",
 ]
 #: source suffix per raw language, for ``_index`` dotted names
 _SUFFIX = {"java": (".java",), "go": (".go",),

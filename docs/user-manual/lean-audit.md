@@ -51,11 +51,11 @@ Slices propose as usual, every proposal labeled weak. A `Task`/`IO.Ref`
 race proposes like any cross-context race: two tasks sharing one ref
 yield a lost-update candidate with the receiver-name spelling as the
 state key. Rows are line-exact but unelaborated — the converse of
-elaborated rows. TLA+ skeletons generate directly; Alloy skeletons
-fire invariant-doc candidates from doc comments, while parent-link
-stays silent (fields are untyped in text) and inductives other than
-structures are not candidates (their Alloy shape is algebraic, a
-follow-up).
+elaborated rows. TLA+ skeletons generate directly; invariant-doc
+candidates fire (empty-state, fenced) from doc comments, while Alloy
+generation refuses until typed fields land. Parent-link stays silent
+(fields are untyped in text) and inductives other than structures are
+not candidates (their Alloy shape is algebraic, a follow-up).
 
 ## 4. Confirmation refuses on text
 
@@ -74,13 +74,19 @@ fixtures, which is also how the exporter itself is regression-tested.
   wins), counted, and private names use source spellings.
 - Ref identity is the receiver-name spelling: a `.get`/`.set`
   counts only for receivers bound to `Ref`-typed names (or `mkRef`),
-  so other `.get` calls are silent rather than spurious.
+  so other `.get` calls are silent rather than spurious; `variable`
+  binders apply file-wide.
 - Spawn targets resolve to the action head on the same line;
   closures and multi-line actions miss, counted as untargeted.
 - Joins are not rows; no happens-before edges.
-- Trust lists spot words, never absence; `sorry` in anonymous
-  blocks has no transitive users.
+- Calls, accesses and spawns come from named declaration spans
+  only; anonymous blocks, metacommands and `#...` lines contribute
+  trust spots, not edges.
+- Trust lists spot words, never absence; `sorry` outside named
+  declarations is spotted unattributed (file and line), with no
+  transitive users.
 - `partial` is syntactic (the keyword decides, as before);
   `native_decide` is the same comment-stripped word scan.
-- Nested `where`-definitions are missed; string interpolation
-  containing quotes may mis-split spans.
+- Nested `where`-definitions are missed; lines with
+  antiquotations (`$x`, `$(...)`) are skipped as macro templates;
+  string interpolation containing quotes may mis-split spans.
