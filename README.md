@@ -1,4 +1,4 @@
-# deixon
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> deixon
 
 **Model what you have, or what you plan to build.**
 
