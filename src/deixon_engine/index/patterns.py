@@ -3026,7 +3026,7 @@ class _InitClass:
 class _PythonInitFacts:
     """The Python fact provider: the init-track rules read ONLY this surface, never AST.
 
-    The provider contract the Java and Node providers implement over their own parses (Go follows):
+    The provider contract the Java, Node and Go providers implement over their own parses:
     ``methods`` (name -> def line), ``initializer`` (the initializer's method name), ``writes(m)``
     (fields set by m, transitively through intra-class calls), ``direct_writes(m)`` (fields m itself
     sets), ``readers(f, besides)`` (methods reading f), ``zero`` (fields the initializer defaults
@@ -3125,7 +3125,7 @@ def _init_rule_candidates(c, cls: str, file: str) -> list[dict]:
 def init_candidates(index: CodeIndex) -> list[dict]:
     """The init track's candidates (the rules above): ``{rule, signal, property, class, state, fields, functions,
     readers, file, line, evidence}``, in the track's fixed order (R2, R3, R1; then more readers first; then name).
-    Python, Java and Node: an index of another language gives none (no Go provider yet)."""
+    Python, Java, Node and Go: an index of another language gives none (no Lean provider yet)."""
     out = []
     for sym in sorted((s for s in index.symbols.values() if s.kind == "class"), key=lambda s: s.name):
         c = _init_provider(index, sym)

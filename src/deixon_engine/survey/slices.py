@@ -217,7 +217,7 @@ proposals above it, never for the scored proposals above it in the score order (
 proposal at rank 73-88 would cost 70+ skip reasons). Every pattern proposal is returned in full: there are no
 stubs, so a choice never needs a reason for a proposal the agent was not shown.
 A third track, *sequential*, holds the lifecycle-initialisation
-candidates of ``index/patterns.init_candidates`` (Python, Java and Node: one-thread bugs, confirmed with one actor),
+candidates of ``index/patterns.init_candidates`` (Python, Java, Node and Go: one-thread bugs, confirmed with one actor),
 returned whole under ``sequential_proposals`` in their fixed order, with
 ``rank`` and ``track_rank`` both their place in it and ``score`` 0. They are built apart from the ranked list, so no
 scored or pattern score, order or id reads them; each is a location and a property, never a verdict.

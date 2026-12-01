@@ -13,6 +13,12 @@ class Sync {
   handler = () => {
     this.saved = 0;
   };
+  prepared;
+  /** IIFEs run at construction: their writes join the baseline. */
+  ready = (() => {
+    this.prepared = true;
+    return true;
+  })();
 
   constructor() {
     this.est = 1;

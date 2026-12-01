@@ -31,8 +31,8 @@ def _facts(stem, cls):
 def test_provider_surface_and_baseline():
     c = _facts("sync", "Sync")
     assert c.initializer == "constructor"
-    assert c.methods["constructor"] == 17 and c.methods["connect_file"] == 28
-    assert c.writes("constructor") >= {"est", "clock", "freq", "limit", "handler"}
+    assert c.methods["constructor"] == 23 and c.methods["connect_file"] == 34
+    assert c.writes("constructor") >= {"est", "clock", "freq", "limit", "handler", "ready", "prepared"}
     assert "saved" not in c.writes("constructor")   # field arrows run on call, not at build
     assert "saved" not in c.zero
     assert "total" not in c.writes("constructor")   # statics are not instance state
@@ -84,6 +84,7 @@ def test_candidates_over_a_real_index():
     assert by("R3") == {("Cache", ("values",)), ("Cache", ("counts",))}
     assert [c["rule"] for c in got] == ["R2", "R2", "R2", "R3", "R3", "R1"]
     r1 = next(c for c in got if c["rule"] == "R1")
-    assert r1["functions"][0].endswith(".Sync.connect")
-    assert r1["functions"][1].endswith(".Sync.connect_file")
-    assert r1["readers"] == [r1["readers"][0]] and r1["readers"][0].endswith(".Sync.getClock")
+    assert r1["functions"] == ["sync.Sync.connect", "sync.Sync.connect_file"]
+    assert r1["readers"] == ["sync.Sync.getClock"]
+    r2 = next(c for c in got if c["fields"] == ["rate"])
+    assert r2["functions"] == ["guards.Guards.load", "guards.Guards.speed"]

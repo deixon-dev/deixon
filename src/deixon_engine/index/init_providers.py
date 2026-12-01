@@ -10,6 +10,12 @@ provider plugs in the same way.
 Conformance: every provider must satisfy the synthetic-provider contract pinned
 by ``tests/test_v2_init_seam.py`` (R1/R2/R3 over the surface, no AST), and each
 language carries ground-truth fixtures under ``tests/fixtures/<lang>/inittrack``.
+
+Known limits: a class's methods outside its own file are missed (sharpest in Go,
+whose methods roam files), and every miss costs candidates, never adds a bogus
+one. Go additionally skips structs without ``NewT``, single-variable ranges do
+not alias, ``go`` calls attribute as if synchronous, and type aliases are not
+followed.
 """
 
 from __future__ import annotations
@@ -468,55 +474,97 @@ def _same(a, b) -> bool:
     return a is not None and b is not None and a.start_byte == b.start_byte and a.end_byte == b.end_byte
 
 
-def _open_division(body, node, field, refs_in, field_of) -> bool:
+def _runs_now(fn) -> bool:
+    """Whether a function literal runs at this site: directly called, and (Go) neither
+    deferred nor goroutined. A ``new`` literal is a fresh object, never this instance."""
+    q, p = fn, fn.parent
+    while p is not None and p.type == "parenthesized_expression":
+        q, p = p, p.parent
+    if p is None or p.type not in ("call_expression",):
+        return False
+    kids = _named(p)
+    if not kids or not _same(kids[0], q):
+        return False
+    g = p.parent
+    return g is None or g.type not in ("go_statement", "defer_statement")
+
+
+def _top_statements(body):
+    """A body's top-level statements (Go wraps them in one ``statement_list``)."""
+    kids = _named(body)
+    if len(kids) == 1 and kids[0].type == "statement_list":
+        return _named(kids[0])
+    return kids
+
+
+def _assigns_to(st, field, field_of) -> bool:
+    """Whether the top-level statement ``st`` assigns ``field`` with plain ``=``.
+
+    Java/JS wrap the assignment in an ``expression_statement``; Go's
+    ``assignment_statement`` (and its ``:=``, whose field targets do assign) stands alone.
+    """
+    if st.type == "expression_statement":
+        kids = _named(st)
+        e = kids[0] if kids else None
+        if e is None or e.type != "assignment_expression" or _op(e) != "=":
+            return False
+        left = e.child_by_field_name("left")
+        if left is None:
+            ek = _named(e)
+            left = ek[0] if ek else None
+        return left is not None and field_of(left) == field
+    if st.type in ("assignment_statement", "short_var_declaration"):
+        if not any(c.type == "=" for c in st.children if not c.is_named):
+            return False
+        lists = [c for c in _named(st) if c.type == "expression_list"]
+        if not lists:
+            return False
+        return any(field_of(x) == field for x in _named(lists[0]))
+    return False
+
+
+def _guard_via_fields(p, child):
+    """A (test, true-side) pair for C-like guards (if/while/ternary/``&&``), or None."""
+    if p.type == "if_statement":
+        test = p.child_by_field_name("condition")
+        cons = p.child_by_field_name("consequence")
+    elif p.type == "while_statement":
+        test = p.child_by_field_name("condition")
+        cons = p.child_by_field_name("body")
+    elif p.type == "ternary_expression":
+        test = p.child_by_field_name("condition")
+        cons = p.child_by_field_name("consequence")
+    elif p.type == "binary_expression" and _op(p) == "&&":
+        left = p.child_by_field_name("left")
+        right = p.child_by_field_name("right")
+        if left is None or right is None:
+            kids = _named(p)
+            left, right = (kids + [None, None])[:2]
+        test, cons = left, right
+    else:
+        return None
+    if test is None or cons is None or not _contains(cons, child):
+        return None
+    return test, cons
+
+
+def _open_division(body, node, field, refs_in, field_of, guard_of=_guard_via_fields) -> bool:
     """Whether the division ``node`` by ``field`` can divide by the default: not on the
-    true side of a test of the field, not right of a ``&&`` whose left tests it, and not
-    after a top-level statement assigning it (``patterns._open_division``, shared by the
-    Java and Node readers; neither language has ``%`` string formatting, so that
-    carve-out is absent)."""
+    true side of a test of the field (``guard_of`` finds each ancestor's test and true
+    side), and not after a top-level statement assigning it (``patterns._open_division``,
+    shared by every reader; no ``%`` string formatting exists here, so that carve-out
+    is absent)."""
     child, p = node, node.parent
     while p is not None and p != body:
-        if p.type == "if_statement":
-            test = p.child_by_field_name("condition")
-            cons = p.child_by_field_name("consequence")
-            if cons is not None and _contains(cons, child) and test is not None \
-                    and field in refs_in(test):
-                return False
-        elif p.type == "while_statement":
-            test = p.child_by_field_name("condition")
-            bd = p.child_by_field_name("body")
-            if bd is not None and _contains(bd, child) and test is not None \
-                    and field in refs_in(test):
-                return False
-        elif p.type == "ternary_expression":
-            test = p.child_by_field_name("condition")
-            cons = p.child_by_field_name("consequence")
-            if cons is not None and _contains(cons, child) and test is not None \
-                    and field in refs_in(test):
-                return False
-        elif p.type == "binary_expression" and _op(p) == "&&":
-            left = p.child_by_field_name("left")
-            right = p.child_by_field_name("right")
-            if left is None or right is None:
-                kids = _named(p)
-                left, right = (kids + [None, None])[:2]
-            if right is not None and _contains(right, child) and left is not None \
-                    and field in refs_in(left):
-                return False
+        g = guard_of(p, child)
+        if g is not None and field in refs_in(g[0]):
+            return False
         child, p = p, p.parent
-    tops = [c for c in _named(body)]
+    tops = _top_statements(body)
     top = next((st for st in tops if _contains(st, node)), None)
     for st in tops[:tops.index(top)] if top is not None else []:
-        if st.type == "expression_statement":
-            kids = _named(st)
-            e = kids[0] if kids else None
-            if e is not None and e.type == "assignment_expression" and _op(e) == "=":
-                left = e.child_by_field_name("left")
-                if left is None:
-                    ek = _named(e)
-                    left = ek[0] if ek else None
-                if left is not None and field_of(left) == field:
-                    return False
+        if _assigns_to(st, field, field_of):
+            return False
     return True
 
 
@@ -807,7 +855,7 @@ class _NodeFacts:
             if t in _NODE_NESTED or t in _NODE_SKIP:
                 return
             if baseline and t in ("arrow_function", "function_expression", "function_declaration",
-                                  "method_definition"):
+                                  "method_definition") and not _runs_now(n):
                 return                             # definition-site code runs on call, not at build
             if t == "assignment_expression":
                 left = n.child_by_field_name("left")
@@ -946,6 +994,378 @@ def _node_member_parts(n, src):
     return obj, name
 
 
+def _go_base(text: str) -> str:
+    """A Go type text's base name (``*pkg.T[P]`` -> ``T``)."""
+    return text.strip().lstrip("*").split("[", 1)[0].rsplit(".", 1)[-1].strip()
+
+
+class _GoFacts:
+    """One Go struct's init facts: the provider surface over a tree-sitter parse.
+
+    The initializer is the conventional ``NewT`` constructor (``func NewT(...)`` with
+    ``T`` among its results); a struct without one has no provider. Field writes are
+    receiver stores plus, in ``NewT``, composite-literal keys and stores to locals
+    holding a constructed ``T`` (tracked straight-line; rebinding untracks).
+
+    Bare names never resolve (a bare ``freq`` is a local or package name, never the
+    field), so there is no locals pass. Nested functions walk inline in methods but
+    are skipped in the baseline, except directly-called literals, which run now.
+    Known per-file limits (shared by every reader, sharpest in Go, whose methods
+    roam files): methods and ``NewT`` outside the class's file are missed, and every
+    miss costs candidates, never adds a bogus one.
+    """
+
+    def __init__(self, src: bytes, tree, name, fields):
+        self._src = src
+        self._tname = name
+        self.initializer = "New" + name
+        self.fields: set[str] = set(fields)
+        self.methods: dict[str, int] = {}
+        analyzed: list = []                    # (name, body, receiver or None, baseline)
+        for n in _walk(tree.root_node):
+            if n.type == "method_declaration":
+                recv, rname = _go_receiver(n, src)
+                if recv is None or _go_base(recv) != name:
+                    continue
+                mn = next((c for c in _named(n) if c.type == "field_identifier"), None)
+                bd = next((c for c in _named(n) if c.type == "block"), None)
+                if mn is None:
+                    continue
+                mname = _text(mn, src)
+                self.methods.setdefault(mname, _line(n))
+                if bd is not None and not _has_error(bd):
+                    analyzed.append((mname, bd, rname, False, n))
+            elif n.type == "function_declaration":
+                kids = _named(n)
+                nm = next((c for c in kids if c.type == "identifier"), None)
+                if nm is None or _text(nm, src) != "New" + name:
+                    continue
+                if not _go_results_mention(n, src, name):
+                    continue
+                self.methods.setdefault("New" + name, _line(n))
+                bd = next((c for c in _named(n) if c.type == "block"), None)
+                if bd is None or _has_error(bd):
+                    self._broken_baseline = True
+                else:
+                    analyzed.append(("New" + name, bd, None, True, n))
+        self._dw: dict[str, set[str]] = {}
+        self._reads: dict[str, set[str]] = {}
+        self._calls: dict[str, set[str]] = {}
+        self._zero: set[str] = set()
+        self._divs: dict[str, set[str]] = {}
+        self._cmp: dict[str, set[str]] = {}
+        for mname, bd, recv, baseline, holder in analyzed:
+            dw, reads, calls = set(), set(), set()
+            self._method(bd, dw, reads, calls, mname, baseline, recv)
+            self._dw.setdefault(mname, set()).update(dw)
+            self._reads.setdefault(mname, set()).update(reads)
+            self._calls.setdefault(mname, set()).update(calls)
+
+    def writes(self, m: str) -> set[str]:
+        out, seen, work = set(), set(), [m]
+        while work:
+            cur = work.pop()
+            if cur in seen or cur not in self.methods:
+                continue
+            seen.add(cur)
+            out |= self._dw.get(cur, set())
+            work.extend(g for g in self._calls.get(cur, ()) if g in self.methods)
+        return out
+
+    def direct_writes(self, m: str) -> set[str]:
+        return set(self._dw.get(m, ()))
+
+    def readers(self, f: str, besides=()) -> list[str]:
+        return sorted(m for m in self.methods if f in self._reads.get(m, ()) and m not in besides)
+
+    @property
+    def zero(self) -> set[str]:
+        return set(self._zero)
+
+    @property
+    def divs(self) -> dict[str, set[str]]:
+        return {f: set(ms) for f, ms in self._divs.items()}
+
+    @property
+    def cmp(self) -> dict[str, set[str]]:
+        return {m: set(fs) for m, fs in self._cmp.items()}
+
+    def _names(self, recv, tracked):
+        return ({recv} if recv else set()) | set(tracked)
+
+    def _refs_in(self, node, recv, tracked):
+        """Field names read under ``node`` (receiver/tracked access chains)."""
+        out, names = set(), self._names(recv, tracked)
+
+        def visit(n):
+            if n.type in ("selector_expression", "index_expression", "slice_expression"):
+                base, seg = _go_parts(n, self._src)
+                if base in names and seg in self.fields:
+                    out.add(seg)
+            for c in _named(n):
+                visit(c)
+
+        visit(node)
+        return out
+
+    def _field_of(self, expr, recv, tracked, alias):
+        """The field ``expr`` is (receiver/tracked access, or loop alias)."""
+        if expr.type == "parenthesized_expression":
+            kids = _named(expr)
+            return self._field_of(kids[0], recv, tracked, alias) if kids else None
+        if expr.type in ("selector_expression", "index_expression", "slice_expression"):
+            base, seg = _go_parts(expr, self._src)
+            if base in self._names(recv, tracked) and seg in self.fields:
+                return seg
+            return None
+        if expr.type == "identifier":
+            return alias.get(_text(expr, self._src))
+        return None
+
+    def _bind(self, t, v, tracked, mvalues, baseline, recv):
+        """Rebind the ``:=``/``=``/``var`` target ``t`` to the value ``v`` (or untrack)."""
+        if t.type != "identifier":
+            return
+        name = _text(t, self._src)
+        if name == "_":
+            return
+        if v is not None:
+            m = _go_method_value(v, self._src, self._names(recv, tracked), self.methods)
+            if m is not None:
+                mvalues[name] = m
+                tracked.pop(name, None)
+                return
+            if _go_is_construction(v, self._src, self._tname):
+                if baseline:
+                    tracked[name] = True
+                else:
+                    tracked.pop(name, None)
+                mvalues.pop(name, None)
+                return
+            if v.type == "identifier":
+                other = _text(v, self._src)
+                if other in tracked and baseline:
+                    tracked[name] = True
+                else:
+                    tracked.pop(name, None)
+                if other in mvalues:
+                    mvalues[name] = mvalues[other]
+                else:
+                    mvalues.pop(name, None)
+                return
+        tracked.pop(name, None)
+        mvalues.pop(name, None)
+
+    def _resolve_target(self, x, recv, tracked):
+        """An assignment target's field (receiver/tracked first segment), else None."""
+        if x.type in ("selector_expression", "index_expression", "slice_expression"):
+            base, seg = _go_parts(x, self._src)
+            if base in self._names(recv, tracked) and seg in self.fields:
+                return seg
+        return None
+
+    def _method(self, body, dw, reads, calls, mname, baseline, recv):
+        alias, tracked, mvalues, pending = {}, {}, {}, []
+
+        def ref(name, write):
+            if name in self.fields:
+                (dw if write else reads).add(name)
+
+        def target(x):
+            f = self._resolve_target(x, recv, tracked)
+            if f is not None:
+                dw.add(f)
+                for idx in _go_indices(x):
+                    walk(idx, False)
+            else:
+                walk(x, False)
+
+        def walk(n, write):
+            t = n.type
+            if t in ("func_literal", "function_declaration") and baseline and not _runs_now(n):
+                return
+            if t in ("short_var_declaration", "assignment_statement"):
+                plain = t == "short_var_declaration" or \
+                    any(c.type == "=" for c in n.children if not c.is_named)
+                lists = [c for c in _named(n) if c.type == "expression_list"]
+                tgts = _named(lists[0]) if lists else []
+                vals = _named(lists[1]) if len(lists) > 1 else []
+                pairs = list(zip(tgts, vals)) if len(tgts) == len(vals) \
+                    else [(x, None) for x in tgts]
+                for x, v in pairs:
+                    if x.type in ("selector_expression", "index_expression", "slice_expression"):
+                        target(x)
+                        if baseline and plain and v is not None and v.type == "int_literal" \
+                                and _text(v, self._src) == "0":
+                            f = self._field_of(x, recv, tracked, {})
+                            if f is not None:
+                                self._zero.add(f)
+                    elif plain:
+                        self._bind(x, v, tracked, mvalues, baseline, recv)
+                for v in vals:
+                    walk(v, False)
+                return
+            if t == "var_spec":
+                kids = _named(n)
+                ids = [c for c in kids if c.type == "identifier"]
+                lists = [c for c in kids if c.type == "expression_list"]
+                has_eq = any(c.type == "=" for c in n.children if not c.is_named)
+                if has_eq and lists:
+                    vals = _named(lists[-1])
+                    pairs = list(zip(ids, vals)) if len(ids) == len(vals) \
+                        else [(i, None) for i in ids]
+                    for i, v in pairs:
+                        self._bind(i, v, tracked, mvalues, baseline, recv)
+                    for v in vals:
+                        walk(v, False)
+                elif not has_eq:
+                    tys = [c for c in kids if c.type != "identifier"]
+                    ttext = _text(tys[0], self._src) if tys else ""
+                    is_ptr = ttext.lstrip().startswith("*")
+                    for i in ids:
+                        nm = _text(i, self._src)
+                        if nm == "_":
+                            continue
+                        if _go_base(ttext) == self._tname and not is_ptr and baseline:
+                            tracked[nm] = True
+                        else:
+                            tracked.pop(nm, None)
+                            mvalues.pop(nm, None)
+                return
+            if t in ("inc_statement", "dec_statement"):
+                kids = _named(n)
+                if kids:
+                    target(kids[0])
+                return
+            if t == "call_expression":
+                kids = _named(n)
+                if not kids:
+                    return
+                fn = kids[0]
+                while fn.type == "parenthesized_expression":
+                    inner = _named(fn)
+                    fn = inner[0] if inner else None
+                    if fn is None:
+                        return
+                if fn.type == "func_literal":
+                    if not baseline or _runs_now(fn):
+                        walk(fn, False)
+                    for c in kids[1:]:
+                        walk(c, False)
+                    return
+                base, seg = _go_direct_call(fn, self._src)
+                if base in self._names(recv, tracked) and seg in self.methods:
+                    calls.add(seg)
+                elif fn.type == "identifier":
+                    callee = _text(fn, self._src)
+                    if callee in mvalues:
+                        calls.add(mvalues[callee])
+                    elif callee in _GO_MUTATING_BUILTINS:
+                        args = next((c for c in kids[1:] if c.type == "argument_list"), None)
+                        first = _named(args)[0] if args is not None and _named(args) else None
+                        if first is not None:
+                            f = self._field_of(first, recv, tracked, {})
+                            if f is not None:
+                                dw.add(f)
+                walk(fn, False)
+                for c in kids[1:]:
+                    walk(c, False)
+                return
+            if t == "receive_statement":
+                kids = _named(n)
+                ops = [c.type for c in n.children if not c.is_named]
+                if ":=" in ops or "=" in ops:
+                    opbyte = next(c.start_byte for c in n.children
+                                  if not c.is_named and c.type in (":=", "="))
+                    for c in kids:
+                        if c.end_byte <= opbyte:
+                            tgts = _named(c) if c.type == "expression_list" else [c]
+                            for x in tgts:
+                                if x.type in ("selector_expression", "index_expression",
+                                              "slice_expression"):
+                                    target(x)
+                                elif x.type == "identifier":
+                                    self._bind(x, None, tracked, mvalues, baseline, recv)
+                        else:
+                            walk(c, False)
+                else:
+                    for c in kids:
+                        walk(c, False)
+                return
+            if t in ("selector_expression", "index_expression", "slice_expression"):
+                base, seg = _go_parts(n, self._src)
+                if base in self._names(recv, tracked) and seg in self.fields:
+                    ref(seg, write)
+                for c in _named(n):
+                    walk(c, False)
+                return
+            if t == "composite_literal":
+                lit = next((c for c in _named(n) if c.type == "literal_value"), None)
+                if baseline and _go_composite_base(n, self._src) == self._tname and lit is not None:
+                    elems = _named(lit)
+                    keyed = [e for e in elems if e.type == "keyed_element"]
+                    if elems and len(keyed) != len(elems):
+                        dw.update(self.fields)     # unkeyed: every field initialized
+                    for e in keyed:
+                        parts = [c for c in _named(e) if c.type == "literal_element"]
+                        if len(parts) >= 2:
+                            kid = _named(parts[0])
+                            key = _text(kid[0], self._src) \
+                                if kid and kid[0].type == "identifier" else None
+                            if key in self.fields:
+                                dw.add(key)
+                                vk = _named(parts[1])
+                                if vk and vk[0].type == "int_literal" \
+                                        and _text(vk[0], self._src) == "0":
+                                    self._zero.add(key)
+                for c in _named(n):
+                    walk(c, False)
+                return
+            if t == "binary_expression":
+                left = n.child_by_field_name("left")
+                right = n.child_by_field_name("right")
+                if left is None or right is None:
+                    kids = _named(n)
+                    left, right = (kids + [None, None])[:2]
+                op = _op(n)
+                if op in ("/", "%") and right is not None:
+                    f = self._field_of(right, recv, tracked, {})
+                    if f is not None:
+                        pending.append((n, f, frozenset(tracked)))
+                elif op in ("==", "!="):
+                    for side in (left, right):
+                        if side is None:
+                            continue
+                        f = self._field_of(side, recv, tracked, alias)
+                        if f is not None:
+                            self._cmp.setdefault(mname, set()).add(f)
+                if left is not None:
+                    walk(left, False)
+                if right is not None:
+                    walk(right, False)
+                return
+            if t == "range_clause":
+                kids = _named(n)
+                lists = [c for c in kids if c.type == "expression_list"]
+                if lists:
+                    varnames = [c for c in _named(lists[0]) if c.type == "identifier"]
+                    if len(varnames) == 2 and _text(varnames[1], self._src) != "_":
+                        fs = self._refs_in(kids[-1], recv, tracked)
+                        if len(fs) == 1:
+                            alias[_text(varnames[1], self._src)] = next(iter(fs))
+                for c in kids:
+                    walk(c, False)
+                return
+            for c in _named(n):
+                walk(c, write)
+
+        walk(body, False)
+        for node, f, snap in pending:
+            if _open_division(body, node, f, lambda t: self._refs_in(t, recv, snap),
+                              lambda e: self._field_of(e, recv, snap, {}), _guard_go):
+                self._divs.setdefault(f, set()).add(mname)
+
+
 def _node_callee(fn, src):
     """A call target's method name (``this``-access or literal subscript), else None."""
     while fn.type == "parenthesized_expression":
@@ -1027,10 +1447,242 @@ def node_facts(source: str, start: int, simple_name: str | None = None, path: st
     return _NodeFacts(src, cls)
 
 
+_GO_BARE_TYPE = re.compile(r"[A-Za-z_]\w*(\[.*\])?$")
+
+
+def _go_receiver(n, src):
+    """A method declaration's (receiver type text, receiver name) or (None, None)."""
+    pls = [c for c in _named(n) if c.type == "parameter_list"]
+    if not pls:
+        return None, None
+    decls = [c for c in _named(pls[0]) if c.type == "parameter_declaration"]
+    if not decls:
+        return None, None
+    ids = [c for c in _named(decls[0]) if c.type == "identifier"]
+    tys = [c for c in _named(decls[0]) if c.type != "identifier"]
+    if not ids or not tys:
+        return None, None
+    return _text(tys[-1], src), _text(ids[0], src)
+
+
+def _go_results_mention(n, src, name):
+    """Whether ``NewT``'s results name the unqualified ``T``."""
+    kids = _named(n)
+    try:
+        start = next(i for i, c in enumerate(kids)
+                     if c.type == "identifier" and _text(c, src) == "New" + name) + 1
+    except StopIteration:
+        return False
+    for c in kids[start:]:
+        if c.type == "block":
+            break
+        for x in _walk(c):
+            if x.type == "type_identifier" and _text(x, src) == name:
+                p, qualified = x.parent, False
+                while p is not None and p != c:
+                    if p.type == "qualified_type":
+                        qualified = True
+                        break
+                    p = p.parent
+                if not qualified:
+                    return True
+    return False
+
+
+def _go_parts(expr, src):
+    """A selector/index/slice chain's (base identifier or None, first segment or None)."""
+    cur, seg = expr, None
+    while True:
+        kids = _named(cur)
+        if cur.type == "selector_expression":
+            if len(kids) < 2 or kids[-1].type != "field_identifier":
+                return None, None
+            seg = _text(kids[-1], src)
+            cur = kids[0]
+        elif cur.type in ("index_expression", "slice_expression"):
+            if not kids:
+                return None, None
+            cur = kids[0]
+        elif cur.type == "identifier":
+            return _text(cur, src), seg
+        else:
+            return None, None
+
+
+def _go_direct_call(fn, src):
+    """A call target's (base, method) for direct ``recv.m`` calls, else (None, None)."""
+    while fn.type == "parenthesized_expression":
+        kids = _named(fn)
+        fn = kids[0] if kids else None
+        if fn is None:
+            return None, None
+    if fn.type != "selector_expression":
+        return None, None
+    kids = _named(fn)
+    if len(kids) < 2 or kids[0].type != "identifier" or kids[-1].type != "field_identifier":
+        return None, None
+    return _text(kids[0], src), _text(kids[-1], src)
+
+
+def _go_composite_base(comp, src):
+    """A composite literal's struct name, if it is a bare ``T`` (``T[P]`` allowed)."""
+    text = "".join(_text(c, src) for c in _named(comp) if c.type != "literal_value")
+    text = "".join(text.split())
+    m = _GO_BARE_TYPE.fullmatch(text)
+    return m.group(0).split("[", 1)[0] if m else None
+
+
+def _go_is_construction(v, src, name):
+    """Whether the value builds a ``T``: a ``T`` literal, ``&`` of one, or ``new(T)``."""
+    if v.type == "composite_literal":
+        return _go_composite_base(v, src) == name
+    if v.type == "unary_expression":
+        kids = [c for c in _named(v)]
+        return len(kids) == 1 and kids[0].type == "composite_literal" \
+            and _go_composite_base(kids[0], src) == name
+    if v.type == "call_expression":
+        kids = _named(v)
+        if not kids or kids[0].type != "identifier" or _text(kids[0], src) != "new":
+            return False
+        args = next((c for c in kids[1:] if c.type == "argument_list"), None)
+        targs = _named(args) if args is not None else []
+        return len(targs) == 1 and not targs[0].type.startswith("pointer") \
+            and _GO_BARE_TYPE.fullmatch("".join(_text(targs[0], src).split())) is not None \
+            and _go_base(_text(targs[0], src)) == name
+    return False
+
+
+def _go_indices(n):
+    """Index expressions along an access chain (they read, even on write targets)."""
+    out = []
+    cur = n
+    while cur.type in ("selector_expression", "index_expression", "slice_expression"):
+        kids = _named(cur)
+        if cur.type == "selector_expression":
+            if not kids:
+                return out
+            cur = kids[0]
+        else:
+            out.extend(kids[1:])
+            if not kids:
+                return out
+            cur = kids[0]
+    return out
+
+
+def _go_method_value(v, src, names, methods):
+    """The method a ``recv.m`` value names (a bound method value), else None."""
+    base, seg = (None, None)
+    if v.type == "selector_expression":
+        base, seg = _go_parts(v, src)
+    if base in names and seg in methods:
+        # direct only: `s.a.m` is a's method, not ours
+        kids = _named(v)
+        if len(kids) >= 2 and kids[0].type == "identifier":
+            return seg
+    return None
+
+
+def _guard_go(p, child):
+    """Go guards: ``if`` and condition-loops positionally, ``&&`` as in C."""
+    if p.type == "for_statement":
+        kids = _named(p)
+        if any(c.type == "range_clause" for c in kids):
+            return None
+        blocks = [c for c in kids if c.type == "block"]
+        if not blocks or not _contains(blocks[0], child):
+            return None
+        slots = [c for c in kids if c.type != "block"]
+        cond = None
+        if len(slots) == 1 and slots[0].type != "empty_statement":
+            cond = slots[0]
+        elif len(slots) >= 3 and slots[1].type != "empty_statement":
+            cond = slots[1]
+        return (cond, blocks[0]) if cond is not None else None
+    if p.type == "if_statement":
+        kids = _named(p)
+        blocks = [c for c in kids if c.type == "block"]
+        if not blocks or not _contains(blocks[0], child):
+            return None
+        init_types = {"short_var_declaration", "assignment_statement", "expression_statement",
+                      "empty_statement"}
+        cond = next((c for c in kids if c.type != "block" and c.type not in init_types), None)
+        return (cond, blocks[0]) if cond is not None else None
+    return _guard_via_fields(p, child)
+
+
+_GO_MUTATING_BUILTINS = frozenset({"delete", "clear", "copy"})
+
+
+def _go_struct_fields(st, src):
+    out = set()
+    fl = next((c for c in _named(st) if c.type == "field_declaration_list"), None)
+    if fl is None:
+        return out
+    for d in _named(fl):
+        if d.type != "field_declaration":
+            continue
+        ids = [c for c in _named(d) if c.type == "field_identifier"]
+        if ids:
+            out.update(_text(i, src) for i in ids if _text(i, src) != "_")
+        else:                                                  # embedded: its type name
+            for x in _walk(d):
+                if x.type == "type_identifier":
+                    if _text(x, src) != "_":
+                        out.add(_text(x, src))
+                    break
+    return out
+
+
+def _find_go_struct(tree, src, start, simple):
+    specs = []
+    for n in _walk(tree.root_node):
+        if n.type != "type_declaration":
+            continue
+        for s in _named(n):
+            if s.type != "type_spec":
+                continue
+            nm = next((c for c in _named(s) if c.type == "type_identifier"), None)
+            st = next((c for c in _named(s) if c.type == "struct_type"), None)
+            if nm is not None and st is not None:
+                specs.append((_text(nm, src), _line(n), _line(s), st))
+    if simple:
+        for name, dl, sl, st in specs:
+            if name == simple and start in (dl, sl):
+                return st, name
+        for name, dl, sl, st in specs:
+            if name == simple:
+                return st, name
+        return None, None
+    for name, dl, sl, st in specs:
+        if start in (dl, sl):
+            return st, name
+    return None, None
+
+
+def go_facts(source: str, start: int, simple_name: str | None = None, path=None):
+    """One Go struct's init facts, or None (no grammar, no struct at ``start``, no
+    ``NewT`` constructor, or a parse error in the struct or the constructor: partial
+    facts must not feed rules). ``path`` is accepted for registry uniformity and
+    ignored (one Go grammar)."""
+    parsed = _parse("go", source)
+    if parsed is None:
+        return None
+    tree, src = parsed
+    st, name = _find_go_struct(tree, src, start, simple_name)
+    if st is None or _has_error(st):
+        return None
+    facts = _GoFacts(src, tree, name, _go_struct_fields(st, src))
+    if facts.initializer not in facts.methods or getattr(facts, "_broken_baseline", False):
+        return None
+    return facts
+
+
 # Registration at import (the rules reach providers only through INIT_PROVIDERS).
 INIT_PROVIDERS["java"] = java_facts
 INIT_PROVIDERS["node"] = node_facts
-# "go" follows; a Lean provider plugs in here the same way.
+INIT_PROVIDERS["go"] = go_facts
+# A Lean provider plugs in here the same way.
 
 
 def provider_for(language: str):
