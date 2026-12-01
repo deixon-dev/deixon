@@ -190,7 +190,7 @@ different artifacts with a checked handoff between them
 | requirements-mode specs | yes; agent-written by design |
 | Alloy data model | yes, including candidate asserts with violated verdicts |
 | platform modules | yes for database isolation, queues and replicas (skeletons INSTANCE `Db_*`, `Queue_*`, `Db_*Replica*`; Cache/Session/Deploy still comments) |
-| interfaces and composition | built and tested on `shop` (`tests/test_change_review.py`); not yet on real code |
+| interfaces and composition | yes for review mechanics on real code (publish/bind/stop-rule, interface-only changes surface); client rechecks still need real client specs |
 
 **How agents use the skeleton in practice.** Agents often read the skeleton and then write the module afresh, with
 every element `@origin agent`: many generated declarations reach the written module with name and tags intact, and

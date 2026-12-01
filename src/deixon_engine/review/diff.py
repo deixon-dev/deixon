@@ -519,7 +519,13 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         hs = {_relpath(head_root, p): p for p in module_specs(head, b)}
         bs = {_relpath(base_root, p): p for p in module_specs(base, b)} if all(m in base.modules for m in b) else {}
         changed_specs = sorted(k for k in set(hs) | set(bs) if _texts(hs.get(k)) != _texts(bs.get(k)))
-        if changed_specs or any(m in touched_modules for m in b):
+        # an interface-only change reviews too: clients pin the text, so a new, changed or
+        # deleted contract is news even when no code moved (byte-compared, like module specs)
+        hi0 = _interface_path(head_root, b)
+        bi0 = _interface_path(base_root, b) if all(m in base.modules for m in b) else None
+        iface_differs = (hi0.read_text(errors="replace") if hi0 else None) != \
+            (bi0.read_text(errors="replace") if bi0 else None)
+        if changed_specs or any(m in touched_modules for m in b) or iface_differs:
             spec_bundles.append((b, hs, bs, changed_specs))
 
     # 2. the gate, before anything is checked
@@ -610,6 +616,22 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                     if not all(m in head.modules for m in client.split("+")):
                         out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
                                             f"against {bundle_name(b)}'s new interface")
+        elif bi is not None:
+            mr.interface["changed"] = True
+            mr.interface["deleted"] = True
+            mr.interface["refined"] = False
+            iname = read_module(bi.read_text(errors="replace")).name
+            for cb, cspec in _clients_of(head, iname):
+                if cb == b:
+                    continue
+                res = _check(head, cb, cspec, model)
+                client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
+                                        "because": f"{bundle_name(b)}: interface deleted", "head": res})
+            rec = read_record(base_root, bundle_name(b))
+            for client, pin in sorted((rec.clients if rec else {}).items()):
+                if not all(m in head.modules for m in client.split("+")):
+                    out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking: "
+                                        f"{bundle_name(b)}'s interface was deleted")
         modules.append(mr)
 
     # drift and unmodelled change

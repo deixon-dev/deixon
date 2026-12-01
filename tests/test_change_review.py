@@ -136,6 +136,46 @@ def test_an_interface_breaking_change_rechecks_the_client_and_catches_it(trees):
         + ") is not in this clone and needs re-checking against shop.inventory's new interface"]
 
 
+def test_an_interface_only_change_is_reviewed_without_code_changes(trees):
+    base, head = trees
+    # weaken sold's bound: the module still refines, the client still checks, but
+    # clients were promised the bound, so no stop rule may claim them unaffected
+    _edit(head, IFACE, "/\\ sold \\in 0..InitialStock", "/\\ sold \\in Nat")
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True and inv["interface"]["refined"] is True
+    assert r["stop_rule"] == []
+    [client] = r["client_rechecks"]
+    assert client["client"] == "shop.notify+shop.orders" and client["because"] == "shop.inventory: interface changed"
+    assert client["head"]["outcome"] == "clean"
+    assert r["out_of_clone_clients"] == ["shop.reports (pins " + json.loads(
+        (base / ".deixon/interfaces/shop.inventory/interface.json").read_text())["version"]
+        + ") is not in this clone and needs re-checking against shop.inventory's new interface"]
+
+
+def test_a_comment_only_interface_edit_counts_as_changed_like_specs(trees):
+    base, head = trees
+    # byte comparison, exactly like module specs: conservative, never silently stale
+    with open(head / IFACE, "a") as f:
+        f.write("\\* a note for the next reader\n")
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True
+    assert r["stop_rule"] == []
+
+
+def test_a_deleted_interface_is_reviewed_as_broken(trees):
+    base, head = trees
+    (head / IFACE).unlink()
+    (head / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True and inv["interface"]["deleted"] is True
+    assert r["stop_rule"] == []
+    [client] = r["client_rechecks"]
+    assert client["client"] == "shop.notify+shop.orders" and client["because"] == "shop.inventory: interface deleted"
+
+
 def test_a_deployment_only_change_is_reviewed_and_catches_what_code_review_cannot(trees):
     base, head = trees
     one = ("  replicas: 3", "  replicas: 1")
