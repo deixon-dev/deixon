@@ -5,10 +5,13 @@ backend behind one judge interface. Default behaviour never changes: the
 person's agent does the judgement through MCP, with no key and no new data
 destination.
 
-Status: stages 1–2 and the stage-4 envelope piece have landed (interface and backends,
-readers migrated, `choose_judge`, `judge_setup`, `judge_status`, driver-envelope judge
-answers with pinned backing); measurement (stage 3) and headless guard/sweeps per the
-owner's sequencing.
+Status: stages 1–2 and the stage-4 envelope piece have landed (interface and backends —
+hand-back, command, api via the LiteLLM `judge` extra; readers migrated; `choose_judge`,
+`judge_setup`, `judge_status`; calibration gating, trust tiers, consensus; driver-envelope
+judge answers with pinned backing). Calibration rows cover the readers judgments plus
+exploratory screening refutations. Open: stage-3 moves (no candidate step beyond readers
+answers through the judge yet) and headless change guard/sweeps, per the owner's
+sequencing. §12 docs have landed except `change-guard.md` headless CI.
 
 ## 1. Background
 
@@ -386,10 +389,11 @@ method stops here — data, packets, and verdicts live there.
 ## 13. Open questions for the owner
 
 1. Provider set for stage 2: superseded — the owner asked for a vendor-neutral
-   framework instead. Proposed: LiteLLM as an optional `judge` extra (one
+   framework instead. Landed: LiteLLM as an optional `judge` extra (one
    `completion()` call, `provider/model` names, key passed explicitly from the
-   `DEIXON_JUDGE_KEY` file, mandatory timeout; client-side, direct to the
-   vendor, telemetry off). Awaiting confirmation before stage 2 builds on it.
+   `DEIXON_JUDGE_KEY` file, mandatory timeout, version gate `>= 1.111`;
+   client-side, direct to the vendor, telemetry off). The api backend is built
+   on it, with cassette-recorded tests.
 2. Decided 2026-11-25: no live weekly CI set at this juncture (single-person
    open-source effort; drift detection stays with hand runs and user reports).
 3. Decided 2026-11-25: agree-2-of-3 on restatements only (single-shot advisory output with
