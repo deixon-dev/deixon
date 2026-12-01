@@ -9,8 +9,8 @@ fixed; rules 7 and 8 are retired.
 
 ## Rule 1 — A MUST is a must-do, and it is also checked
 
-A requirement stated in this file, a `CLAUDE.md`, a skill or a prompt binds whoever reads it: a MUST is a must-do,
-never a suggestion. A requirement worth stating is also encoded as code that fails — a test, an assertion, a tool
+A requirement stated in this file, an `AGENTS.md`, a `CLAUDE.md`, a skill or a prompt binds whoever reads it: a MUST
+is a must-do, never a suggestion. A requirement worth stating is also encoded as code that fails — a test, an assertion, a tool
 that refuses — because prose states the obligation but only code can detect a breach. An obligation that cannot be
 mechanised still binds; it is stated as an obligation and labelled as having no check.
 
@@ -20,8 +20,8 @@ rejects, and `report_finding` refuses a bug without a matching reproduction or c
 `tests/test_change_guard_skill.py` checks that a skill names only tools and parameters the server has.
 `tests/test_rules.py::test_every_skill_must_is_paired_or_exempt` pairs each MUST in `src/deixon_engine/skills/`
 with its enforcing refusal, an unpassable signature, or an explicit exemption with a reason, and fails on an
-unmapped MUST, a missing marker, or a rotted pointer. MUSTs in this file, `CLAUDE.md` files and prompts have no
-such pairing and bind as prose only.
+unmapped MUST, a missing marker, or a rotted pointer. MUSTs in this file, `AGENTS.md` and `CLAUDE.md` files and
+prompts have no such pairing and bind as prose only.
 
 ## Rule 2 — Prove a gate fires before trusting it
 
