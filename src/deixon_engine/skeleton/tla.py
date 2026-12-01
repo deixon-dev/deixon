@@ -1695,6 +1695,8 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
 
     platform: list[str] = []
     db_module = None
+    repl = None
+    delivery = ordering = None
     if uses_db:
         iso = model.get("db_isolation") if model else ""
         db_module = DB_ISOLATION_MODULE.get(iso, "Db_ReadCommitted")
@@ -1710,9 +1712,10 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
         if repl is not None:
             platform += ["\\* @origin generated", f"\\* platform: {repl} (deployment {model.profile}: "
                                                   f"replica reads {model.get('db_replica_reads')})"]
-            platform.append(f"Repl == INSTANCE {repl} WITH Keys <- DbKeys, Vals <- DbVals")
+            platform.append(f"Repl == INSTANCE {repl} WITH Keys <- DbKeys, Vals <- DbVals, "
+                            f"primary <- Repl_primary, replica <- Repl_replica")
             variables += [(v, tagged("@origin generated", "platform state", classify))
-                          for v in ("primary", "replica")]
+                          for v in ("Repl_primary", "Repl_replica")]
     if pods:
         platform += ["\\* @origin generated", f"\\* platform: Pod_CrashRestart (deployment {model.profile}: "
                                                  f"{model.get('failure')})"]
@@ -1728,19 +1731,30 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
             queue_instanced.add(delivery)
             platform += ["\\* @origin generated", f"\\* platform: {delivery} (deployment {model.profile}: "
                                                   f"messaging {model.get('messaging')})"]
-            platform.append("Queue == INSTANCE " + delivery + " WITH Msgs <- QMsgs")
+            platform.append("Queue == INSTANCE " + delivery + " WITH Msgs <- QMsgs, queued <- Queue_queued, "
+                            "inflight <- Queue_inflight")
             constants.append(("QMsgs", tagged("@origin generated", "message ids the spec models (TODO(agent))")))
             variables += [(v, tagged("@origin generated", "platform state", classify))
-                          for v in ("queued", "inflight")]
+                          for v in ("Queue_queued", "Queue_inflight")]
         if ordering is not None:
             queue_instanced.add(ordering)
             platform += ["\\* @origin generated", f"\\* platform: {ordering} (deployment {model.profile}: "
                                                   f"messaging {model.get('messaging')})"]
-            platform.append("OQueue == INSTANCE " + ordering + " WITH OMsgs <- QMsgs, MaxLen <- QMaxLen")
+            platform.append("OQueue == INSTANCE " + ordering + " WITH OMsgs <- QMsgs, MaxLen <- QMaxLen, "
+                            "oq <- Queue_oq")
             if delivery is None:
                 constants.append(("QMsgs", tagged("@origin generated", "message ids the spec models (TODO(agent))")))
             constants.append(("QMaxLen", tagged("@origin generated", "@bound QMaxLen queued messages")))
-            variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("oq",)]
+            variables += [(v, tagged("@origin generated", "platform state", classify)) for v in ("Queue_oq",)]
+    # paired lenses are independent: say so where both are instanced, so no check over both passes silently
+    if repl is not None:
+        platform += ["\\* @origin generated", "\\* platform: Repl and Db model the store independently; no property "
+                                              "spans both, so a check over both can hold trivially — link them in "
+                                              "the module if the property needs it"]
+    if delivery is not None and ordering is not None:
+        platform += ["\\* @origin generated", "\\* platform: Queue and OQueue model delivery and ordering "
+                                              "independently; no property spans both, so a check over both can hold "
+                                              "trivially — link them in the module if the property needs it"]
     if model is not None:
         for pm in model.platform_modules():
             if pm.startswith("Db_") or pm == "Pod_CrashRestart" or pm in queue_instanced:
