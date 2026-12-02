@@ -135,6 +135,58 @@ def test_itf_to_trace_refuses_multi_movers(mod, tmp_path):
         ap.itf_to_trace(p, mod)
 
 
+def _generated_db_pod_instance_lines(tmp_path):
+    """The Db/Pod INSTANCE lines the generator emits today (WITH renames)."""
+    from test_platform_prefix_db_pod import DBIZ
+
+    from deixon_engine.deploy.model import DeploymentModel, Value
+    from deixon_engine.index.python import build_index  # noqa: PLC0415 (fixture-local, like siblings)
+    from deixon_engine.skeleton.tla import generate
+    root = tmp_path / "ap"
+    (root / "apkg").mkdir(parents=True)
+    (root / "apkg" / "__init__.py").write_text("")
+    (root / "apkg" / "biz.py").write_text(DBIZ)
+    m = DeploymentModel("apkg", "default")
+    m.values["db_isolation"] = Value("read_committed", "a test", "answered")
+    m.values["failure"] = Value("pod-kill during deploy", "a test", "answered")
+    sk = generate(build_index(str(root)), ("apkg",), m, module="Shop",
+                  functions=["apkg.biz.Ledger.record"]).text
+    db = next(l for l in sk.splitlines() if l.startswith("Db == INSTANCE"))
+    pod = next(l for l in sk.splitlines() if l.startswith("Pod == INSTANCE"))
+    assert "db <- Db_db" in db and "up <- Pod_up" in pod
+    return db, pod
+
+
+def test_itf_to_trace_attributes_renamed_platform_writes(tmp_path):
+    # No Apalache binary is installed here: this feeds itf_to_trace the ITF
+    # trace shape directly (states with pc + variables); the binary only writes it.
+    from deixon_engine.layout import platform_dir
+    db_line, pod_line = _generated_db_pod_instance_lines(tmp_path)
+    spec = tmp_path / "ShopDbPod.tla"
+    spec.write_text(
+        "---------------- MODULE ShopDbPod ----------------\n"
+        "EXTENDS Naturals\n\n"
+        "CONSTANTS DbKeys, DbVals, Threads, Instances, MaxCrashes\n\n"
+        "VARIABLES Db_db, Db_valid, Db_rowlock, Pod_up, Pod_crashes, pc\n\n"
+        f"{db_line}\n{pod_line}\n\n"
+        'Put(t) == Db!DbWrite(t, "k", 1) /\\ pc\' = [pc EXCEPT ![t] = "wrote"]\n'
+        'Crash(i) == Pod!PodCrash(i) /\\ pc\' = [pc EXCEPT ![i] = "crashed"]\n'
+        "====\n")
+
+    def st(pc1, dbv, up):
+        return {"pc": {"#map": [[1, pc1]]},
+                "Db_db": {"#map": [["k", {"#bigint": str(dbv)}]]},
+                "Db_valid": {"#bigint": "0"},
+                "Db_rowlock": {"#bigint": "0"},
+                "Pod_up": {"#map": [[{"#bigint": "1"}, up]]},
+                "Pod_crashes": {"#bigint": "0"}}
+    itf = {"states": [st("idle", 0, True), st("wrote", 1, True), st("crashed", 1, False)]}
+    p = tmp_path / "v.itf.json"
+    p.write_text(json.dumps(itf))
+    trace = ap.itf_to_trace(p, load_module(spec), libdirs=[platform_dir()])
+    assert [(s.action, s.args) for s in trace] == [("Init", ()), ("Put", ("1",)), ("Crash", ("1",))]
+
+
 class _FakeDef:
     def __init__(self, body):
         self.body = body

@@ -157,15 +157,41 @@ def _parse_pc(raw: str) -> dict[str, str]:
     return dict(re.findall(r"\"?(\w+)\"?\s*(?:\|->|:>)\s*\"?(\w+)\"?", raw))
 
 
+def _with_subs(body: str) -> dict[str, str]:
+    """``WITH v <- w`` renames on an INSTANCE definition body, name to name.
+
+    Parsing mirrors ``lints.tla.instances`` (top-level commas); only
+    plain-identifier replacements are kept (``Txns <- 1..Threads`` is not a
+    renaming), as ``instance_text`` does when applying them."""
+    m = re.match(r"INSTANCE\s+(\w+)(?:\s+WITH\s+(.*))?$", body, re.S)
+    if not m:
+        return {}
+    out = {}
+    for part in re.split(r",(?![^(\[{<]*[)\]}>])", m.group(2) or ""):
+        s = re.match(r"\s*(\w+)\s*<-\s*(.*)$", part, re.S)
+        if s and re.fullmatch(r"\w+", s.group(2).strip()):
+            out[s.group(1)] = s.group(2).strip()
+    return out
+
+
 def _frames(mod: TlaModule, libdirs: list[Path]) -> dict[str, set[str]]:
     """Each action's primed frame, expanded through ``P!Op`` instance calls
     (an action delegating writes to a platform/interface operator does not
     textually prime them). Neighbour modules resolve from ``libdirs``, each
     against its own INSTANCE declarations; unresolvable calls contribute
-    nothing rather than guessing."""
+    nothing rather than guessing. ``WITH`` renames apply at each level,
+    innermost first, so frames name the client's variables."""
     from ..tla.text import load_module
     frames = {n: set(primed_variables(d.body)) for n, d in mod.definitions.items()}
-    loaded: dict[str, tuple[dict[str, set[str]], dict[str, str], dict[str, list]]] = {}
+    top_insts: dict[str, str] = {}
+    top_subs: dict[str, dict[str, str]] = {}
+    for alias, d in mod.definitions.items():
+        m = re.match(r"INSTANCE\s+(\w+)", d.body)
+        if m:
+            top_insts[alias] = m.group(1)
+            top_subs[alias] = _with_subs(d.body)
+    loaded: dict[str, tuple[dict[str, set[str]], dict[str, str],
+                             dict[str, dict[str, str]], dict[str, list]]] = {}
 
     def _load(module: str):
         if module not in loaded:
@@ -176,31 +202,44 @@ def _frames(mod: TlaModule, libdirs: list[Path]) -> dict[str, set[str]]:
                 nb = load_module(path)
             except (OSError, UnicodeDecodeError):
                 return None
+            subs = {}
+            insts = {}
+            for alias, d in nb.definitions.items():
+                m = re.match(r"INSTANCE\s+(\w+)", d.body)
+                if m:
+                    insts[alias] = m.group(1)
+                    subs[alias] = _with_subs(d.body)
             loaded[module] = (
                 {n: set(primed_variables(d.body)) for n, d in nb.definitions.items()},
-                dict(re.findall(r"(\w+)\s*==\s*INSTANCE\s+(\w+)", nb.text)),
+                insts,
+                subs,
                 {n: re.findall(r"(\w+)!(\w+)\s*\(", d.body) for n, d in nb.definitions.items()})
         return loaded[module]
 
-    def _op_frame(module: str, op: str, seen: set[tuple[str, str]]) -> set[str]:
-        if (module, op) in seen:
+    def _apply(var: str, layers: tuple[dict[str, str], ...]) -> str:
+        for subs in layers:
+            var = subs.get(var, var)
+        return var
+
+    def _op_frame(module: str, op: str, seen: set, layers: tuple[dict[str, str], ...]) -> set[str]:
+        key = (module, op, tuple(tuple(sorted(s.items())) for s in layers))
+        if key in seen:
             return set()
-        seen.add((module, op))
+        seen.add(key)
         got = _load(module)
         if got is None:
             return set()
-        frameset, insts, calls = got
-        out = set(frameset.get(op, ()))
+        frameset, insts, subs, calls = got
+        out = {_apply(v, layers) for v in frameset.get(op, ())}
         for prefix, op2 in calls.get(op, []):
             if prefix in insts:
-                out |= _op_frame(insts[prefix], op2, seen)
+                out |= _op_frame(insts[prefix], op2, seen, (subs[prefix],) + layers)
         return out
 
-    top_insts = dict(re.findall(r"(\w+)\s*==\s*INSTANCE\s+(\w+)", mod.text))
     for name, defn in mod.definitions.items():
         for prefix, op in re.findall(r"(\w+)!(\w+)\s*\(", defn.body):
             if prefix in top_insts:
-                frames[name] |= _op_frame(top_insts[prefix], op, set())
+                frames[name] |= _op_frame(top_insts[prefix], op, set(), (top_subs[prefix],))
     return frames
 
 

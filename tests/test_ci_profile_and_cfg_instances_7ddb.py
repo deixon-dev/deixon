@@ -144,7 +144,7 @@ def test_an_in_memory_slice_gets_no_database_platform(storage):
     sk = generate(build_index(storage), ("spkg",), _postgres_model(), module="Mem",
                   functions=["spkg.storage.MemoryStorage.put_data", "spkg.storage.MemoryStorage.pop_data"])
     assert "Db_ReadCommitted" not in sk.text and "INSTANCE Db_" not in sk.text      # unfixed: Db == INSTANCE ...
-    for v in ("db", "rowlock", "valid", "DbKeys", "DbVals"):
+    for v in ("Db_db", "Db_rowlock", "Db_valid", "DbKeys", "DbVals"):
         assert f"    {v}," not in sk.text and f"    {v}\n" not in sk.text, v
 
 
