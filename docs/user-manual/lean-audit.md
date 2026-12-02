@@ -6,6 +6,23 @@ Confirmation, seam checks, and drift need elaborated facts and refuse
 on text reads; elaborated facts arrive as a person-exported file
 (option D step 2, not yet available), and every weak-grade refusal names it.
 
+## What a Lean proof doesn't cover
+
+A proof covers logic. It says nothing about trust markers, concurrency, foreign code, or the
+artifact that ships. Each row: the gap, what goes wrong visibly, and what deixon reports —
+text-read, weak: proposes, never confirms.
+
+| Gap | Visible consequence | Deixon today |
+|---|---|---|
+| `sorry` | anything downstream ungrounded; silently wrong behavior | spotted with file, line, declaration, plus transitive users |
+| Axioms | a wrong axiom voids every proof that uses it | spotted with users over-approximated through name-resolved calls |
+| `partial` | maybe-nonterminating definitions hang | spotted by keyword |
+| `unsafe` | unchecked operations crash or miscompute | spotted by keyword |
+| `native_decide` | a trusted oracle; a wrong one means false confidence | spotted with file, line, declaration |
+| `IO.Ref`/`Task` interleavings | lost updates, races, deadlocks | race slices proposed (receiver-name spelling); joins not rows, no happens-before edges |
+| `@[extern]` C code | segfaults, ABI breakage | decl+symbol spotted; seam check refuses on text, needs exported facts |
+| Proved model vs shipped code | the proof holds of a model the artifact drifted from | slices propose from the shipped sources; confirmation needs exported facts |
+
 ## Prerequisites
 
 None beyond the sources: point the run at the package root. No
@@ -92,3 +109,21 @@ fixtures, which is also how the exporter itself is regression-tested.
 - Nested `where`-definitions are missed; lines with
   antiquotations (`$x`, `$(...)`) are skipped as macro templates;
   string interpolation containing quotes may mis-split spans.
+
+## Triage checklist
+
+Run, read the spots, disposition each:
+
+1. `sorry` — fix it or fence it: every transitive user is ungrounded until then.
+2. Axioms — justify each, or remove it: list what would break if it were false.
+3. `partial` — bound it or fence it: name the inputs that must terminate.
+4. `unsafe` — audit each use: name what the checker cannot see.
+5. `native_decide` — re-check each call: the kernel trusts the oracle's answer.
+6. Externs — confirm each symbol exists in the C it ships with; expect the seam
+   check to refuse until exported facts arrive.
+7. Concurrency spots — read each proposed race against the code; spawns with
+   closures and multi-line actions miss, so absence from the list proves nothing.
+
+Known silent misses (check by hand): Ref types in parentheses, skipped lines
+(macro templates, antiquotations), closures and multi-line spawn actions,
+anonymous blocks and metacommands, generated code.
