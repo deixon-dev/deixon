@@ -1,4 +1,4 @@
-# Guide: a Java own slice under a failure model (a ticket lock and its server)
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Guide: a Java own slice under a failure model (a ticket lock and its server)
 
 *Level L2 · Audience: from-code users · Time: 45 min · Prereqs: [java-first-user-walkthrough.md](java-first-user-walkthrough.md) · Next: [change-at-a-distance-scenarios.md](change-at-a-distance-scenarios.md)*
 

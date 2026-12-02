@@ -1,4 +1,4 @@
-# What deixon stores
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> What deixon stores
 
 *Level L2 · Audience: users with a tree deixon has touched · Time: 10 min · Prereqs: none · Next: [sharing-between-repositories.md](sharing-between-repositories.md)*
 

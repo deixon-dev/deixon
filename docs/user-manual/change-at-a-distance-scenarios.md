@@ -1,4 +1,4 @@
-# Scenarios: bugs a change brings into code it did not touch
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Scenarios: bugs a change brings into code it did not touch
 
 *Level L2 (deep) · Audience: users reviewing changes · Time: 1 hour+ · Prereqs: [java-external-state-failure-model-run.md](java-external-state-failure-model-run.md) · Next: the [blog series](https://deixon-dev.github.io/deixon-blog/) for deeper worked runs*
 

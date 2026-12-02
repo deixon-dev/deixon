@@ -1,4 +1,4 @@
-# Getting started with deixon
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Getting started with deixon
 
 *Level L1 · Audience: first-time users · Time: 15 min · Prereqs: none · Next: [use-cases.md](use-cases.md)*
 

@@ -1,4 +1,4 @@
-# Walkthrough: a first-time user, a Java project, seven journeys
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Walkthrough: a first-time user, a Java project, seven journeys
 
 *Level L2 · Audience: first-time from-code users (Java) · Time: ~1 hour · Prereqs: [getting-started.md](getting-started.md) · Next: [java-external-state-failure-model-run.md](java-external-state-failure-model-run.md)*
 

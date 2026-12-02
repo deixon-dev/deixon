@@ -1,4 +1,4 @@
-# deixon use-cases
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> deixon use-cases
 
 *Level L1 · Audience: anyone evaluating the fit · Time: 15 min · Prereqs: none · Next: [field-guide.md](field-guide.md)*
 

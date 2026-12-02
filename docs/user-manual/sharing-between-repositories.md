@@ -1,4 +1,4 @@
-# Sharing interfaces between repositories
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Sharing interfaces between repositories
 
 *Level L3 · Audience: teams with two or more repos composing through interfaces · Time: 20 min · Prereqs: [what-deixon-stores.md](what-deixon-stores.md) · Next: [use-cases.md](use-cases.md)*
 

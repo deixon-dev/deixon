@@ -1,4 +1,4 @@
-# Engine design: the language-neutral facts contract (V1 → V2)
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Engine design: the language-neutral facts contract (V1 → V2)
 
 Developer reference for how deixon turns five languages' code
 into one facts contract before any spec is generated. User-facing

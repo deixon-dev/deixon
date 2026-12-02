@@ -1,4 +1,4 @@
-# Using deixon with the Elephant-Goldfish Model, and fresh readers
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Using deixon with the Elephant-Goldfish Model, and fresh readers
 
 The Elephant-Goldfish Model (EGM) is Google's open-source plugin for designing and reviewing software with agents
 (https://github.com/google/elephant-goldfish-model, after Dave Rensin's essay "Elephants, Goldfish and the New Golden

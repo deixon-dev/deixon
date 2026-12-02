@@ -1,4 +1,4 @@
-# Which agent clients work with deixon
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Which agent clients work with deixon
 
 *Level L1 · Audience: first-time users · Time: 5 min · Prereqs: none · Next: [getting-started.md](getting-started.md)*
 

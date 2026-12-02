@@ -1,4 +1,4 @@
-# Optional agentic judge: plan
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Optional agentic judge: plan
 
 Developer plan for making direct model access an **optional, user-chosen**
 backend behind one judge interface. Default behaviour never changes: the

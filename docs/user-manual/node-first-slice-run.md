@@ -1,4 +1,4 @@
-# Guide: a Node slice from proposal to TLC verdict (a message subscriber)
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Guide: a Node slice from proposal to TLC verdict (a message subscriber)
 
 *Level L2 · Audience: from-code users past their first run · Time: 45 min · Prereqs: [getting-started.md](getting-started.md) · Next: [field-guide.md](field-guide.md)*
 

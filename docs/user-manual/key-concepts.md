@@ -1,4 +1,4 @@
-# Key concepts
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Key concepts
 
 *Level L2 · Audience: regular users and agents · Time: 20 min · Prereqs: [use-cases.md](use-cases.md) · Next: [greenfield-run.md](greenfield-run.md), [glossary.md](glossary.md) for one-liners*
 

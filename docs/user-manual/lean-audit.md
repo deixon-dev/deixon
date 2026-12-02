@@ -1,4 +1,4 @@
-# Auditing Lean code
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Auditing Lean code
 
 deixon reads Lean packages as text, with no toolchain: it extracts
 facts, proposes slices, and generates skeletons, all graded weak.

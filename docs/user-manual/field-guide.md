@@ -1,4 +1,4 @@
-# Field guide: talking to deixon
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Field guide: talking to deixon
 
 *Level L1 · Audience: anyone mid-run · Time: 10 min · Prereqs: [getting-started.md](getting-started.md) · Next: [key-concepts.md](key-concepts.md)*
 

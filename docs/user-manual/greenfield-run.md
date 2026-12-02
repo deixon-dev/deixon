@@ -1,4 +1,4 @@
-# Guide: building a system from scratch (greenfield)
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Guide: building a system from scratch (greenfield)
 
 *Level L2 · Audience: users building a new system · Time: 30–60 min · Prereqs: [getting-started.md](getting-started.md), [key-concepts.md](key-concepts.md) · Next: [m2-end-to-end-run.md](m2-end-to-end-run.md)*
 

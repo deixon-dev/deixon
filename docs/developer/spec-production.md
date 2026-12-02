@@ -1,4 +1,4 @@
-# Where spec text comes from
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Where spec text comes from
 
 Developer reference for who writes which part of a TLA+ or Alloy spec, and what keeps
 each part honest. It says what is built, which rules the code enforces, and how much of it has met real code. The

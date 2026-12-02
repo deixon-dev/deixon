@@ -1,4 +1,4 @@
-# Bot teams: a driver bot decides, dev bots build
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Bot teams: a driver bot decides, dev bots build
 
 Most runs have a person answering deixon's questions: by MCP elicitation or through the headless
 answers file (`.deixon/answers.yaml`). Some teams have no person in the loop. A **driver bot**

@@ -1,4 +1,4 @@
-# Guide: refining a requirements document, start to finish
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Guide: refining a requirements document, start to finish
 
 *Level L2 · Audience: users refining a requirements document · Time: 30–60 min · Prereqs: [greenfield-run.md](greenfield-run.md) · Next: [java-first-user-walkthrough.md](java-first-user-walkthrough.md)*
 

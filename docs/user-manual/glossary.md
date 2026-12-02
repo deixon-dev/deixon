@@ -1,4 +1,4 @@
-# Glossary
+# <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Glossary
 
 *Level L1 · Audience: anyone who hit an unfamiliar word · Time: 5 min · Prereqs: none · Next: [key-concepts.md](key-concepts.md) for the full version of each*
 
