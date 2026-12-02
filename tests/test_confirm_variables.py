@@ -286,10 +286,10 @@ def test_the_skeleton_tags_python_state_and_leaves_the_rest_to_classify():
     inv = read_module(generate(idx, ("shop.inventory",)).text)
     kinds = inv.variable_kinds()
     assert inv.declaration_tags["InventoryService_lock"][1].code == ["shop.inventory.service.InventoryService._lock"]
-    assert kinds["InventoryService_lock"] == ["python-state"] and kinds["db"] == [] and kinds["pc"] == []
+    assert kinds["InventoryService_lock"] == ["python-state"] and kinds["Db_db"] == [] and kinds["pc"] == []
     text = generate(idx, ("shop.notify", "shop.orders")).text
     assert read_module(text).declaration_tags["outbox"][1].code == ["shop.notify.sender._outbox"]
-    assert text.count("TODO(agent): classify this variable") == 3            # db, valid, rowlock
+    assert text.count("TODO(agent): classify this variable") == 3            # Db_db, Db_valid, Db_rowlock
     assert lint_variable_kinds(read_module(text), TlcConfig(), code_index=idx) == []
 
 

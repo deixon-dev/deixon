@@ -37,7 +37,7 @@ one placeholder action per function. For the shop slice under the prod profile:
     InventoryService_lock,
 ...
 \* platform: Db_ReadCommitted (deployment prod: isolation read_committed)
-Db == INSTANCE Db_ReadCommitted WITH Keys <- DbKeys, Vals <- DbVals, Txns <- 1..Threads
+Db == INSTANCE Db_ReadCommitted WITH Keys <- DbKeys, Vals <- DbVals, Txns <- 1..Threads, db <- Db_db, valid <- Db_valid, rowlock <- Db_rowlock
 ...
 \* @not-checked not modelled yet: the body is a placeholder
 Reserve(t) == FALSE

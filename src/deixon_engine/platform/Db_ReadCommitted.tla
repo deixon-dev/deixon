@@ -7,7 +7,7 @@
 \* by two transactions can lose an update. Row locks (SELECT ... FOR UPDATE) are
 \* modelled by DbLock / DbUnlock.
 \*
-\* A client spec declares the variables db, valid and rowlock, and instantiates this
+\* A client spec declares the variables Db_db, Db_valid and Db_rowlock, and instantiates this
 \* module with its own Keys, Vals and Txns. Its actions call DbRead in the step that
 \* copies db[k], and DbWrite in the step that writes; DbCanWrite says whether the write
 \* commits. The sibling Db_Serializable has the same operators and refuses a write whose
