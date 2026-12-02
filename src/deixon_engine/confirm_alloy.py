@@ -332,6 +332,9 @@ def confirm_alloy_instance(index, facts, model: str | Path, label: str, *,
     confirm) and ``LintRejected``/``SpecError`` from the check itself.
     """
     from .index.lean_text import is_weak_facts
+    if facts is None:
+        raise ConfirmRefused("confirmation needs elaborated facts but no facts were provided — "
+                             "re-run with facts present")
     if is_weak_facts(facts):
         raise ConfirmRefused("these facts were read as text (weak grade: proposes only): confirmation "
                              "needs elaborated facts — have the tree's owner export them (option D step 2) "

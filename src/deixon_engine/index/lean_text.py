@@ -347,21 +347,23 @@ def _scan_file(rel: str, text: str) -> dict:
             end -= 1
         decls.append({"q": q, "kind": kw, "start": i + 1, "end": end + 1,
                       "attrs": attrs, "prefix": prefix, "idx": pos, "atop": top})
-    # `variable` binders apply file-wide (section scoping and include/omit are
-    # not tracked: over-approximation, in the propose direction)
+    # `variable` Ref binders apply file-wide (section scoping and include/omit
+    # are not tracked: over-approximation, in the propose direction). They are
+    # refs only, never locals: a name in scope may hide a call only where that
+    # is certain, and a file-wide variable is not certain anywhere. A variable
+    # command runs to the next command start, so continuations are scanned too.
     var_refs: set[str] = set()
-    var_locals: set[str] = set()
-    for ln in code:
-        if not _VARIABLE_RE.match(ln):
+    for si, (i, kind, _) in enumerate(starts):
+        if kind != "@other" or not _VARIABLE_RE.match(code[i]):
             continue
-        for rx in (_BINDER_RE, _BRACE_BINDER_RE):
-            for m in rx.finditer(ln):
-                var_locals.update(m.group(1).split())
-                if "Ref" in m.group(2):
-                    var_refs.update(m.group(1).split())
+        end = starts[si + 1][0] if si + 1 < len(starts) else n
+        for ln in code[i:end]:
+            for rx in (_BINDER_RE, _BRACE_BINDER_RE):
+                for m in rx.finditer(ln):
+                    if "Ref" in m.group(2):
+                        var_refs.update(m.group(1).split())
     return {"rel": rel, "imports": imports, "decls": decls, "code": code, "lines": lines,
-            "attr_cmds": attr_cmds, "exports": exports,
-            "var_refs": sorted(var_refs), "var_locals": sorted(var_locals)}
+            "attr_cmds": attr_cmds, "exports": exports, "var_refs": sorted(var_refs)}
 
 
 _EXTERN_RE = re.compile(r"@\[[^\]]*?\bextern\s+\"([^\"]+)\"")
@@ -444,8 +446,9 @@ def _local_names(code: list[str], d: dict) -> set[str]:
     for ln in range(d["start"], d["end"] + 1):
         for m in _BINDER_RE.finditer(code[ln - 1]):
             out.update(m.group(1).split())
-        for m in _BRACE_BINDER_RE.finditer(code[ln - 1]):
-            out.update(m.group(1).split())
+        # brace binders stay out: a name in scope may hide a call only
+        # where that is certain, and `{...}`/`[...]` shapes are not certain
+        # (cf. _ref_names, where they are only refs, never suppressions)
         for m in re.finditer(rf"\b(?:let|fun)\s+({_ID})", code[ln - 1]):
             out.add(m.group(1))
     return out
@@ -517,8 +520,20 @@ def _dir_of_rel(rel: str) -> str:
 
 
 def is_weak_raw(raw: dict) -> bool:
-    """True when a raw doc was read as text (weak grade, never confirmable)."""
-    return (raw or {}).get("provenance", {}).get("reader") == READER
+    """True when a raw doc was read as text (weak grade, never confirmable).
+
+    The provenance mark says so, or the weak shape does (trust grade or
+    ``*_spotted`` lists): a stripped mark refuses too, not just a present one.
+    """
+    if not isinstance(raw, dict):
+        return False
+    if (raw.get("provenance") or {}).get("reader") == READER:
+        return True
+    trust = raw.get("lean_trust")
+    if not isinstance(trust, dict):
+        return False
+    return trust.get("grade") in ("weak", READER) or any(
+        k.endswith("_spotted") for k in trust)
 
 
 def is_weak_facts(facts) -> bool:
@@ -575,7 +590,9 @@ def emit_tree(sources: dict[str, str]) -> dict:
             sorry_words = set(_SORRY_WORDS)
             for ln0, ln in enumerate(code, 1):
                 if set(_WORD_RE.findall(ln)) & sorry_words:
-                    enc = _enclosing(named, ln0)
+                    # skipped template lines never attribute: a sorry in macro
+                    # template text is spotted, never hung on a declaration
+                    enc = None if _ANTIQ_RE.search(ln) else _enclosing(named, ln0)
                     sorry.append({"file": rel, "line": ln0, "decl": enc["q"] if enc else None})
         for d in named:
             stats["decls"] += 1
@@ -606,7 +623,7 @@ def emit_tree(sources: dict[str, str]) -> dict:
                     extern.append({"decl": q, "sym": got, "file": rel, "line": d["start"]})
                     break
             refs = _ref_names(code, d) | set(sc["var_refs"])
-            locals_ = _local_names(code, d) | set(sc["var_locals"])
+            locals_ = _local_names(code, d)
             targets: dict[str, int] = {}
             accesses: list[dict] = []
             for ln in range(d["start"], d["end"] + 1):
@@ -704,7 +721,7 @@ def emit_tree(sources: dict[str, str]) -> dict:
              "native_spotted": sorted(native, key=lambda r: (r["file"], r["line"])),
              "extern_spotted": sorted(seen_extern.values(), key=lambda r: (r["decl"], r["sym"]))}
     limits = ["text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
-              "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` binders apply file-wide",
+              "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` Ref binders apply file-wide; Ref types with parentheses are missed",
               "text-weak: trust lists spot words (never absence); sorry outside named declarations is unattributed, no transitive users",
               "text-weak: nested where-definitions are missed; lines with antiquotations (`$x`, `$(...)`) are skipped as macro templates; string interpolation with quotes may mis-split spans",
               "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",

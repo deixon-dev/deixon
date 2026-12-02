@@ -143,6 +143,31 @@ def test_fixture_lock_keyed_by_root(tmp_path):
     assert _fixture_lock_path(a) != _fixture_lock_path(tmp_path)
 
 
+def test_ensure_build_takes_the_fixture_lock(tmp_path, monkeypatch):
+    import subprocess
+    from contextlib import contextmanager
+
+    import deixon_engine.registry.folder as folder
+    from deixon_engine.index import lean
+    events = []
+    monkeypatch.setattr("shutil.which", lambda c: "/fake/lake" if c == "lake" else None)
+
+    def fake_run(cmd, **kw):
+        events.append(("run", kw.get("cwd")))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr("subprocess.run", fake_run)
+
+    @contextmanager
+    def fake_lock(path):
+        events.append(("lock", str(path)))
+        yield
+
+    monkeypatch.setattr(folder, "locked_file", fake_lock)
+    lean._ensure_build(tmp_path)
+    assert events == [("lock", str(lean._fixture_lock_path(tmp_path))), ("run", tmp_path)]
+
+
 def test_fixture_lock_excludes(tmp_path):
     import errno
     import fcntl

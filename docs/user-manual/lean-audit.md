@@ -4,7 +4,7 @@ deixon reads Lean packages as text, with no toolchain: it extracts
 facts, proposes slices, and generates skeletons, all graded weak.
 Confirmation, seam checks, and drift need elaborated facts and refuse
 on text reads; elaborated facts arrive as a person-exported file
-(option D step 2, not yet available), and every refusal names it.
+(option D step 2, not yet available), and every weak-grade refusal names it.
 
 ## Prerequisites
 
@@ -75,7 +75,8 @@ fixtures, which is also how the exporter itself is regression-tested.
 - Ref identity is the receiver-name spelling: a `.get`/`.set`
   counts only for receivers bound to `Ref`-typed names (or `mkRef`),
   so other `.get` calls are silent rather than spurious; `variable`
-  binders apply file-wide.
+  Ref binders apply file-wide (as refs only, never suppressing calls).
+  Ref types with parentheses are missed.
 - Spawn targets resolve to the action head on the same line;
   closures and multi-line actions miss, counted as untargeted.
 - Joins are not rows; no happens-before edges.

@@ -298,6 +298,29 @@ def test_alloy_confirm_refuses_weak_facts(textroot):
         confirm_alloy_instance(None, facts, "model.als", "check1")
 
 
+def test_confirm_refuses_stripped_weak_doc(textroot):
+    import pytest
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_lean import confirm_counterexample
+    from deixon_engine.index import lean
+    from deixon_engine.queries import LeanQueries
+    weak = lean.extract(textroot)
+    del weak["provenance"]
+    q = LeanQueries(textroot, raw=weak)
+    with pytest.raises(ConfirmRefused, match="weak grade"):
+        confirm_counterexample(q, None, "spec", "cfg")
+
+
+def test_alloy_confirm_refuses_missing_facts():
+    import pytest
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_alloy import confirm_alloy_instance
+    with pytest.raises(ConfirmRefused, match="no facts"):
+        confirm_alloy_instance(None, None, "model.als", "check1")
+
+
 def test_grade_survives_the_codec(textroot):
     from deixon_engine.facts import contract
     from deixon_engine.index import lean
@@ -383,6 +406,22 @@ def test_weak_label_covers_all_three_tracks():
     assert all("text-weak facts" in p.why for p in outs + inits + structs)
 
 
+def test_init_label_applied_at_call_site(textroot, monkeypatch):
+    from deixon_engine.facts.raw import inputs_from_raw
+    from deixon_engine.index import lean
+    from deixon_engine.survey import slices
+    from deixon_engine.survey.slices import SliceProposal, propose_slices
+    p = SliceProposal(id="sl-init", rank=1, score=0.0, why="evidence.", properties=[],
+                      state=[], functions=[], writers={}, contexts=[], modules=[],
+                      needs_composition=False, sharing_questions=[], gil="", signals=[])
+    monkeypatch.setattr(slices, "_init_track", lambda index: [p])
+    inp = inputs_from_raw(lean.extract(textroot), textroot)
+    props = propose_slices(inp.index, facts=inp.facts, patterns=lambda ix: inp.patterns,
+                           census_risk=inp.census_risk)
+    assert len(props.init) == 1
+    assert "text-weak facts" in props.init[0].why
+
+
 def test_seam_refuses_weak_doc():
     import pytest
 
@@ -412,6 +451,52 @@ def test_drift_refuses_weak_tree(textroot):
     from deixon_engine.workflow.drift import DriftRefused, queries_for
     with pytest.raises(DriftRefused, match="weak grade"):
         queries_for(textroot, "lean")
+
+
+def _weak_lake_tree(tmp_path):
+    from deixon_engine.refine.begin import note_stateless
+    (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")
+    (tmp_path / "M.lean").write_text("def f : Nat := 1\n")
+    note_stateless(str(tmp_path), "confirm-entry tests run outside a run")
+    return str(tmp_path)
+
+
+def _tools():
+    from deixon_engine.mcp.server import build_server
+    return build_server(prerequisite_problems=[])._tool_manager._tools
+
+
+def test_tlc_tool_refuses_weak_tree_first(tmp_path):
+    tools = _tools()
+    out = tools["confirm_counterexample"].fn(root=_weak_lake_tree(tmp_path), bundle="b",
+                                             module="nope", cfg="nope")
+    assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
+
+
+def test_alloy_tool_refuses_weak_tree_before_model(tmp_path):
+    tools = _tools()
+    out = tools["confirm_alloy_instance"].fn(root=_weak_lake_tree(tmp_path),
+                                             model="nope.als", check="Z")
+    assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
+
+
+def test_composition_tool_refuses_weak_tree(tmp_path):
+    tools = _tools()
+    out = tools["confirm_composition_counterexample"].fn(root=_weak_lake_tree(tmp_path),
+                                                         spec="nope", cfg="nope")
+    assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
+
+
+def test_refuse_if_weak_tree_marks_and_spares(tmp_path):
+    import pytest
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_lean import refuse_if_weak_tree
+    root = _weak_lake_tree(tmp_path)
+    with pytest.raises(ConfirmRefused, match="reads as text"):
+        refuse_if_weak_tree(root)
+    refuse_if_weak_tree(root, lang="python")   # other languages never refused here
+    refuse_if_weak_tree(str(tmp_path / "missing"))
 
 
 def test_census_surfaces_work_on_lean(textroot):
@@ -447,10 +532,15 @@ def test_dollar_application_reads_antiquotation_skips():
            "  let q := `(\n"
            "  def $m : Nat := 0\n"
            "  )\n"
-           "  0\n")
+           "  0\n"
+           "def mkGen : Command :=\n"
+           "  `(def generated := $body)\n")
     d = emit_tree({"A.lean": src})
     names = sorted(f["q"] for f in d["functions"])
-    assert names == ["outer", "t1", "t2", "t3"], names
+    assert names == ["mkGen", "outer", "t1", "t2", "t3"], names
+    # only the real anonymous `instance` counts: template lines never start
+    # commands (removing the skip would count `def $n`/`def $m` too)
+    assert d["stats"]["anonymous_skipped"] == 1
     assert d["lean_trust"].get("sorry_spotted", []) == []
 
 
@@ -491,6 +581,81 @@ def test_variable_and_brace_ref_binders_spotted():
     assert calls == {("val", 9)}
 
 
+def test_multiline_variable_binders_spotted():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("variable {m : Type}\n"
+           "  (g : IO.Ref Nat)\n"
+           "def useG : IO Nat := g.get\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    acc = {(a["rw"], a["state"], a["line"]) for a in fns["useG"]["accesses"]}
+    assert acc == {("read", "VAR(g)", 3)}
+
+
+def test_paren_ref_types_missed_as_disclosed():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("variable (g : IO.Ref (Option Nat))\n"
+           "def useG : IO Nat := g.get\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    assert fns["useG"]["accesses"] == []
+
+
+def _server_tree(var_line):
+    return ("structure Server where\n"
+            "  dummy : Nat\n"
+            + var_line +
+            "def Server.handle (s : Server) (r : IO.Ref Nat) : IO Unit := do\n"
+            "  r.set 1\n"
+            "  sorry\n"
+            "def main : IO Unit := do\n"
+            "  let r ← IO.mkRef 0\n"
+            "  let t ← IO.asTask (srv.handle r) 0\n"
+            "  r.get\n")
+
+
+def _check_server_calls(d, sorry_line, use_line):
+    fns = {f["q"]: f for f in d["functions"]}
+    calls = {(c["targets"][0], c["line"]) for c in fns["main"]["calls"]}
+    assert ("Server.handle", use_line) in calls, calls
+    spawns = [s for s in d["starts"] if s["function"] == "main"]
+    assert [t for s in spawns for t in s["targets"]] == ["Server.handle"]
+    assert [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]] == [
+        (sorry_line, "Server.handle")]
+    assert d["lean_trust"]["sorry_trans_spotted"] == ["main"]
+
+
+def test_variable_line_changes_no_call_spawns_or_users():
+    from deixon_engine.index.lean_text import emit_tree
+    # with the line: the variable must not hide the call, the spawn target,
+    # or the transitive sorry user
+    d = emit_tree({"A.lean": _server_tree("variable (srv : Server)\n")})
+    _check_server_calls(d, 6, 9)
+    # without the line: identical (the control)
+    d = emit_tree({"A.lean": _server_tree("")})
+    _check_server_calls(d, 5, 8)
+
+
+def test_section_variable_changes_nothing_outside():
+    from deixon_engine.index.lean_text import emit_tree
+    d = emit_tree({"A.lean": _server_tree("section\nvariable (srv : Server)\nend\n")})
+    _check_server_calls(d, 8, 11)
+
+
+def test_brace_binder_hides_no_call():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("structure Server where\n"
+           "  dummy : Nat\n"
+           "def Server.handle (s : Server) : Nat := sorry\n"
+           "def main {srv : Server} : Nat := srv.handle\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    calls = {(c["targets"][0], c["line"]) for c in fns["main"]["calls"]}
+    # the `Server` type mention also resolves (name over-approx, as before)
+    assert ("Server.handle", 4) in calls, calls
+    assert d["lean_trust"]["sorry_trans_spotted"] == ["main"]
+
+
 def test_anonymous_and_meta_lines_yield_spots_not_edges():
     from deixon_engine.index.lean_text import emit_tree
     src = ("def withSorry : Nat := sorry\n"
@@ -500,4 +665,15 @@ def test_anonymous_and_meta_lines_yield_spots_not_edges():
     fns = {f["q"]: f for f in d["functions"]}
     assert sorted(fns) == ["withSorry"]   # the example yields no row, so no edge
     assert [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]] == [(1, "withSorry")]
+    assert d["lean_trust"]["sorry_trans_spotted"] == []
+
+
+def test_sorry_on_template_line_is_unattributed():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("def a : Nat := 1\n"
+           "def user : Nat := a\n"
+           "macro_rules | `(tactic| done) => `(tactic| exact $prf sorry)\n")
+    d = emit_tree({"A.lean": src})
+    got = [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]]
+    assert got == [(3, None)], got
     assert d["lean_trust"]["sorry_trans_spotted"] == []

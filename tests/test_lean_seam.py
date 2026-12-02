@@ -105,10 +105,22 @@ def test_fixture_good_bad_missing_dup():
 def test_gradeless_or_externless_doc_refuses():
     import pytest
 
+    from deixon_engine.review.lean_seam import SeamRefused, check
+    for bad in ({}, {"lean_trust": {}}, {"lean_trust": {"extern": None}}):
+        with pytest.raises(SeamRefused, match="closed extern list"):
+            check(bad, [])
+    with pytest.raises(SeamRefused, match="facts document"):
+        check(None, [])
+
+
+def test_weak_shaped_doc_refuses_as_weak():
+    import pytest
+
     from deixon_engine.index.lean_text import emit_tree
     from deixon_engine.review.lean_seam import SeamRefused, check
     stripped = emit_tree({"A.lean": "def f : Nat := 1\n"})
     del stripped["provenance"]
-    for bad in ({}, {"lean_trust": {}}, {"lean_trust": {"extern_spotted": []}}, stripped):
-        with pytest.raises(SeamRefused, match="closed extern list"):
+    for bad in (stripped, {"lean_trust": {"grade": "weak", "extern": []}},
+                {"lean_trust": {"extern_spotted": []}}):
+        with pytest.raises(SeamRefused, match="weak grade"):
             check(bad, [])

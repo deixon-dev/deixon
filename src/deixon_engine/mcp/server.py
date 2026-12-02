@@ -4335,6 +4335,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         inputs, lang = _inputs_for(root)
         index = inputs.index if inputs is not None else build_index(root)
         try:
+            from ..confirm_lean import refuse_if_weak_tree
+            refuse_if_weak_tree(root, inputs=inputs, lang=lang)
             model, basis = _model_basis(root, service, profile, index)
             b = _bundle(index, bundle)
             module, cfg = _paths(root, index, b, module, cfg)
@@ -4398,6 +4400,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..confirm import confirm_counterexample as _confirm
         from ..deploy.model import gil_specialisation, python_runtime
         try:
+            from ..confirm_lean import refuse_if_weak_tree
+            refuse_if_weak_tree(root)
             model, basis = _model_basis(root, service, profile)
             spec, cfg = _paths(root, None, None, spec, cfg)
             v, run = check_composition(spec, cfg, root=root, falsify=False)
@@ -4429,8 +4433,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..confirm_alloy import confirm_alloy_instance as _confirm_alloy
         from ..repro import STRUCTURAL_LABEL
         try:
+            from ..confirm_lean import refuse_if_weak_tree
+            inputs, lang = _inputs_for(root)
+            refuse_if_weak_tree(root, inputs=inputs, lang=lang)
             als, _ = _paths(None, None, None, model, None, ".als")
-            inputs, _ = _inputs_for(root)
             index = inputs.index if inputs is not None else build_index(root)
             _, facts = _sharing_answers(root, index)
             if facts is None:

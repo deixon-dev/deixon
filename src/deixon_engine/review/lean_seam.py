@@ -212,12 +212,15 @@ class SeamRefused(Refusal):
 def check(doc: dict, c_dirs: list[str | Path]) -> dict:
     """The seam report for an extractor document over C dirs (all buckets sorted, deterministic)."""
     from ..index.lean_text import is_weak_raw
+    if not isinstance(doc, dict):
+        raise SeamRefused("the seam check needs a facts document and got none — re-run with "
+                          "facts present")
     if is_weak_raw(doc):
         raise SeamRefused("these facts were read as text (weak grade): the seam check needs "
                           "elaborated extern rows — have the tree's owner export them (option D "
                           "step 2) and re-run")
     trust = doc.get("lean_trust")
-    if not isinstance(trust, dict) or "extern" not in trust:
+    if not isinstance(trust, dict) or not isinstance(trust.get("extern"), list):
         raise SeamRefused("the seam check needs a closed extern list (lean_trust.extern): this "
                           "document has none — have the tree's owner export elaborated facts "
                           "(option D step 2) and re-run")
