@@ -82,6 +82,31 @@ def test_stdio_unknown_tool_is_a_clean_error():
     assert "no_such_tool_xyz" in text or "Unknown tool" in text or "unknown" in text.lower()
 
 
+async def _both_eras():
+    from mcp.client.session import HANDSHAKE_PROTOCOL_VERSIONS
+    make_legacy, ClientSession = _session()
+    async with make_legacy as (read, write):
+        async with ClientSession(read, write) as s:
+            await s.initialize()
+            legacy = (s.protocol_version, {t.name for t in (await s.list_tools()).tools})
+    make_modern, _ = _session()
+    async with make_modern as (read, write):
+        async with ClientSession(read, write) as s:
+            disc = await s.discover()
+            modern = (s.protocol_version, disc.instructions or "",
+                      {t.name for t in (await s.list_tools()).tools})
+    return HANDSHAKE_PROTOCOL_VERSIONS, legacy, modern
+
+
+def test_stdio_speaks_both_protocol_eras():
+    handshake, legacy, modern = _run(_both_eras())
+    assert legacy[0] in handshake and legacy[0] != "2026-07-28", legacy[0]
+    assert {"clone_boundary_report", "generate_skeleton"} <= legacy[1]
+    assert modern[0] == "2026-07-28", modern[0]
+    assert modern[1], "server/discover answered without skills instructions"
+    assert {"clone_boundary_report", "generate_skeleton"} <= modern[2]
+
+
 def test_missing_backends_withhold_checking_tools():
     from deixon_engine.mcp.server import ALWAYS_AVAILABLE_TOOLS, build_server
     full = set(build_server(prerequisite_problems=[])._tool_manager._tools)

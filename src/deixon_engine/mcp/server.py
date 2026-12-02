@@ -434,16 +434,31 @@ def _budget_note(text: str) -> str | None:
     return None
 
 
+def _elicitation_blocked(ctx, legacy: str, tail: str) -> str | None:
+    """Why the person cannot be asked through MCP elicitation, or None when it can go ahead.
+
+    Missing client support keeps the legacy sentence; a negotiated protocol version that forbids
+    server-to-client requests names its version, so a 2026-07-28 downgrade reads as one. Callers
+    check pinned driver mode first."""
+    caps = ctx.session.client_capabilities
+    if caps is None or getattr(caps, "elicitation", None) is None:
+        return legacy
+    if not ctx.session.can_send_request:
+        version = getattr(ctx.session, "protocol_version", None)
+        if version is None:
+            return legacy
+        return f"protocol {version} does not allow the server to send requests to the client, {tail}"
+    return None
+
+
 def _elicitation_ready(ctx) -> str | None:
     from ..driver.backing import pinned
     if pinned() is not None:
         return ("pinned driver mode (DEIXON_DRIVER_PUBKEY is set): no person is asked; the question goes to the "
                 "driver through open_questions and comes back in a signed driver.json")
-    caps = ctx.session.client_capabilities
-    if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
-        return ("this client does not support MCP elicitation, so the question cannot reach the person; nothing "
-                "is approved (no fallback)")
-    return None
+    return _elicitation_blocked(ctx, "this client does not support MCP elicitation, so the question cannot reach "
+                                     "the person; nothing is approved (no fallback)",
+                                "so the question cannot reach the person; nothing is approved (no fallback)")
 
 
 def _evidence(ctx, action: str) -> dict:
@@ -2243,11 +2258,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..driver.backing import pinned
         if pinned() is not None:
             return {"id": q.id, "status": "open", "reason": _elicitation_ready(ctx)}
-        caps = ctx.session.client_capabilities
-        if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
-            return {"id": q.id, "status": "open",
-                    "reason": "this client does not support MCP elicitation, so the question cannot reach the "
-                              "person; it stays open (no fallback)"}
+        why = _elicitation_blocked(ctx, "this client does not support MCP elicitation, so the question cannot "
+                                            "reach the person; it stays open (no fallback)",
+                                   "so the question cannot reach the person; it stays open (no fallback)")
+        if why is not None:
+            return {"id": q.id, "status": "open", "reason": why}
         message = question_form(q.text, q.details, q.scenario, q.choices)
         try:
             result = await send_form(ctx, message, Answer)              # checked by check_question_text
@@ -2444,12 +2459,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if pinned() is not None:                # the driver answers; the agent must not pick for it
             return {"id": q.id, "status": "open", "question": question, "details": details,
                     "choices": list(choices), "reason": _elicitation_ready(ctx) + "; do not pick a goal yourself"}
-        caps = ctx.session.client_capabilities
-        if caps is None or getattr(caps, "elicitation", None) is None or not ctx.session.can_send_request:
+        why = _elicitation_blocked(ctx, "this client does not support MCP elicitation: ask the question yourself, "
+                                            "in these words, and carry on down the goal the person picks (it stays open)",
+                                   "ask the question yourself, in these words, and carry on down the goal the person "
+                                   "picks (it stays open)")
+        if why is not None:
             return {"id": q.id, "status": "open", "question": question, "details": details,
-                    "choices": list(choices),
-                    "reason": "this client does not support MCP elicitation: ask the question yourself, in these "
-                              "words, and carry on down the goal the person picks (it stays open)"}
+                    "choices": list(choices), "reason": why}
         message = question_form(q.text, q.details, q.scenario, q.choices)
         try:
             result = await send_form(ctx, message, Answer)

@@ -254,6 +254,20 @@ def test_nothing_elicits_in_pinned_mode(key):
     assert "pinned driver mode" in _elicitation_ready(ctx)
 
 
+def test_elicitation_refusal_names_the_forbidding_protocol():
+    from deixon_engine.mcp.server import _elicitation_ready
+    ctx = SimpleNamespace(session=SimpleNamespace(client_capabilities=SimpleNamespace(elicitation=object()),
+                                                  can_send_request=False, protocol_version="2026-07-28"))
+    reason = _elicitation_ready(ctx)
+    assert reason.startswith("protocol 2026-07-28 does not allow the server to send requests"), reason
+
+
+def test_elicitation_refusal_without_client_support_keeps_legacy_wording():
+    from deixon_engine.mcp.server import _elicitation_ready
+    ctx = SimpleNamespace(session=SimpleNamespace(client_capabilities=None, can_send_request=False))
+    assert _elicitation_ready(ctx).startswith("this client does not support MCP elicitation")
+
+
 def test_relayed_golden_and_issue_decisions_refuse_without_coverage(root, key, tmp_path):
     with pytest.raises(DriverRefused):
         resolve_golden(root, [("S.tla", "S.cfg", "tla")], "accept")
