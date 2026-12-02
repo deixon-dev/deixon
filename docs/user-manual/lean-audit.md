@@ -79,8 +79,8 @@ fixtures, which is also how the exporter itself is regression-tested.
   Ref types with parentheses are missed in `(...)` binders only.
 - Spawn targets resolve to the action head on the same line;
   closures and multi-line actions miss, counted as untargeted.
-- Joins are rows (`task_joins`, by function: the join op and the waited-task spelling),
-  answered through blocking queries; there are still no happens-before edges.
+- Joins are not rows on text reads, and there are no happens-before edges; person-exported
+  elaborated facts carry `task_joins` rows answered through blocking queries.
 - Calls, accesses and spawns come from named declaration spans
   only; anonymous blocks, metacommands and `#...` lines contribute
   trust spots, not edges.
