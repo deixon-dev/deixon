@@ -655,7 +655,7 @@ def emit_tree(sources: dict[str, str]) -> dict:
                         head, tail = ident.rsplit(".", 1)[0].split(".", 1)[0], "." + ident.rsplit(".", 1)[1]
                         if head in refs and tail in _READ_TAILS + _WRITE_TAILS:
                             rw = "read" if tail in _READ_TAILS else "write"
-                            recv = ident[:-(len(tail) + 1)] or head
+                            recv = ident[:-len(tail)] or head  # tails carry their dot
                     if rw is not None and recv is not None:
                         accesses.append({"state": f"VAR({recv})", "rw": rw, "line": ln,
                                          "via": "attribute", "held": [], "construction": False,

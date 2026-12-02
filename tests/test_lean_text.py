@@ -637,6 +637,22 @@ def test_paren_ref_types_missed_as_disclosed():
     assert fns["useH"]["accesses"] == []
 
 
+def test_multichar_receivers_not_truncated():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("def f (r : IO.Ref Nat) (box : IO.Ref Nat) (cache : IO.Ref Nat) : IO Nat := do\n"
+           "  let a ← r.get\n"
+           "  let b ← box.get\n"
+           "  let c ← cache.get\n"
+           "  box.set 1\n"
+           "  cache.set 2\n"
+           "  a\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    acc = {(a["rw"], a["state"], a["line"]) for a in fns["f"]["accesses"]}
+    assert acc == {("read", "VAR(r)", 2), ("read", "VAR(box)", 3), ("read", "VAR(cache)", 4),
+                   ("write", "VAR(box)", 5), ("write", "VAR(cache)", 6)}, acc
+
+
 def test_brace_paren_ref_types_spotted():
     from deixon_engine.index.lean_text import emit_tree
     src = ("variable {g : IO.Ref (Option Nat)}\n"
