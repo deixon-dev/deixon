@@ -266,9 +266,9 @@ changed". Read the confirmation's condition against the code.
 ## Structural scenarios
 
 These break a relationship that existing code relies on. They are checked with Alloy, through
-`generate_alloy_skeleton` and `alloy_check`. An Alloy counterexample is a model-level finding: it is not
-confirmed against the source. The Java walkthrough's journeys 5 (a moved seat left in its old section) and 7 (a tier
-made its own parent) are two more of this kind.
+`generate_alloy_skeleton` and `alloy_check`. An Alloy counterexample is a model-level finding until
+`confirm_alloy_instance` confirms it against the source as a structural defect. The Java walkthrough's
+journeys 5 (a moved seat left in its old section) and 7 (a tier made its own parent) are two more of this kind.
 
 Each structural scenario starts with **an Alloy model of the class already in the repository**. The agent wrote it
 when the class was first modelled, and it holds on the base code. The scenarios show what review does with that model

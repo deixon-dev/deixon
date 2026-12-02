@@ -158,8 +158,8 @@ shown to violate it.
 A *witness* is a run showing the model can do something interesting (it
 must be satisfiable, or the model is vacuous). A *counterexample* is a
 trace or snapshot breaking a property — the exact interleaving or state.
-A *control* is the same behavior run the boring way (threads one after
-another): it must pass, or the harness is wrong rather than the code.
+A *control* is the same behavior with the boring schedule declared up front (an `@control` model config):
+it must hold, or the model is wrong rather than the code.
 
 Example: the pool's witness shows two check-then-act steps reaching
 `#dirty = 2 > limit 1`; the control (acquire atomic through the add)

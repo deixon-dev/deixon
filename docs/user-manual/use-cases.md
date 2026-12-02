@@ -49,7 +49,8 @@ The four gates differ in what you bring; the experience inside is the same:
   Waiving a property, removing a seen requirement, and blessing a new
   golden all need that yes; an agent's say-so is refused.
 - **Nothing lands silently.** The post-commit hook reports and never gates;
-  the merge gate warns rather than blocks. A change becomes the new golden
+  the merge gate blocks only over human-curated properties — and with no
+  hosted CI, nothing enforces it today. A change becomes the new golden
   only through your explicit step.
 
 ### The machinery all four share
@@ -255,7 +256,7 @@ hand-off → the same S3/S4/S5 as E1, ending in an updated golden copy.
    barrier). The tool re-checks: property holds, and no *other* property of
    the slice newly fails (sibling check).
 4. Only then do you implement. The spec and its properties are committed
-   beside the code as durable artifacts; CI re-checks them. If a later
+   beside the code as durable artifacts; the guard re-checks them. If a later
    refactor reintroduces the shape, the gate fires before merge.
 
 ### Examples
@@ -313,7 +314,7 @@ schedule".
 ### Which proof counts
 
 "Fails before, holds after" can be shown four ways, in this precedence: the
-E2 bugfix gate (`property_fails`, run at fix time on the fix's own spec)
+E2 bugfix gate (`property_fails_on_golden`, run at fix time on the fix's own spec)
 decides; the E3 lazy check across base and head (`confirm_on_both`, class
 `fixed`), the change review (`review_diff`, "restored"), and the golden
 guard (`golden_run`, cleared) corroborate but never override it. When they
@@ -548,7 +549,7 @@ waits for the guard and never fails because of it.
 
 This repository runs it over `src/deixon_engine`, against the committed store
 `.deixon/golden.json`. The store sits outside the package, so re-approving it does not
-look like a package change. The full test suite, about 22 minutes, stays on demand:
+look like a package change. The full test suite stays on demand:
 `python3 -m pytest`.
 
 ### Skeleton drift and graduation

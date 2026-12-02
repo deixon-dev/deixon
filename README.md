@@ -65,10 +65,10 @@ Pick your track:
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
-| Languages | Python (3.12+), Java (17+), Go, and Node.js (JS/TS), through one language-neutral facts contract |
+| Languages | Python (3.12+), Java (17+), Go, Node.js (JS/TS), and Lean (text reads, graded weak), through one language-neutral facts contract |
 
 The engine ships its MCP tools together with the agent skills that say how to use them (start, first look, slice
-modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams,
+modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams, judge setup,
 workflow). The server serves the skills itself: in its instructions, as `skill://deixon/<name>` resources and
 `skill-<name>` prompts, and through the `read_skill` tool.
 
@@ -106,7 +106,7 @@ from pinned upstream releases, hash-verified, into `~/.cache/deixon`.
 ## Install
 
 ```bash
-gh release download v0.4.1 -R deixon-dev/deixon -p "*.whl"
+gh release download v0.5.2 -R deixon-dev/deixon -p "*.whl"
 python3 -m venv .venv && source .venv/bin/activate
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
@@ -127,7 +127,7 @@ itself? `pip install -e .` from a checkout.)
 1. Open your agent with the deixon server enabled. The server hands the agent its skills, so no folder needs
    to be made visible.
 2. Ask for a first look at a codebase: *"Take a first look at /path/to/code with deixon."* The agent runs the
-   census, proposes slices, and asks you the deployment and evidence-policy questions only you can answer. Long
+   census, proposes slices, and asks you the deployment questions only you can answer. Long
    calls open with a time estimate and keep updating it as stages complete.
 3. Follow the findings. Each one names the functions, the property, and the failing interleaving as established
    against the code.
@@ -172,8 +172,8 @@ traceability, one home per fact).
 
 ## Status
 
-Active research project. The Python path is the most exercised; Java support covers indexing, static
-confirmation, and structural checks.
+Active research project. The Python path is the most exercised; Java support follows it from indexing
+through confirmation.
 
 ## Why "deixon"?
 

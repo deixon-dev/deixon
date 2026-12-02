@@ -93,6 +93,8 @@ not modellable Alloy identifiers are omitted with a note. Python extraction is n
 Java, Go, and JS/TS extract through pinned tree-sitter grammars
 (`tree-sitter==0.26.1`, `tree-sitter-java==0.23.5`, `tree-sitter-go==0.25.0`,
 `tree-sitter-javascript==0.25.0`, `tree-sitter-typescript==0.23.2`).
+Lean has extractor structure rows for fields and operations, but no mechanical
+body extraction yet.
 
 ### Interfaces and composition — `src/deixon_engine/compose/`
 
@@ -189,7 +191,7 @@ different artifacts with a checked handoff between them
 | Alloy class skeleton | yes, rarely |
 | requirements-mode specs | yes; agent-written by design |
 | Alloy data model | yes, including candidate asserts with violated verdicts |
-| platform modules | yes for database isolation, queues and replicas (skeletons INSTANCE `Db_*`, `Queue_*`, `Db_*Replica*`; Cache/Session/Deploy still comments) |
+| platform modules | yes for database isolation, queues, replicas and pod crash-restart (skeletons INSTANCE `Db_*`, `Queue_*`, `Db_*Replica*`, `Pod_CrashRestart`; Cache/Session/Deploy still comments) |
 | interfaces and composition | yes for review mechanics on real code (publish/bind/stop-rule, interface-only changes surface); client rechecks still need real client specs |
 
 **How agents use the skeleton in practice.** Agents often read the skeleton and then write the module afresh, with

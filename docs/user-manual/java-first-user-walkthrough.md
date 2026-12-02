@@ -68,8 +68,8 @@ deixon is this repository's engine, run as an MCP server; this walkthrough uses 
 1. **Prerequisites.** Python 3.12 or later, with `mcp>=2`, `pydantic>=2` and `pyyaml>=6`. Java 17 or later on `PATH`,
    for TLC, Alloy and the Java extractor.
 2. **The engine.** Install it from PyPI into a virtualenv: `pip install deixon-engine` (or from
-   a checkout with `pip install /path/to/deixon`). The package carries TLC, Alloy and the
-   Java extractor in `deixon_engine/tools/`.
+   a checkout with `pip install /path/to/deixon`). TLC and Alloy are not bundled: they
+   download on first use, hash-verified, into `~/.cache/deixon`.
 3. **Register the server** in your project, in `tix/.mcp.json`:
 
    ```json
@@ -82,13 +82,14 @@ deixon is this repository's engine, run as an MCP server; this walkthrough uses 
 4. **Open a Claude Code session in `tix`** and approve the `deixon` server when asked. The server loads the engine
    once, when the session starts.
 5. **Give the agent the skills.** They ship inside the installed package, under
-   `deixon_engine/skills/` (in a checkout: `src/deixon_engine/skills/`):
+   `deixon_engine/skills/` (in a checkout: `src/deixon_engine/skills/`), and the
+   server hands them to the agent itself:
    - `first-look.md`: the first check;
    - `model-slice.md`: turning a skeleton into a spec, TLA+ or Alloy;
    - `review-diff.md`: reviewing a change;
    - `alloy-authoring.md`: writing an Alloy model.
 
-   Find them with `python -c "import deixon_engine, os; print(os.path.join(os.path.dirname(deixon_engine.__file__), 'skills'))"`,
+   Only if your client hides resources and prompts, find them with `python -c "import deixon_engine, os; print(os.path.join(os.path.dirname(deixon_engine.__file__), 'skills'))"`,
    then point the agent at them, for example: "follow <that dir>/first-look.md".
 
 **Check it.** The `prerequisites` tool returned `{"ok": true, "problems": []}`.
@@ -109,8 +110,9 @@ questions under the profile `library`:
 - "Is this a library? Which applications use it, and how do they call it: from several threads at once, from an async
   event loop, or from one thread only?"
 
-The tool asks these by MCP elicitation: a form only you can answer, never the agent. Only the Claude Code CLI 2.1.220
-has been seen to show these forms (`docs/user-manual/m2-end-to-end-run.md`, step 2). In this run nobody answered, so
+The tool asks these by MCP elicitation: a form only you can answer, never the agent. These forms
+show in Claude Code, ChatGPT, Cursor, and VS Code (see the [client survey](client-support.md)).
+In this run nobody answered, so
 every later verdict says the library model is unconfirmed, and the checks use `profile="library"`.
 
 ## Journey 3: the first check
@@ -238,7 +240,8 @@ Seat = {Seat$0}; Section = {Section$0, Section$1}
 The seat is moved to `Section$0` and stays in `Section$1`.
 
 **Report.** "A moved seat stays in its old section" is a `model-level finding`, catalogue `consistency-coherence`. An
-Alloy result is not confirmed against the code, so it stays model-level (`7cd964e`).
+Alloy result is not confirmed against the code, so it stays model-level (`7cd964e`). Today's engine would confirm
+this step with `confirm_alloy_instance` instead of leaving it model-level.
 
 **The fix** (`3cc6547`). `moveSeat` first removes the seat from its current section. The model's `Op_moveSeat`
 follows, and `alloy_check` gives **clean**, with `NoDangling` shown able to fail ("drop fact Trace").

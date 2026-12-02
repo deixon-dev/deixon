@@ -15,12 +15,13 @@ sequencing. §12 docs have landed except `change-guard.md` headless CI.
 
 ## 1. Background
 
-Today deixon never calls a model itself. Every judgement step runs in the
-person's agent, guided by the skills. There is one exception, and it is the
+When this plan was written, deixon never called a model itself. Every judgement step ran in the
+person's agent, guided by the skills. There was one exception, and it is the
 pattern this plan generalises: `run_fresh_readers`
-(`src/deixon_engine/refine/readings.py:604`) runs the person's reader command
+(`src/deixon_engine/refine/readings.py`) ran the person's reader command
 (`DEIXON_READER_COMMAND`, e.g. `claude -p`) itself, one run per reader, in an
-empty folder with only the brief as the prompt.
+empty folder with only the brief as the prompt. Readers have since migrated onto the
+judge interface below; the status header tracks what landed.
 
 That exception shows the shape that works here: the engine owns the brief and
 the isolation, the person owns the credential (their CLI sign-in), and the
@@ -91,10 +92,10 @@ Backends, tried in the person's configured order:
 
 1. **api** — direct provider call with the person's key. For headless runs,
    cheap small models, and batch-friendly sweeps.
-2. **command** — the person's agent CLI, run as `run_reader` runs it today:
-   empty folder, brief as the last argument, `DEVNULL` stdin, mandatory
-   timeout. Generalise `refine/readings.py:run_reader` into the shared
-   runner; readers migrate onto the interface in stage 2 (§9).
+2. **command** — the person's agent CLI, run in an empty folder with the brief
+   as the last argument, `DEVNULL` stdin, and a mandatory timeout. The shared
+   runner serves readers and judge steps alike (readers migrated onto the
+   interface; see the status header).
 3. **hand-back** — today's behaviour: return the brief and let the person's
    agent answer. Always available, so nothing breaks. This is the default
    backend, and the only one configured out of the box.
@@ -205,7 +206,8 @@ integrations (`integration_status` / `set_integration`):
 Mechanics, each reusing an existing mechanism:
 
 - **New tool `choose_judge`**, modelled on `choose_evidence_policy`
-  (`mcp/server.py:2838`): asks by elicitation only, so the answer is the
+  (`mcp/server.py`, since retired — the elicitation-only pattern stands):
+  asks by elicitation only, so the answer is the
   person's, never the agent's. Where elicitation is impossible the tool
   refuses, records the question as open (new `elicitations.py` kind
   `judge-mode`, so `open_questions` lists it until answered), and the
@@ -213,7 +215,7 @@ Mechanics, each reusing an existing mechanism:
   `.deixon/answers.yaml`, read by `headless_answer` like the other kinds).
 - **Recorded in `.deixon/policy.yaml`** as a `judge:` section with a
   `decided_by` record, exactly like the `evidence:` section
-  (`survey/policy.py:18`): a section without `decided_by` (written by an
+  (`survey/policy.py`): a section without `decided_by` (written by an
   agent, say) is ignored and the backend stays hand-back. Unknown keys and
   wrong types are refused, so a misspelt choice is not silently ignored.
 - **Default is hand-back.** Declining, cancelling, or never answering all
@@ -284,10 +286,9 @@ the policy section needs the person's `decided_by`; with no key and no
 command, the API and command backends are skipped silently and hand-back
 answers, so a half-configured setup degrades instead of failing.
 
-New dependency: none proposed. The API backend speaks HTTPS with the
-standard library (`urllib`), pinned to each provider's documented endpoint.
-If a provider client library becomes unavoidable, it must be optional
-(an extra) so the default install stays as it is.
+New dependency: LiteLLM, as an optional extra, so the default install stays as it is.
+(The `urllib` sketch first proposed here was superseded before landing; §13 Q1 records
+the vendor-neutral decision.)
 
 ## 8. Recording, replay, and budgets
 
@@ -302,7 +303,7 @@ hand-back answers lack today:
   engine, versioned with the code).
 - **Replay:** a run replays from the record when prompt version, input
   hash, backend, and model all match; anything else re-calls. Replay
-  follows the existing `DEIXON_REPLAY` pattern (`survey/policy.py:272`).
+  follows the existing replay pattern (`survey/policy.py`, `REPLAY_ENVS`).
   A retired model degrades to "recorded, not replayable", said aloud.
 - **Budget:** per-run token/money cap from the `judge:` policy section.
   The judge refuses past it (a `Refusal` with a Rule 2 negative test)
@@ -365,9 +366,9 @@ method stops here — data, packets, and verdicts live there.
 
 **Tests in this repo:**
 
-- Recorded judge responses as fixtures for judge-step tests only; a
-  small budgeted live set rides the weekly CI run (key via CI secrets —
-  see open questions).
+- Recorded judge responses as fixtures for judge-step tests only; no live
+  set rides CI (an early sketch proposed a budgeted weekly set; §13 Q2
+  decided against it).
 - Negative tests for every new refusal: over budget, unreadable key
   file, provider error, schema-invalid after retries, `decided_by`-less
   `judge:` section ignored, agent-written choice ignored.

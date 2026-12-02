@@ -20,8 +20,8 @@ skill is `src/deixon_engine/skills/bot-team.md`.
   - **Records must be backed.** Every verified envelope is archived at
     `.deixon/driver-envelopes/<digest>.json`. A stored decision counts only if it cites an
     archived envelope that still verifies under the pinned key and says the same thing. This
-    covers scenario acceptances, refine answers, typed and sharing answers, deployment answers and
-    confirmation, and the evidence policy. Anything else is ignored by every gate and listed under
+    covers scenario acceptances, refine answers, typed and sharing answers, and deployment answers and
+    confirmation. Anything else is ignored by every gate and listed under
     `unbacked` by `driver_envelope_info`.
   - **`answers.yaml` is not read, and nothing elicits.** All questions go to the driver.
   - **Decisions come only from the envelope.** A relayed golden `accept` or issue `approve`/`file`
@@ -72,7 +72,7 @@ Every section is optional except `driver`:
 
 ```json
 {"driver":    {"id": "requirements-bot"},
- "answers":   {"deployment": {}, "evidence": {}, "options": {"_unlisted": "default"}},
+ "answers":   {"deployment": {}, "options": {"_unlisted": "default"}},
  "free":      {"<question-id>": "<free-text answer to an ask_user question>"},
  "scenarios": {"accepted": ["<scenario digest>"]},
  "golden":    {"accept": [{"spec": "Pool.tla", "cfg": "Pool.cfg", "lang": "tla"}]},

@@ -16,7 +16,7 @@ per-language.
 
 Detection is `src/deixon_engine/layout.py` with java > go >
 python precedence; every MCP tool enters through one funnel,
-`_inputs_for(root)` in `src/deixon_engine/mcp/server.py:77`,
+`_inputs_for(root)` in `src/deixon_engine/mcp/server.py`,
 which returns `(Inputs, language)` or `(None, None)` for Python.
 
 ### Common format 1: dxfacts_raw v1 (extractor output)
@@ -35,9 +35,9 @@ builds the index directly.
 
 `src/deixon_engine/facts/raw.py` is the single funnel that
 turns a raw document into `Inputs`
-(`src/deixon_engine/facts/contract.py:44`). The striking
+(`src/deixon_engine/facts/contract.py`). The striking
 design choice: `index` is a `CodeIndex` — the dataclass defined
-in `src/deixon_engine/index/python.py:146`, reused verbatim
+in `src/deixon_engine/index/python.py`, reused verbatim
 for Java and Go, distinguished only by its `language` field.
 Likewise `facts` is the shared `ConcurrencyFacts` from
 `src/deixon_engine/index/concurrency.py` (contexts, race
@@ -82,6 +82,8 @@ genuinely differ.
     Java source ──► extractors/java (out-of-process) ───────────┼──► dxfacts_raw v2 ──► facts/raw.py ──► Inputs ──► propose / skeleton / confirm / review
     Go source ──► tools/go-extract (out-of-process) ───────────────┘            (union)      (dxfacts v1)
 
+Node (in-process tree-sitter) and Lean (the `lean_text` reader, emitting v3 rows) feed the same funnel; the diagram draws only the three v2 paths.
+
 Since the cutover, `_inputs_for` routes Python through raw v2
 rows by default. `DEIXON_NATIVE_PYTHON=1` restores the
 legacy direct pipeline per-process; reverting the single S1
@@ -90,9 +92,9 @@ still serves the tools that need a live analysis (below).
 
 ### Raw v2: union, not intersection
 
-`dxfacts_raw: 2` is additive over v1 (`READ_VERSIONS = (1, 2)`
-in `src/deixon_engine/facts/raw.py:63`); old documents keep
-working. Beyond v1's functions/classes/calls, v2 carries the
+`dxfacts_raw: 2` is additive over v1 (`READ_VERSIONS = (1, 2, 3)`
+in `src/deixon_engine/facts/raw.py`); old documents keep
+working, and v3 adds the Lean text reader's rows. Beyond v1's functions/classes/calls, v2 carries the
 rows each language needs to describe itself completely:
 
 - `vars`: Go package-level variables (phase 2), so
@@ -128,7 +130,7 @@ a union key set every language reads (phase 3a):
 | `structural` | `python_structural` | `java/go/lean_structural`; Node `{}` (no deriver — the N3 Alloy arm reads rows directly) |
 | `containers` | none (Java-only) | `r.containers()` |
 | `preconditions` | none (Java-only) | Java extractor; Go and Node `{}` |
-| `usage` (phase 3b) | `family_tables` (`deploy/usage.py:86`) | `{}` (the Java, Go and Node families live in `deploy/java_usage.py`, `deploy/go_usage.py`, `deploy/node_usage.py`) |
+| `usage` (phase 3b) | `family_tables` (`deploy/usage.py`) | `{}` (the Java, Go and Node families live in `deploy/java_usage.py`, `deploy/go_usage.py`, `deploy/node_usage.py`) |
 | `canon` (phase 3b) | alias map | `{}` (no equivalent) |
 | `contracts` (phase 3c) | none (claims ride `docstring_claims`) | normalized extractor rows (Java/Go; Node and Lean emit none, the consumer is generic) |
 | `provenance` (option D) | absent (engine-direct reads) | raw `provenance` verbatim when present (Lean text/D2; absence is engine-direct) |
@@ -142,10 +144,10 @@ Each consumer now reads `_derived`, with the engine path
 kept byte-identical where it exists:
 
 - Census scope mapping: `_module_dotted(index)`
-  (`survey/census.py:1397`) replaces the engine table.
+  (`survey/census.py`) replaces the engine table.
 - Sharing owners: `_cached_facts`
-  (`mcp/server.py:746`) sets `_owners` for Python too;
-  `resolve_question` (`sharing.py:82`) prefers it.
+  (`mcp/server.py`) sets `_owners` for Python too;
+  `resolve_question` (`src/deixon_engine/sharing.py`) prefers it.
 - F2 usage (`public_families`, `user_reach`, loop
   questions): precomputed unscoped tables; the deployment
   scope still applies at read time (it postdates
@@ -172,8 +174,7 @@ Access objects designed over rows (phase-4 work).
   only positive kinds (`ThreadSafe`, `Immutable`,
   `GuardedBy`, `concurrent-safe`) save from the
   `NO_INTENT` demotion (`_CONTRACT_POLARITY` in
-  `survey/slices.py:491`, feed in `contract_claims` at
-  `:515`). Contracts never feed sharing answers: answers
+  `survey/slices.py`, feed in `contract_claims`). Contracts never feed sharing answers: answers
   are user facts, contracts are claims to test.
 - The init track's R1/R2/R3 rules moved to
   `_init_rule_candidates`
@@ -205,7 +206,7 @@ index, and confirm's facts.
 | Aspect | V1 | V2 (cutover) |
 |---|---|---|
 | Default Python path | Bypasses raw (direct AST walk) | Through raw v2 (emitter transcribes the direct pipeline); native on escape hatch |
-| Raw format | v1 (functions/classes/calls) | v2 additive union (+`vars`, `contracts`); reads 1 and 2 |
+| Raw format | v1 (functions/classes/calls) | v2 additive union (+`vars`, `contracts`); reads 1, 2 and 3 (v3: Lean text rows) |
 | `Inputs` / dxfacts | v1 triple + thin `_derived` | Same v1 triple; `_derived` is the union above |
 | Go package vars | Unresolvable | Resolved via shared `_members` |
 | F2 usage on raw paths | Empty (no engine) | Served from `_derived["usage"]` |
@@ -223,9 +224,8 @@ routes).
 
 ## Working on the engine (pointers)
 
-- The byte-identity gate is
-  `tests/test_v2_differential.py` (native vs through-raw
-  Inputs on 52 trees, multi-seed): a failure is
+- The byte-identity gate is the `tests/test_v2_*.py` family
+  (native vs through-raw Inputs): a failure is
   stop-and-reflect — fix the emitter or the arms, never
   weaken the comparison.
 - The routing gate is `tests/test_v2_switch_parity.py`
