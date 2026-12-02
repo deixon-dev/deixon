@@ -76,7 +76,7 @@ fixtures, which is also how the exporter itself is regression-tested.
   counts only for receivers bound to `Ref`-typed names (or `mkRef`),
   so other `.get` calls are silent rather than spurious; `variable`
   Ref binders apply file-wide (as refs only, never suppressing calls).
-  Ref types with parentheses are missed.
+  Ref types with parentheses are missed in `(...)` binders only.
 - Spawn targets resolve to the action head on the same line;
   closures and multi-line actions miss, counted as untargeted.
 - Joins are not rows; no happens-before edges.

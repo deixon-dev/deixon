@@ -480,6 +480,15 @@ def test_alloy_tool_refuses_weak_tree_before_model(tmp_path):
     assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
 
 
+def test_alloy_tool_refuses_lakefile_only_tree(tmp_path):
+    from deixon_engine.refine.begin import note_stateless
+    (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")
+    note_stateless(str(tmp_path), "confirm-entry tests run outside a run")
+    tools = _tools()
+    out = tools["confirm_alloy_instance"].fn(root=str(tmp_path), model="nope.als", check="Z")
+    assert out["refused"] == "ConfirmRefused", out
+
+
 def test_composition_tool_refuses_weak_tree(tmp_path):
     tools = _tools()
     out = tools["confirm_composition_counterexample"].fn(root=_weak_lake_tree(tmp_path),
@@ -490,6 +499,8 @@ def test_composition_tool_refuses_weak_tree(tmp_path):
 def test_refuse_if_weak_tree_marks_and_spares(tmp_path):
     import pytest
 
+    from types import SimpleNamespace
+
     from deixon_engine.confirm import ConfirmRefused
     from deixon_engine.confirm_lean import refuse_if_weak_tree
     root = _weak_lake_tree(tmp_path)
@@ -497,6 +508,29 @@ def test_refuse_if_weak_tree_marks_and_spares(tmp_path):
         refuse_if_weak_tree(root)
     refuse_if_weak_tree(root, lang="python")   # other languages never refused here
     refuse_if_weak_tree(str(tmp_path / "missing"))
+    refuse_if_weak_tree(root, inputs=SimpleNamespace(facts=SimpleNamespace()),
+                        lang="lean")           # elaborated passthrough: unmarked facts proceed
+
+
+def test_stripped_built_facts_still_refuse(textroot):
+    import pytest
+
+    from types import SimpleNamespace
+
+    from deixon_engine.confirm import ConfirmRefused
+    from deixon_engine.confirm_lean import refuse_if_weak_tree
+    from deixon_engine.facts.raw import inputs_from_raw
+    from deixon_engine.index import lean
+    from deixon_engine.index.lean_text import is_weak_facts
+    assert not is_weak_facts(SimpleNamespace(_derived={"provenance": None}))
+    weak = lean.extract(textroot)
+    del weak["provenance"]
+    inp = inputs_from_raw(weak, textroot)
+    assert is_weak_facts(inp.facts)
+    from deixon_engine.facts import contract
+    assert is_weak_facts(contract.loads(contract.dumps(inp)).facts)
+    with pytest.raises(ConfirmRefused, match="reads as text"):
+        refuse_if_weak_tree(textroot, inputs=inp, lang="lean")
 
 
 def test_census_surfaces_work_on_lean(textroot):
@@ -595,10 +629,26 @@ def test_multiline_variable_binders_spotted():
 def test_paren_ref_types_missed_as_disclosed():
     from deixon_engine.index.lean_text import emit_tree
     src = ("variable (g : IO.Ref (Option Nat))\n"
-           "def useG : IO Nat := g.get\n")
+           "def useG : IO Nat := g.get\n"
+           "def useH (h : IO.Ref (Option Nat)) : IO Nat := h.get\n")
     d = emit_tree({"A.lean": src})
     fns = {f["q"]: f for f in d["functions"]}
     assert fns["useG"]["accesses"] == []
+    assert fns["useH"]["accesses"] == []
+
+
+def test_brace_paren_ref_types_spotted():
+    from deixon_engine.index.lean_text import emit_tree
+    src = ("variable {g : IO.Ref (Option Nat)}\n"
+           "def useG : IO Nat := g.get\n"
+           "def useH {h : IO.Ref (Option Nat)} : IO Nat := h.get\n"
+           "def useI [i : IO.Ref (Option Nat)] : IO Nat := i.get\n")
+    d = emit_tree({"A.lean": src})
+    fns = {f["q"]: f for f in d["functions"]}
+    acc = lambda q: {(a["rw"], a["state"]) for a in fns[q]["accesses"]}
+    assert acc("useG") == {("read", "VAR(g)")}
+    assert acc("useH") == {("read", "VAR(h)")}
+    assert acc("useI") == {("read", "VAR(i)")}
 
 
 def _server_tree(var_line):

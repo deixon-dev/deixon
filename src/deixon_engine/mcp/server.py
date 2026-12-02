@@ -4401,6 +4401,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..deploy.model import gil_specialisation, python_runtime
         try:
             from ..confirm_lean import refuse_if_weak_tree
+            # deliberate always-refuse until step 2 brings elaborated trees (revisit then):
+            # this tool confirms through the Python confirmer either way, so no inputs pass
             refuse_if_weak_tree(root)
             model, basis = _model_basis(root, service, profile)
             spec, cfg = _paths(root, None, None, spec, cfg)
@@ -4434,9 +4436,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..repro import STRUCTURAL_LABEL
         try:
             from ..confirm_lean import refuse_if_weak_tree
-            inputs, lang = _inputs_for(root)
-            refuse_if_weak_tree(root, inputs=inputs, lang=lang)
+            from ..index.lean import is_lean_tree
+            if is_lean_tree(root):
+                # deliberate always-refuse until step 2 brings elaborated trees (revisit then):
+                # tree-only, so no extraction runs before this refusal
+                refuse_if_weak_tree(root)
             als, _ = _paths(None, None, None, model, None, ".als")
+            inputs, _ = _inputs_for(root)
             index = inputs.index if inputs is not None else build_index(root)
             _, facts = _sharing_answers(root, index)
             if facts is None:

@@ -114,7 +114,7 @@ LIMITS = {"java": [
 LEAN_TEXT_LIMITS = [
     "text-weak: proposes only; confirmation and absence claims need elaborated (person-exported) facts",
     "text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
-    "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` Ref binders apply file-wide; Ref types with parentheses are missed",
+    "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` Ref binders apply file-wide; Ref types with parentheses are missed in `(...)` binders only",
     "text-weak: trust lists spot words (never absence); sorry outside named declarations is unattributed, no transitive users",
     "text-weak: nested where-definitions are missed; lines with antiquotations (`$x`, `$(...)`) are skipped as macro templates; string interpolation with quotes may mis-split spans",
     "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",
@@ -1528,6 +1528,10 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
         }
         if "provenance" in raw:                       # no default: absence is engine-direct, and the
             facts._derived["provenance"] = raw["provenance"]    # V2 differential gate compares _derived exactly
+        elif "lean_trust" in raw:                     # ...unless the weak shape attests the grade
+            from ..index.lean_text import is_weak_raw
+            if is_weak_raw(raw):                      # stripped mark, weak shape: still weak
+                facts._derived["provenance"] = {"reader": "lean-text"}
     index = _index(r, root)
     if r.lang == "python":                # transcribed (computed natively in the emitter)
         risk = _dec(raw["placed"]["risk"])

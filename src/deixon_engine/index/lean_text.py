@@ -537,9 +537,10 @@ def is_weak_raw(raw: dict) -> bool:
 
 
 def is_weak_facts(facts) -> bool:
-    """True when built facts carry a weak provenance (survives the dxfacts codec via ``_derived``)."""
+    """True when built facts carry a weak provenance (mark or shape-attested; survives the dxfacts
+    codec via ``_derived``)."""
     derived = getattr(facts, "_derived", None) or {}
-    return derived.get("provenance", {}).get("reader") == READER
+    return (derived.get("provenance") or {}).get("reader") == READER
 
 
 def emit_tree(sources: dict[str, str]) -> dict:
@@ -721,7 +722,7 @@ def emit_tree(sources: dict[str, str]) -> dict:
              "native_spotted": sorted(native, key=lambda r: (r["file"], r["line"])),
              "extern_spotted": sorted(seen_extern.values(), key=lambda r: (r["decl"], r["sym"]))}
     limits = ["text-weak: names resolve by spelling (shadowing conflates, generated code invisible)",
-              "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` Ref binders apply file-wide; Ref types with parentheses are missed",
+              "text-weak: ref identity is the receiver-name spelling; joins are not rows; `variable` Ref binders apply file-wide; Ref types with parentheses are missed in `(...)` binders only",
               "text-weak: trust lists spot words (never absence); sorry outside named declarations is unattributed, no transitive users",
               "text-weak: nested where-definitions are missed; lines with antiquotations (`$x`, `$(...)`) are skipped as macro templates; string interpolation with quotes may mis-split spans",
               "text-weak: same-name declarations across files shadow (last file wins); shadowed rows counted",
