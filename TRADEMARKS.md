@@ -1,16 +1,19 @@
-# The deixon name
+# Trademarks: the deixon name and the δx logo
 
-"deixon" is a trademark of Ashit Patel (United States application serial no. 50236647). The Apache License 2.0
-covers the code and grants no rights in the name (section 6 of the License).
+"deixon" is a trademark of Ashit Patel (United States application serial no. 50236647). The δx logo
+("δx™") is claimed as a trademark of Ashit Patel; no registration has been sought for it yet.
+The Apache License 2.0 covers the code and grants no rights in the name or the logo (section 6 of the License).
 
 **You may:**
 - say that your software is "based on deixon", "a fork of deixon" or "compatible with deixon", as long as the
   wording is accurate;
-- use the name to refer to this project, for example in articles, talks, documentation and package dependencies.
+- use the name to refer to this project, for example in articles, talks, documentation and package dependencies;
+- show the logo when referring to this project, for example in articles, talks and documentation, without
+  altering it.
 
 **You may not**, without written permission:
 - publish, distribute or offer a modified version, a fork, or a hosted service under the name "deixon" or a
-  confusingly similar name;
-- use the name in a way that suggests your work is the official project, or is endorsed by it.
+  confusingly similar name, or using the δx logo;
+- use the name or the logo in a way that suggests your work is the official project, or is endorsed by it.
 
-Until registration, the name is marked "deixon™". Questions about the name: open an issue.
+Until registration, the name is marked "deixon™". Questions about the name or the logo: open an issue.
