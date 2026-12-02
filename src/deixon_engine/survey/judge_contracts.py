@@ -25,7 +25,8 @@ from .slices import RATINGS, RATING_SCALES, UNGROUNDED
 #: Screening one proposal (brief + shape + validation, versioned as one).
 SCREEN_CONTRACT = "screening-v1"
 #: Second-reading one falsified screen verdict (same versioning rule).
-SECOND_READ_CONTRACT = "screening-second-read-v1"
+#: v2: survivors must carry ratings, as choose_slices requires (v1 let them omit).
+SECOND_READ_CONTRACT = "screening-second-read-v2"
 #: Triaging one dud-marker's claim against the code (same versioning rule).
 MARKER_TRIAGE_CONTRACT = "screening-marker-triage-v1"
 
@@ -39,7 +40,8 @@ SCREEN_SCHEMA = {"type": "object", "required": ["nonce", "verdict", "reason"],
                                 "consequence": {"type": "integer"},
                                 "exposure": {"type": "integer"}}}
 
-#: second reads share the screen shape: a second read IS a screen verdict.
+#: second reads share the screen shape: a second read IS a screen verdict, except a
+#: surviving second read must carry all three ratings (choose_slices refuses it otherwise).
 SECOND_READ_SCHEMA = {"type": "object", "required": ["nonce", "verdict", "reason"],
                       "properties": {"nonce": {"type": "string"},
                                      "verdict": {"type": "string", "enum": ["survivor", "falsified"]},
@@ -133,10 +135,10 @@ def marker_triage_brief(proposal: dict, marker: str, assist: str, excerpts: dict
     return {"brief": brief, "nonce": nonce, "version": MARKER_TRIAGE_CONTRACT}
 
 
-def _ratings_error(output: dict, what: str) -> str | None:
-    """Why a verdict's ratings fail (all-or-none, integers 1-3), or None."""
+def _ratings_error(output: dict, what: str, require: bool = False) -> str | None:
+    """Why a verdict's ratings fail (integers 1-3; all three when require, else all-or-none), or None."""
     present = [k for k in RATINGS if k in output]
-    if not present:
+    if not present and not require:
         return None
     vals = tuple(output.get(k) for k in RATINGS)
     if len(present) != len(RATINGS) or \
@@ -159,11 +161,12 @@ def _grounded_error(verdict: str, reason: str, what: str) -> str | None:
     return None
 
 
-def _verdict_error(output, nonce: str, what: str) -> str | None:
+def _verdict_error(output, nonce: str, what: str, survivor_ratings: bool = False) -> str | None:
     """Why a screen-shaped judge answer fails (shape, nonce, grounding, ratings), or None.
 
     ``judge()`` already schema-checks on receipt; this checks semantics, defensively
-    enough for direct calls too.
+    enough for direct calls too. With survivor_ratings, a 'survivor' must carry all
+    three ratings ('falsified' may still omit them).
     """
     if not isinstance(output, dict):
         return f"the {what} answer must be a mapping, got {output!r}"
@@ -175,7 +178,8 @@ def _verdict_error(output, nonce: str, what: str) -> str | None:
     reason = output.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         return f"the {what} reason must be non-empty text"
-    return _grounded_error(verdict, reason, what) or _ratings_error(output, what)
+    return _grounded_error(verdict, reason, what) or \
+        _ratings_error(output, what, require=survivor_ratings and verdict == "survivor")
 
 
 def _marker_error(output, nonce: str, marker: str) -> str | None:
@@ -211,8 +215,8 @@ def validate_screen_output(output, nonce: str) -> dict:
 
 
 def validate_second_read_output(output, nonce: str) -> dict:
-    """Validate a ``screening-second-read-v1`` answer, returning the cleaned record."""
-    err = _verdict_error(output, nonce, "second read")
+    """Validate a ``screening-second-read-v2`` answer, returning the cleaned record."""
+    err = _verdict_error(output, nonce, "second read", survivor_ratings=True)
     if err is not None:
         raise JudgeRefused(err)
     return {"verdict": output["verdict"], "reason": output["reason"].strip(),
@@ -247,7 +251,7 @@ def screen_agrees(a: dict, b: dict) -> bool:
 
 
 def second_read_agrees(a: dict, b: dict) -> bool:
-    """Agreement for ``screening-second-read-v1`` consensus (see :func:`_verdicts_agree`)."""
+    """Agreement for ``screening-second-read-v2`` consensus (see :func:`_verdicts_agree`)."""
     return _verdicts_agree(a, b)
 
 
@@ -270,7 +274,7 @@ def screen_call(call_id: str, brief: dict, proposal: dict, excerpts: dict, *,
 
 def second_read_call(call_id: str, brief: dict, proposal: dict, first: dict, excerpts: dict, *,
                      timeout_s: float = 120.0) -> JudgeCall:
-    """A single-run ``screening-second-read-v1`` call."""
+    """A single-run ``screening-second-read-v2`` call."""
     return JudgeCall(call_id=call_id, prompt_version=SECOND_READ_CONTRACT, prompt=brief["brief"],
                      schema=SECOND_READ_SCHEMA,
                      input={"proposal": {k: proposal.get(k) for k in _BRIEF_FIELDS

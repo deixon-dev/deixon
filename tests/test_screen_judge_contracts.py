@@ -89,8 +89,12 @@ def test_screen_validation_accepts_good_verdicts():
                                   "reason": "only Cart.add writes items (cart.py:9)"}, nonce)
     assert got["ratings"] is None
     got = validate_second_read_output({"nonce": nonce, "verdict": "survivor",
-                                       "reason": "a second writer hides in checkout.py"}, nonce)
+                                       "reason": "a second writer hides in checkout.py",
+                                       "plausibility": 2, "consequence": 3, "exposure": 1}, nonce)
     assert got["verdict"] == "survivor"
+    got = validate_second_read_output({"nonce": nonce, "verdict": "falsified",
+                                       "reason": "only Cart.add writes items (cart.py:9)"}, nonce)
+    assert got["verdict"] == "falsified" and got["ratings"] is None
 
 
 @pytest.mark.parametrize("wording", ["probably single-threaded", "library code handles it",
@@ -105,6 +109,16 @@ def test_second_read_validation_refuses_malformed_answers():
         validate_second_read_output({"nonce": "n", "verdict": "maybe", "reason": "r"}, "n")
     with pytest.raises(JudgeRefused, match="unchecked assumption"):
         validate_second_read_output({"nonce": "n", "verdict": "falsified", "reason": "probably fine"}, "n")
+
+
+def test_second_read_survivor_without_ratings_is_refused_like_choose_slices():
+    with pytest.raises(JudgeRefused, match="the ratings of second read are"):
+        validate_second_read_output({"nonce": "n", "verdict": "survivor",
+                                     "reason": "a second writer hides in checkout.py"}, "n")
+    with pytest.raises(JudgeRefused, match="the ratings of second read are"):
+        validate_second_read_output({"nonce": "n", "verdict": "survivor",
+                                     "reason": "a second writer hides in checkout.py",
+                                     "plausibility": 2, "consequence": 3}, "n")
 
 
 @pytest.mark.parametrize("output", [{"nonce": "x", "verdict": "survivor", "reason": "r"},
