@@ -108,6 +108,11 @@ with the same formula times a fence factor, `(E+B)×H×P×F`: fenced shapes
 no co-write group) score quarter and sink below the bar. Budgets are
 separate (screen all, depth top 2); the bar applies within the track.
 
+Two newer proposer patterns: *SQL shared write* (raw-SQL reads and writes sharing state
+across paths, losing updates unless guarded or atomic) and *arithmetic retry* (retries or
+back-offs between components that can repeat forever; the fix is capped back-off with
+jitter and deterministic tie-breaking).
+
 ## Requirement and tags
 
 A requirement is one numbered sentence (`R1. …`), the only home of its
@@ -320,6 +325,9 @@ routes, and each is now closed:
 - **A guard property** the person accepted is dropped only with their yes, and every drop is logged.
 - **An intent item** marked "accepted" passes the merge gate only with the person's recorded yes, which
   `accept_intent_item` asks for.
+- **An untagged action** never reaches the checker: every action but a terminally named one
+  (`Done` and completion PCs) must carry the `@code` function it models, so the review can
+  attribute it and confirmation can locate it.
 
 When the person cannot be asked, because the client shows no forms, the stricter state holds and the question waits.
 

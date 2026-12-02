@@ -6,9 +6,11 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
 - **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
+- **Arithmetic retry** — a proposer pattern: retries or back-offs between components that can repeat forever; fix with capped back-off, jitter, and deterministic tie-breaking.
 - **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code. Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
 - **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.
+- **Code-tag gate** — checking refuses specs whose actions lack `@code` tags (terminally named ones excepted), so every checked step attributes to code.
 - **Feature grounding** — a feature's `@grounded` targets resolve to published interface operations or accepted golden properties; the feature instances interfaces instead of copying them (`check_grounding`). Not intent grounding.
 - **Control cfg** — a cfg marked `\* @control <reason>`, whose failure is expected. It explains a failure only beside a real check; a spec's only check marked as a control stays a finding.
 - **Counterexample** — the exact trace or snapshot breaking a property. The deliverable of every violation.
@@ -20,6 +22,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **E0 / E1 / E2 / E3** — the workflow's four entries: adoption on existing code, new system from prose, change with stated intent, check-in. Each runs stages S1–S5 in order toward a golden copy.
 - **Falsifiable** — a requirement carried by a property shown able to fail. Unrefuted properties ship no findings.
 - **First look** — the initial pass over a tree: census, coverage, ranked slice proposals, depth checks in budget.
+- **Folded-in slice** — a chosen slice claimed covered by another slice's verdict (`folded_into`); the review falsifies the claim when it does not hold.
 - **Fresh reader** — an agent that never saw the drafting conversation and reads only the requirements, after EGM's Goldfish. Opt-in; its formal readings are judged by Alloy.
 - **Golden** — a pinned property that held. A later change breaking it is a regression by definition.
 - **Hand-back** — the judge backend that returns the brief to the person's agent, as today. The default; always available, no key needed.
@@ -27,6 +30,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Intent item** — one claim in a change's intent record for the merge gate. "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
 - **Judge** — one narrow model judgement through a fixed prompt, schema, and bounded input, answered by the person's configured backend and recorded hash-keyed. A judge output is a proposal, never a verdict.
 - **Judge backend** — one way a judge call gets answered: hand-back (the default), command, or API.
+- **Mine history** — the fix-history miner (`mine_history` tool): co-occurrence, trigger-idiom candidates and calibration inputs from fix-like commits. Candidates only; a person reviews before anything is adopted.
 - **Model-level finding** — a hypothesis: the checker broke something, not yet confirmed against the code.
 - **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
 - **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, or the agent.
@@ -39,6 +43,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Scenario** — one behavior in plain given/when/then, generated from the checked model. The contract the person signs.
 - **Slice** — the unit of modeling: one behavior, the state it owns, the property at risk.
 - **Specs-R / specs-I** — the requirements' model (withheld from the coding agent) and the code-as-shipped model. Each `@req` property is carried from R to I, shown holding and falsifiable, before R is archived.
+- **SQL shared write** — a proposer pattern: raw-SQL reads and writes sharing state across paths, losing updates; guard with one lock or make the update atomic.
 - **TLA+** — the behavioral checker: describes states and actions; TLC explores every reachable state at small scope.
 - **Withdrawal proposed** — a bug the agent asked to withdraw that the person has not agreed to. It stays in the report, marked, until they say yes.
 - **Witness** — a run showing the model can do something interesting. An unsatisfiable witness means a vacuous model.

@@ -222,6 +222,44 @@ confirm/F1/patterns onto rows, or change how slices are
 ranked (`propose_slices` is called directly and never
 routes).
 
+## Beyond the facts contract: gates, guards, and miners
+
+Mechanisms every engine change must respect that are not part of the facts contract.
+
+### Check-time gates
+
+Six refusals fire before or during checking, each with a negative test: `require_claims`
+(properties need an English claim sentence), `require_scope_covered` (clean verdicts over
+unmodelled slice writers are refused), the revisit gate (`require_no_pending_revisits`),
+the reason lint (hedged falsified verdicts refused), `require_classified` (variables
+classified or `@unclassifiable`), and `require_code_tags` (every action but a terminally
+named one carries the `@code` function it models).
+
+### The review tripwire
+
+`review/baseline.py` regenerates each touched proposal's skeleton on both trees and diffs
+shapes the proposal digest cannot see: `drifted` (with a capped diff), `identical`, `new`,
+or `unavailable`. Nothing is stored — proposal ids are content-stable, so baselines
+regenerate on demand, and only flagged proposals cost anything. Structural proposals
+are skipped.
+
+### Static-only confirmation
+
+The `reproduce_*` tools and `choose_evidence_policy` are retired: confirmation reads the
+real code's source step by step and never runs it. Generated test outlines are marked
+NOT EXECUTED.
+
+### MCP-only enforcement
+
+Rule 11: the engine is an MCP server, with no shell CLIs (`mcp/cli.py` and
+`mcp/tty_prompt.py` are deleted) and `tests/test_mcp_only.py` enforcing it.
+
+### The fix-history miner
+
+The `mine_history` tool scans a repo's fix-like commits for bundle×fix co-occurrence,
+trigger-idiom candidates, calibration inputs, and frozen baseline snapshots. Outputs are
+candidates, never adoptions: a person reviews before anything feeds the engine.
+
 ## Working on the engine (pointers)
 
 - The byte-identity gate is the `tests/test_v2_*.py` family

@@ -302,7 +302,9 @@ is one nothing checks, so it is yours to get right.
      Proposals marked `floor` are the bottom history quartile: the screen MUST cover at least 5 of
      each track's floor-marked proposals (or all, when fewer), even below the screen (**checked**:
      `choose_slices` refuses below-floor screens). Absence of
-     fix-history is a reason to look, never to skip.
+     fix-history is a reason to look, never to skip. A screened survivor bypasses the score
+     threshold: surviving falsification substitutes for score. A `folded_into` claim says another
+     slice's verdict covers this one; the review falsifies fold-ins that do not hold.
    - A join finding with a `trigger unconfirmed` verdict needs a trigger audit at the screen: read
      every registration the evidence names (plus the shadow count's unresolvable sites) and check
      whether any installed callback reaches the join. Falsify it when none does — a callback the

@@ -39,6 +39,8 @@ names another.
      (`confirm_counterexample` gives the verdict; `report_finding` refuses bug status without
      its id).
 2. **The spec diff in plain words**, exactly as returned.
+   - Renamed specs pair across sides before the diff: TLA by the cfg's declared properties,
+     Alloy by the module line. Unique matches only — zero or several candidates pair nothing.
 3. **Interfaces.** Say whether the review stopped at an unchanged, still-refined
    interface. If it did not, list every client re-check and its outcome.
    - Every client listed under `out_of_clone_clients` MUST be named, with the version it
