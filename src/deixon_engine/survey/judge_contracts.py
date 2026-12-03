@@ -11,8 +11,8 @@ Code-side only: these define, build and check the calls. No caller is migrated
 — the agent still screens, re-reads and triages through the skills. Moving a
 step onto the judge needs the stage-3 measurement first (judge-backends-plan
 §10/§11); denim measures from these contracts. Reading comparison and finding
-triage are NOT here: comparison already runs in the engine through Alloy (no
-judgment is left to define), and finding triage has no pinned input/output yet.
+triage live in ``review_contracts.py`` (model-called agreement where Alloy is
+silent, and post-evidence disposition of finding records).
 """
 
 from __future__ import annotations

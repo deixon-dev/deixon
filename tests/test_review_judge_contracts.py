@@ -40,9 +40,10 @@ from deixon_engine.survey.review_contracts import (
 REQUIREMENTS = {"R1": "no cart oversells", "R2": "stock never negative"}
 READING_A = "-- @reading a1b2c3d4e5f6\nfact NoOversell { all c: Cart | c.items in Stock }"
 READING_B = "-- @reading 9f8e7d6c5b4a\nfact NoOversell { all c: Cart | c.items in Stock }\nfact StockFloor { all s: Stock | s.qty >= 0 }"
-FINDING = {"index": 3, "title": "lost update on cart", "status": "model-level",
+FINDING = {"index": 3, "title": "lost update on cart", "status": "bug",
            "subject": "shop/cart.py", "property": "NoOversell", "catalogue": "lost-update",
-           "reproduction_id": "rep-9", "confirmation_id": None, "profile": "none"}
+           "reproduction": "rep-9", "confirmation": None, "evidence": "reproduced on the code",
+           "kind": "race", "profile": "none"}
 EVIDENCE = {"rep-9": "replay: two threads append; cart shows 1 item, stock shows 0"}
 
 
@@ -69,7 +70,8 @@ def test_briefs_carry_the_nonce_and_their_inputs():
     assert "a1b2c3d4e5f6" in b["brief"] and "9f8e7d6c5b4a" in b["brief"]
     t = triage_brief(FINDING, EVIDENCE)
     assert t["version"] == TRIAGE_CONTRACT and t["nonce"] in t["brief"]
-    assert "index: 3" in t["brief"] and "rep-9" in t["brief"]
+    assert "index: 3" in t["brief"] and "reproduction: rep-9" in t["brief"]
+    assert "evidence: reproduced on the code" in t["brief"] and "kind: race" in t["brief"]
     assert "two threads append" in t["brief"]
 
 
@@ -80,9 +82,14 @@ def test_comparison_validation_accepts_consistent_answers():
            "overall": "diverge"}
     got = validate_comparison_output(out, "n", REQUIREMENTS)
     assert got["overall"] == "diverge" and len(got["per_requirement"]) == 2
-    out = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": True, "reason": "same fact text"}],
+    out = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": True, "reason": "same fact text"},
+                                             {"id": "R2", "agree": True, "reason": "same bound text"}],
            "overall": "agree"}
     assert validate_comparison_output(out, "n", REQUIREMENTS)["overall"] == "agree"
+    out = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": False,
+                                              "reason": "B has StockFloor, A omits it (StockFloor)"}],
+           "overall": "diverge"}
+    assert validate_comparison_output(out, "n", REQUIREMENTS)["overall"] == "diverge"
 
 
 def test_comparison_validation_refuses_bad_answers():
@@ -109,6 +116,27 @@ def test_comparison_validation_refuses_bad_answers():
         validate_comparison_output({**good, "overall": "diverge"}, "n", REQUIREMENTS)
     with pytest.raises(JudgeRefused, match="agree.*diverge"):
         validate_comparison_output({**good, "overall": "maybe"}, "n", REQUIREMENTS)
+
+
+def test_comparison_agree_needs_every_requirement_judged():
+    partial = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": True, "reason": "same fact text"}],
+               "overall": "agree"}
+    with pytest.raises(JudgeRefused, match="never judged"):
+        validate_comparison_output(partial, "n", REQUIREMENTS)
+    with pytest.raises(JudgeRefused, match="never judged"):
+        validate_comparison_output({"nonce": "n", "per_requirement": [], "overall": "agree"},
+                                   "n", REQUIREMENTS)
+    dup = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": True, "reason": "same fact text"},
+                                             {"id": "R1", "agree": True, "reason": "same fact text"}],
+           "overall": "agree"}
+    with pytest.raises(JudgeRefused, match="once"):
+        validate_comparison_output(dup, "n", REQUIREMENTS)
+    good = {"nonce": "n", "per_requirement": [{"id": "R1", "agree": True, "reason": "same fact text"}],
+            "overall": "agree"}
+    with pytest.raises(JudgeRefused, match="needs requirement ids"):
+        validate_comparison_output(good, "n", None)
+    with pytest.raises(JudgeRefused, match="needs requirement ids"):
+        validate_comparison_output(good, "n", "R1")
 
 
 def test_triage_validation_accepts_all_dispositions():
@@ -139,6 +167,14 @@ def test_triage_validation_refuses_bad_answers():
         validate_triage_output({**good, "evidence_cites": ["rep-404"]}, "n", EVIDENCE)
     with pytest.raises(JudgeRefused, match="must be a list of evidence refs"):
         validate_triage_output({**good, "evidence_cites": "rep-9"}, "n", EVIDENCE)
+    with pytest.raises(JudgeRefused, match="must cite attached evidence"):
+        validate_triage_output({**good, "evidence_cites": []}, "n", EVIDENCE)
+    with pytest.raises(JudgeRefused, match="must cite attached evidence"):
+        validate_triage_output({**good, "disposition": "dud", "evidence_cites": []}, "n", EVIDENCE)
+    with pytest.raises(JudgeRefused, match="needs attached evidence refs"):
+        validate_triage_output(good, "n", None)
+    with pytest.raises(JudgeRefused, match="single threaded.*unchecked assumption"):
+        validate_triage_output({**good, "reason": "replay ran single threaded (rep-9)"}, "n", EVIDENCE)
 
 
 def test_agreement_ignores_prose_compares_judgments():

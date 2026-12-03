@@ -15,10 +15,16 @@ Finding triage judges finding records only: it never re-screens proposal text
 
 from __future__ import annotations
 
+import re
 import secrets
 
 from ..judge import JudgeCall, JudgeRefused
 from .slices import UNGROUNDED
+
+#: hedge patterns: the shared set, plus the spaced spelling the shared
+#: `single-?threaded` misses (same hedge, no evasion; the shared set itself is
+#: a follow-up — widening it would rebump the screening contracts).
+_HEDGE = UNGROUNDED + (re.compile(r"\bsingle\s+threaded\b", re.I),)
 
 #: Comparing two formalize readings (brief + shape + validation, versioned as one).
 COMPARISON_CONTRACT = "reading-comparison-v1"
@@ -62,9 +68,11 @@ _TRIAGE_RULES = (
     "Judge the finding record and its evidence only: never re-screen proposal text."
 )
 
-#: finding fields a triage brief may carry (the record as FindingLog stores it).
+#: finding fields a triage brief may carry (the record as FindingLog stores it:
+#: evidence pointers are `reproduction` / `confirmation`, plus the `evidence`
+#: level and `kind` the triage needs).
 _TRIAGE_FIELDS = ("index", "title", "status", "subject", "property", "catalogue",
-                  "reproduction_id", "confirmation_id", "profile")
+                  "reproduction", "confirmation", "evidence", "kind", "profile")
 
 
 def _render_requirements(requirements: dict) -> str:
@@ -120,7 +128,7 @@ def triage_brief(finding: dict, evidence: dict) -> dict:
 
 def _hedge_error(reason: str, what: str) -> str | None:
     """Why a reason fails (hedges instead of citing evidence), or None."""
-    for pat in UNGROUNDED:
+    for pat in _HEDGE:
         hit = pat.search(reason)
         if hit:
             return f"{what}: {hit.group(0)!r} is an unchecked assumption, not examined evidence: " \
@@ -138,8 +146,11 @@ def _reason_error(reason, what: str) -> str | None:
 def validate_comparison_output(output, nonce: str, requirement_ids) -> dict:
     """Validate a ``reading-comparison-v1`` answer, returning the cleaned record.
 
-    ``requirement_ids`` are the ids the answer's entries must stay within.
+    ``requirement_ids`` are the ids the answer's entries must cover exactly once.
     """
+    if requirement_ids is None or isinstance(requirement_ids, str):
+        raise JudgeRefused("the comparison needs requirement ids to check coverage against; "
+                           f"got {requirement_ids!r}")
     if not isinstance(output, dict):
         raise JudgeRefused(f"the comparison answer must be a mapping, got {output!r}")
     if output.get("nonce") != nonce:
@@ -159,9 +170,16 @@ def validate_comparison_output(output, nonce: str, requirement_ids) -> dict:
         if err is not None:
             raise JudgeRefused(err)
         cleaned.append({"id": e["id"], "agree": e["agree"], "reason": e["reason"].strip()})
+    ids = [e["id"] for e in cleaned]
+    if len(set(ids)) != len(ids):
+        raise JudgeRefused(f"the comparison judges each requirement once; got duplicate ids {sorted(ids)}")
     overall = output.get("overall")
     if overall not in ("agree", "diverge"):
         raise JudgeRefused(f"the comparison overall is 'agree' or 'diverge'; got {overall!r}")
+    missing = sorted(set(requirement_ids) - set(ids))
+    if overall == "agree" and missing:
+        raise JudgeRefused(f"the comparison overall is 'agree' but {missing} were never judged: agree needs "
+                           f"every requirement ({sorted(requirement_ids)})")
     if (overall == "agree") != all(e["agree"] for e in cleaned):
         raise JudgeRefused("the comparison overall must match its entries: 'agree' only when every "
                            f"requirement agrees; got {overall!r} for "
@@ -174,6 +192,8 @@ def validate_triage_output(output, nonce: str, evidence) -> dict:
 
     ``evidence`` are the attached evidence refs every cite must name.
     """
+    if evidence is None or isinstance(evidence, str):
+        raise JudgeRefused(f"the triage needs attached evidence refs to check cites against; got {evidence!r}")
     if not isinstance(output, dict):
         raise JudgeRefused(f"the triage answer must be a mapping, got {output!r}")
     if output.get("nonce") != nonce:
@@ -188,6 +208,9 @@ def validate_triage_output(output, nonce: str, evidence) -> dict:
     cites = output.get("evidence_cites")
     if not isinstance(cites, list) or any(not isinstance(c, str) for c in cites):
         raise JudgeRefused(f"the triage evidence_cites must be a list of evidence refs; got {cites!r}")
+    if disposition in ("bug", "dud") and not cites:
+        raise JudgeRefused(f"a '{disposition}' triage must cite attached evidence; got none "
+                           f"(attached: {sorted(evidence)})")
     stray = sorted(set(cites) - set(evidence))
     if stray:
         raise JudgeRefused(f"the triage cites name evidence not attached: {stray}; attached: {sorted(evidence)}")
