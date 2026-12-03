@@ -49,9 +49,8 @@ The four gates differ in what you bring; the experience inside is the same:
   Waiving a property, removing a seen requirement, and blessing a new
   golden all need that yes; an agent's say-so is refused.
 - **Nothing lands silently.** The post-commit hook reports and never gates;
-  the merge gate blocks only over human-curated properties — and with no
-  hosted CI, nothing enforces it today. A change becomes the new golden
-  only through your explicit step.
+  the merge gate blocks only over human-curated properties — and CI does not
+  run it today. A change becomes the new golden only through your explicit step.
 
 ### The machinery all four share
 

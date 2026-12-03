@@ -22,7 +22,8 @@ skill is `src/deixon_engine/skills/bot-team.md`.
     archived envelope that still verifies under the pinned key and says the same thing. This
     covers scenario acceptances, refine answers, typed and sharing answers, and deployment answers and
     confirmation. Anything else is ignored by every gate and listed under
-    `unbacked` by `driver_envelope_info`.
+    `unbacked` by `driver_envelope_info` — except an envelope-backed evidence choice, which
+    residual code still honors although no live flow consults it.
   - **`answers.yaml` is not read, and nothing elicits.** All questions go to the driver.
   - **Decisions come only from the envelope.** A relayed golden `accept` or issue `approve`/`file`
     is refused even where the envelope says nothing. Filing needs the envelope's approval as well
