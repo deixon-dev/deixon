@@ -65,8 +65,8 @@ def test_dotted_module_member_reads_base_and_member(access):
 
 def test_subscript_index_expression_loads(access):
     fn = by_q(access)["loads.readAll"]
-    assert rows(fn, 12) == [("read", "loads.key", "attribute"), ("read", "loads.m", "attribute"),
-                            ("read", "loads.m", "item")]
+    assert rows(fn, 12) == [("read", "loads.key", "attribute"), ("read", "loads.m.k", "attribute"),
+                            ("read", "loads.m.k", "item")]
 
 
 def test_optional_chains_resolve_like_plain_access(access):
@@ -88,6 +88,45 @@ def test_member_base_subscript_store_and_load(access):
                                                ("write", "loads.Slots.slots", "item")]
     assert rows(fns["loads.Slots.get"], 22) == [("read", "loads.Slots.slots", "attribute"),
                                                ("read", "loads.Slots.slots", "item")]
+
+
+@pytest.fixture(scope="module")
+def dispatcher():
+    return extract_tree(FIX / "dispatcher")
+
+
+@pytest.fixture(scope="module")
+def computed_equiv():
+    return extract_tree(FIX / "computed-equiv")
+
+
+def test_computed_key_writes_record_write_on_the_resolved_state(dispatcher):
+    fns = by_q(dispatcher)
+    assert rows(fns["pool.Pool.constructor"], 4) == [("write", "pool.Pool.symbol:bare:kOpen", "attribute"),
+                                                     ("write", "pool.Pool.symbol:bare:kQueue", "attribute"),
+                                                     ("read", "pool.kOpen", "attribute"),
+                                                     ("read", "pool.kQueue", "attribute")]
+    assert ("write", "pool.Pool.symbol:bare:kOpen", "attribute") in rows(fns["pool.Pool.acquire"], 5)
+    assert ("write", "plain.Plain.key", "attribute") in rows(fns["plain.Plain.incComputed"], 5)
+
+
+def test_symbol_methods_get_distinct_q_names(dispatcher):
+    names = {f["q"] for f in dispatcher["functions"]}
+    assert {"pool.Pool.symbol:for:dispatch", "pool.Pool.symbol:for:flush"} <= names
+    assert not [q for q in names if "<anon>" in q]
+
+
+def test_literal_and_computed_spellings_share_one_slot(computed_equiv):
+    fns = by_q(computed_equiv)
+    for m in ("store.Store.a", "store.Store.b", "store.Store.c"):
+        got = [(a["rw"], a["state"], a["via"]) for a in fns[m]["accesses"]]
+        assert ("write", "store.Store.items", "attribute") in got
+
+
+def test_computed_ctor_assigns_declare_fields(dispatcher):
+    fields = {c["name"]: [f["name"] for f in c["fields"]] for c in dispatcher["classes"]}
+    assert fields["pool.Pool"] == ["symbol:bare:kOpen", "symbol:bare:kQueue"]
+    assert fields["plain.Plain"] == ["count", "key"]
 
 
 def test_class_bases_recorded_in_both_grammars(classes):

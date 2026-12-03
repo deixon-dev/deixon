@@ -304,6 +304,7 @@ class _File:
         self.aliases: dict[str, str] = {}     # import-alias local -> aliased text (opaque file-local value)
         self.exports: dict[str, str] = {}     # exported -> local q-name or same-module name
         self.lets: dict[str, int] = {}         # module-scope bindings -> first binding line
+        self._consts: dict[str, tuple[str, str]] = {}  # module const -> ("str", v)|("for", d)|("bare", name)
         self.deferred: list[dict] = []        # {kind, callback q, scheduler q, line} edges
         self._pending: list[tuple] = []       # (name, node, fn q, rw) in-scope refs, resolved post-pass
         self._bind_cache = None               # binder caches (nodekeyed; reset with _by_q)
@@ -376,8 +377,125 @@ class _File:
 
     def _collect(self):
         root = self.tree.root_node
+        self._consts = self._build_consts(root)
         for stmt in root.children:
             self._top(stmt, None)
+
+    def _plain_string(self, n) -> str | None:
+        """A plain string literal's value, else None (no templates, no escapes)."""
+        if n is None or n.type != "string":
+            return None
+        t = _text(n, self.src)
+        if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" and "\\" not in t:
+            return t[1:-1]
+        return None
+
+    def _call_parts(self, n):
+        """(receiver-text, single-plain-string-arg) for a call, else (None, None)."""
+        if n is None or n.type != "call_expression":
+            return None, None
+        kids = [c for c in _ceff(n) if c.is_named]
+        fn = kids[0] if kids and kids[0].type != "arguments" else None
+        args = _one(n, "arguments")
+        arg = None
+        if args is not None:
+            named = [c for c in _ceff(args) if c.is_named]
+            arg = named[0] if len(named) == 1 else None
+        if fn is None:
+            return None, None
+        if fn.type == "identifier":
+            return _text(fn, self.src), self._plain_string(arg)
+        if fn.type == "member_expression":
+            return _text(fn, self.src).replace(" ", ""), self._plain_string(arg)
+        return None, None
+
+    def _build_consts(self, root) -> dict[str, tuple[str, str]]:
+        """Module top-level ``const`` bindings with static key values: strings fold to the
+        literal, ``Symbol.for(d)`` to its registry key, bare ``Symbol()`` to the const's own
+        identity (unique per evaluation — never the description). First binding wins."""
+        out: dict[str, tuple[str, str]] = {}
+        for stmt in root.children:
+            if stmt.type != "lexical_declaration":
+                continue
+            if not any(c.type == "const" for c in stmt.children):
+                continue
+            for d in _kids(stmt, "variable_declarator"):
+                nm = _head(d)
+                if nm is None or nm.type != "identifier":
+                    continue
+                name = _text(nm, self.src)
+                if name in out:
+                    continue
+                rest = _ceff(d)[1:]
+                value = next((c for c in rest if c.type not in ("=", "type_annotation")), None)
+                lit = self._plain_string(_unwrap(value))
+                if lit is not None:
+                    out[name] = ("str", lit)
+                    continue
+                recv, desc = self._call_parts(_unwrap(value))
+                if recv == "Symbol.for" and desc is not None:
+                    out[name] = ("for", desc)
+                elif recv == "Symbol":
+                    out[name] = ("bare", name)
+        return out
+
+    def _const_key(self, expr, scope) -> str | None:
+        """Canonical name for a computed key, else None (resolve-or-silent).
+
+        String literals fold to the literal; module consts fold through the table
+        (registry ``Symbol.for(d)`` → ``symbol:for:d`` — exact, same symbol; bare
+        ``Symbol()`` → ``symbol:bare:<ConstName>`` — const identity, never the
+        description, since each evaluation is unique). Inline bare ``Symbol()``,
+        numbers, shadowed names and anything dynamic stay unresolvable.
+        ``__proto__`` and friends are NOT special-cased (unmodelled-prototype,
+        same as dotted access).
+        """
+        expr = _unwrap(expr)
+        if expr is None:
+            return None
+        if expr.type == "string":
+            return self._plain_string(expr)
+        if expr.type == "identifier":
+            name = _text(expr, self.src)
+            if scope and name in scope:
+                return None
+            hit = self._consts.get(name)
+            if hit is None:
+                return None
+            kind, val = hit
+            if kind == "str":
+                return val
+            if kind == "for":
+                return f"symbol:for:{val}"
+            return f"symbol:bare:{name}"
+        if expr.type == "call_expression":
+            recv, desc = self._call_parts(expr)
+            if recv == "Symbol.for" and desc is not None:
+                return f"symbol:for:{desc}"
+            return None                          # inline bare Symbol(): unique per call
+        return None
+
+    def _def_key(self, m) -> str | None:
+        """A method/field definition's name: plain identifier, else a resolvable computed key."""
+        nm = _ident(_one(m, *_ATTR), self.src)
+        if nm is not None:
+            return nm
+        comp = _one(m, "computed_property_name")
+        if comp is None:
+            return None
+        named = [c for c in _ceff(comp) if c.is_named]
+        if len(named) != 1:
+            return None
+        return self._const_key(named[0], {})
+
+    def _recv_name(self, b0, f, scope, pending_rw) -> str | None:
+        """Dotted receiver for a resolved computed key, else None (member-obj rules)."""
+        if b0.type == "this" and f["class"]:
+            return f["class"]
+        r = self._target_state(b0, f, scope, pending_rw)
+        if r is None or r[1] == "item":
+            return None        # storing through an item: the fallback records the container
+        return r[0]
 
     def _top(self, n, cls: str | None):
         if n.type in ("function_declaration", "generator_function_declaration"):
@@ -452,11 +570,11 @@ class _File:
         if body is not None:
             for m in body.children:
                 if m.type == "method_definition":
-                    mn = _ident(_one(m, *_ATTR), self.src) or "<anon>"
+                    mn = self._def_key(m) or "<anon>"
                     kind = "constructor" if mn == "constructor" else "method"
                     self._function(mn, m, name, kind)
                 elif m.type in ("field_definition", "public_field_definition"):
-                    fn = _ident(_one(m, *_ATTR), self.src)
+                    fn = self._def_key(m)
                     if fn is not None:
                         ann = _one(m, "type_annotation")
                         fields.append({"name": fn, "line": _line(m),
@@ -467,22 +585,29 @@ class _File:
             for m in body.children:
                 if m.type != "method_definition":
                     continue
-                mn = _ident(_one(m, *_ATTR), self.src)
+                mn = self._def_key(m)
                 if mn != "constructor":
                     continue
+                params = set(_fn_param_info(m, self.src)[0])
                 for d in _walk(m):
                     if d.type not in ("assignment_expression", "augmented_assignment_expression"):
                         continue
                     kids = [c for c in _ceff(d) if c.is_named]
-                    if not kids or kids[0].type != "member_expression":
+                    if not kids:
                         continue
-                    parts = [c for c in _ceff(kids[0]) if c.type not in _MEMBER_SEPS]
-                    if len(parts) == 2 and parts[0].type == "this" and parts[1].type in _ATTR:
-                        fn = _text(parts[1], self.src)
-                        if fn not in seen:
-                            seen.add(fn)
-                            fields.append({"name": fn, "line": _line(d), "type": "",
-                                           "static": False})
+                    fn = None
+                    if kids[0].type == "member_expression":
+                        parts = [c for c in _ceff(kids[0]) if c.type not in _MEMBER_SEPS]
+                        if len(parts) == 2 and parts[0].type == "this" and parts[1].type in _ATTR:
+                            fn = _text(parts[1], self.src)
+                    elif kids[0].type == "subscript_expression":
+                        sub = [c for c in _ceff(kids[0]) if c.type not in _SUBSCRIPT_SEPS]
+                        if len(sub) == 2 and sub[0].type == "this":
+                            fn = self._const_key(sub[1], params)
+                    if fn is not None and fn not in seen:
+                        seen.add(fn)
+                        fields.append({"name": fn, "line": _line(d), "type": "",
+                                       "static": False})
         self.classes.append({"name": name, "q": self._q(name), "node": n, "bases": sorted(set(bases)),
                              "start": _line(n), "end": _end_line(n), "fields": sorted(fields, key=lambda f: f["line"]),
                              "abstract": abstract})
@@ -2138,6 +2263,12 @@ class _File:
                         return val[1], "item"
                     if val[0] == "wd":
                         return f"wd:{val[1]}", "item"
+                if len(kids) >= 2:
+                    key = self._const_key(kids[1], scope)
+                    if key is not None:
+                        recv = self._recv_name(b0, f, scope, pending_rw)
+                        if recv is not None:
+                            return f"{recv}.{key}", "attribute"
                 base = self._target_state(b0, f, scope, pending_rw)
                 if base is not None:
                     return base[0], "item"
