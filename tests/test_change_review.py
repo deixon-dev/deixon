@@ -377,3 +377,39 @@ def test_a_fixed_deadlock_is_named_as_restoring_deadlock_freedom(tmp_path):
         (pkg / ".deixon" / "Wait.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
     r = review(base, head, service="lib")
     assert r["restores"] == ["deadlock-freedom"], r
+
+
+def test_publish_refuses_a_second_tla_beside_the_published_one(trees):
+    from deixon_engine.compose.interfaces import PublishRefused
+    base, _head = trees
+    (base / ".deixon/interfaces/shop.inventory/Old_Iface.tla").write_text((base / IFACE).read_text())
+    staged = base / "Restaged_Iface.tla"
+    staged.write_text((base / IFACE).read_text().replace("MODULE Inventory_Iface", "MODULE Restaged_Iface"))
+    with pytest.raises(PublishRefused, match="Old_Iface.tla") as exc:
+        publish_interface(build_index(base), ("shop.inventory",), staged, module_spec=base / INV)
+    assert "remove the stale file" in str(exc.value)
+
+
+def test_in_place_publish_with_a_stale_sibling_refuses(trees):
+    from deixon_engine.compose.interfaces import PublishRefused
+    base, _head = trees
+    (base / ".deixon/interfaces/shop.inventory/Old_Iface.tla").write_text((base / IFACE).read_text())
+    with pytest.raises(PublishRefused, match="Old_Iface.tla"):
+        publish_interface(build_index(base), ("shop.inventory",), base / IFACE, module_spec=base / INV)
+
+
+def test_review_refuses_an_interface_dir_with_two_specs(trees):
+    base, head = trees
+    (head / ".deixon/interfaces/shop.inventory/Old_Iface.tla").write_text((head / IFACE).read_text())
+    with pytest.raises(ReviewRefused, match="several specs") as exc:
+        review(base, head, service="shop", profile="dev")
+    assert "Old_Iface.tla" in str(exc.value) and "Inventory_Iface.tla" in str(exc.value)
+
+
+def test_interface_path_names_both_specs_when_ambiguous(trees):
+    from deixon_engine.review.diff import _interface_path
+    base, _head = trees
+    (base / ".deixon/interfaces/shop.inventory/Old_Iface.tla").write_text((base / IFACE).read_text())
+    with pytest.raises(ReviewRefused, match="several specs") as exc:
+        _interface_path(base, ("shop.inventory",))
+    assert "Old_Iface.tla" in str(exc.value) and "Inventory_Iface.tla" in str(exc.value)

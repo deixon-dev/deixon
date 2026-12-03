@@ -448,9 +448,14 @@ def _refinement_under(spec: Path, iface: Path, model, lib):
 
 def _interface_path(root: Path, bundle: tuple[str, ...]) -> Path | None:
     """The bundle's interface spec, from the tree's own copy: review compares trees, and the
-    registry-routed path would read shared LATEST bytes for both sides."""
+    registry-routed path would read shared LATEST bytes for both sides. Refuses when several
+    specs are present rather than guessing which one the interface is."""
     d = tree_interface_dir(root, bundle_name(bundle))
     tla = sorted(d.glob("*.tla")) if d.is_dir() else []
+    if len(tla) > 1:
+        raise ReviewRefused(f"{bundle_name(bundle)}: interface dir holds several specs "
+                            f"({', '.join(p.name for p in tla)}); remove the stale file(s) so review "
+                            "reads one interface")
     return tla[0] if tla else None
 
 

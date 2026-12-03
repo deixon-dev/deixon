@@ -210,6 +210,11 @@ def publish_interface(index: CodeIndex, bundle: tuple[str, ...], tla: str | Path
                           modelled, [op for op in exported if op not in modelled], old.clients if old else {},
                           owner or (old.owner if old else None))
     dest = tree_interface_dir(index.root, bundle)
+    if dest.is_dir():
+        stale = sorted(p.name for p in dest.glob("*.tla") if p.name != tla.name)
+        if stale:
+            raise PublishRefused(f"interface dir holds stale spec(s) {stale} beside {tla.name}; remove the "
+                                 "stale file(s) or publish under the old name")
     dest.mkdir(parents=True, exist_ok=True)
     if tla.parent != dest:
         shutil.copyfile(tla, dest / tla.name)
