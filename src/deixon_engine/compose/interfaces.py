@@ -151,6 +151,28 @@ def read_record(root: Path, bundle: str) -> InterfaceRecord | None:
     return InterfaceRecord(**json.loads(p.read_text())) if p.exists() else None
 
 
+def tree_read_record(root: Path, bundle: str) -> InterfaceRecord | None:
+    """Tree-local pin record; None when the tree has no ``interface.json``.
+
+    Raises ValueError when the file exists but is unreadable or invalid (not JSON,
+    wrong shape, clients not a map): callers turn that into refusal or an unknown-flag.
+    """
+    p = tree_interface_dir(root, bundle) / "interface.json"
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"interface.json for {bundle} is unreadable ({exc})") from exc
+    try:
+        rec = InterfaceRecord(**data) if isinstance(data, dict) else None
+    except TypeError:
+        rec = None
+    if rec is None or not isinstance(rec.clients, dict):
+        raise ValueError(f"interface.json for {bundle} is not a pin record")
+    return rec
+
+
 def _tree_json(rec: InterfaceRecord) -> dict:
     """The tree-copy serialization: the schema from before registries, exactly (``root_id`` lives on registry
     copies only, so an older engine reading this tree never sees an unknown field)."""

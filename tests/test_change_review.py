@@ -198,6 +198,64 @@ def test_a_cfg_less_client_survives_a_deleted_interface_recheck(trees):
     assert r["client_rechecks"] == []
 
 
+def test_a_missing_pin_registry_refuses_with_restore_first_guidance(trees):
+    base, head = trees
+    (head / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    with pytest.raises(ReviewRefused, match="shop.inventory: interface.json is missing") as exc:
+        review(base, head, service="shop", profile="dev")
+    assert "do not re-publish, which would drop the pins" in str(exc.value)
+
+
+def test_a_corrupt_or_schema_wrong_registry_refuses_cleanly(trees):
+    base, head = trees
+    (head / ".deixon/interfaces/shop.inventory/interface.json").write_text("{nope")
+    with pytest.raises(ReviewRefused, match="unreadable"):
+        review(base, head, service="shop", profile="dev")
+    (head / ".deixon/interfaces/shop.inventory/interface.json").write_text('{"foo": 1}')
+    with pytest.raises(ReviewRefused, match="not a pin record"):
+        review(base, head, service="shop", profile="dev")
+
+
+def test_pins_only_changes_route_and_recheck_with_pins_because(trees):
+    from deixon_engine.compose.interfaces import bind_client
+    base, head = trees
+    bind_client(head, "shop.inventory", "shop.audit")
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True
+    assert [c["because"] for c in r["client_rechecks"]] == ["shop.inventory: interface pins changed"]
+
+
+def test_a_deleted_interface_with_base_pins_missing_flags_unknown(trees):
+    base, head = trees
+    (base / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    (head / IFACE).unlink()
+    (head / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    r = review(base, head, service="shop", profile="dev")
+    assert r["out_of_clone_clients"] == ["shop.inventory: base pin registry unavailable; out-of-clone "
+                                         "clients unknown"]
+
+
+def test_interface_pair_reads_tree_copies_under_a_registry(tmp_path):
+    from deixon_engine.registry.folder import create_registry
+    reg = create_registry(tmp_path / "reg")
+    base = tmp_path / "base"
+    shutil.copytree(FIX / "shop", base)
+    (base / ".deixon").mkdir(exist_ok=True)
+    (base / ".deixon" / "policy.yaml").write_text(f"registry: {reg.root}\n")
+    publish_interface(build_index(base), ("shop.inventory",), base / IFACE, module_spec=base / INV)
+    head = tmp_path / "head"
+    shutil.copytree(base, head)
+    jp = head / ".deixon/interfaces/shop.inventory/interface.json"
+    data = json.loads(jp.read_text())
+    data["clients"]["shop.audit"] = data["version"]
+    jp.write_text(json.dumps(data, indent=1, sort_keys=True))
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True
+    assert [c["because"] for c in r["client_rechecks"]] == ["shop.inventory: interface pins changed"]
+
+
 def test_a_deployment_only_change_is_reviewed_and_catches_what_code_review_cannot(trees):
     base, head = trees
     one = ("  replicas: 3", "  replicas: 1")

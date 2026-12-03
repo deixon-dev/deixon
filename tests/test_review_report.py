@@ -183,6 +183,16 @@ def test_every_out_of_clone_client_must_be_named():
     assert any("does not list" in x for x in strange["reasons"])
 
 
+def test_unknown_pin_registry_flag_round_trips_as_its_whole_string():
+    flag = "shop.inventory: base pin registry unavailable; out-of-clone clients unknown"
+    r = {"implications": [], "out_of_clone_clients": [flag]}
+    assert check_report(r, {"entries": [], "touched": [], "clients": [
+        {"client": flag, "sentence": "Pins unknown; re-checking undecided."}]}) == {
+            "pass": True, "reasons": []}
+    missing = check_report(r, {"entries": [], "touched": []})
+    assert missing["pass"] is False and any("unknown" in x for x in missing["reasons"])
+
+
 def test_review_pass_covers_the_review(tmp_path):
     r = _review_with_client()
     rid = review_id(r)

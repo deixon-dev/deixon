@@ -33,7 +33,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..compose.check import check_module_spec
-from ..compose.interfaces import check_refinement, instances, library, read_record
+from ..compose.interfaces import check_refinement, instances, library, tree_read_record
 from ..deploy.infer import propose
 from ..errors import Refusal
 from ..index.python import CodeIndex, bundle_name
@@ -46,7 +46,7 @@ from .touched import base_proposals, touched_proposals
 from ..survey.coverage import module_specs, spec_code_refs
 from ..tla.cfg import read_cfg
 from ..tla.text import TlaModule, read_module, top_level_conjuncts
-from ..layout import STATE, state_path
+from ..layout import STATE, state_path, tree_interface_dir
 
 DEPLOY_SUFFIXES = (".yaml", ".yml")
 
@@ -447,9 +447,20 @@ def _refinement_under(spec: Path, iface: Path, model, lib):
 
 
 def _interface_path(root: Path, bundle: tuple[str, ...]) -> Path | None:
-    d = state_path(root, "interfaces", bundle_name(bundle))
+    """The bundle's interface spec, from the tree's own copy: review compares trees, and the
+    registry-routed path would read shared LATEST bytes for both sides."""
+    d = tree_interface_dir(root, bundle_name(bundle))
     tla = sorted(d.glob("*.tla")) if d.is_dir() else []
     return tla[0] if tla else None
+
+
+def _iface_json_bytes(root: Path, bundle: tuple[str, ...]):
+    """interface.json bytes, None when missing, or a fresh sentinel when unreadable (never equal)."""
+    p = tree_interface_dir(root, bundle_name(bundle)) / "interface.json"
+    try:
+        return p.read_text(errors="replace") if p.exists() else None
+    except OSError:
+        return object()
 
 
 def _clients_of(index: CodeIndex, iface_module: str) -> list[tuple[tuple[str, ...], Path]]:
@@ -524,13 +535,26 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         hi0 = _interface_path(head_root, b)
         bi0 = _interface_path(base_root, b) if all(m in base.modules for m in b) else None
         iface_differs = (hi0.read_text(errors="replace") if hi0 else None) != \
-            (bi0.read_text(errors="replace") if bi0 else None)
+            (bi0.read_text(errors="replace") if bi0 else None) or \
+            _iface_json_bytes(head_root, b) != _iface_json_bytes(base_root, b)
         if changed_specs or any(m in touched_modules for m in b) or iface_differs:
             spec_bundles.append((b, hs, bs, changed_specs))
 
     # 2. the gate, before anything is checked
     problems = []
     renames: dict[tuple, dict[str, str]] = {}
+    for b, _hs, _bs, _changed in spec_bundles:
+        hi = _interface_path(head_root, b)
+        if hi is None:
+            continue
+        try:
+            rec = tree_read_record(head_root, bundle_name(b))
+        except ValueError as exc:
+            raise ReviewRefused(f"{exc}; restore it from version control — do not re-publish, "
+                                "which would drop the pins")
+        if rec is None:
+            raise ReviewRefused(f"{bundle_name(b)}: interface.json is missing alongside {hi.name}; restore "
+                                "it from version control — do not re-publish, which would drop the pins")
     for b, hs, bs, changed in spec_bundles:
         renames[b] = pair_renamed_specs(hs, bs)
         for k in changed:
@@ -586,7 +610,9 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         # 3-5. refinement and the stop rule
         hi, bi = _interface_path(head_root, b), _interface_path(base_root, b)
         if hi is not None:
-            iface_changed = bi is None or bi.read_text(errors="replace") != hi.read_text(errors="replace")
+            tla_changed = bi is None or bi.read_text(errors="replace") != hi.read_text(errors="replace")
+            pins_changed = _iface_json_bytes(head_root, b) != _iface_json_bytes(base_root, b)
+            iface_changed = tla_changed or pins_changed
             refines = True
             for k in sorted(hs):
                 if k.endswith(".tla") and hs[k].with_suffix(".cfg").exists() and \
@@ -603,7 +629,8 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
             if not iface_changed and refines:
                 stop_reasons.append(f"{bundle_name(b)}: interface unchanged and still refined; clients unaffected")
             else:
-                why = "interface changed" if iface_changed else "module no longer refines its interface"
+                why = "interface changed" if tla_changed else ("interface pins changed" if pins_changed
+                                                               else "module no longer refines its interface")
                 iname = read_module(hi.read_text(errors="replace")).name
                 for cb, cspec in _clients_of(head, iname):
                     if cb == b:
@@ -613,7 +640,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                     res = _check(head, cb, cspec, model)
                     client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
                                             "because": f"{bundle_name(b)}: {why}", "head": res})
-                rec = read_record(head_root, bundle_name(b))
+                rec = tree_read_record(head_root, bundle_name(b))
                 for client, pin in sorted((rec.clients if rec else {}).items()):
                     if not all(m in head.modules for m in client.split("+")):
                         out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
@@ -631,7 +658,13 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                 res = _check(head, cb, cspec, model)
                 client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
                                         "because": f"{bundle_name(b)}: interface deleted", "head": res})
-            rec = read_record(base_root, bundle_name(b))
+            try:
+                rec = tree_read_record(base_root, bundle_name(b))
+            except ValueError:
+                rec = None
+            if rec is None:
+                out_of_clone.append(f"{bundle_name(b)}: base pin registry unavailable; out-of-clone clients "
+                                    "unknown")
             for client, pin in sorted((rec.clients if rec else {}).items()):
                 if not all(m in head.modules for m in client.split("+")):
                     out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking: "
