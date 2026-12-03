@@ -176,6 +176,28 @@ def test_a_deleted_interface_is_reviewed_as_broken(trees):
     assert client["client"] == "shop.notify+shop.orders" and client["because"] == "shop.inventory: interface deleted"
 
 
+def test_a_cfg_less_client_survives_a_changed_interface_recheck(trees):
+    base, head = trees
+    (head / "shop/orders/.deixon/Orders.cfg").unlink()
+    with open(head / IFACE, "a") as f:
+        f.write("\\* a note for the next reader\n")
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["changed"] is True
+    assert r["client_rechecks"] == []
+
+
+def test_a_cfg_less_client_survives_a_deleted_interface_recheck(trees):
+    base, head = trees
+    (head / "shop/orders/.deixon/Orders.cfg").unlink()
+    (head / IFACE).unlink()
+    (head / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    r = review(base, head, service="shop", profile="dev")
+    inv = next(m for m in r["modules"] if m["bundle"] == "shop.inventory")
+    assert inv["interface"]["deleted"] is True
+    assert r["client_rechecks"] == []
+
+
 def test_a_deployment_only_change_is_reviewed_and_catches_what_code_review_cannot(trees):
     base, head = trees
     one = ("  replicas: 3", "  replicas: 1")

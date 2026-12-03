@@ -608,6 +608,8 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                 for cb, cspec in _clients_of(head, iname):
                     if cb == b:
                         continue
+                    if not cspec.with_suffix(".cfg").exists():
+                        continue                        # cfg-less specs are diffed, not checked (main loop)
                     res = _check(head, cb, cspec, model)
                     client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
                                             "because": f"{bundle_name(b)}: {why}", "head": res})
@@ -624,6 +626,8 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
             for cb, cspec in _clients_of(head, iname):
                 if cb == b:
                     continue
+                if not cspec.with_suffix(".cfg").exists():
+                    continue                            # cfg-less specs are diffed, not checked (main loop)
                 res = _check(head, cb, cspec, model)
                 client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
                                         "because": f"{bundle_name(b)}: interface deleted", "head": res})
