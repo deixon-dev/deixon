@@ -6,7 +6,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
 - **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
-- **Arithmetic retry** — a proposer pattern: retries or back-offs between components that can repeat forever; fix with capped back-off, jitter, and deterministic tie-breaking.
+- **Arithmetic retry** — a Java proposer pattern: retries or back-offs between components that can repeat forever; fix with capped back-off, jitter, and deterministic tie-breaking.
 - **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code. Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
 - **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.
@@ -43,7 +43,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Scenario** — one behavior in plain given/when/then, generated from the checked model. The contract the person signs.
 - **Slice** — the unit of modeling: one behavior, the state it owns, the property at risk.
 - **Specs-R / specs-I** — the requirements' model (withheld from the coding agent) and the code-as-shipped model. Each `@req` property is carried from R to I, shown holding and falsifiable, before R is archived.
-- **SQL shared write** — a proposer pattern: raw-SQL reads and writes sharing state across paths, losing updates; guard with one lock or make the update atomic.
+- **SQL shared write** — a Python proposer pattern: raw-SQL reads and writes sharing state across paths, losing updates; guard with one lock or make the update atomic.
 - **TLA+** — the behavioral checker: describes states and actions; TLC explores every reachable state at small scope.
 - **Withdrawal proposed** — a bug the agent asked to withdraw that the person has not agreed to. It stays in the report, marked, until they say yes.
 - **Witness** — a run showing the model can do something interesting. An unsatisfiable witness means a vacuous model.

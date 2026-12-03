@@ -159,7 +159,7 @@ runner (they spawn a JVM and attach via JDWP); where spawn or loopback IPC is bl
 ## Project layout
 
 - `src/deixon_engine/` — the engine (index, checkers, review, guard, requirements mode, MCP server)
-- `src/deixon_engine/skills/` — the agent skill docs, shipped in the wheel; agents read them only through the server, never from the folder
+- `src/deixon_engine/skills/` — the agent skill docs, shipped in the wheel; the supported path is through the server, since folder copies go stale and skip the sha256 check
 - `shims/` — deterministic scheduler shims (Python, Java)
 - `extractors/` — Java extractor (Maven project) and Go extractor (plain `go build`); the Node extractor is
   in-process (tree-sitter) and lives in `src/`

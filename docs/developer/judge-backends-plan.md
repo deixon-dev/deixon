@@ -408,7 +408,7 @@ method stops here — data, packets, and verdicts live there.
 
 Three narrow judgments the first-look flow needs, each as a fixed prompt version, a JSON output
 schema, and validation versioned as one (`survey/judge_contracts.py`): screening one proposal
-(`screening-v1`), second-reading a falsified verdict (`screening-second-read-v1`), and triaging one
+(`screening-v1`), second-reading a falsified verdict (`screening-second-read-v2`), and triaging one
 dud-marker (`screening-marker-triage-v1`). A change that could flip a verdict bumps the contract;
 new contracts start unknown to the calibration table and answer flagged until measurement rows land.
 No caller is migrated — the agent still screens, re-reads and triages through the skills. Moving a

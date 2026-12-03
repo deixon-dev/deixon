@@ -75,7 +75,8 @@ Reviewing a change, `review_diff(base, head, service)` and the lazy check (`src/
    - **unmodelled:** changed code that no spec cites.
 
    Each unmodelled entry names its symbol, module and kind, whether it post-dates the base,
-   any proposal (with its status), and a reason (`fold-in-failed`, `post-date`, `never-proposed`).
+   any proposal (with its status), and a reason (such as `fold-in-failed`, `post-date`, or
+   `never-proposed`).
 
    **Read "unmodelled" as a prompt, not noise.** In the two scenarios the review does not flag at all
    (S2, S4), it is the first line that points at the problem — beside `stale_models`, which names the

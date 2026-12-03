@@ -108,8 +108,8 @@ with the same formula times a fence factor, `(E+B)×H×P×F`: fenced shapes
 no co-write group) score quarter and sink below the bar. Budgets are
 separate (screen all, depth top 2); the bar applies within the track.
 
-Two newer proposer patterns: *SQL shared write* (raw-SQL reads and writes sharing state
-across paths, losing updates unless guarded or atomic) and *arithmetic retry* (retries or
+Two newer proposer patterns: *SQL shared write* (Python; raw-SQL reads and writes sharing state
+across paths, losing updates unless guarded or atomic) and *arithmetic retry* (Java; retries or
 back-offs between components that can repeat forever; the fix is capped back-off with
 jitter and deterministic tie-breaking).
 
