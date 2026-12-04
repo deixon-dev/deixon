@@ -1,6 +1,6 @@
 # deixon CI, in tiers.
 #
-# fast  — every push and pull request: the leak check, the rule and gate checks, packaging, skills and extractors
+# fast  — every push to main and pull request: the leak check, the rule and gate checks, packaging, skills and extractors
 #         (about a minute of tests).
 # full  — the whole suite and the release gate: weekly, on release tags (v*), and by hand (workflow_dispatch).
 #         While the repository is private, the weekly run is skipped to save Actions minutes; run it by hand.
