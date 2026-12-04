@@ -897,14 +897,24 @@ _OUTCOME_PHRASES = ("half the time",)
 
 
 def _initiation_verb(words: str) -> str | None:
-    """The first initiation verb in ``@input`` words without outcome language, else None."""
+    """The first initiation verb in ``@input`` words without outcome language, else None. A choice verb with a
+    direct object ("operator chooses retry count") names its outcome — the thing chosen — so only a bare choice
+    ("chooses to retry", or nothing chosen yet) still reads as an initiation."""
     low = f" {words.casefold()} "
     if "%" in low or any(f" {p} " in low for p in _OUTCOME_PHRASES):
         return None
     toks = re.findall(r"[a-z]+", low)
     if any(t in _OUTCOME_WORDS for t in toks):
         return None
-    return next((t for t in toks if t in _INITIATION_VERBS), None)
+    for i, t in enumerate(toks):
+        if t not in _INITIATION_VERBS:
+            continue
+        if t in ("choose", "chooses"):
+            rest = toks[i + 1:]
+            if rest and rest[0] != "to":
+                return None                       # the object is the outcome; the words name what varies
+        return t
+    return None
 
 
 def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:

@@ -145,8 +145,10 @@ def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | N
 CLOCK_QUESTION = "what measures these times, and who must meet them?"
 # No bare "after": "re-established after a restart" is event sequencing, not a measured time, and a trigger
 # nothing causes already draws its own gap finding — so "after" here would only double-ask. Do not re-add it.
-_TIMING = re.compile(r"\bwithin\b|\bfor\s+\d+\s+(?:hours?|days?)\b|\bpromptly\b|\binstantly\b|"
-                     r"\bimmediately\b", re.IGNORECASE)
+# "within" needs a duration complement for the same reason: "operates within the building" names no time.
+_TIMING = re.compile(r"\bwithin\s+(?:\d+|an?)\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b|"
+                     r"\bfor\s+\d+\s+(?:hours?|days?)\b|\bpromptly\b|\binstantly\b|\bimmediately\b",
+                     re.IGNORECASE)
 _CLOCK = re.compile(r"\bclocks?\b|\btimers?\b", re.IGNORECASE)
 
 
@@ -160,21 +162,27 @@ def clock_tagged(mod) -> bool:
     return any(_CLOCK.search(n) or (w and _CLOCK.search(w)) for n, w, _, _ in inputs(mod))
 
 
-def clock_question(mod, reqs) -> RefineFinding | None:
+def clock_question(mod, reqs, root: str | Path | None) -> RefineFinding | None:
     """Step 7: one ``unknown-input`` when timed requirements name no clock or timer input. A prose scan only:
     no new tags, no new question kinds, no solver. One finding per timed document; an ``@actor`` step or an
     outside party in the sentence changes nothing (timing only — "the service answers instantly" asks about
-    the clock, not the service)."""
+    the clock, not the service). Like every sibling flow, a recorded answer clears it: without ``root`` no
+    answer can be read, so every timed document is asked."""
     ids = timed_requirements(reqs)
     if not ids or clock_tagged(mod):
         return None
+    if root is not None:
+        q = QuestionLog(root).questions().get(question_id(KIND, CLOCK_QUESTION))
+        if q is not None and q.status == "answered":
+            return None
     words = sorted({_TIMING.search(reqs.items[i].sentence).group(0).lower() for i in ids})
     return RefineFinding(KIND, ids, _sentences(reqs, ids),
                         f"requirements {', '.join(ids)} carry timing words ({', '.join(words)}), and no step "
                         f"tags a clock or timer input: ask the person with ask_user, kind {KIND!r}, question "
-                        f"{CLOCK_QUESTION!r}, requirement_ids {ids!r} (no choices: an open question), then tag "
-                        "the clock or timer their answer names with '@input <name>: <words>' on the step that "
-                        "depends on it (its unavailability draws its own unknown-input question)", [], "inputs")
+                        f"{CLOCK_QUESTION!r}, requirement_ids {ids!r} (no choices: an open question). Their "
+                        "recorded answer clears this question; if it names a clock or timer, tag it '@input "
+                        "<name>: <words>' on the step that depends on it (its unavailability draws its own "
+                        "unknown-input question)", [], "inputs")
 
 
 def declared_none(mod) -> str | None:
@@ -333,6 +341,15 @@ def confirmed(mod, root: str | Path | None) -> dict | None:
     return {"id": q.id, "answer": q.answer} if q is not None and q.status == "answered" else None
 
 
+def actor_confirmed(mod, root: str | Path | None) -> dict | None:
+    """The person's answer to the actor question for the spec's current claim, or None."""
+    asked = actor_question(mod)
+    if asked is None or root is None:
+        return None
+    q = QuestionLog(root).questions().get(question_id(CONFIRM, asked[0]))
+    return {"id": q.id, "answer": q.answer} if q is not None and q.status == "answered" else None
+
+
 def actor_question(mod) -> tuple[str, list[str]] | None:
     """The one question that puts the spec's actor claim to the person, and its choices;
     None when no step carries ``@actor``. The text carries the claim (who starts which
@@ -382,8 +399,9 @@ def actor_confirm_finding(mod, cfg, reqs, root: str | Path | None) -> RefineFind
 
 
 def summary(mod, root: str | Path | None, cfg=None) -> dict:
-    """What the spec says about outside inputs, for the person: each ``@input`` with its question's status, or the
-    ``@inputs none`` reason, or neither (``{}``); with ``cfg``, also each step's ``@local`` why (step 5)."""
+    """What the spec says about outside inputs, for the person: each ``@input`` with its question's status, the
+    ``@inputs none`` reason, or the ``@actor`` claim with its confirmation, or none of those (``{}``); with
+    ``cfg``, also each step's ``@local`` why (step 5)."""
     out = _summary(mod, root)
     if cfg is not None and (loc := local(mod, cfg)):
         out["local"] = loc
@@ -402,4 +420,10 @@ def _summary(mod, root: str | Path | None) -> dict:
                         "modelled_by": branches(mod, name)})
         return {"inputs": out, "confirmed": confirmed(mod, root)}
     why = declared_none(mod)
-    return {"none": why, "confirmed": confirmed(mod, root)} if why is not None else {}
+    if why is not None:
+        return {"none": why, "confirmed": confirmed(mod, root)}
+    act = actors(mod)
+    if act:
+        return {"actors": [{"who": w, "steps": steps, "requirement_ids": ids} for w, steps, ids in act],
+                "confirmed": actor_confirmed(mod, root)}
+    return {}

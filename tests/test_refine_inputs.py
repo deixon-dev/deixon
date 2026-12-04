@@ -398,6 +398,11 @@ def test_an_outside_party_in_a_timed_sentence_still_asks_about_the_clock(tmp_pat
 
 @pytest.mark.parametrize("sentence, timed", [
     ("R1. The hold lasts within 3 days of the request.\n", True),
+    ("R1. The hold lasts within 30 minutes.\n", True),
+    ("R1. The hold lasts within a day.\n", True),
+    # bare "within" names no time (see the _TIMING comment): stays silent
+    ("R1. The desk operates within the building.\n", False),
+    ("R1. The hold stays within budget.\n", False),
     # bare "after" is sequencing, not timing (see the _TIMING comment): stays silent
     ("R1. The hold ends after the request.\n", False),
     ("R1. The hold lasts for 2 hours.\n", True),
@@ -411,3 +416,43 @@ def test_an_outside_party_in_a_timed_sentence_still_asks_about_the_clock(tmp_pat
 def test_timed_requirements_scan_each_timing_word(tmp_path, sentence, timed):
     (tmp_path / "requirements.md").write_text(sentence)
     assert I.timed_requirements(load_requirements(tmp_path / "requirements.md")) == (["R1"] if timed else [])
+
+
+def test_a_recorded_clock_answer_clears_the_question(tmp_path):
+    tla, cfg, reqs = _timed(tmp_path)
+    log = QuestionLog(tmp_path)
+    q = log.ask(I.KIND, I.CLOCK_QUESTION, ["R1", "R2"])
+    r = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    assert len([f for f in r.findings if f.kind == I.KIND]) == 1
+    log.record_answer(q.id, "No clock measures these; best effort", via="elicitation", elicitation=dict(EL))
+    r2 = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    assert [f for f in r2.findings if f.kind == I.KIND] == []
+
+
+def test_lint_stays_silent_when_a_choice_names_its_outcome(tmp_path):
+    tla, cfg, _ = _fetch(tmp_path)
+    text = tla.read_text().replace("\\* @input price: the price service",
+                                   "\\* @input pick: operator chooses retry count")
+    tla.write_text(text)
+    assert "TAG-INPUT-ACTOR" not in [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+
+
+def test_lint_still_flags_a_bare_choice(tmp_path):
+    tla, cfg, _ = _fetch(tmp_path)
+    text = tla.read_text().replace("\\* @input price: the price service",
+                                   "\\* @input pick: client chooses to retry")
+    tla.write_text(text)
+    assert "TAG-INPUT-ACTOR" in [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+
+
+def test_summary_reports_an_actor_only_claim(tmp_path):
+    tla, cfg, reqs = _fetch(tmp_path)
+    text = tla.read_text().replace("\\* @input price: the price service", "\\* @actor courier")
+    tla.write_text(text)
+    mod = load_module(tla)
+    assert I.summary(mod, tmp_path) == {
+        "actors": [{"who": "courier", "steps": ["Fetch"], "requirement_ids": ["R1"]}], "confirmed": None}
+    text, choices = I.actor_question(mod)
+    q = QuestionLog(tmp_path).ask(I.CONFIRM, text, ["R1"], choices=choices)
+    QuestionLog(tmp_path).record_answer(q.id, I.ACTOR_YES, via="elicitation", elicitation=dict(EL))
+    assert I.summary(mod, tmp_path)["confirmed"] == {"id": q.id, "answer": I.ACTOR_YES}

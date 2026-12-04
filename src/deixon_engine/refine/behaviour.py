@@ -184,7 +184,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
                          undeclared)
     if tagged_inputs(mod):
         findings += input_findings(mod, reqs, root, lambda action: fires(runs, action))
-    if (k := clock_question(mod, reqs)) is not None:
+    if (k := clock_question(mod, reqs, root)) is not None:
         findings.append(k)
     if (u := undeclared(mod, conf, reqs)) is not None:
         findings.append(u)
