@@ -40,6 +40,9 @@ class SddSource:
     renumbered: dict[str, dict[str, str]] = field(default_factory=dict)  # new FR id -> file+old id
     roles: dict[str, str] = field(default_factory=dict)  # truth file -> what/how (spec-kit, kiro)
     constraints: list[str] = field(default_factory=list)  # constitution/steering files (NFR/C slot)
+    open_questions: list[dict] = field(default_factory=list)  # NEEDS CLARIFICATION markers
+    scenarios: list[dict] = field(default_factory=list)  # GWT/EARS/Scenario blocks, each with its form
+    nfr: list[dict] = field(default_factory=list)  # SC-### lines for the NFR pass
 
     def asdict(self) -> dict:
         return asdict(self)
@@ -140,6 +143,62 @@ def _constraint_files(kind: str, path: Path) -> list[Path]:
     return []
 
 
+# Each format's own signals, in the shape the tasking names them. Keywords stay strict
+# (uppercase EARS, capitalized Given/When/Then, a Scenario: heading) so prose never parses
+# as a signal; And/But continue a block in any case.
+_NEEDS_CLARIFICATION = re.compile(r"\[NEEDS CLARIFICATION(?::\s*([^\]]*))?\]")
+_GHERKIN_START = re.compile(r"^\s*(?:Given|When|Then)\b")
+_GHERKIN_LINE = re.compile(r"^\s*(?:Given|When|Then|And|But)\b", re.IGNORECASE)
+_EARS_LINE = re.compile(r"^\s*(?:[-*]\s+)?WHEN\b(.+?)\bTHEN\b(.+)$")
+_SCENARIO_HEADING = re.compile(r"^#{1,6}\s+Scenario:\s*(.*)$", re.IGNORECASE)
+_HEADING = re.compile(r"^#{1,6}\s+\S")
+_SC_LINE = re.compile(r"^\s*(?:[-*]\s+)?(SC-?\d+)\s*[:.]\s*(.+)$")
+
+
+def _extract_signals(rel: str, body: str) -> tuple[list[dict], list[dict], list[dict]]:
+    """Open questions, scenarios and NFR lines in one truth file: ``[NEEDS CLARIFICATION]``
+    markers, Given/When/Then blocks, EARS ``WHEN/THEN`` lines, OpenSpec ``Scenario:`` sections
+    and ``SC-###`` lines. Anything unparsed stays plain text for numbering."""
+    questions, scenarios, nfr = [], [], []
+    lines = body.splitlines()
+    for at, line in enumerate(lines):
+        m = _NEEDS_CLARIFICATION.search(line)
+        if m:
+            questions.append({"file": rel, "text": (m.group(1) or "").strip() or line.strip()})
+        if _SC_LINE.match(line):
+            nfr.append({"file": rel, "text": line.strip()})
+        elif _EARS_LINE.match(line):
+            scenarios.append((at, {"file": rel, "form": "ears", "text": line.strip()}))
+    i, n = 0, len(lines)
+    while i < n:
+        line = lines[i]
+        m = _SCENARIO_HEADING.match(line)
+        if m:
+            buf = [m.group(1).strip()] if m.group(1).strip() else []
+            j = i + 1
+            while j < n and not _HEADING.match(lines[j]):
+                buf.append(lines[j].strip())
+                j += 1
+            scenarios.append((i, {"file": rel, "form": "openspec",
+                                  "text": "\n".join(t for t in buf if t)}))
+            i = j
+            continue
+        if _GHERKIN_LINE.match(line) and not _EARS_LINE.match(line):
+            buf = [line.strip()]
+            j = i + 1
+            while j < n and _GHERKIN_LINE.match(lines[j]) and not _EARS_LINE.match(lines[j]):
+                buf.append(lines[j].strip())
+                j += 1
+            if len(buf) >= 2 and any(_GHERKIN_START.match(b) for b in buf):
+                scenarios.append((i, {"file": rel, "form": "given-when-then",
+                                      "text": "\n".join(buf)}))
+            i = j
+            continue
+        i += 1
+    scenarios.sort(key=lambda s: s[0])
+    return questions, [s for _, s in scenarios], nfr
+
+
 def _openspec_role(parts: tuple[str, ...]) -> str:
     """Truth, proposal or dropped for an openspec-relative path: ``specs/`` is truth and numbers;
     ``changes/<id>/`` reads only in proposal mode, labelled proposal, never numbered;
@@ -162,6 +221,9 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
     in ``renumbered``, so no requirement dies silently.
     Spec-kit and kiro truth files sort into ``roles`` (what numbers, how never does) and their
     constitution/steering files read as ``constraints`` (system context for the NFR/C slot).
+    Signals extract from the numbered files into ``open_questions`` (``[NEEDS CLARIFICATION]``
+    markers), ``scenarios`` (Given/When/Then, EARS ``WHEN/THEN`` and OpenSpec ``Scenario:`` blocks,
+    each with its form) and ``nfr`` (``SC-###`` lines for the NFR pass).
     With ``note_drift_to`` (the tree root), every file actually read is hash-recorded for
     drift; discovery never passes it, so session-start detection cannot reset the baseline.
     """
@@ -198,8 +260,13 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
             src.roles[rel] = r
     renumberable = [(rel, body) for rel, body, role in items
                     if role != "proposal" and src.roles.get(rel) != "how"]
-    fixed, src.renumbered = _renumber_fr(renumberable)
-    fixed = dict(fixed)
+    fixed_list, src.renumbered = _renumber_fr(renumberable)
+    for rel, fixed_body in fixed_list:
+        q, s, r = _extract_signals(rel, fixed_body)
+        src.open_questions.extend(q)
+        src.scenarios.extend(s)
+        src.nfr.extend(r)
+    fixed = dict(fixed_list)
     chunks = []
     for rel, body, role in items:
         if role == "proposal":

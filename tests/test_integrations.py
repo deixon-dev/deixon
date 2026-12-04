@@ -345,3 +345,40 @@ def test_downstream_refuses_an_empty_requirements_document(tmp_path):
     set_choice(tmp_path, "egm", True, {"downstream": True})
     with pytest.raises(EgmRefused, match="no numbered requirements"):
         export_for_egm(tmp_path, tmp_path / "req.md")
+
+
+def _sdd_signals_tree(tmp_path):
+    _write(tmp_path, "specs/001-loft/spec.md",
+           "FR-001 loft shelves crates.\n"
+           "[NEEDS CLARIFICATION: oversize crates?]\n"
+           "Given a crate on the shelf\n"
+           "When the lifter takes it\n"
+           "Then the shelf is empty\n"
+           "WHEN the alarm trips THEN the shutters close.\n"
+           "When stock runs out the clerk reorders.\n"
+           "SC-001: p99 intake under 200ms.\n"
+           "#### Scenario: night intake\n"
+           "A cart arrives after close; the night hatch opens.\n")
+
+
+def test_sdd_signals_extract_to_questions_scenarios_and_nfr(tmp_path):
+    _sdd_signals_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert src.open_questions == [{"file": "001-loft/spec.md", "text": "oversize crates?"}]
+    assert src.scenarios == [
+        {"file": "001-loft/spec.md", "form": "given-when-then",
+         "text": "Given a crate on the shelf\nWhen the lifter takes it\nThen the shelf is empty"},
+        {"file": "001-loft/spec.md", "form": "ears",
+         "text": "WHEN the alarm trips THEN the shutters close."},
+        {"file": "001-loft/spec.md", "form": "openspec",
+         "text": "night intake\nA cart arrives after close; the night hatch opens."}]
+    assert src.nfr == [{"file": "001-loft/spec.md", "text": "SC-001: p99 intake under 200ms."}]
+
+
+def test_signals_ignore_how_files_and_bare_markers_keep_their_line(tmp_path):
+    _write(tmp_path, "specs/001-loft/spec.md", "FR-001 loft shelves crates.\n[NEEDS CLARIFICATION]\n")
+    _write(tmp_path, "specs/001-loft/plan.md",
+           "Given a crate on the shelf\nWhen the lifter takes it\nThen the shelf is empty\n")
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert src.scenarios == []
+    assert src.open_questions == [{"file": "001-loft/spec.md", "text": "[NEEDS CLARIFICATION]"}]

@@ -259,3 +259,10 @@ def test_refine_requirements_carries_the_sdd_branch():
     assert "the map in `renumbered`" in text
     assert "Put `Source: SDD <dir/file>` above the requirements" in text
     assert "The SDD files stay theirs: MUST NOT edit them" in text
+
+
+def test_refine_requirements_routes_sdd_signals():
+    text = " ".join(REFINE.read_text().split())
+    assert "Route the returned signals instead of numbering them" in text
+    assert "model each scenario as a `@req`-tagged action for scenario acceptance" in text
+    assert "carry each `nfr` line into the NFR pass" in text

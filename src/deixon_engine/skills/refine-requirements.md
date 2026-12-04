@@ -38,6 +38,9 @@ the convention).
    agent judgment). Keep the returned FR ids as given (duplicates arrive renumbered with the map in `renumbered`); point
    at proposals, never copy them (**no check**: agent action). Put `Source: SDD <dir/file>` above the requirements (**no check**:
    agent action). The SDD files stay theirs: MUST NOT edit them (**no check**: agent action).
+   Route the returned signals instead of numbering them: ask each open question through `ask_user`, model each
+   scenario as a `@req`-tagged action for scenario acceptance, and carry each `nfr` line into the NFR pass
+   (**no check**: agent action).
    Ambiguities you notice while doing this become questions straight away.
    When the prose is thin — a line or two, no named operations or bounds — MUST NOT ask for more prose: draft
    candidate requirements yourself as guesses (the operations, the data, one bound, the lifecycle) and confirm them
