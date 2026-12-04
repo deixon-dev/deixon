@@ -94,3 +94,139 @@ def test_main_is_advisory_and_prints_counts(tmp_path, capsys):
     assert L.main([str(f)]) == 0
     out = capsys.readouterr().out
     assert "unmarked-unprompted" in out and "counts:" in out
+
+
+SKILLS = ROOT / "src" / "deixon_engine" / "skills"
+
+#: Ratchet baseline: unmarked counts per skill file, (prompted, unprompted), as
+#: `lint_paths` reports them. A file may only go down: lower the entry in the same
+#: commit that marks obligations. Never raise an entry; a new file needs its own row.
+RATCHET_BASELINE = {
+    "alloy-authoring.md": (0, 10),
+    "bot-team.md": (0, 8),
+    "change-guard.md": (0, 18),
+    "first-look.md": (2, 53),
+    "judge-setup.md": (0, 8),
+    "model-slice.md": (1, 99),
+    "refine-requirements.md": (4, 45),
+    "report-issue.md": (0, 6),
+    "review-diff.md": (1, 18),
+    "start.md": (1, 14),
+    "workflow.md": (0, 0),
+}
+
+
+def test_unmarked_counts_never_grow():
+    assert sorted(RATCHET_BASELINE) == sorted(p.name for p in SKILLS.glob("*.md"))
+    current: dict[str, list[int]] = {}
+    for h in L.lint_paths([SKILLS]):
+        counts = current.setdefault(Path(h.path).name, [0, 0])
+        if h.category == "unmarked-prompted":
+            counts[0] += 1
+        elif h.category == "unmarked-unprompted":
+            counts[1] += 1
+    for name, allowed in RATCHET_BASELINE.items():
+        got = current.get(name, (0, 0))
+        assert got[0] <= allowed[0] and got[1] <= allowed[1], \
+            f"{name}: unmarked {tuple(got)} exceeds baseline {allowed} — mark it or fix the lint"
+
+
+#: Backticked call-forms (``name(``) in skill prose that are not MCP tools, with why
+#: each is allowed. Anything cited this way that is neither a tool nor listed here fails
+#: the test below: a renamed or removed tool leaves exactly such a stale citation.
+NON_TOOL_CALLS = frozenset({
+    # builtins
+    "len", "list", "open", "range",
+    # example/prose identifiers (Go stdlib, Java walkthrough, hypothetical APIs, patches)
+    "Add", "Len", "Pub", "Reject", "WorkerCrash", "_release_acquired", "connect", "is_alive",
+    "lock", "loop_forever", "loop_start", "prepare", "stop", "unlock",
+    # directory/prose plurals (example(s)/, doc(s)/, demo(s)/, sample(s)/, benchmark(s)/)
+    "benchmark", "demo", "doc", "example", "sample",
+    # prose about caller code, not tool calls
+    "pause_reading", "resume_reading",
+    # placeholder
+    "TODO",
+})
+
+
+def _call_forms(text: str):
+    """(line number, name) for backticked ``name(`` outside fenced blocks (tables included)."""
+    import re
+    out = []
+    fenced = False
+    for no, line in enumerate(text.splitlines(), 1):
+        if re.match(r"\s*(```|~~~)", line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        for m in re.finditer(r"`([A-Za-z_][A-Za-z_0-9]*)\(", line):
+            out.append((no, m.group(1)))
+    return out
+
+
+def test_every_cited_tool_call_names_a_real_tool():
+    from deixon_engine.mcp.server import build_server
+    tools = frozenset(build_server(prerequisite_problems=[])._tool_manager._tools)
+    for f in sorted(SKILLS.glob("*.md")):
+        for no, name in _call_forms(f.read_text()):
+            assert name in tools or name in NON_TOOL_CALLS, \
+                f"{f.name}:{no}: `{name}(` names no tool — fix the citation or classify it in NON_TOOL_CALLS"
+
+
+def _fenced_blocks(text: str, tag: str):
+    """Contents of fenced blocks tagged exactly ``tag``."""
+    import re
+    out, current = [], None
+    for line in text.splitlines():
+        m = re.match(r"\s*```(\w*)\s*$", line)
+        if m:
+            if current is None and m.group(1) == tag:
+                current = []
+            elif current is not None:
+                out.append("\n".join(current))
+                current = None
+            continue
+        if current is not None:
+            current.append(line)
+    return out
+
+
+def _tla_parse_errors(block: str, tmp_path, tag: str):
+    """SANY errors for one ```tla example, or () when it is well-formed.
+
+    Examples are sketches: the wrapper supplies the standard library and declares
+    free identifiers (thread ids like Notifier) as constants, so only genuinely
+    broken TLA+ fails. Anything SANY reports beyond unknown identifiers fails.
+    """
+    import re
+    from deixon_engine.checker.tlc import run_sany
+    guess: set[str] = set()
+    errors: tuple = ()
+    for _ in range(3):
+        consts = f"CONSTANTS {', '.join(sorted(guess))}\n" if guess else ""
+        p = tmp_path / f"{tag}.tla"  # SANY needs filename == module
+        p.write_text(f"---- MODULE {tag} ----\nEXTENDS Naturals, Integers, Sequences, FiniteSets, TLC\n"
+                     f"{consts}{block}\n====\n")
+        errors = run_sany(p).errors
+        unknown = {m.group(1) for e in errors for m in [re.search(r"Unknown operator: `([^']+)'", e)]
+                   if m and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", m.group(1))}
+        if not unknown or unknown <= guess:
+            return errors
+        guess |= unknown
+    return errors
+
+
+def test_fenced_spec_examples_parse(tmp_path):
+    from deixon_engine.checker.alloy import run_alloy_text
+    seen = []
+    for f in sorted(SKILLS.glob("*.md")):
+        text = f.read_text()
+        for i, block in enumerate(_fenced_blocks(text, "tla")):
+            errors = _tla_parse_errors(block, tmp_path, f"SkillEx{i}")
+            assert not errors, f"{f.name}: ```tla block {i} does not parse: {errors}"
+            seen.append((f.name, i, "tla"))
+        for i, block in enumerate(_fenced_blocks(text, "alloy")):
+            run_alloy_text(block)  # raises SpecError unless it parses and typechecks
+            seen.append((f.name, i, "alloy"))
+    assert seen, "no fenced spec examples found — the test is vacuous"
