@@ -51,6 +51,38 @@ def test_read_missing_refuses(tmp_path):
         read_sdd_source(tmp_path / "openspec", "openspec")
 
 
+def _openspec_tree(tmp_path):
+    _write(tmp_path, "openspec/specs/billing/spec.md", "### Requirement: invoices carry tax")
+    _write(tmp_path, "openspec/changes/add-refunds/proposal.md", "### Requirement: refunds allowed")
+    _write(tmp_path, "openspec/changes/archive/spec.md", "### Requirement: ancient ledger")
+
+
+def test_openspec_default_reads_truth_only(tmp_path):
+    _openspec_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "openspec", "openspec", tmp_path)
+    assert src.files == ["specs/billing/spec.md"]
+    assert src.proposals == []
+    assert "invoices carry tax" in src.text
+    assert "refunds allowed" not in src.text
+    assert "ancient ledger" not in src.text
+
+
+def test_openspec_proposals_read_labelled_archive_never(tmp_path):
+    _openspec_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "openspec", "openspec", tmp_path, proposals=True)
+    assert src.files == ["specs/billing/spec.md"]
+    assert src.proposals == ["changes/add-refunds/proposal.md"]
+    assert "# changes/add-refunds/proposal.md (proposal)" in src.text
+    assert "ancient ledger" not in src.text
+
+
+def test_read_kind_threads_proposals(tmp_path):
+    _openspec_tree(tmp_path)
+    assert read_kind(tmp_path, "openspec").proposals == []
+    assert read_kind(tmp_path, "openspec", proposals=True).proposals == [
+        "changes/add-refunds/proposal.md"]
+
+
 def test_petra_peer_detected(tmp_path):
     d = detect(tmp_path, peer_tools=["mcp__x", "petra_prove", "discuss"])
     assert [f["name"] for f in d["found"]] == ["petra"]

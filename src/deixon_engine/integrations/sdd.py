@@ -35,40 +35,65 @@ class SddSource:
     files: list[str] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
     text: str = ""
+    proposals: list[str] = field(default_factory=list)  # openspec change files, never numbered
 
     def asdict(self) -> dict:
         return asdict(self)
 
 
-def find_sdd_sources(root: str | Path) -> list[SddSource]:
-    """SDD sources under ``root``: one per marker directory holding specs."""
-    root = Path(root)
+def _marker_dirs(root: Path) -> list[tuple[Path, str]]:
+    """Marker directories holding specs: any markdown, and for generic ``specs/`` a known
+    planning filename beneath it."""
     out = []
     for marker, kind in MARKERS.items():
         base = root / marker
         if not base.is_dir():
             continue
-        mds = sorted(p for p in base.rglob("*.md") if p.is_file() and not p.name.startswith("."))
+        mds = [p for p in base.rglob("*.md") if p.is_file() and not p.name.startswith(".")]
         if not mds:
             continue
         if kind == "spec-kit" and not any(p.name.lower() in _PLANNING_NAMES for p in mds):
             continue
-        out.append(read_sdd_source(base, kind, root))
+        out.append((base, kind))
     return out
 
 
-def read_kind(root: str | Path, kind: str) -> SddSource:
-    """The first source of ``kind`` under ``root``, read. Refuses unknown kinds and absent specs."""
+def find_sdd_sources(root: str | Path) -> list[SddSource]:
+    """SDD sources under ``root``: one per marker directory holding specs."""
+    root = Path(root)
+    return [read_sdd_source(base, kind, root) for base, kind in _marker_dirs(root)]
+
+
+def read_kind(root: str | Path, kind: str, *, proposals: bool = False) -> SddSource:
+    """The first source of ``kind`` under ``root``, read. Refuses unknown kinds and absent specs.
+    ``proposals=True`` also reads openspec change files, labelled proposal, never numbered."""
     if kind not in MARKERS.values():
         raise Refusal(f"unknown SDD kind {kind!r}; known: {', '.join(sorted(set(MARKERS.values())))}")
-    for src in find_sdd_sources(root):
-        if src.kind == kind:
-            return src
+    for base, k in _marker_dirs(Path(root)):
+        if k == kind:
+            return read_sdd_source(base, kind, root, proposals=proposals)
     raise Refusal(f"no {kind} specs under {root}")
 
 
-def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None) -> SddSource:
-    """Read one SDD source directory into labeled text for the agent."""
+def _openspec_role(parts: tuple[str, ...]) -> str:
+    """Truth, proposal or dropped for an openspec-relative path: ``specs/`` is truth and numbers;
+    ``changes/<id>/`` reads only in proposal mode, labelled proposal, never numbered;
+    ``changes/archive/`` never reads. Anything else keeps the old behavior (truth)."""
+    if len(parts) >= 2 and parts[0] == "changes" and parts[1] == "archive":
+        return "dropped"
+    if parts[0] == "changes":
+        return "proposal"
+    return "truth"
+
+
+def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None, *,
+                    proposals: bool = False) -> SddSource:
+    """Read one SDD source directory into labeled text for the agent.
+
+    Number the ``files`` (truth) only. Openspec ``changes/`` files read solely with
+    ``proposals=True``, land in ``proposals`` marked ``(proposal)`` in the text, and are never
+    numbered; ``changes/archive/`` never reads. Other kinds read everything, as before.
+    """
     path = Path(path)
     if not path.is_dir():
         raise Refusal(f"no SDD source at {path}")
@@ -78,6 +103,9 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None)
         if not p.is_file() or p.name.startswith("."):
             continue
         rel = str(p.relative_to(path))
+        role = _openspec_role(p.relative_to(path).parts) if kind == "openspec" else "truth"
+        if role == "dropped" or (role == "proposal" and not proposals):
+            continue
         try:
             body = p.read_text(errors="replace")
         except OSError as exc:
@@ -86,7 +114,11 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None)
             src.omitted.append(rel)
             continue
         used += len(body)
-        src.files.append(rel)
-        chunks.append(f"# {rel}\n\n{body}")
+        if role == "proposal":
+            src.proposals.append(rel)
+            chunks.append(f"# {rel} (proposal)\n\n{body}")
+        else:
+            src.files.append(rel)
+            chunks.append(f"# {rel}\n\n{body}")
     src.text = "\n\n".join(chunks)
     return src

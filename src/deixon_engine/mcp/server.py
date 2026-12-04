@@ -2403,12 +2403,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def read_sdd_source(root: str, kind: str) -> dict:
+    def read_sdd_source(root: str, kind: str, proposals: bool = False) -> dict:
         """Read one SDD source (``spec-kit``, ``kiro``, ``openspec``) into labeled markdown text for
-        numbering into requirements. Refused when the marker directory holds no specs."""
+        numbering into requirements. Number the ``files`` (truth) only. Openspec ``changes/`` files
+        read solely with ``proposals=True``, land in ``proposals`` marked ``(proposal)`` in the text,
+        and are never numbered; ``changes/archive/`` never reads. Refused when the marker directory
+        holds no specs."""
         from ..integrations.sdd import read_kind
         try:
-            return read_kind(root, kind).asdict()
+            return read_kind(root, kind, proposals=proposals).asdict()
         except Refusal as exc:
             return _refusal(exc)
 
