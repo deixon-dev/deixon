@@ -207,7 +207,7 @@ def test_thin_input_is_drafted_not_demanded():
     root = Path(__file__).resolve().parent.parent
     skills = root / "src" / "deixon_engine" / "skills"
     refine = (skills / "refine-requirements.md").read_text()
-    assert "do NOT ask\n   for more prose" in refine
+    assert "MUST NOT ask for more prose" in refine
     assert "blank-page demand" in refine and "at most three questions per round" in refine
     assert "one-line goal is a fine start" in (skills / "start.md").read_text()
     guide = (root / "docs/user-manual/greenfield-run.md").read_text()

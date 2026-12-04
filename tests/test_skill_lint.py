@@ -108,7 +108,7 @@ RATCHET_BASELINE = {
     "first-look.md": (2, 53),
     "judge-setup.md": (0, 8),
     "model-slice.md": (1, 99),
-    "refine-requirements.md": (4, 45),
+    "refine-requirements.md": (0, 0),
     "report-issue.md": (0, 6),
     "review-diff.md": (1, 18),
     "start.md": (1, 14),
@@ -230,3 +230,32 @@ def test_fenced_spec_examples_parse(tmp_path):
             run_alloy_text(block)  # raises SpecError unless it parses and typechecks
             seen.append((f.name, i, "alloy"))
     assert seen, "no fenced spec examples found — the test is vacuous"
+
+
+REFINE = ROOT / "src" / "deixon_engine" / "skills" / "refine-requirements.md"
+
+
+def test_refine_requirements_has_no_unmarked_obligations():
+    unmarked = [h for h in L.lint_text(REFINE.read_text(), str(REFINE)) if h.category in L.UNMARKED]
+    assert unmarked == []
+
+
+def test_refine_requirements_fits_the_judgement_length_bound():
+    lines = REFINE.read_text().splitlines()
+    assert len(lines) <= 250, len(lines)
+
+
+def test_refine_requirements_carries_the_standard_header():
+    text = REFINE.read_text()
+    for field in ("**Use when:**", "**Freedom:**", "**Load:**", "**Tools:**", "**Checked by:**"):
+        assert field in text, field
+
+
+def test_refine_requirements_carries_the_sdd_branch():
+    text = " ".join(REFINE.read_text().split())
+    assert "**From SDD (upstream, only when the person chose it).**" in text
+    assert "Call `read_sdd_source`" in text
+    assert "never number proposals or constraints" in text
+    assert "the map in `renumbered`" in text
+    assert "Put `Source: SDD <dir/file>` above the requirements" in text
+    assert "The SDD files stay theirs: MUST NOT edit them" in text
