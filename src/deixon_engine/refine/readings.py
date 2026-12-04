@@ -255,7 +255,8 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
                     "- Write one entry per fact: its name, its body (the Alloy inside `fact Name { ... }`), and the "
                     f"requirement ids it carries. Carry every id listed above ({', '.join(carry)}); carry no other id.\n"
                     "- Model what the text says. Where it can be read two ways, take the reading you think the writer "
-                    'meant, and say why in "unclear" (empty when clear).\n'
+                    'meant, and say why in "unclear" (empty when clear). Where two sentences disagree, encode both '
+                    'literally and say so in "unclear", naming the other requirement.\n'
                     "- No helper `pred` or `fun`: each body stands alone.\n"
                     f"- {_CANARY_RULE} Put it in \"canary\".\n\n"
                     "Answer with JSON only:\n"
@@ -277,6 +278,8 @@ def brief(root: str | Path, kind: str, requirements: str | Path, model: str | Pa
                 "- Helper `pred` and `fun` are allowed. Write no `run`, `check` or `assert`.\n"
                 "- Model what the text says. Where it can be read two ways, take the reading you think the writer "
                 "meant, and write `-- unclear <id>: <why>` above that fact.\n"
+                "- Where two sentences disagree, encode both literally and write `-- clash Rn Rm: <why>` naming "
+                "both requirement ids; never scope one as the other's exception.\n"
                 f"- {_CANARY_RULE} Put it as a `--` comment.\n"
                 "- Return the file's content only, inside one ```alloy fenced block: no prose before the "
                 "block or after it.\n\n"
@@ -406,6 +409,87 @@ def _check_alone(vocab: Vocabulary, side: _Side, p: str, label: str, timeout: fl
         raise ReadingRefused(f"{label} does not type-check over the vocabulary: {errs[0][:300]}")
 
 
+_CLASH_LINE = re.compile(r"^\s*--\s*clash\s+(\S+)\s+(\S+)\s*:\s*(.+)$", re.IGNORECASE)
+_UNCLEAR_LINE = re.compile(r"^\s*--\s*unclear\s+([^:]*):\s*(.+)$", re.IGNORECASE)
+_IDTOK = re.compile(r"\b((?:R|FR-?|NFR-?|C)\d+)\b", re.IGNORECASE)
+_NEGATOR = ("no", "not", "without", "never", "none")
+
+
+def _clash_id(tok: str, ids: set[str]) -> str | None:
+    """A clash-line token as a requirement id, else None (unknown ids never pair)."""
+    t = tok.strip().upper()
+    return t if re.fullmatch(r"(?:R|FR-?|NFR-?|C)\d+", t) and t in ids else None
+
+
+def _tensioned(why: str) -> bool:
+    """Whether the words cry tension, unless negated nearby ("no exception" is none)."""
+    toks = re.findall(r"[A-Za-z']+", why.casefold())
+    for i, t in enumerate(toks):
+        if t in ("tension", "clash", "exception") or t.startswith("contradict"):
+            if not any(p in _NEGATOR for p in toks[max(0, i - 3):i]):
+                return True
+    return False
+
+
+def _clash_candidates(body: str, ids: set[str]) -> tuple[list[dict], list[dict]]:
+    """Contradiction candidates from a reading's tension lines: ``-- clash`` lines naming two known ids,
+    and ``-- unclear`` lines naming another id or crying tension. Plain unclear stays silent (status quo).
+    Returns (candidates, ignored): ignored lines are malformed or name unknown ids."""
+    cands, ignored = [], []
+    for line in body.splitlines():
+        m = _CLASH_LINE.match(line)
+        if m:
+            a, b = _clash_id(m.group(1), ids), _clash_id(m.group(2), ids)
+            if a and b and a != b:
+                cands.append({"ids": [a, b], "why": m.group(3).strip()})
+            else:
+                ignored.append({"line": line.strip(), "why": "needs two distinct known ids"})
+            continue
+        m = _UNCLEAR_LINE.match(line)
+        if m:
+            direct = [x for x in (_clash_id(t, ids) for t in re.split(r"[,\s]+", m.group(1))) if x]
+            why = m.group(2).strip()
+            others = [x for x in (_clash_id(t, ids) for t in _IDTOK.findall(why)) if x and x not in direct]
+            if direct and others:
+                cands.append({"ids": [direct[0], others[0]], "why": why})
+            elif direct and _tensioned(why):
+                cands.append({"ids": [direct[0]], "why": why})
+    return cands, ignored
+
+
+def _check_clash(model, reqs, n: str, m: str, scope: str, timeout: float) -> tuple[bool, str | None]:
+    """Whether Rn's and Rm's facts jointly forbid a trigger either contemplates: the literal pair probe
+    (both facts plus the declarations, witness = Rm's trigger, else Rn's). True confirms the clash; anything
+    else (satisfiable, no trigger either side, solver hiccup) leaves it unconfirmed — asked, never dropped."""
+    from .analysis import _RULE, _formulas
+    keep = [p for p in model.paragraphs
+            if p.kind in ("sig", "pred", "fun")
+            or (p.kind in ("fact", "sigfact") and (n in p.tags.req or m in p.tags.req))]
+    drop = [(p.start, p.end) for p in model.paragraphs
+            if (p.start, p.end) not in {(q.start, q.end) for q in keep}]
+    base = model.without(drop)
+    label = re.sub(r"\W", "_", f"__clash_{n}_{m}")
+    for rid in (m, n):
+        for p in model.paragraphs:
+            if p.kind not in ("fact", "sigfact") or rid not in p.tags.req:
+                continue
+            for form in _formulas(p.body):
+                r = _RULE.match(form.strip())
+                if not r:
+                    continue
+                probe = (f"{base}\nrun {label} {{ some {r.group('decls')} | "
+                         f"({r.group('trigger')}) }} for {scope}\n")
+                try:
+                    run = run_alloy_text(probe, timeout=timeout)
+                except Exception:
+                    return False, None
+                cmd = next((c for c in run.commands if c.label == label), None)
+                if cmd is None or cmd.sat is not False:
+                    return False, None
+                return True, r.group("trigger").strip()
+    return False, None
+
+
 def compare_readings(root: str | Path, model: str | Path, requirements: str | Path, readings: list[str],
                      *, timeout: float = 120, engine: bool = False) -> dict:
     """Alloy compares the agent's model with each fresh reading, and the readings with each other, requirement by
@@ -420,7 +504,7 @@ def compare_readings(root: str | Path, model: str | Path, requirements: str | Pa
     vocab = vocabulary(m)
     scope = _probe_scope(m)
     sides = [_side(m, "your model", "dxP_", vocab, True)]
-    used, recs = set(), []
+    used, recs, clash_cands, clash_ignored = set(), [], [], []
     for i, path in enumerate(readings, 1):
         body = Path(path).read_text()
         found = _READING.search(body)
@@ -447,6 +531,11 @@ def compare_readings(root: str | Path, model: str | Path, requirements: str | Pa
         _check_alone(vocab, side, f"dxR{i}_", f"reader {i} ({path})", timeout)
         sides.append(side)
         recs.append({"path": str(path), "nonce": nonce, "hash": doc_hash(body)})
+        cands, ignored = _clash_candidates(body, reqs.ids)
+        for c in cands:
+            c["reader"] = i
+        clash_cands.extend(cands)
+        clash_ignored.extend({**g, "reader": i} for g in ignored)
     findings = []
     for a in range(len(sides)):
         for c in range(a + 1, len(sides)):
@@ -485,16 +574,44 @@ def compare_readings(root: str | Path, model: str | Path, requirements: str | Pa
                     "reading-differs", [], {}, f"{x.label} and {y.label} allow different situations, but no single "
                     "requirement explains it: compare how they split the requirements across facts",
                     render_instance(w.instance or {}), f"whole: {x.label} vs {y.label}"))
+    clashes = []
+    seen_pairs = set()
+    for cand in clash_cands:
+        key = frozenset(cand["ids"])
+        if key in seen_pairs:
+            continue
+        seen_pairs.add(key)
+        ids = sorted(set(cand["ids"]))
+        element = f"clash {' '.join(cand['ids'])} (reader {cand['reader']})"
+        if len(cand["ids"]) >= 2:
+            ok, trigger = _check_clash(m, reqs, cand["ids"][0], cand["ids"][1], scope, timeout)
+        else:
+            ok, trigger = False, None
+        if ok:
+            findings.append(RefineFinding(
+                "contradiction", ids, {i: reqs.items[i].sentence for i in ids},
+                f"a fresh reader flagged tension between {' and '.join(ids)} ({cand['why']}); checked on your "
+                f"model: {ids[0]} and {ids[1]} cannot both hold whenever {trigger}", [], element))
+            clashes.append({"ids": ids, "why": cand["why"], "reader": cand["reader"],
+                            "verdict": "confirmed"})
+        else:
+            who = " and ".join(ids) if len(ids) > 1 else ids[0]
+            findings.append(RefineFinding(
+                "reading-differs", ids, {i: reqs.items[i].sentence for i in ids},
+                f"a fresh reader flagged tension in {who} ({cand['why']}); the model does not settle it: ask "
+                "which reading holds", [], element))
+            clashes.append({"ids": ids, "why": cand["why"], "reader": cand["reader"], "verdict": "asked"})
+    clashes.extend({"ids": [], **g, "verdict": "ignored"} for g in clash_ignored)
     out = [asdict(f) for f in findings]
     _append(root, "results.jsonl", {"event": "compared", "doc": doc_hash(text), "requirements": str(requirements),
-                                    "model": str(model), "readings": recs, "findings": out,
+                                    "model": str(model), "readings": recs, "findings": out, "clashes": clashes,
                                     "shared": vocab.shared, "engine_run": engine, "at": time.time()})
     together: dict[str, list[str]] = {}
     for f in findings:
         for i in f.requirement_ids or ["(whole)"]:
             together.setdefault(i, []).append(f.element)
     return {"agree": not findings, "findings": out, "by_requirement": together, "readings": recs, "scope": scope,
-            "shared_declarations": vocab.shared, "proven_fresh": engine,
+            "clashes": clashes, "shared_declarations": vocab.shared, "proven_fresh": engine,
             "origin": "fresh reader, judged by Alloy (after EGM's Goldfish review)"
                       + ("" if engine else "; recorded, not proven fresh")}
 

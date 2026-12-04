@@ -94,6 +94,56 @@ def test_brief_refusals(proj):
         rd.brief(proj, "restate", proj / "empty.md")
 
 
+def test_formalize_briefs_ask_for_clash_lines_and_unclear_tensions(proj):
+    file = _formalize(proj)["brief"]
+    assert "-- clash Rn Rm:" in file and "never scope one as the other's exception" in file
+    asm = rd.brief(proj, "formalize", proj / "req.md", proj / "m.als", assembled=True)["brief"]
+    assert "encode both literally" in asm and "naming the other requirement" in asm
+
+
+def test_clash_lines_confirm_or_ask_through_compare(tmp_path):
+    (tmp_path / "req.md").write_text("R6. Overdue loans get a handler.\nR7. Loans are never overdue.\n"
+                                     "R8. Every loan has a member.\n")
+    agent = ("sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"
+             "-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies some l.member }\n"
+             "-- @req R7\nfact NeverOverdue { no Overdue }\n"
+             "-- @req R8\nfact Audit { all l: Loan | l in Loan implies some l.member }\n"
+             "run Witness {} for 3\n")
+    (tmp_path / "m.als").write_text(agent)
+    b = rd.brief(tmp_path, "formalize", tmp_path / "req.md", tmp_path / "m.als")
+    facts = ("-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies some l.member }\n"
+             "-- @req R7\nfact NeverOverdue { no Overdue }\n"
+             "-- @req R8\nfact Audit { all l: Loan | l in Loan implies some l.member }\n")
+    (tmp_path / "r.als").write_text(
+        f"-- @reading {b['nonce']}\n"
+        "-- clash R6 R7: trigger killed by emptiness\n"
+        "-- clash R6 R8: maybe related\n"
+        "-- unclear R7: some tension here about emptiness\n"
+        "-- clash R6 R9: bad id\n" + facts)
+    out = rd.compare_readings(tmp_path, tmp_path / "m.als", tmp_path / "req.md", [tmp_path / "r.als"])
+    kinds = [(f["kind"], f["requirement_ids"]) for f in out["findings"]]
+    assert ("contradiction", ["R6", "R7"]) in kinds
+    assert ("reading-differs", ["R6", "R8"]) in kinds and ("reading-differs", ["R7"]) in kinds
+    assert [(c["ids"], c["verdict"]) for c in out["clashes"]] == [
+        (["R6", "R7"], "confirmed"), (["R6", "R8"], "asked"), (["R7"], "asked"), ([], "ignored")]
+    assert len(out["findings"]) == 3
+
+
+def test_clash_lines_parse_and_plain_unclear_stays_silent():
+    ids = {"R6", "R7", "R8"}
+    cands, ignored = rd._clash_candidates(
+        "-- clash R6 R7: capacity bound vs fill-until-full\n"
+        "-- unclear R8: tension with R6 about bounds\n"
+        "-- unclear R7: this rule is confusing\n"
+        "-- unclear R8: no exception here\n"
+        "-- clash R6 R9: bad id\n"
+        "-- clash R6 R6: same twice\n", ids)
+    assert [(c["ids"], c["why"]) for c in cands] == [
+        (["R6", "R7"], "capacity bound vs fill-until-full"),
+        (["R8", "R6"], "tension with R6 about bounds")]
+    assert [g["line"] for g in ignored] == ["-- clash R6 R9: bad id", "-- clash R6 R6: same twice"]
+
+
 # --- compare_readings: Alloy judges -----------------------------------------------------------------------------
 
 def test_an_ambiguous_requirement_is_found_with_its_situation(proj):
