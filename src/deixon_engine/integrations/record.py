@@ -12,6 +12,7 @@ once, and when it is on the done-gates hold until fresh readings of the current 
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import yaml
@@ -25,6 +26,11 @@ KNOWN = ("sdd", "petra", "egm", "fresh-readers")
 OPTIONS = {"egm": ("upstream", "downstream")}
 
 
+def sha_text(text: str) -> str:
+    """Short content hash for drift records (sha256, first 16 hex)."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def record_path(root: str | Path) -> Path:
     return state_dir(Path(root)) / "integrations.yaml"
 
@@ -32,13 +38,14 @@ def record_path(root: str | Path) -> Path:
 def load_record(root: str | Path) -> dict:
     p = record_path(root)
     if not p.exists():
-        return {"offered": [], "choices": {}, "options": {}, "egm_sources": {}}
+        return {"offered": [], "choices": {}, "options": {}, "egm_sources": {}, "sdd_sources": {}}
     try:
         data = yaml.safe_load(p.read_text()) or {}
     except yaml.YAMLError as exc:
         raise Refusal(f"cannot parse {p}: {exc}")
     return {"offered": list(data.get("offered") or []), "choices": dict(data.get("choices") or {}),
-            "options": dict(data.get("options") or {}), "egm_sources": dict(data.get("egm_sources") or {})}
+            "options": dict(data.get("options") or {}), "egm_sources": dict(data.get("egm_sources") or {}),
+            "sdd_sources": dict(data.get("sdd_sources") or {})}
 
 
 def _save(root: str | Path, rec: dict) -> None:
@@ -78,6 +85,8 @@ def detect(root: str | Path, peer_tools: list[str] | None = None) -> dict:
         out["options"] = rec["options"]
     if rec["egm_sources"]:
         out["egm_drift"] = drift(root, rec["egm_sources"])
+    if rec["sdd_sources"]:
+        out["sdd_drift"] = drift(root, rec["sdd_sources"])
     return out
 
 
@@ -104,4 +113,11 @@ def note_egm_sources(root: str | Path, hashes: dict[str, str]) -> None:
     """The EGM docs a requirements run read, by hash: ``detect`` reports any that changed since (drift)."""
     rec = load_record(root)
     rec["egm_sources"].update(hashes)
+    _save(root, rec)
+
+
+def note_sdd_sources(root: str | Path, hashes: dict[str, str]) -> None:
+    """The SDD files an explicit read returned, by hash: ``detect`` reports drift since (same shape)."""
+    rec = load_record(root)
+    rec["sdd_sources"].update(hashes)
     _save(root, rec)

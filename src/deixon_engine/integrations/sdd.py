@@ -75,7 +75,7 @@ def read_kind(root: str | Path, kind: str, *, proposals: bool = False) -> SddSou
         raise Refusal(f"unknown SDD kind {kind!r}; known: {', '.join(sorted(set(MARKERS.values())))}")
     for base, k in _marker_dirs(Path(root)):
         if k == kind:
-            return read_sdd_source(base, kind, root, proposals=proposals)
+            return read_sdd_source(base, kind, root, proposals=proposals, note_drift_to=root)
     raise Refusal(f"no {kind} specs under {root}")
 
 
@@ -152,7 +152,7 @@ def _openspec_role(parts: tuple[str, ...]) -> str:
 
 
 def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None, *,
-                    proposals: bool = False) -> SddSource:
+                    proposals: bool = False, note_drift_to: str | Path | None = None) -> SddSource:
     """Read one SDD source directory into labeled text for the agent.
 
     Number the ``files`` (truth) only. Openspec ``changes/`` files read solely with
@@ -162,12 +162,16 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
     in ``renumbered``, so no requirement dies silently.
     Spec-kit and kiro truth files sort into ``roles`` (what numbers, how never does) and their
     constitution/steering files read as ``constraints`` (system context for the NFR/C slot).
+    With ``note_drift_to`` (the tree root), every file actually read is hash-recorded for
+    drift; discovery never passes it, so session-start detection cannot reset the baseline.
     """
+    from .record import note_sdd_sources, sha_text
     path = Path(path)
     if not path.is_dir():
         raise Refusal(f"no SDD source at {path}")
+    tree = Path(note_drift_to) if note_drift_to is not None else None
     src = SddSource(kind=kind, root=str(path if root is None else path.relative_to(root)))
-    items, used = [], 0
+    items, used, hashes = [], 0, {}
     for p in sorted(path.rglob("*.md")):
         if not p.is_file() or p.name.startswith("."):
             continue
@@ -184,6 +188,8 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
             continue
         used += len(body)
         items.append((rel, body, role))
+        if tree is not None:
+            hashes[str(p.relative_to(tree))] = sha_text(body)
     for rel, _, role in items:
         if role == "proposal":
             continue
@@ -215,5 +221,9 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
         used += len(body)
         src.constraints.append(rel)
         chunks.append(f"# {rel} (constraint)\n\n{body}")
+        if tree is not None:
+            hashes[str(q.relative_to(tree))] = sha_text(body)
     src.text = "\n\n".join(chunks)
+    if tree is not None:
+        note_sdd_sources(tree, hashes)
     return src

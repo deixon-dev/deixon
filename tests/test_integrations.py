@@ -154,6 +154,28 @@ def test_openspec_truth_stays_unroled(tmp_path):
     assert src.constraints == []
 
 
+def test_sdd_read_records_drift_and_detect_reports_it(tmp_path):
+    from deixon_engine.integrations.record import detect, load_record, sha_text
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\n")
+    assert "sdd_drift" not in detect(tmp_path)
+    read_kind(tmp_path, "spec-kit")
+    assert load_record(tmp_path)["sdd_sources"] == {
+        "specs/001-cart/spec.md": sha_text("FR-001 cart persists.\n")}
+    assert detect(tmp_path)["sdd_drift"] == []
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists fast.\n")
+    assert detect(tmp_path)["sdd_drift"] == [{"file": "specs/001-cart/spec.md",
+                                              "change": "changed since it was read"}]
+
+
+def test_detection_alone_records_no_baseline(tmp_path):
+    from deixon_engine.integrations.record import detect, load_record
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\n")
+    detect(tmp_path)
+    detect(tmp_path)
+    assert load_record(tmp_path)["sdd_sources"] == {}
+    assert "sdd_drift" not in detect(tmp_path)
+
+
 def test_petra_peer_detected(tmp_path):
     d = detect(tmp_path, peer_tools=["mcp__x", "petra_prove", "discuss"])
     assert [f["name"] for f in d["found"]] == ["petra"]

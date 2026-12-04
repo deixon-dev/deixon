@@ -2410,7 +2410,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         and are never numbered; ``changes/archive/`` never reads. Duplicate FR ids across files are
         renumbered with the source map in ``renumbered``. Spec-kit and kiro files sort into ``roles``:
         number ``what`` files only, never ``how`` files; ``constraints`` files are system context for
-        the NFR/C slot. Refused when the marker directory holds no specs."""
+        the NFR/C slot. Every file read is hash-recorded; ``integration_status`` reports drift since.
+        Refused when the marker directory holds no specs."""
         from ..integrations.sdd import read_kind
         try:
             return read_kind(root, kind, proposals=proposals).asdict()

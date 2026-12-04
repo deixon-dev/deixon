@@ -21,13 +21,13 @@ Both refuse unless the person chose that direction (``set_integration(name="egm"
 
 from __future__ import annotations
 
-import hashlib
 import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..errors import Refusal
+from .record import sha_text as _sha
 
 #: Files only EGM writes. ``docs/designs/`` alone is too common to count, so it needs one of these or a peer skill.
 MARKER_FILES = ("concepts_brief.md", "design_draft.md")
@@ -51,10 +51,6 @@ _WHAT = ("problem", "goal", "non-goal", "requirement", "user journey", "cuj", "s
 
 class EgmRefused(Refusal):
     """An EGM step the person has not chosen, or an EGM file that is not there."""
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def artifact_dir(root: str | Path) -> str:
