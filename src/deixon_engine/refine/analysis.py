@@ -100,6 +100,9 @@ def _probe_scope(model: AlloyModel) -> str:
     return f"{n} but {bits} Int" if bits else str(n)
 
 
+_CORE_CAP = 10                  # at most this many extra unsat-core runs per pass; the rest keep never-applies
+
+
 def _trigger_core(probe: str, label: str, timeout: float) -> list:
     """The first unsat core of a trigger probe (``all_cores(limit=1)``): the facts the
     trigger's impossibility is blamed on. Empty when the probe cannot be classified
@@ -172,6 +175,7 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
     of a fact, and of an assert, which then holds only because its trigger can never happen.
     Paragraphs named in ``skip`` are not probed (dedup against known contradiction cores)."""
     found = []
+    cores_used = 0
     scope = _probe_scope(model)
     # each probe reads only its own run: the model's own commands would re-solve for
     # nothing, so they are stripped (per-probe invocations stay: one timeout each).
@@ -196,7 +200,11 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
                 continue
             trigger = m.group("trigger").strip()
             element = f"{p.kind} {p.name}" + (f" (formula {i + 1})" if len(forms) > 1 else "")
-            core = _trigger_core(probe, label, timeout)
+            if cores_used < _CORE_CAP:
+                core = _trigger_core(probe, label, timeout)
+                cores_used += 1
+            else:
+                core = []                     # over the cap: keep never-applies, like a hiccup
             if core:
                 core_reqs = sorted({r for f in core for r in f.req})
                 others = [r for r in core_reqs if r not in p.tags.req]
@@ -335,13 +343,13 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
 QUESTION_KINDS = ("contradiction", "allowed", "never-applies", "consequence", "uncovered", "vacuous",
                   "can-get-stuck", "never-served", "interaction", "unstated-guard", "begin", "unknown-input",
                   "inputs-confirm", "reading-differs", "unclear", "story-unclear", "requirement-removed",
-                  "drift", "not-implemented", "unbound-behaviour")
+                  "drift", "not-implemented", "unbound-behaviour", "gap")
 
 #: Where each question's finding came from (like the review's origin labels): a checker's verdict, a fresh reader's
 #: (EGM's Goldfish), or the agent's own. Derived from the kind, so a question cannot be mislabelled.
 ORIGINS = {**{k: "checker" for k in ("contradiction", "allowed", "never-applies", "consequence", "uncovered",
                                       "vacuous", "can-get-stuck", "never-served", "interaction", "unstated-guard",
-                                      "unknown-input")},
+                                      "unknown-input", "gap")},
            "reading-differs": "fresh reader, judged by Alloy", "unclear": "fresh reader (advisory)",
            "story-unclear": "fresh reader (advisory)", "begin": "agent", "custom": "agent",
            "requirement-removed": "requirements ledger",

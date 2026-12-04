@@ -180,6 +180,27 @@ def test_trigger_nothing_else_causes_is_a_gap(tmp_path):
     assert g.element == "fact HandleOverflow"
 
 
+def test_gap_is_an_askable_checker_kind():
+    from deixon_engine.refine.analysis import GAP, QUESTION_KINDS, origin_of
+    assert GAP in QUESTION_KINDS and origin_of(GAP) == "checker"
+
+
+def test_core_classification_stops_after_its_cap(tmp_path, monkeypatch):
+    import deixon_engine.refine.analysis as A
+    monkeypatch.setattr(A, "_CORE_CAP", 1)
+    (tmp_path / "m.als").write_text(
+        "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"
+        "-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies some l.member }\n"
+        "-- @req R8\nfact ChaseOverdue { all l: Loan | l in Overdue implies some m: Member | m in l.member }\n"
+        "-- @req R7\nfact NeverOverdue { no Overdue }\n"
+        "run Witness {} for 3\n")
+    (tmp_path / "req.md").write_text("R6. Overdue loans are reported to the member.\n"
+                                     "R8. Overdue loans are chased.\nR7. Loans are never overdue.\n")
+    report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
+    assert [c.requirement_ids for c in report.of("contradiction")] == [["R6", "R7"]]
+    assert [f.requirement_ids for f in report.of("never-applies")] == [["R8"]]
+
+
 def test_trigger_constrained_elsewhere_draws_no_gap(tmp_path):
     (tmp_path / "m.als").write_text(
         "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"

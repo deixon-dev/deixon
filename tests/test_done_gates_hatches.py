@@ -27,7 +27,6 @@ from deixon_engine.refine.behaviour import analyse_tla, requirements_done
 from deixon_engine.refine.nfr import done_reasons as nfr_owed
 from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.refine.questions import AnswerRefused, QuestionLog
-from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.refine.scenarios import ScenarioLog, export_scenarios
 from deixon_engine.integrations.record import set_choice
 from deixon_engine.layout import state_path
