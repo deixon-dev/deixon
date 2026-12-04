@@ -38,9 +38,10 @@ def test_unsliced_lists_heading_less_functional_requirements_only():
     assert read_requirements(DOC).unsliced() == []
 
 
-def test_duplicates_still_caught_across_features():
-    reqs = read_requirements("## Feature a\n\nR1. One.\n\n## Feature b\n\nR1. Two.\n")
-    assert reqs.duplicates == ["R1"]
+def test_duplicates_refuse_across_features():
+    from deixon_engine.refine.requirements import DuplicateRequirement
+    with pytest.raises(DuplicateRequirement, match="R1"):
+        read_requirements("## Feature a\n\nR1. One.\n\n## Feature b\n\nR1. Two.\n")
 
 
 def test_extract_feature_keeps_slice_plus_system_wide_nfrs_in_order():

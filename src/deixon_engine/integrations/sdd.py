@@ -9,6 +9,7 @@ in the normal greenfield flow.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -36,6 +37,7 @@ class SddSource:
     omitted: list[str] = field(default_factory=list)
     text: str = ""
     proposals: list[str] = field(default_factory=list)  # openspec change files, never numbered
+    renumbered: dict[str, dict[str, str]] = field(default_factory=dict)  # new FR id -> file+old id
 
     def asdict(self) -> dict:
         return asdict(self)
@@ -75,6 +77,46 @@ def read_kind(root: str | Path, kind: str, *, proposals: bool = False) -> SddSou
     raise Refusal(f"no {kind} specs under {root}")
 
 
+# FR ids in requirement position (mirrors ``refine.requirements._REQ``'s FR acceptance).
+_FR_LINE = re.compile(r"^(\s*(?:[-*]\s+)?(?:\*\*)?)(FR-?\d+)((?:\*\*)?\s*[.:)]?\s+\S.*)$")
+
+
+def _fr_num(rid: str) -> int:
+    """The number behind an FR id spelling (dash or not, leading zeros ignored)."""
+    return int(rid[2:].lstrip("-") or 0)
+
+
+def _renumber_fr(chunks: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], dict[str, dict[str, str]]]:
+    """Unique FR ids across truth chunks, in read order: first spelling wins, later duplicates take
+    fresh ``FR-%03d`` above the max seen. Sameness is by spelling, exactly the parser's duplicate
+    definition. Every FR id maps to its file and original spelling, so no requirement dies silently.
+    Unique inputs pass through byte-identical."""
+    seen: set[str] = set()
+    mapping: dict[str, dict[str, str]] = {}
+    out = []
+    for rel, body in chunks:
+        lines = []
+        for line in body.splitlines(keepends=True):
+            eol = "\n" if line.endswith("\n") else ""
+            m = _FR_LINE.match(line.rstrip("\n"))
+            if not m:
+                lines.append(line)
+                continue
+            old = m.group(2)
+            if old not in seen:
+                new = old
+            else:
+                n = max(_fr_num(s) for s in seen) + 1
+                while f"FR-{n:03d}" in seen:
+                    n += 1
+                new = f"FR-{n:03d}"
+            seen.add(new)
+            mapping[new] = {"file": rel, "old": old}
+            lines.append(f"{m.group(1)}{new}{m.group(3)}{eol}" if new != old else line)
+        out.append((rel, "".join(lines)))
+    return out, mapping
+
+
 def _openspec_role(parts: tuple[str, ...]) -> str:
     """Truth, proposal or dropped for an openspec-relative path: ``specs/`` is truth and numbers;
     ``changes/<id>/`` reads only in proposal mode, labelled proposal, never numbered;
@@ -93,12 +135,14 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
     Number the ``files`` (truth) only. Openspec ``changes/`` files read solely with
     ``proposals=True``, land in ``proposals`` marked ``(proposal)`` in the text, and are never
     numbered; ``changes/archive/`` never reads. Other kinds read everything, as before.
+    Duplicate FR ids across files are renumbered in read order with the source map recorded
+    in ``renumbered``, so no requirement dies silently.
     """
     path = Path(path)
     if not path.is_dir():
         raise Refusal(f"no SDD source at {path}")
     src = SddSource(kind=kind, root=str(path if root is None else path.relative_to(root)))
-    chunks, used = [], 0
+    items, used = [], 0
     for p in sorted(path.rglob("*.md")):
         if not p.is_file() or p.name.startswith("."):
             continue
@@ -114,11 +158,17 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
             src.omitted.append(rel)
             continue
         used += len(body)
+        items.append((rel, body, role))
+    truth = [(rel, body) for rel, body, role in items if role != "proposal"]
+    truth, src.renumbered = _renumber_fr(truth)
+    fixed = dict(truth)
+    chunks = []
+    for rel, body, role in items:
         if role == "proposal":
             src.proposals.append(rel)
             chunks.append(f"# {rel} (proposal)\n\n{body}")
         else:
             src.files.append(rel)
-            chunks.append(f"# {rel}\n\n{body}")
+            chunks.append(f"# {rel}\n\n{fixed[rel]}")
     src.text = "\n\n".join(chunks)
     return src

@@ -83,6 +83,30 @@ def test_read_kind_threads_proposals(tmp_path):
         "changes/add-refunds/proposal.md"]
 
 
+def _speckit_dup_tree(tmp_path):
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\n")
+    _write(tmp_path, "specs/002-checkout/spec.md", "FR-001 checkout charges.\n")
+
+
+def test_duplicate_fr_ids_renumber_with_source_map(tmp_path):
+    _speckit_dup_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert "FR-001 cart persists." in src.text
+    assert "FR-002 checkout charges." in src.text
+    assert src.renumbered == {
+        "FR-001": {"file": "001-cart/spec.md", "old": "FR-001"},
+        "FR-002": {"file": "002-checkout/spec.md", "old": "FR-001"}}
+
+
+def test_unique_fr_ids_pass_through_untouched(tmp_path):
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\nFR-002 cart totals.\n")
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert "FR-001 cart persists.\nFR-002 cart totals." in src.text
+    assert src.renumbered == {
+        "FR-001": {"file": "001-cart/spec.md", "old": "FR-001"},
+        "FR-002": {"file": "001-cart/spec.md", "old": "FR-002"}}
+
+
 def test_petra_peer_detected(tmp_path):
     d = detect(tmp_path, peer_tools=["mcp__x", "petra_prove", "discuss"])
     assert [f["name"] for f in d["found"]] == ["petra"]

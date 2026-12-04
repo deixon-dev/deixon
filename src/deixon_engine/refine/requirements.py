@@ -11,6 +11,8 @@ or the next requirement):
 A ``## Module <name>`` heading assigns the requirements under it to a module.
 A ``## Feature <name>`` heading assigns the requirements under it to a greenfield feature slice; ``NFR-*``
 requirements are always system-wide (they constrain every feature's specs) whatever heading they sit under.
+
+Duplicate ids refuse loudly (``DuplicateRequirement``): last-wins silently dropped one requirement.
 """
 
 from __future__ import annotations
@@ -18,6 +20,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ..errors import Refusal
+
+
+class DuplicateRequirement(Refusal):
+    """A requirements document reuses an id: rename one, the reader keeps none silently."""
 
 _REQ = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?((?:R|FR-?|NFR-?|C)\d+)(?:\*\*)?\s*[.:)]?\s+(\S.*)$")
 _MODULE = re.compile(r"^#{2,}\s*Module\s+(\S+)", re.I)
@@ -120,6 +128,10 @@ def read_requirements(text: str) -> Requirements:
             reqs.items[cur.id] = cur
         elif not line.strip():
             cur = None
+    if reqs.duplicates:
+        seen = sorted(set(reqs.duplicates))
+        raise DuplicateRequirement(
+            f"duplicate requirement id(s), rename one: {', '.join(seen)}")
     return reqs
 
 

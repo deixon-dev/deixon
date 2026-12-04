@@ -21,12 +21,18 @@ from deixon_engine.prereqs import check_prerequisites, java_major
 
 def test_requirements_reader_accepts_the_documented_forms():
     doc = ("# Doc\n\nR1. One.\n- R2: Two,\n  continued.\n**R3** Three.\nFR-004 Four.\n\n## Module billing\n"
-           "R5. Five.\nR1. Duplicate.\n")
+           "R5. Five.\n")
     reqs = read_requirements(doc)
     assert set(reqs.ids) == {"R1", "R2", "R3", "FR-004", "R5"}
     assert reqs.items["R2"].sentence == "Two, continued."
     assert reqs.items["R5"].module == "billing" and reqs.items["R3"].module is None
-    assert reqs.duplicates == ["R1"]
+    assert reqs.duplicates == []
+
+
+def test_duplicate_ids_refuse_loudly():
+    from deixon_engine.refine.requirements import DuplicateRequirement
+    with pytest.raises(DuplicateRequirement, match="R1"):
+        read_requirements("R1. One.\n\n## Module billing\nR1. Duplicate.\n")
 
 
 def test_tags_belong_to_the_paragraph_directly_below_them():

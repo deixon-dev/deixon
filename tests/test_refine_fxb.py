@@ -152,7 +152,7 @@ def test_prose_unaccepted_golden_refused(staged):
 
 def test_markers_parse_and_strip():
     from deixon_engine.refine.requirements import read_requirements
-    reqs = read_requirements("R1. X. @grounded CounterI:Inc\n\n## Context\n\nC1. Y.\nC1 tail @grounded golden:Cap\n")
+    reqs = read_requirements("R1. X. @grounded CounterI:Inc\n\n## Context\n\nC2. Y.\nC1 tail @grounded golden:Cap\n")
     assert reqs.items["R1"].grounded == ("CounterI:Inc",)
     assert "@grounded" not in reqs.items["R1"].sentence
     assert reqs.items["C1"].grounded == ("golden:Cap",)
