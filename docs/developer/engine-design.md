@@ -182,7 +182,8 @@ Access objects designed over rows (phase-4 work).
   Python's AST reader, Java's tree-sitter reader (`<init>`
   baseline), Node's tree-sitter reader (`constructor`
   baseline, TypeScript parameter properties) and Go's
-  tree-sitter reader (`NewT` baseline)
+  tree-sitter reader (`NewT` baseline, or the interface-named
+  constructor resolved from its return-site literal)
   (`index/init_providers.py`) are providers.
   The Lean provider is future work: there is no init-shaped
   ground truth for it yet.

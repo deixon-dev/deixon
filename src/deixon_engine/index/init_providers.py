@@ -13,7 +13,8 @@ language carries ground-truth fixtures under ``tests/fixtures/<lang>/inittrack``
 
 Known limits: a class's methods outside its own file are missed (sharpest in Go,
 whose methods roam files), and every miss costs candidates, never adds a bogus
-one. Go additionally skips structs without ``NewT``, single-variable ranges do
+one. Go additionally skips structs with neither ``NewT`` nor a single interface-named
+constructor resolving to them, single-variable ranges do
 not alias, ``go`` calls attribute as if synchronous, and type aliases are not
 followed.
 """
@@ -1003,8 +1004,10 @@ class _GoFacts:
     """One Go struct's init facts: the provider surface over a tree-sitter parse.
 
     The initializer is the conventional ``NewT`` constructor (``func NewT(...)`` with
-    ``T`` among its results); a struct without one has no provider. Field writes are
-    receiver stores plus, in ``NewT``, composite-literal keys and stores to locals
+    ``T`` among its results); failing that, the file's single ``New*`` whose results omit
+    ``T`` but whose return sites construct only ``T`` (interface-named constructors), with
+    ``initializer`` set to its real name. A struct with neither has no provider. Field writes
+    are receiver stores plus, in the baseline, composite-literal keys and stores to locals
     holding a constructed ``T`` (tracked straight-line; rebinding untracks).
 
     Bare names never resolve (a bare ``freq`` is a local or package name, never the
@@ -1022,6 +1025,7 @@ class _GoFacts:
         self.fields: set[str] = set(fields)
         self.methods: dict[str, int] = {}
         analyzed: list = []                    # (name, body, receiver or None, baseline)
+        found_newt = False
         for n in _walk(tree.root_node):
             if n.type == "method_declaration":
                 recv, rname = _go_receiver(n, src)
@@ -1043,11 +1047,22 @@ class _GoFacts:
                 if not _go_results_mention(n, src, name):
                     continue
                 self.methods.setdefault("New" + name, _line(n))
+                found_newt = True
                 bd = next((c for c in _named(n) if c.type == "block"), None)
                 if bd is None or _has_error(bd):
                     self._broken_baseline = True
                 else:
                     analyzed.append(("New" + name, bd, None, True, n))
+        if not found_newt and "New" + name not in self.methods:
+            hit = _go_interface_ctor(tree.root_node, src, name)
+            if hit is not None:
+                fname, fn, bd = hit
+                self.initializer = fname
+                self.methods.setdefault(fname, _line(fn))
+                if _has_error(bd):
+                    self._broken_baseline = True
+                else:
+                    analyzed.append((fname, bd, None, True, fn))
         self._dw: dict[str, set[str]] = {}
         self._reads: dict[str, set[str]] = {}
         self._calls: dict[str, set[str]] = {}
@@ -1465,12 +1480,14 @@ def _go_receiver(n, src):
     return _text(tys[-1], src), _text(ids[0], src)
 
 
-def _go_results_mention(n, src, name):
-    """Whether ``NewT``'s results name the unqualified ``T``."""
+def _go_results_mention(n, src, name, fname=None):
+    """Whether the results name the unqualified ``T``. Seeks ``fname`` (default
+    ``NewT``) first: pass a candidate's own name — seeking ``NewT`` for a
+    differently-named candidate reports False without looking at the results."""
     kids = _named(n)
     try:
         start = next(i for i, c in enumerate(kids)
-                     if c.type == "identifier" and _text(c, src) == "New" + name) + 1
+                     if c.type == "identifier" and _text(c, src) == (fname or "New" + name)) + 1
     except StopIteration:
         return False
     for c in kids[start:]:
@@ -1550,6 +1567,126 @@ def _go_is_construction(v, src, name):
             and _GO_BARE_TYPE.fullmatch("".join(_text(targs[0], src).split())) is not None \
             and _go_base(_text(targs[0], src)) == name
     return False
+
+
+def _go_literal_base(expr, src):
+    """A composite literal's struct through ``&`` and parens, else None. Mirrors
+    ``_go_is_construction`` minus ``new(T)``: ``new`` is not a composite literal
+    (``decisions/2026-12-03-e10-scope.md``), so it never evidences a return site,
+    while in-body ``new(T)`` keeps tracking as today."""
+    while expr.type == "parenthesized_expression":
+        kids = _named(expr)
+        expr = kids[0] if kids else None
+        if expr is None:
+            return None
+    if expr.type == "composite_literal":
+        return _go_composite_base(expr, src)
+    if expr.type == "unary_expression":
+        kids = [c for c in _named(expr)]
+        if len(kids) == 1 and kids[0].type == "composite_literal":
+            return _go_composite_base(kids[0], src)
+    return None
+
+
+def _go_ident_builds(body, src, ident):
+    """The struct an identifier's assignments build: its composite-literal base when the
+    body holds exactly one value-assignment to it and that value is a literal, else None.
+    Only rebinding counts (``:=``/``=``/``var x = v``); field and index stores through the
+    identifier are not assignments, and neither is a valueless ``var x T`` (condition 1,
+    mirroring ``_bind``). Aliasing and ``new()`` disqualify (no chains, no ``new``)."""
+    found, count = None, 0
+    for n in _walk(body):
+        pairs = []
+        if n.type in ("short_var_declaration", "assignment_statement"):
+            if n.type == "assignment_statement" and not \
+                    any(c.type == "=" for c in n.children if not c.is_named):
+                continue
+            lists = [c for c in _named(n) if c.type == "expression_list"]
+            tgts = _named(lists[0]) if lists else []
+            vals = _named(lists[1]) if len(lists) > 1 else []
+            pairs = list(zip(tgts, vals)) if len(tgts) == len(vals) \
+                else [(x, None) for x in tgts]
+        elif n.type == "var_spec":
+            if not any(c.type == "=" for c in n.children if not c.is_named):
+                continue
+            kids = _named(n)
+            ids = [c for c in kids if c.type == "identifier"]
+            lists = [c for c in kids if c.type == "expression_list"]
+            vals = _named(lists[-1]) if lists else []
+            pairs = list(zip(ids, vals)) if len(ids) == len(vals) \
+                else [(i, None) for i in ids]
+        for x, v in pairs:
+            if x.type == "identifier" and _text(x, src) == ident:
+                count += 1
+                if v is not None and found is None:
+                    found = _go_literal_base(v, src)
+    return found if count == 1 and found is not None else None
+
+
+def _go_returns_construct(fn, src, name):
+    """Whether every non-nil return site of the func constructs ``T`` (and at least one
+    does): a first result expression that is a ``T`` composite literal, or an identifier
+    whose single assignment builds ``T``. ``nil`` is tolerated (error paths); bare returns
+    are not sites (named-result ctors stay missed); anything else disqualifies. Returns
+    inside nested func literals are not the func's returns."""
+    bd = next((c for c in _named(fn) if c.type == "block"), None)
+    if bd is None:
+        return False
+
+    def sites(node):
+        for c in _named(node):
+            if c.type in ("func_literal", "function_declaration"):
+                continue
+            if c.type == "return_statement":
+                yield c
+            yield from sites(c)
+
+    seen = False
+    for n in sites(bd):
+        kids = [c for c in _named(n)]
+        if not kids:
+            continue
+        first = kids[0]
+        if first.type == "expression_list":
+            inner = _named(first)
+            if not inner:
+                continue
+            first = inner[0]
+        if first.type == "nil":
+            continue
+        if first.type == "identifier":
+            if _go_ident_builds(bd, src, _text(first, src)) != name:
+                return False
+            seen = True
+        elif _go_literal_base(first, src) == name:
+            seen = True
+        else:
+            return False
+    return seen
+
+
+def _go_interface_ctor(root, src, name):
+    """The file's single interface-named constructor for ``T``: a ``func New*`` whose
+    results do not mention ``T`` and whose return sites construct exactly ``T`` — or None
+    (none, or several: ambiguity binds nothing)."""
+    hits = []
+    for n in _walk(root):
+        if n.type != "function_declaration":
+            continue
+        kids = _named(n)
+        nm = next((c for c in kids if c.type == "identifier"), None)
+        if nm is None:
+            continue
+        fname = _text(nm, src)
+        if not fname.startswith("New") or len(fname) <= 3:
+            continue
+        if _go_results_mention(n, src, name, fname):
+            continue
+        bd = next((c for c in kids if c.type == "block"), None)
+        if bd is None or not _go_returns_construct(n, src, name):
+            continue
+        hits.append((fname, n, bd))
+    return hits[0] if len(hits) == 1 else None
 
 
 def _go_indices(n):
@@ -1662,9 +1799,9 @@ def _find_go_struct(tree, src, start, simple):
 
 def go_facts(source: str, start: int, simple_name: str | None = None, path=None):
     """One Go struct's init facts, or None (no grammar, no struct at ``start``, no
-    ``NewT`` constructor, or a parse error in the struct or the constructor: partial
-    facts must not feed rules). ``path`` is accepted for registry uniformity and
-    ignored (one Go grammar)."""
+    ``NewT`` or interface-named constructor, or a parse error in the struct or the
+    constructor: partial facts must not feed rules). ``path`` is accepted for registry
+    uniformity and ignored (one Go grammar)."""
     parsed = _parse("go", source)
     if parsed is None:
         return None

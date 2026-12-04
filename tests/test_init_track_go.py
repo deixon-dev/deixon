@@ -21,7 +21,8 @@ FIX = Path(__file__).parent / "fixtures" / "go" / "inittrack"
 
 needs_go = pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
 
-_START = {"sync": 4, "guards": 4, "cache": 4, "wrap": 16, "wrap-inner": 4, "store": 4}
+_START = {"sync": 4, "guards": 4, "cache": 4, "wrap": 16, "wrap-inner": 4, "store": 4, "iface": 11,
+          "iface-cache": 44, "iface-dual": 60, "iface-ambig": 84, "iface-solo": 104, "iface-neg": 121}
 
 
 def _facts(stem, cls):
@@ -97,3 +98,49 @@ def test_candidates_over_a_real_index():
     assert r1["readers"] == ["Sync.GetClock"]
     r2 = next(c for c in got if c["fields"] == ["rate"])
     assert r2["functions"] == ["Guards.Load", "Guards.Speed"]
+
+
+def test_interface_named_constructor_binds_from_return_site():
+    c = _facts("iface", "memStore")
+    assert c.initializer == "NewStore"
+    assert c.methods["NewStore"] == 18
+    assert c.writes("NewStore") >= {"items", "total", "ready", "seen"}
+    assert c.direct_writes("Put") == {"items"}
+    assert c.direct_writes("Wipe") == {"total"}
+
+
+def test_direct_literal_single_result_binds():
+    c = _facts("iface-cache", "memCache")
+    assert c.initializer == "NewCache"
+    assert c.methods["NewCache"] == 48
+    assert c.writes("NewCache") == {"values"}
+
+
+def test_conventional_constructor_wins_over_interface_named():
+    c = _facts("iface-dual", "Conv")
+    assert c.initializer == "NewConv"
+    assert "NewAltConv" not in c.methods
+
+
+def test_two_qualifying_constructors_bind_nothing():
+    assert _facts("iface-ambig", "Ambig") is None
+
+
+def test_bare_return_and_non_literal_bind_nothing():
+    assert _facts("iface-solo", "Solo") is None
+    assert _facts("iface-neg", "Neg") is None
+
+
+def test_struct_named_constructor_with_interface_results_binds():
+    src = ("package p\n\ntype Iface interface {\n\tRun()\n}\n\ntype Thing struct {\n\tn int\n}\n\n"
+           "func NewThing() Iface {\n\treturn &Thing{n: 1}\n}\n\n"
+           "func (t *Thing) Run() {\n\tt.n++\n}\n")
+    c = go_facts(src, 7, "Thing", "p.go")
+    assert c.initializer == "NewThing"
+    assert c.writes("NewThing") == {"n"}
+
+
+def test_results_naming_the_struct_exclude_path_b():
+    src = ("package p\n\ntype Box struct {\n\tn int\n}\n\n"
+           "func NewDefault() *Box {\n\treturn &Box{n: 1}\n}\n")
+    assert go_facts(src, 3, "Box", "p.go") is None
