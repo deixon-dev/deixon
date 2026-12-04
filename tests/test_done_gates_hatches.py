@@ -216,6 +216,102 @@ def test_an_unstated_guard_survives_untagging_the_action(tmp_path):
     assert r.coverage.get("R1") == ["TypeOK"]
 
 
+# --- F1: unmasked guards run alongside interactions ---------------------------------------------------------------
+
+def test_interaction_and_unstated_guard_both_surface(tmp_path):
+    text = GUARDED.replace("====\n", "\\* @req R1\nPositive == n >= 1\n====\n")
+    (tmp_path / "Counter.tla").write_text(text.format(req="\\* @req R1\n", decl=NONE))
+    (tmp_path / "Counter.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT Positive\n")
+    (tmp_path / "requirements.md").write_text("R1. The counter counts to two.\n")
+    reqs = load_requirements(tmp_path / "requirements.md")
+    r = analyse_tla(tmp_path / "Counter.tla", tmp_path / "Counter.cfg", reqs, root=tmp_path,
+                    falsify=False)
+    kinds = _kinds(r)
+    assert "interaction" in kinds and "unstated-guard" in kinds
+
+
+# --- F1: batched invariant explorations ---------------------------------------------------------------------------
+
+def _stub_run(outcome, violated=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(outcome=outcome, violated=violated)
+
+
+def test_batch_runs_once_when_clean():
+    from deixon_engine.refine.behaviour import batched_invariant_runs
+    calls = []
+    runs, hits = batched_invariant_runs(["TypeOK", "A", "B"], ["TypeOK"],
+                                        lambda invs: calls.append(invs) or _stub_run("clean"))
+    assert len(calls) == 1 and calls[0] == ["TypeOK", "A", "B"]
+    assert runs and hits == []
+
+
+def test_batch_reruns_without_each_violated_one():
+    from deixon_engine.refine.behaviour import batched_invariant_runs
+    calls = []
+    bad = {"B"}
+
+    def explore(invs):
+        calls.append(invs)
+        hit = next((i for i in invs if i in bad), None)
+        return _stub_run("invariant", hit) if hit else _stub_run("clean")
+
+    runs, hits = batched_invariant_runs(["TypeOK", "A", "B"], ["TypeOK"], explore)
+    assert calls == [["TypeOK", "A", "B"], ["TypeOK", "A"]]
+    assert [h for h, _ in hits] == ["B"] and len(runs) == 2
+
+
+def test_batch_type_violation_drops_silently_and_hits_keep_config_order():
+    from deixon_engine.refine.behaviour import batched_invariant_runs
+    bad = {"TypeOK": True, "B": True, "A": True}
+
+    def explore(invs):
+        hit = next((i for i in reversed(invs) if i in bad), None)
+        return _stub_run("invariant", hit) if hit else _stub_run("clean")
+
+    runs, hits = batched_invariant_runs(["TypeOK", "A", "B"], ["TypeOK"], explore)
+    assert [h for h, _ in hits] == ["A", "B"] and len(runs) == 4
+
+
+def test_batch_timeout_falls_back_to_one_run_each():
+    from deixon_engine.refine.behaviour import batched_invariant_runs
+    calls = []
+
+    def explore(invs):
+        calls.append(invs)
+        if len(calls) == 1:
+            return _stub_run("timeout")
+        hit = "B" if "B" in invs else None
+        return _stub_run("invariant", hit) if hit else _stub_run("clean")
+
+    runs, hits = batched_invariant_runs(["TypeOK", "A", "B"], ["TypeOK"], explore)
+    assert calls[0] == ["TypeOK", "A", "B"]
+    assert sorted(c[1] for c in calls[1:]) == ["A", "B"]
+    assert [h for h, _ in hits] == ["B"] and len(runs) == 3
+
+
+def test_three_invariants_one_violation_runs_twice_with_the_finding(tmp_path, monkeypatch):
+    import deixon_engine.refine.behaviour as bb
+    text = COUNTER.replace("====\n", "\\* @req R1\nCapped == n <= 2\n\\* @req R1\nPositive == n >= 1\n====\n")
+    (tmp_path / "Counter.tla").write_text(text.format(req="\\* @req R1\n", decl=NONE))
+    (tmp_path / "Counter.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT Capped\nINVARIANT Positive\n")
+    (tmp_path / "requirements.md").write_text("R1. The counter counts to two.\n")
+    reqs = load_requirements(tmp_path / "requirements.md")
+    real, batch = bb.run_tlc, []
+
+    def counting(*a, **k):
+        r = real(*a, **k)
+        if not k.get("deadlock", False):
+            batch.append(r)
+        return r
+
+    monkeypatch.setattr(bb, "run_tlc", counting)
+    r = analyse_tla(tmp_path / "Counter.tla", tmp_path / "Counter.cfg", reqs, root=tmp_path,
+                    guards=False, falsify=False)
+    assert len(batch) == 2
+    assert [f.requirement_ids for f in r.findings if f.kind == "interaction"] == [["R1"]]
+
+
 # --- Alloy side: hatch through the requirements document ----------------------------------------------------------
 
 def test_an_uncovered_requirement_clears_when_the_agent_deletes_it(tmp_path):

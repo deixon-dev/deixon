@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..alloy.core import all_cores
-from ..alloy.text import AlloyModel, Paragraph, load_model
+from ..alloy.text import AlloyModel, Paragraph, load_model, read_model
 from ..checker.alloy import command_error_message, command_errors, run_alloy_text
 from ..lints import alloy as alloy_lints
 from ..render import render_instance
@@ -99,9 +99,11 @@ def _probe_scope(model: AlloyModel) -> str:
     return f"{n} but {bits} Int" if bits else str(n)
 
 
-def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> list[RefineFinding]:
+def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
+                   skip: frozenset = frozenset()) -> list[RefineFinding]:
     """A rule ``all x: S | A implies B`` whose trigger ``some x: S | A`` has no instance: each top-level formula
-    of a fact, and of an assert, which then holds only because its trigger can never happen."""
+    of a fact, and of an assert, which then holds only because its trigger can never happen.
+    Paragraphs named in ``skip`` are not probed (dedup against known contradiction cores)."""
     found = []
     scope = _probe_scope(model)
     # each probe reads only its own run: the model's own commands would re-solve for
@@ -109,6 +111,8 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float) -> lis
     bare = model.without([(p.start, p.end) for p in model.paragraphs
                           if p.kind in ("run", "check")])
     for p in model.of("fact") + model.of("assert"):
+        if p.name in skip:
+            continue
         forms = _formulas(p.body)
         for i, body in enumerate(forms):
             m = _RULE.match(body)
@@ -168,6 +172,7 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
     # Contradictions first: every distinct minimal conflict behind every unsatisfiable witness,
     # each reported once however many witnesses it blocks.
     seen_cores: set[frozenset] = set()
+    dropped: dict[str, int] = {}       # one fact line per distinct core (first-in-file member)
     for c in run.commands:
         if c.check or c.label in questions or c.sat is not False:
             continue
@@ -176,6 +181,8 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
             if key in seen_cores:
                 continue
             seen_cores.add(key)
+            first = min(core, key=lambda f: f.line)
+            dropped[first.name] = first.line
             ids = sorted({r for f in core for r in f.req})
             names = ", ".join(f.name for f in core) or "the declarations alone"
             findings.append(RefineFinding("contradiction", ids, _sentences(reqs, ids),
@@ -207,11 +214,25 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
         findings.append(RefineFinding("uncovered", [rid], _sentences(reqs, [rid]),
                                      "no fact, assert or predicate carries this requirement"))
     if contradicted:
-        # Under contradictory facts every trigger is unsatisfiable and every fact excludes
-        # nothing, so never-applies and vacuity would report everything. They wait until the
-        # person has resolved the contradictions (contradictions come first).
-        findings.append(RefineFinding("deferred", [], {}, "never-applies and vacuity checks wait until the "
-                                     "contradictions above are resolved"))
+        # Unmasked: never-applies and vacuity run against the model with one fact of each
+        # found core removed (mirroring all_cores' removal), so genuine findings outside the
+        # cores surface. Findings on the cores' own facts would re-report known conflicts:
+        # suppressed (dedup by core; unnamed facts match no name and stay visible).
+        gone = set(dropped.values())
+        spans = [(p.start, p.end) for p in model.paragraphs
+                 if p.kind in ("fact", "sigfact") and p.line in gone]
+        probe = read_model(model.without(spans)) if spans else model
+        suppressed = set().union(*seen_cores)
+        findings += _never_applies(probe, reqs, timeout, skip=suppressed)
+        pcov = _coverage(probe)
+        for rid in sorted((set(pcov) & reqs.ids) - assumed):
+            facts = [p for p in probe.of("fact") if rid in p.tags.req and p.name not in suppressed]
+            others = [p for p in probe.paragraphs if rid in p.tags.req and p.kind != "fact"]
+            if facts and not others and all(_fact_is_vacuous(probe, f, timeout) for f in facts):
+                findings.append(RefineFinding("vacuous", [rid], _sentences(reqs, [rid]),
+                                             "the facts carrying this requirement exclude nothing the other "
+                                             "requirements allow: it adds nothing as written",
+                                             element=", ".join(f"fact {f.name}" for f in facts)))
     else:
         findings += _never_applies(model, reqs, timeout)
         for rid in sorted((set(cov) & reqs.ids) - assumed):

@@ -64,6 +64,35 @@ def _run(mod, cfg: TlcConfig, *, deadlock: bool, library, timeout):
                        library=library)
 
 
+def batched_invariant_runs(invariants, types, explore):
+    """Runs plus ``(invariant, run)`` hits over non-type invariants: one exploration over
+    all of them, then re-runs each without the violated ones (total runs = violations + 1).
+    Type violations are removed silently, as today. On timeout/error the remainder falls back
+    to one exploration each (legacy behavior). Hits return in config order."""
+    runs, hits, excluded = [], [], []
+    while True:
+        current = [i for i in invariants if i not in excluded]
+        run = explore(current)
+        runs.append(run)
+        if run.outcome != "invariant" or run.violated is None or run.violated in excluded:
+            if run.outcome in ("timeout", "error"):
+                done = {h for h, _ in hits}
+                for inv in invariants:
+                    if inv in types or inv in excluded or inv in done:
+                        continue
+                    r = explore(list(types) + [inv])
+                    runs.append(r)
+                    if r.outcome == "invariant" and r.violated == inv:
+                        hits.append((inv, r))
+            break
+        excluded.append(run.violated)
+        if run.violated not in types:
+            hits.append((run.violated, run))
+    order = {name: i for i, name in enumerate(invariants)}
+    hits.sort(key=lambda h: order.get(h[0], len(order)))
+    return runs, hits
+
+
 def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, library: list | None = None,
                 timeout: float = 120, falsify: bool = True, guards: bool = True,
                 root: str | Path | None = None, budget: float = 600) -> BehaviourReport:
@@ -87,18 +116,18 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
         findings.append(RefineFinding("can-get-stuck", ids, _sentences(reqs, ids),
                                      "the requirements allow a state from which nothing can happen",
                                      render_trace(stuck, mod), "deadlock"))
-    for inv in conf.invariants:
-        if inv in types:
-            continue
-        run = _run(mod, TlcConfig(**base, invariants=list(types) + [inv]), deadlock=False, library=library,
-                   timeout=timeout)
-        runs.append(run)
-        if run.outcome == "invariant" and run.violated == inv:
-            d = mod.definitions.get(inv)
-            ids = list(d.tags.req if d else []) + [r for r in _trace_reqs(run, mod) if r not in (d.tags.req if d else [])]
-            findings.append(RefineFinding("interaction", ids, _sentences(reqs, ids),
-                                         f"{inv} fails after the steps below: the requirements on this path "
-                                         "interact badly", render_trace(run, mod), f"invariant {inv}"))
+    def explore(invs):
+        return _run(mod, TlcConfig(**base, invariants=list(invs)), deadlock=False, library=library,
+                    timeout=timeout)
+
+    inv_runs, inv_hits = batched_invariant_runs(conf.invariants, types, explore)
+    runs.extend(inv_runs)
+    for inv, run in inv_hits:
+        d = mod.definitions.get(inv)
+        ids = list(d.tags.req if d else []) + [r for r in _trace_reqs(run, mod) if r not in (d.tags.req if d else [])]
+        findings.append(RefineFinding("interaction", ids, _sentences(reqs, ids),
+                                     f"{inv} fails after the steps below: the requirements on this path "
+                                     "interact badly", render_trace(run, mod), f"invariant {inv}"))
     for prop in conf.properties:
         run = _run(mod, TlcConfig(**base, invariants=list(types), properties=[prop]), deadlock=False,
                    library=library, timeout=timeout)
@@ -124,10 +153,12 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
             coverage.setdefault(r, []).append(n)
     report = BehaviourReport(findings, coverage, inputs=input_summary(mod, root, conf))
     deadline = time.monotonic() + budget
-    if guards and not any(f.kind in ("interaction", "never-served", "can-get-stuck") for f in findings):
+    # Unmasked (F1): guards run even with interactions, within the existing budget.
+    if guards:
+        known = frozenset(r.violated for r in runs if r.violated)
         try:
             findings += unstated_guards(module, cfg, reqs, library=library, timeout=timeout,
-                                        deadline=deadline)
+                                        deadline=deadline, known_violated=known)
         except BudgetExhausted as exc:
             findings += exc.partial
             report.skipped.extend(exc.skipped)
@@ -194,7 +225,8 @@ def guarded_actions(mod) -> dict[str, list[str]]:
 
 
 def unstated_guards(module: str | Path, cfg: str | Path, reqs: Requirements, *, library: list | None = None,
-                    timeout: float = 60, deadline: float | None = None) -> list[RefineFinding]:
+                    timeout: float = 60, deadline: float | None = None,
+                    known_violated: frozenset = frozenset()) -> list[RefineFinding]:
     """Guards of requirement-carrying actions that no checked obligation depends on.
 
     For each guard (a conjunct with no prime) of an action tagged ``@req``: drop it, check
@@ -202,6 +234,11 @@ def unstated_guards(module: str | Path, cfg: str | Path, reqs: Requirements, *, 
     guard forbids a step no requirement's property forbids. The finding's scenario is the
     shortest behaviour ending with such a step: the situation to put to a person,
     "is this allowed?". A guard whose removal changes nothing is redundant, not a question.
+
+    ``known_violated`` (violations the caller's own runs already found): a mutant that
+    re-violates only those is judged by its behaviour, not skipped — otherwise no mutant
+    could ever run clean beside an interaction and unmasking would be vacuous. A mutant
+    with a new violation, a timeout or an error is skipped (stated or unjudgeable).
 
     ``deadline`` (a ``time.monotonic`` mark): no new mutant check starts past it;
     the unstarted guards raise ``BudgetExhausted`` with the findings so far.
@@ -238,8 +275,10 @@ def unstated_guards(module: str | Path, cfg: str | Path, reqs: Requirements, *, 
                                       skipped=[x.description for x in mutants[i:]])
             run = run_tlc(dpath / f"{mod.name}.tla", dpath / f"{mod.name}.cfg", timeout=timeout,
                           deadlock=False, library=library)
-            if run.outcome != "clean":
-                continue                      # a property depends on this guard: it is stated
+            if run.outcome in ("timeout", "error"):
+                continue                      # unjudgeable: skip (miss, safe)
+            if run.outcome != "clean" and run.violated not in known_violated:
+                continue                      # a new violation depends on this guard: it is stated
             if spent():
                 raise BudgetExhausted(partial=found,
                                       skipped=[x.description for x in mutants[i:]])

@@ -99,9 +99,47 @@ def test_contradiction_names_the_conflicting_requirements_with_their_sentences(l
     [c] = report.of("contradiction")
     assert set(c.requirement_ids) == {"R4", "R5"}
     assert c.sentences["R4"] == "Suspended members have no loans."
-    # under a contradiction every trigger is unsatisfiable: those checks wait, rather than flag everything
+    # unmasked (F1): no deferral; the checks run on the model minus one core fact, and
+    # nothing outside the core fires on this fixture
     assert report.of("never-applies") == [] and report.of("vacuous") == []
-    assert len(report.of("deferred")) == 1
+    assert report.of("deferred") == []
+
+
+def test_contradiction_plus_outside_never_applies_both_reported(library):
+    _append(library / "library.md", "R5. Every member has at least one loan.\n"
+            "R6. Overdue loans are reported to the member.\nR7. Loans are never overdue.\n"
+            "R8. Every loan has a member.\n")
+    _append(library / "library.als", "-- @req R5\nfact EveryoneBorrows { all m: Member | some member.m }\n"
+            "sig Overdue in Loan {}\nsig Reported in Member {}\n"
+            "-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies l.member in Reported }\n"
+            "-- @req R7\nfact NeverOverdue { no Overdue }\n"
+            "-- @req R8\nfact LoanHasMember { all l: Loan | l in Loan implies some l.member }\n")
+    report = analyse_alloy(library / "library.als", library / "library.md")
+    assert [sorted(c.requirement_ids) for c in report.of("contradiction")] == [["R4", "R5"]]
+    assert [f.requirement_ids for f in report.of("never-applies")] == [["R6"]]
+    assert [f.requirement_ids for f in report.of("vacuous")] == [["R6"], ["R8"]]
+    assert report.of("deferred") == []
+
+
+def test_known_core_members_not_rereported_outside_is(tmp_path):
+    (tmp_path / "m.als").write_text(
+        "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\nsig Reported in Member {}\n"
+        "-- @req R1\nfact SomeLoan { some Loan }\n"
+        "-- @req R2\nfact NoLoan { no Loan }\n"
+        "-- @req R3\nfact SomeOverdueMember { some l: Loan | l in Overdue and some l.member }\n"
+        "-- @req R4\nfact OverdueMemberless { all l: Loan | l in Overdue implies no l.member }\n"
+        "-- @req R5\nfact NoOverdue { no Overdue }\n"
+        "-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies l.member in Reported }\n"
+        "run Witness {} for 3\n")
+    (tmp_path / "req.md").write_text("R1. A loan exists.\nR2. No loan exists.\nR3. An overdue loan has a member.\n"
+                                     "R4. Overdue loans have no member.\nR5. Nothing is overdue.\n"
+                                     "R6. Overdue loans are reported.\n")
+    report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
+    assert sorted(sorted(c.requirement_ids) for c in report.of("contradiction")) == \
+        [["R1", "R2"], ["R2", "R3"], ["R3", "R4"], ["R3", "R5"]]
+    assert [f.requirement_ids for f in report.of("never-applies")] == [["R6"]]
+    assert [f.requirement_ids for f in report.of("vacuous")] == [["R6"]]
+    assert report.of("deferred") == []
 
 
 def test_rule_that_can_never_apply(library):
