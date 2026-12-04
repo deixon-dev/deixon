@@ -25,6 +25,7 @@ from deixon_engine.refine import readings as rd
 from deixon_engine.refine.analysis import analyse_alloy, done
 from deixon_engine.refine.behaviour import analyse_tla, requirements_done
 from deixon_engine.refine.nfr import done_reasons as nfr_owed
+from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.refine.questions import AnswerRefused, QuestionLog
 from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.refine.scenarios import ScenarioLog, export_scenarios
@@ -235,6 +236,61 @@ def test_interaction_and_unstated_guard_both_surface(tmp_path):
 def _stub_run(outcome, violated=None):
     from types import SimpleNamespace
     return SimpleNamespace(outcome=outcome, violated=violated)
+
+
+TANK = r"""---- MODULE Tank ----
+EXTENDS Naturals
+VARIABLES level
+
+Init == level = 0
+
+{overflow}Overflow == /\ level > 5
+                  /\ level' = 0
+
+Next == Overflow
+Spec == Init /\ [][Next]_level
+
+\* @req R7
+TypeOK == level \in Nat
+====
+"""
+
+FILL = r"""
+{fill}Fill == /\ level < 10
+            /\ level' = level + 1
+"""
+
+
+def _tank(tmp_path, overflow="", fill=""):
+    text = TANK.replace("{overflow}", overflow)
+    if fill:
+        text = text.replace("Next == Overflow", FILL.replace("{fill}", fill) + "\nNext == Overflow \\/ Fill")
+    (tmp_path / "Tank.tla").write_text(text)
+    (tmp_path / "Tank.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
+    (tmp_path / "requirements.md").write_text("R7. When the bin overflows, the handler drains it.\n")
+    return tmp_path / "Tank.tla", tmp_path / "Tank.cfg", load_requirements(tmp_path / "requirements.md")
+
+
+def test_trigger_nothing_else_writes_is_a_gap(tmp_path):
+    m, c, reqs = _tank(tmp_path, "\\* @req R7\n")
+    r = analyse_tla(m, c, reqs, guards=False, falsify=False)
+    [g] = [f for f in r.findings if f.kind == "gap"]
+    assert g.requirement_ids == ["R7"] and g.reason == "undefined-trigger"
+    assert g.detail == "nothing in the requirements says when level > 5 happens"
+    assert g.element == "action Overflow"
+
+
+def test_trigger_written_elsewhere_draws_no_gap(tmp_path):
+    m, c, reqs = _tank(tmp_path, "\\* @req R7\n", "\\* @req R8\n")
+    r = analyse_tla(m, c, reqs, guards=False, falsify=False)
+    assert [f for f in r.findings if f.kind == "gap"] == []
+
+
+def test_gap_untagged_action_draws_no_ids(tmp_path):
+    m, c, reqs = _tank(tmp_path)
+    r = analyse_tla(m, c, reqs, guards=False, falsify=False)
+    [g] = [f for f in r.findings if f.kind == "gap"]
+    assert g.requirement_ids == [] and g.element == "action Overflow"
 
 
 def test_batch_runs_once_when_clean():

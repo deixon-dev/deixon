@@ -167,6 +167,32 @@ def test_trigger_killed_by_its_own_requirement_stays_never_applies(tmp_path):
     assert [f.requirement_ids for f in report.of("never-applies")] == [["R1"]]
 
 
+def test_trigger_nothing_else_causes_is_a_gap(tmp_path):
+    (tmp_path / "m.als").write_text(
+        "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"
+        "-- @req R7\nfact HandleOverflow { all l: Loan | l in Overdue implies some l.member }\n"
+        "run Witness {} for 3\n")
+    (tmp_path / "req.md").write_text("R7. When a loan is overdue, the handler assigns it.\n")
+    report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
+    [g] = report.of("gap")
+    assert g.requirement_ids == ["R7"] and g.reason == "undefined-trigger"
+    assert g.detail == "nothing in the requirements says when l in Overdue happens"
+    assert g.element == "fact HandleOverflow"
+
+
+def test_trigger_constrained_elsewhere_draws_no_gap(tmp_path):
+    (tmp_path / "m.als").write_text(
+        "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"
+        "-- @req R7\nfact HandleOverflow { all l: Loan | l in Overdue implies some l.member }\n"
+        "-- @req R8\nfact AuditOverdue { all l: Loan | l in Overdue implies l in Reported }\n"
+        "sig Reported in Member {}\n"
+        "run Witness {} for 3\n")
+    (tmp_path / "req.md").write_text("R7. When a loan is overdue, the handler assigns it.\n"
+                                     "R8. Overdue loans are reported.\n")
+    report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
+    assert report.of("gap") == []
+
+
 def test_uncovered_requirement(library):
     _append(library / "library.md", "R8. Members are notified when a reserved book returns.\n")
     report = analyse_alloy(library / "library.als", library / "library.md")

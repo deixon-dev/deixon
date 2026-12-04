@@ -26,11 +26,11 @@ from pathlib import Path
 from ..checker.tlc import run_tlc
 from ..errors import BudgetExhausted
 from ..falsify import falsify_tla
-from ..lints.tla import lint_static
+from ..lints.tla import lint_static, next_actions
 from ..render import render_trace
 from ..tla.cfg import TlcConfig, load_cfg
-from ..tla.text import load_module
-from .analysis import RefineFinding, _sentences
+from ..tla.text import identifiers, load_module, primed_variables, top_level_conjuncts
+from .analysis import GAP, GAP_UNDEFINED_TRIGGER, RefineFinding, _sentences
 from .requirements import Requirements
 
 
@@ -93,6 +93,47 @@ def batched_invariant_runs(invariants, types, explore):
     return runs, hits
 
 
+def _gap_steps(mod, cfg) -> list[str]:
+    """Next actions in Next's order, tagged or not (untagged steps draw findings with no ids)."""
+    out = []
+    for a in next_actions(mod, cfg):
+        for i in identifiers(a):
+            if mod.definitions.get(i) is not None and i not in out:
+                out.append(i)
+    return out
+
+
+def _undefined_triggers(mod, cfg, reqs) -> list[RefineFinding]:
+    """Steps whose trigger nothing else causes: for each Next action, the variables its enabling
+    condition (prime-free conjuncts except ``UNCHANGED``) reads; when every action writing one is
+    tagged only with the step's own ids (or untagged), nothing in the requirements says when the
+    trigger happens. Syntactic: writers are definitions priming the variable."""
+    found = []
+    variables = set(mod.variables)
+    writers: dict[str, list] = {}
+    for aname, d in mod.definitions.items():
+        for v in primed_variables(d.body):
+            if v in variables:
+                writers.setdefault(v, []).append(list(d.tags.req))
+    for a in _gap_steps(mod, cfg):
+        d = mod.definitions[a]
+        guards = [c for c in top_level_conjuncts(d.body)
+                  if "'" not in c and not c.strip().startswith("UNCHANGED")]
+        reads = set()
+        for g in guards:
+            reads |= identifiers(g) & variables
+        if not reads:
+            continue
+        own = set(d.tags.req)
+        if any(set(wreq) - own for v in reads for wreq in writers.get(v, [])):
+            continue
+        trigger = ", ".join(g.strip() for g in guards)
+        found.append(RefineFinding(GAP, sorted(own), _sentences(reqs, sorted(own)),
+                                  f"nothing in the requirements says when {trigger} happens",
+                                  reason=GAP_UNDEFINED_TRIGGER, element=f"action {a}"))
+    return found
+
+
 def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, library: list | None = None,
                 timeout: float = 120, falsify: bool = True, guards: bool = True,
                 root: str | Path | None = None, budget: float = 600) -> BehaviourReport:
@@ -150,6 +191,7 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
     findings += local_confirm_findings(mod, conf, reqs, root)
     if (a := actor_confirm_finding(mod, conf, reqs, root)) is not None:
         findings.append(a)
+    findings += _undefined_triggers(mod, conf, reqs)
     coverage: dict[str, list[str]] = {}
     for n, d in mod.definitions.items():
         for r in d.tags.req:

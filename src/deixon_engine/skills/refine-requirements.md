@@ -75,12 +75,13 @@ the convention).
    - `contradiction` — no situation satisfies the requirements named;
    - `allowed` — a situation the requirements permit, with an example;
    - `never-applies` — a rule whose trigger cannot happen;
+   - `gap` — a trigger nothing else causes: ask when it happens;
    - `consequence` — an expected implication missing from the requirements;
    - `uncovered` — a requirement nothing carries (your modelling gap: fix the model);
    - `vacuous` — a requirement that adds nothing as written;
    - `lint` — a modelling error (fix the model).
 5. **Ask the person** (`ask_user`) about each contradiction, allowed situation,
-   never-applies rule, unimplied consequence and vacuous requirement — in the person's
+   never-applies rule, unimplied consequence, vacuous requirement and gap — in the person's
    domain words, with the example situation, never in Alloy (**no check**: agent judgment).
    The person's answer arrives by elicitation; you MUST NOT answer for them (**checked**:
    `ask_user` takes no answer).
@@ -122,9 +123,9 @@ the convention).
 
 7. **Behaviour (TLA+).** When the requirements describe steps over time, write the TLA+ spec too and run
    `analyse_behaviour` (**no check**: agent action). Ask the person (`ask_user`) about each finding (**no check**: agent
-   action): `can-get-stuck`, `never-served`, `interaction`, `unstated-guard`. An `unstated-guard` means your spec forbids a
-   step that no requirement's property forbids. Steps are checked whether or not they carry `@req`, when they write what a
-   tagged property reads, so removing a tag does not clear one (**checked**).
+   action): `can-get-stuck`, `never-served`, `interaction`, `unstated-guard`, `gap`. An `unstated-guard`
+   means your spec forbids a step that no requirement's property forbids. Steps are checked whether or not they
+   carry `@req`, when they write what a tagged property reads, so removing a tag does not clear one (**checked**).
    An `unstated-guard` is usually a place where **you** settled something the requirements leave open, for example "may a
    manager reject their own expense?". You MUST put it to the person as "is this allowed?", with the steps shown (**No check**:
    which question to ask is agent judgment). You MUST NOT keep the guard, drop it, or reword a requirement to justify it on

@@ -40,6 +40,7 @@ class RefineFinding:
     detail: str
     scenario: list[str] = field(default_factory=list)
     element: str = ""
+    reason: str = ""           # sub-reason within shared kinds (e.g. which gap shape)
 
     def key_text(self) -> str:
         return f"{self.kind}: {self.element}: {self.detail}" if self.element else f"{self.kind}: {self.detail}"
@@ -108,6 +109,61 @@ def _trigger_core(probe: str, label: str, timeout: float) -> list:
     except Exception:
         return []
     return cores[0] if cores else []
+
+
+GAP = "gap"
+GAP_UNDEFINED_TRIGGER = "undefined-trigger"
+
+
+def _decl_bound(decls: str) -> set[str]:
+    """Variables a quantifier binds: the identifiers before each ``:`` (``disj`` skipped)."""
+    bound = set()
+    for part in decls.split(","):
+        head = part.split(":")[0]
+        bound.update(w for w in re.findall(r"[A-Za-z_]\w*", head) if w != "disj")
+    return bound
+
+
+def _model_entities(model: AlloyModel) -> set[str]:
+    """Sig and field names declared in the model (built-ins excluded by construction)."""
+    names = set()
+    for p in model.of("sig"):
+        names.add(p.name)
+        for group in re.findall(r"([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:", p.body):
+            names.update(w.strip() for w in group.split(","))
+    return names
+
+
+def _undefined_triggers(model: AlloyModel, reqs: Requirements) -> list[RefineFinding]:
+    """Rules whose trigger nothing else causes: for each fact rule, the trigger's sigs/fields; when
+    every fact constraining one is tagged only with the rule's own ids (or untagged), nothing in the
+    requirements says when the trigger happens. Syntactic: writers are facts mentioning the entity."""
+    found = []
+    entities = _model_entities(model)
+    carriers = [p for p in model.paragraphs if p.kind in ("fact", "sigfact")]
+    for p in model.of("fact"):
+        for i, form in enumerate(_formulas(p.body)):
+            m = _RULE.match(form.strip())
+            if not m:
+                continue
+            reads = set(re.findall(r"[A-Za-z_]\w*", m.group("trigger"))) - _decl_bound(m.group("decls"))
+            reads &= entities
+            if not reads:
+                continue
+            element = f"fact {p.name}" + (f" (formula {i + 1})" if len(_formulas(p.body)) > 1 else "")
+            caused = False
+            for q in carriers:
+                if q is p:
+                    continue
+                if reads & set(re.findall(r"[A-Za-z_]\w*", q.body)) and set(q.tags.req) - set(p.tags.req):
+                    caused = True
+                    break
+            if not caused:
+                trigger = m.group("trigger").strip()
+                found.append(RefineFinding(GAP, list(p.tags.req), _sentences(reqs, list(p.tags.req)),
+                                          f"nothing in the requirements says when {trigger} happens",
+                                          reason=GAP_UNDEFINED_TRIGGER, element=element))
+    return found
 
 
 def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
@@ -267,6 +323,7 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
                                              "the facts carrying this requirement exclude nothing the other "
                                              "requirements allow: it adds nothing as written",
                                              element=", ".join(f"fact {f.name}" for f in facts)))
+    findings += _undefined_triggers(model, reqs)
     assert_covered = {r for p in model.of("assert") for r in p.tags.req}
     falsified: set[str] = set()
     if falsify and assert_covered:
