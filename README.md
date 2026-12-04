@@ -24,7 +24,8 @@ later changes against regressions.
 
 - **From code**: point it at an existing Python, Java, Go, Node.js, or Lean codebase. It takes a first look, models the
   riskiest slices as small TLA+ and Alloy specs, checks them, and confirms each counterexample against the real code
-  before calling it a bug. It also reviews diffs and guards changes against a golden store of accepted properties.
+  before calling it a bug — except on Lean text reads, which propose but never confirm (see
+  `docs/user-manual/lean-audit.md`). It also reviews diffs and guards changes against a golden store of accepted properties.
 - **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, finds
   the gaps and contradictions, and resolves them with you through questions only a person can answer.
 
