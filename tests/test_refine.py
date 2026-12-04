@@ -115,8 +115,8 @@ def test_contradiction_plus_outside_never_applies_both_reported(library):
             "-- @req R7\nfact NeverOverdue { no Overdue }\n"
             "-- @req R8\nfact LoanHasMember { all l: Loan | l in Loan implies some l.member }\n")
     report = analyse_alloy(library / "library.als", library / "library.md")
-    assert [sorted(c.requirement_ids) for c in report.of("contradiction")] == [["R4", "R5"]]
-    assert [f.requirement_ids for f in report.of("never-applies")] == [["R6"]]
+    assert sorted(sorted(c.requirement_ids) for c in report.of("contradiction")) == [["R4", "R5"], ["R6", "R7"]]
+    assert report.of("never-applies") == []
     assert [f.requirement_ids for f in report.of("vacuous")] == [["R6"], ["R8"]]
     assert report.of("deferred") == []
 
@@ -136,19 +136,35 @@ def test_known_core_members_not_rereported_outside_is(tmp_path):
                                      "R6. Overdue loans are reported.\n")
     report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
     assert sorted(sorted(c.requirement_ids) for c in report.of("contradiction")) == \
-        [["R1", "R2"], ["R2", "R3"], ["R3", "R4"], ["R3", "R5"]]
-    assert [f.requirement_ids for f in report.of("never-applies")] == [["R6"]]
+        [["R1", "R2"], ["R2", "R3"], ["R3", "R4"], ["R3", "R5"], ["R5", "R6"]]
+    assert report.of("never-applies") == []
     assert [f.requirement_ids for f in report.of("vacuous")] == [["R6"]]
     assert report.of("deferred") == []
 
 
-def test_rule_that_can_never_apply(library):
+def test_trigger_killed_by_another_requirement_reports_contradiction(library):
     _append(library / "library.md", "R6. Overdue loans are reported to the member.\nR7. Loans are never overdue.\n")
     _append(library / "library.als", "sig Overdue in Loan {}\nsig Reported in Member {}\n"
             "-- @req R6\nfact ReportOverdue { all l: Loan | l in Overdue implies l.member in Reported }\n"
             "-- @req R7\nfact NeverOverdue { no Overdue }\n")
     report = analyse_alloy(library / "library.als", library / "library.md")
-    assert [f.requirement_ids for f in report.of("never-applies")] == [["R6"]]
+    [c] = report.of("contradiction")
+    assert c.requirement_ids == ["R6", "R7"]
+    assert c.detail == "R6 and R7 cannot both hold whenever l in Overdue"
+    assert report.of("never-applies") == []
+    assert [f.requirement_ids for f in report.of("vacuous")] == [["R6"]]
+
+
+def test_trigger_killed_by_its_own_requirement_stays_never_applies(tmp_path):
+    (tmp_path / "m.als").write_text(
+        "sig Member {}\nsig Loan { member: set Member }\nsig Overdue in Loan {}\n"
+        "-- @req R1\nfact ReportOverdue { all l: Loan | l in Overdue implies some l.member }\n"
+        "-- @req R1\nfact NeverOverdue { no Overdue }\n"
+        "run Witness {} for 3\n")
+    (tmp_path / "req.md").write_text("R1. Overdue loans are reported, and loans are never overdue.\n")
+    report = analyse_alloy(tmp_path / "m.als", tmp_path / "req.md")
+    assert report.of("contradiction") == []
+    assert [f.requirement_ids for f in report.of("never-applies")] == [["R1"]]
 
 
 def test_uncovered_requirement(library):

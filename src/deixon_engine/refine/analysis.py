@@ -99,6 +99,17 @@ def _probe_scope(model: AlloyModel) -> str:
     return f"{n} but {bits} Int" if bits else str(n)
 
 
+def _trigger_core(probe: str, label: str, timeout: float) -> list:
+    """The first unsat core of a trigger probe (``all_cores(limit=1)``): the facts the
+    trigger's impossibility is blamed on. Empty when the probe cannot be classified
+    (declarations-only, or a solver hiccup — callers keep ``never-applies``)."""
+    try:
+        cores = all_cores(read_model(probe), label, timeout=timeout, limit=1)
+    except Exception:
+        return []
+    return cores[0] if cores else []
+
+
 def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
                    skip: frozenset = frozenset()) -> list[RefineFinding]:
     """A rule ``all x: S | A implies B`` whose trigger ``some x: S | A`` has no instance: each top-level formula
@@ -129,6 +140,19 @@ def _never_applies(model: AlloyModel, reqs: Requirements, timeout: float,
                 continue
             trigger = m.group("trigger").strip()
             element = f"{p.kind} {p.name}" + (f" (formula {i + 1})" if len(forms) > 1 else "")
+            core = _trigger_core(probe, label, timeout)
+            if core:
+                core_reqs = sorted({r for f in core for r in f.req})
+                others = [r for r in core_reqs if r not in p.tags.req]
+                ids = sorted(set(p.tags.req) | set(core_reqs))
+                if others and len(ids) >= 2:
+                    if len(ids) == 2:
+                        detail = f"{ids[0]} and {ids[1]} cannot both hold whenever {trigger}"
+                    else:
+                        detail = f"{', '.join(ids[:-1])} and {ids[-1]} cannot all hold whenever {trigger}"
+                    found.append(RefineFinding("contradiction", ids, _sentences(reqs, ids), detail,
+                                              element=element))
+                    continue
             if p.kind == "assert":
                 detail = (f"the assert holds only because its trigger ({trigger}) can never happen under the "
                           "requirements: it checks nothing")

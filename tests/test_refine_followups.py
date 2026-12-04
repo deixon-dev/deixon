@@ -28,12 +28,14 @@ def _never(report):
 
 def test_impossible_over_budget_is_reported_on_its_assert():
     r = analyse_alloy(FIX / "first_pass" / "model.als", FIX / "first_pass" / "requirements.md")
-    by = {f.element: f for f in _never(r)}
+    # F2: both triggers die on R4's facts, so both reclassify as contradictions naming the core
+    by = {f.element: f for f in r.findings if f.kind == "contradiction"}
     assert set(by) == {"assert OverBudgetErrors", "fact Totals (formula 2)"}
-    assert by["assert OverBudgetErrors"].requirement_ids == ["R9"]
-    assert "holds only because its trigger" in by["assert OverBudgetErrors"].detail
-    # and its twin: the Totals fact pins the same rule, so its second formula never applies either
-    assert by["fact Totals (formula 2)"].requirement_ids == ["R6", "R9"]
+    assert by["assert OverBudgetErrors"].requirement_ids == ["R4", "R9"]
+    assert "cannot both hold whenever" in by["assert OverBudgetErrors"].detail
+    # and its twin: the Totals fact pins the same rule, implicating R4 as well
+    assert by["fact Totals (formula 2)"].requirement_ids == ["R4", "R6", "R9"]
+    assert not _never(r)
 
 
 def test_once_multi_line_invoices_are_allowed_r9_is_not_reported_and_done_check_sees_the_lint():
