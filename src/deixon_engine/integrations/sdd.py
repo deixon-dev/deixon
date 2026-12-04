@@ -38,6 +38,8 @@ class SddSource:
     text: str = ""
     proposals: list[str] = field(default_factory=list)  # openspec change files, never numbered
     renumbered: dict[str, dict[str, str]] = field(default_factory=dict)  # new FR id -> file+old id
+    roles: dict[str, str] = field(default_factory=dict)  # truth file -> what/how (spec-kit, kiro)
+    constraints: list[str] = field(default_factory=list)  # constitution/steering files (NFR/C slot)
 
     def asdict(self) -> dict:
         return asdict(self)
@@ -117,6 +119,27 @@ def _renumber_fr(chunks: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], 
     return out, mapping
 
 
+def _file_role(kind: str, name: str) -> str | None:
+    """``what``/``how`` for a truth file by basename (spec-kit + kiro only; everything not the
+    what-file is how and never numbers), or None where the kind has no sorting (openspec)."""
+    if kind == "spec-kit":
+        return "what" if name.lower() == "spec.md" else "how"
+    if kind == "kiro":
+        return "what" if name.lower() == "requirements.md" else "how"
+    return None
+
+
+def _constraint_files(kind: str, path: Path) -> list[Path]:
+    """System-constraint files beside the marker dir: spec-kit constitution, kiro steering."""
+    if kind == "spec-kit":
+        p = path.parent / ".specify" / "memory" / "constitution.md"
+        return [p] if p.is_file() else []
+    if kind == "kiro":
+        d = path.parent / "steering"
+        return sorted(q for q in d.glob("*.md") if q.is_file()) if d.is_dir() else []
+    return []
+
+
 def _openspec_role(parts: tuple[str, ...]) -> str:
     """Truth, proposal or dropped for an openspec-relative path: ``specs/`` is truth and numbers;
     ``changes/<id>/`` reads only in proposal mode, labelled proposal, never numbered;
@@ -137,6 +160,8 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
     numbered; ``changes/archive/`` never reads. Other kinds read everything, as before.
     Duplicate FR ids across files are renumbered in read order with the source map recorded
     in ``renumbered``, so no requirement dies silently.
+    Spec-kit and kiro truth files sort into ``roles`` (what numbers, how never does) and their
+    constitution/steering files read as ``constraints`` (system context for the NFR/C slot).
     """
     path = Path(path)
     if not path.is_dir():
@@ -159,9 +184,16 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
             continue
         used += len(body)
         items.append((rel, body, role))
-    truth = [(rel, body) for rel, body, role in items if role != "proposal"]
-    truth, src.renumbered = _renumber_fr(truth)
-    fixed = dict(truth)
+    for rel, _, role in items:
+        if role == "proposal":
+            continue
+        r = _file_role(kind, Path(rel).name)
+        if r is not None:
+            src.roles[rel] = r
+    renumberable = [(rel, body) for rel, body, role in items
+                    if role != "proposal" and src.roles.get(rel) != "how"]
+    fixed, src.renumbered = _renumber_fr(renumberable)
+    fixed = dict(fixed)
     chunks = []
     for rel, body, role in items:
         if role == "proposal":
@@ -169,6 +201,19 @@ def read_sdd_source(path: str | Path, kind: str, root: str | Path | None = None,
             chunks.append(f"# {rel} (proposal)\n\n{body}")
         else:
             src.files.append(rel)
-            chunks.append(f"# {rel}\n\n{fixed[rel]}")
+            chunks.append(f"# {rel}\n\n{fixed.get(rel, body)}")
+    base = Path(root) if root is not None else path.parent
+    for q in _constraint_files(kind, path):
+        rel = str(q.relative_to(base))
+        try:
+            body = q.read_text(errors="replace")
+        except OSError as exc:
+            raise Refusal(f"cannot read SDD file {rel}: {exc}")
+        if used + len(body) > READ_CAP:
+            src.omitted.append(rel)
+            continue
+        used += len(body)
+        src.constraints.append(rel)
+        chunks.append(f"# {rel} (constraint)\n\n{body}")
     src.text = "\n\n".join(chunks)
     return src

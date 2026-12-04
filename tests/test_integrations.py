@@ -107,6 +107,53 @@ def test_unique_fr_ids_pass_through_untouched(tmp_path):
         "FR-002": {"file": "001-cart/spec.md", "old": "FR-002"}}
 
 
+def _speckit_what_how_tree(tmp_path):
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\nFR-002 cart totals.\n")
+    _write(tmp_path, "specs/001-cart/plan.md", "Use Postgres.\n")
+    _write(tmp_path, "specs/001-cart/tasks.md", "Migrate schema.\n")
+    _write(tmp_path, "specs/001-cart/research.md", "Evaluated SQLite.\n")
+    _write(tmp_path, "specs/001-cart/contracts/api.md", "POST /cart.\n")
+    _write(tmp_path, ".specify/memory/constitution.md", "All data EU-resident.\n")
+
+
+def test_speckit_sorts_what_how_and_constraints(tmp_path):
+    _speckit_what_how_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert src.roles == {"001-cart/spec.md": "what", "001-cart/plan.md": "how",
+                         "001-cart/tasks.md": "how", "001-cart/research.md": "how",
+                         "001-cart/contracts/api.md": "how"}
+    assert src.constraints == [".specify/memory/constitution.md"]
+    assert "EU-resident" in src.text
+    assert "# .specify/memory/constitution.md (constraint)" in src.text
+
+
+def test_kiro_sorts_what_how_and_steering(tmp_path):
+    _write(tmp_path, ".kiro/specs/cart/requirements.md", "FR-001 cart persists.\n")
+    _write(tmp_path, ".kiro/specs/cart/design.md", "Use Postgres.\n")
+    _write(tmp_path, ".kiro/specs/cart/tasks.md", "Migrate schema.\n")
+    _write(tmp_path, ".kiro/steering/python.md", "Type hints everywhere.\n")
+    src = read_sdd_source(tmp_path / ".kiro/specs", "kiro", tmp_path)
+    assert src.roles == {"cart/requirements.md": "what", "cart/design.md": "how",
+                         "cart/tasks.md": "how"}
+    assert src.constraints == [".kiro/steering/python.md"]
+    assert "# .kiro/steering/python.md (constraint)" in src.text
+
+
+def test_how_files_keep_references_literal(tmp_path):
+    _write(tmp_path, "specs/001-cart/spec.md", "FR-001 cart persists.\n")
+    _write(tmp_path, "specs/001-cart/plan.md", "Implements the cart.\n- FR-001: covered by the spec.\n")
+    src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
+    assert "- FR-001: covered by the spec." in src.text
+    assert src.renumbered == {"FR-001": {"file": "001-cart/spec.md", "old": "FR-001"}}
+
+
+def test_openspec_truth_stays_unroled(tmp_path):
+    _openspec_tree(tmp_path)
+    src = read_sdd_source(tmp_path / "openspec", "openspec", tmp_path)
+    assert src.roles == {}
+    assert src.constraints == []
+
+
 def test_petra_peer_detected(tmp_path):
     d = detect(tmp_path, peer_tools=["mcp__x", "petra_prove", "discuss"])
     assert [f["name"] for f in d["found"]] == ["petra"]
