@@ -5,7 +5,8 @@ happens when it is unavailable, with a fixed question whose id the tag determine
 answer is modelled (Stop or Wait: a firing ``@unknown name`` step; Go ahead: none). These tests pin:
 - the tags parse and the lint refuses misplaced or unreadable ones;
 - mechanism 1: the tagged pool and loans fixtures yield exactly one question per input,
-  and nothing else; untagged, both specs analyse and export exactly as before (control);
+  and nothing else but the pool's one clock question (its R4 is timed); untagged, both specs analyse and
+  export exactly as before (control), the clock question excepted on both sides;
 - mechanism 2: each answer class against each spec shape;
 - mechanism 3: answers count from elicitation and from the driver envelope; pinned, a hand-written answer does not;
 - the form fits the size limit and ``ask_user`` takes the kind.
@@ -142,7 +143,15 @@ def test_lint_unknown_must_name_an_input_and_sit_on_a_next_step_with_req(tmp_pat
 def test_the_tagged_examples_ask_once_per_input_and_nothing_else(name, module, expected):
     d = FIX / name
     _, found = _inputs_found(d / f"{module}.tla", d / f"{module}.cfg", load_requirements(d / "requirements.md"))
+    clock = [f for f in found if f.element == "inputs"]
+    found = [f for f in found if f.element != "inputs"]
     assert sorted(f.element for f in found) == sorted(expected)
+    # step 7: the pool requirements are timed (R4 "immediately"), so they draw the one clock question as well
+    if name == "pool":
+        assert len(clock) == 1 and clock[0].requirement_ids == ["R4"]
+        assert I.CLOCK_QUESTION in clock[0].detail
+    else:
+        assert clock == []
     if name == "loans":                       # one input on two steps carries both steps' requirement ids
         assert next(f for f in found if f.element == "input role").requirement_ids == \
             ["R2", "R3", "R4", "R5", "R9", "R6"]
@@ -159,13 +168,17 @@ def test_control_untagged_the_examples_analyse_and_export_exactly_as_before(name
     d = copy_with_local_steps(FIX / name, module, tmp_path)            # step 5: the steps without an input say @local
     tagged, _ = _inputs_found(d / f"{module}.tla", d / f"{module}.cfg", load_requirements(d / "requirements.md"))
     plain, none = _inputs_found(src / f"{module}.tla", src / f"{module}.cfg", load_requirements(src / "requirements.md"))
-    assert none == []
+    clocked = lambda fs: [asdict(f) for f in fs if f.kind == I.KIND and f.element == "inputs"]
+    assert [f for f in none if f.element != "inputs"] == []
+    # step 7: the clock question reads the requirements, not the tags, so both sides carry it identically
+    assert clocked(plain.findings) == clocked(tagged.findings)
+    assert (clocked(plain.findings) != []) == (name == "pool")
     # step 3: untagged, the one difference is the inputs-undeclared reason (tagged specs never give it)
     assert [f.kind for f in plain.findings].count(I.UNDECLARED) == 1
     assert I.UNDECLARED not in [f.kind for f in tagged.findings]
     # step 4: the tagged spec also asks the person to confirm its list (inputs-confirm); untagged, nothing to confirm
     assert I.CONFIRM not in [f.kind for f in plain.findings]
-    assert [asdict(f) for f in plain.findings if f.kind != I.UNDECLARED] == \
+    assert [asdict(f) for f in plain.findings if f.kind != I.UNDECLARED and f.element != "inputs"] == \
         [asdict(f) for f in tagged.findings if f.kind not in (I.KIND, I.CONFIRM)]
     assert [asdict(s) for s in export_scenarios(src / f"{module}.tla", src / f"{module}.cfg")] == \
         [asdict(s) for s in export_scenarios(d / f"{module}.tla", d / f"{module}.cfg")]
@@ -336,3 +349,65 @@ def test_actor_steps_draw_one_confirmation_and_no_unknown_input(tmp_path):
     QuestionLog(tmp_path).record_answer(q.id, I.ACTOR_YES, via="elicitation", elicitation=dict(EL))
     r2 = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
     assert I.CONFIRM not in [f.kind for f in r2.findings]
+
+
+# ---------------------------------------------------------------- step 7: the clock question
+
+
+TIMED = ("R1. The borrower returns the crate within 3 days.\n"
+         "R2. The desk confirms promptly.\n")
+
+
+def _timed(tmp_path, requirements=TIMED, tag="\\* @local: the steps use nothing outside"):
+    """The Fetch spec with timed requirements and a step tag of our choosing."""
+    tla, cfg, _ = _fetch(tmp_path)
+    (tmp_path / "requirements.md").write_text(requirements)
+    tla.write_text(tla.read_text().replace("\\* @input price: the price service", tag))
+    return tla, cfg, load_requirements(tmp_path / "requirements.md")
+
+
+def test_timed_requirements_ask_who_measures_the_times(tmp_path):
+    tla, cfg, reqs = _timed(tmp_path)
+    r = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    found = [f for f in r.findings if f.kind == I.KIND]
+    assert len(found) == 1
+    assert found[0].requirement_ids == ["R1", "R2"]
+    assert "'what measures these times, and who must meet them?'" in found[0].detail
+    assert "'R1', 'R2'" in found[0].detail
+    assert found[0].element == "inputs"
+
+
+def test_the_clock_question_goes_quiet_once_a_clock_is_tagged(tmp_path):
+    tla, cfg, reqs = _timed(tmp_path, tag="\\* @input clock: the wall clock")
+    _, found = _inputs_found(tla, cfg, reqs, root=tmp_path)
+    assert [f.element for f in found] == ["input clock"]
+
+
+def test_untimed_requirements_ask_no_clock_question(tmp_path):
+    tla, cfg, reqs = _fetch(tmp_path)
+    r = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    assert I.CLOCK_QUESTION not in " ".join(f.detail for f in r.findings)
+
+
+def test_an_outside_party_in_a_timed_sentence_still_asks_about_the_clock(tmp_path):
+    tla, cfg, reqs = _timed(tmp_path, "R1. The courier service answers instantly.\n", "\\* @actor courier")
+    r = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    found = [f for f in r.findings if f.kind == I.KIND]
+    assert len(found) == 1 and found[0].requirement_ids == ["R1"]
+
+
+@pytest.mark.parametrize("sentence, timed", [
+    ("R1. The hold lasts within 3 days of the request.\n", True),
+    # bare "after" is sequencing, not timing (see the _TIMING comment): stays silent
+    ("R1. The hold ends after the request.\n", False),
+    ("R1. The hold lasts for 2 hours.\n", True),
+    ("R1. The hold lasts for 1 day.\n", True),
+    ("R1. The desk confirms promptly.\n", True),
+    ("R1. The desk confirms instantly.\n", True),
+    ("R1. The desk confirms immediately.\n", True),
+    ("R1. The system fetches the price.\n", False),
+    ("R1. The afternoon shift hands over the desk.\n", False),
+])
+def test_timed_requirements_scan_each_timing_word(tmp_path, sentence, timed):
+    (tmp_path / "requirements.md").write_text(sentence)
+    assert I.timed_requirements(load_requirements(tmp_path / "requirements.md")) == (["R1"] if timed else [])

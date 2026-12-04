@@ -179,11 +179,13 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
             findings.append(RefineFinding("never-served", ids, _sentences(reqs, ids),
                                          f"{prop} can fail: something requested may never happen",
                                          render_trace(run, mod), f"property {prop}"))
-    from .inputs import (actor_confirm_finding, confirm_finding, findings as input_findings,
+    from .inputs import (actor_confirm_finding, clock_question, confirm_finding, findings as input_findings,
                          inputs as tagged_inputs, local_confirm_findings, summary as input_summary,
                          undeclared)
     if tagged_inputs(mod):
         findings += input_findings(mod, reqs, root, lambda action: fires(runs, action))
+    if (k := clock_question(mod, reqs)) is not None:
+        findings.append(k)
     if (u := undeclared(mod, conf, reqs)) is not None:
         findings.append(u)
     if (c := confirm_finding(mod, conf, reqs, root)) is not None:

@@ -32,10 +32,16 @@ Agents can hide an input in an ``@local`` why the
 confirm never quotes, so the driver confirms "Nothing else" without seeing it. So each ``@local`` step's claim is
 put to the person as its own ``inputs-confirm`` question, and ``done`` holds until each is confirmed; a "No" goes
 back to the agent to tag that step ``@input``.
+
+Step 7: durations and timing words in the requirements ("within 3 days", "promptly") name no clock, so no step
+depends on one and nothing asks who measures them. So a prose scan over the requirement sentences emits one
+``unknown-input`` per timed document while no ``@input`` names a clock or timer; the agent asks who measures the
+times, then tags the clock or timer, whose unavailability draws its own ``unknown-input`` question.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -134,6 +140,41 @@ def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | N
                                     f"the person answered {q.answer!r} ({q.id}), but the @unknown {name} step "
                                     f"({', '.join(steps)}) {why}", [], element))
     return out
+
+
+CLOCK_QUESTION = "what measures these times, and who must meet them?"
+# No bare "after": "re-established after a restart" is event sequencing, not a measured time, and a trigger
+# nothing causes already draws its own gap finding — so "after" here would only double-ask. Do not re-add it.
+_TIMING = re.compile(r"\bwithin\b|\bfor\s+\d+\s+(?:hours?|days?)\b|\bpromptly\b|\binstantly\b|"
+                     r"\bimmediately\b", re.IGNORECASE)
+_CLOCK = re.compile(r"\bclocks?\b|\btimers?\b", re.IGNORECASE)
+
+
+def timed_requirements(reqs) -> list[str]:
+    """Ids, in document order, whose sentences carry a duration or timing word."""
+    return [i for i, r in reqs.items.items() if _TIMING.search(r.sentence)]
+
+
+def clock_tagged(mod) -> bool:
+    """Whether any tagged input names a clock or timer (its own ``unknown-input`` covers it)."""
+    return any(_CLOCK.search(n) or (w and _CLOCK.search(w)) for n, w, _, _ in inputs(mod))
+
+
+def clock_question(mod, reqs) -> RefineFinding | None:
+    """Step 7: one ``unknown-input`` when timed requirements name no clock or timer input. A prose scan only:
+    no new tags, no new question kinds, no solver. One finding per timed document; an ``@actor`` step or an
+    outside party in the sentence changes nothing (timing only — "the service answers instantly" asks about
+    the clock, not the service)."""
+    ids = timed_requirements(reqs)
+    if not ids or clock_tagged(mod):
+        return None
+    words = sorted({_TIMING.search(reqs.items[i].sentence).group(0).lower() for i in ids})
+    return RefineFinding(KIND, ids, _sentences(reqs, ids),
+                        f"requirements {', '.join(ids)} carry timing words ({', '.join(words)}), and no step "
+                        f"tags a clock or timer input: ask the person with ask_user, kind {KIND!r}, question "
+                        f"{CLOCK_QUESTION!r}, requirement_ids {ids!r} (no choices: an open question), then tag "
+                        "the clock or timer their answer names with '@input <name>: <words>' on the step that "
+                        "depends on it (its unavailability draws its own unknown-input question)", [], "inputs")
 
 
 def declared_none(mod) -> str | None:
