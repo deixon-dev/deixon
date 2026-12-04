@@ -23,6 +23,9 @@
                           the system that may be unavailable (a database, a service, a lookup, a payment);
                           ``words`` say what, in the person's words. analyse_behaviour asks the person what
                           happens when it is unavailable (``unknown-input``)
+    @actor who            (requirements mode, on an action) an outside party starts the step, but nothing
+                          about the outcome comes from outside. One confirmation covers every actor step;
+                          the lint suggests it when an ``@input``'s words are initiation verbs
     @unknown name         (on an action) the step that models ``@input name`` being unavailable, as the
                           person answered: stop or wait
     @inputs none: why     (requirements mode, on Next) no step depends on an outcome from outside the
@@ -38,9 +41,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable)\b"
+_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor)\b"
                   r"([^@\n]*)")
-_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable)\b"
+_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
 # ``Class.method$lambda#56:24`` (an ``@`` would end the tag); parens for extractor state keys such as
 # a Lean ref's ``VAR(r)`` (a ``(comment`` still ends the tag: it cannot start one)
@@ -77,6 +80,7 @@ class Tags:
     unclassifiable: list[str] = field(default_factory=list)    # the why of each @unclassifiable tag
     carried_from: list[str] = field(default_factory=list)        # specs-R elements this def carries (S5)
     grounded: list[str] = field(default_factory=list)            # grounding targets: Interface:op or golden:prop
+    actor: list[str] = field(default_factory=list)               # who starts the step, per @actor tag
 
     def empty(self) -> bool:
         return not (self.req or self.code or self.bound or self.saturation or self.not_checked or self.question
@@ -88,13 +92,17 @@ class Tags:
 
     def merged(self, other: "Tags") -> "Tags":
         """Both comments' tags: several comment lines may annotate one declaration."""
-        return Tags(self.req + other.req, self.code + other.code, self.bound + other.bound,
-                    self.saturation or other.saturation, self.not_checked or other.not_checked,
-                    self.question or other.question, self.origin or other.origin, self.ghost + other.ghost,
-                    self.ghost_bare or other.ghost_bare, self.at + other.at, self.external + other.external,
-                    self.input + other.input, self.unknown + other.unknown, self.inputs + other.inputs,
-                    self.local + other.local, self.carried_from + other.carried_from,
-                    self.grounded + other.grounded)
+        return Tags(req=self.req + other.req, code=self.code + other.code, bound=self.bound + other.bound,
+                    saturation=self.saturation or other.saturation,
+                    not_checked=self.not_checked or other.not_checked,
+                    question=self.question or other.question, origin=self.origin or other.origin,
+                    ghost=self.ghost + other.ghost, ghost_bare=self.ghost_bare or other.ghost_bare,
+                    at=self.at + other.at, external=self.external + other.external,
+                    input=self.input + other.input, unknown=self.unknown + other.unknown,
+                    inputs=self.inputs + other.inputs, local=self.local + other.local,
+                    unclassifiable=self.unclassifiable + other.unclassifiable,
+                    carried_from=self.carried_from + other.carried_from,
+                    grounded=self.grounded + other.grounded, actor=self.actor + other.actor)
 
 
 @dataclass(frozen=True)
@@ -205,6 +213,11 @@ def parse_tags(comment: str) -> Tags:
             # leads its line; the lint refuses any other shape
             if _leads_line(comment, m.start()):
                 t.grounded.extend(words)
+        elif kind == "actor":
+            # "@actor who", only where the tag leads its line; the lint refuses anything
+            # but one word
+            if _leads_line(comment, m.start()):
+                t.actor.extend(words)
     return t
 
 

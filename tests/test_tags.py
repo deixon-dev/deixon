@@ -16,3 +16,18 @@ def test_tags_that_lead_their_line_still_parse():
     t = parse_tags("\\* @bound MaxQ q r\n\\* @code a.b.C.f sql:orders.status")
     assert t.bound == [("MaxQ", ["q", "r"])] and t.code == ["a.b.C.f", "sql:orders.status"]
     assert parse_tags("(* @code kazoo.client.KazooClient._call *)").code == ["kazoo.client.KazooClient._call"]
+
+
+def test_actor_tag_parses_who_per_word():
+    t = parse_tags("\\* @actor client")
+    assert t.actor == ["client"]
+    assert parse_tags("see the old @actor client here").actor == []
+
+
+def test_merged_keeps_every_field_in_its_place():
+    from deixon_engine.trace.tags import Tags
+    a = Tags(req=["R1"], actor=["client"], carried_from=["x"], grounded=["I:op"])
+    b = Tags(req=["R2"], actor=["timer"], unclassifiable=["why"])
+    m = a.merged(b)
+    assert m.req == ["R1", "R2"] and m.actor == ["client", "timer"]
+    assert m.carried_from == ["x"] and m.grounded == ["I:op"] and m.unclassifiable == ["why"]

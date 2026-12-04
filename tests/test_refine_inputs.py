@@ -288,3 +288,51 @@ def test_the_tools_read_answers_from_root(tmp_path):
     assert not [f for f in beh["findings"] if f["kind"] == I.KIND]
     asked = tools["analyse_behaviour"].fn(module=str(tla), cfg=str(cfg), requirements=req)
     assert [f["element"] for f in asked["findings"] if f["kind"] == I.KIND] == ["input price"]
+
+
+# ---------------------------------------------------------------- actor steps: one confirmation, no per-step question
+
+
+def test_lint_suggests_actor_for_initiation_words(tmp_path):
+    tla, cfg, _ = _fetch(tmp_path)
+    text = tla.read_text().replace("\\* @input price: the price service",
+                                   "\\* @input price: client requests statements")
+    tla.write_text(text)
+    assert "TAG-INPUT-ACTOR" in [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+
+
+def test_lint_stays_silent_when_the_outcome_can_vary(tmp_path):
+    tla, cfg, _ = _fetch(tmp_path)
+    text = tla.read_text().replace("\\* @input price: the price service",
+                                   "\\* @input price: statements arrive corrupted half the time")
+    tla.write_text(text)
+    codes = [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+    assert "TAG-INPUT-ACTOR" not in codes and codes == []
+
+
+def test_lint_actor_needs_req_and_one_word(tmp_path):
+    tla, cfg, _ = _fetch(tmp_path)
+    base = tla.read_text().replace("\\* @req R1\n\\* @input price: the price service", "\\* @actor client")
+    tla.write_text(base)
+    assert "TAG-ACTOR-NO-REQ" in [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+    tla.write_text(base.replace("\\* @actor client", "\\* @req R1\n\\* @actor 9x"))
+    assert "TAG-ACTOR-NAME" in [f.code for f in lint_input_tags(load_module(tla), load_cfg(cfg))]
+
+
+def test_actor_steps_draw_one_confirmation_and_no_unknown_input(tmp_path):
+    tla, cfg, reqs = _fetch(tmp_path)
+    # @req and @actor on separate lines: the standard style, merged across comments
+    text = tla.read_text().replace("\\* @input price: the price service", "\\* @actor client")
+    tla.write_text(text)
+    r = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    kinds = [f.kind for f in r.findings]
+    assert I.KIND not in kinds and I.UNDECLARED not in kinds
+    confirms = [f for f in r.findings if f.kind == I.CONFIRM]
+    assert len(confirms) == 1 and "Fetch (client)" in confirms[0].detail
+    assert confirms[0].requirement_ids == ["R1"]
+    mod = load_module(tla)
+    text, choices = I.actor_question(mod)
+    q = QuestionLog(tmp_path).ask(I.CONFIRM, text, ["R1"], choices=choices)
+    QuestionLog(tmp_path).record_answer(q.id, I.ACTOR_YES, via="elicitation", elicitation=dict(EL))
+    r2 = analyse_tla(tla, cfg, reqs, guards=False, falsify=False, root=tmp_path)
+    assert I.CONFIRM not in [f.kind for f in r2.findings]

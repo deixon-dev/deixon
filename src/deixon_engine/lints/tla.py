@@ -887,12 +887,34 @@ def lint_phantom_causality(mod: TlaModule, cfg: TlcConfig, *, code_root=None) ->
 
 _INPUT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
+_INITIATION_VERBS = frozenset({"start", "starts", "request", "requests", "choose", "chooses",
+                               "arrive", "arrives", "leave", "leaves"})
+_OUTCOME_WORDS = frozenset({"fail", "fails", "failing", "failure", "corrupt", "corrupted", "corruption",
+                             "wrong", "invalid", "missing", "lost", "error", "errors", "sometimes",
+                             "often", "rarely", "usually", "always", "never", "may", "might",
+                             "possibly", "percent"})
+_OUTCOME_PHRASES = ("half the time",)
+
+
+def _initiation_verb(words: str) -> str | None:
+    """The first initiation verb in ``@input`` words without outcome language, else None."""
+    low = f" {words.casefold()} "
+    if "%" in low or any(f" {p} " in low for p in _OUTCOME_PHRASES):
+        return None
+    toks = re.findall(r"[a-z]+", low)
+    if any(t in _OUTCOME_WORDS for t in toks):
+        return None
+    return next((t for t in toks if t in _INITIATION_VERBS), None)
+
 
 def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     """``@input name: words`` goes on an action carrying ``@req``, with a one-word name unique in the module and
     the person's words (no spec syntax, at most ``DESCRIPTION_LIMIT`` characters, so the question's form fits); an
     ``@unknown name`` goes on a Next action carrying ``@req`` and names an ``@input`` of the module; ``@local: why``
-    (step 5) goes on a Next action carrying ``@req`` and no ``@input``, with its own why in the person's words."""
+    (step 5) goes on a Next action carrying ``@req`` and no ``@input``, with its own why in the person's words;
+    ``@actor who`` goes on an action carrying ``@req``, one word per who. An ``@input`` whose words are an
+    initiation with no outcome language is refused with a suggestion to tag ``@actor`` instead (or say how the
+    outcome varies, which clears the rule)."""
     from ..refine.inputs import DESCRIPTION_LIMIT
     from ..refine.questions import spec_syntax
     found, seen = [], {}
@@ -919,6 +941,10 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
             elif len(words) > DESCRIPTION_LIMIT or spec_syntax(words):
                 found.append(Finding("TAG-INPUT-WORDS", f"@input {n}'s words must be the person's words in at most "
                                      f"{DESCRIPTION_LIMIT} characters, with no spec syntax: {words!r}", where))
+            elif (verb := _initiation_verb(words)):
+                found.append(Finding("TAG-INPUT-ACTOR", f"@input {n} on {name} reads like an initiation "
+                                     f"({verb!r}): if an outside party only starts {name}, tag '@actor <who>' "
+                                     "instead; if the outcome can vary from outside, say how in these words", where))
     for name, d in mod.definitions.items():
         for n in d.tags.unknown:
             if n not in seen:
@@ -928,6 +954,17 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
             found.append(Finding("TAG-UNKNOWN-PLACE", f"{name} carries @unknown but is not a Next action carrying "
                                  "@req: put it on the step that models the input being unavailable",
                                  f"line {d.line}"))
+    for name, d in mod.definitions.items():
+        if not d.tags.actor:
+            continue
+        where = f"line {d.line}"
+        if not d.tags.req:
+            found.append(Finding("TAG-ACTOR-NO-REQ", f"{name} carries @actor but no @req: tag the "
+                                 "requirement the step carries", where))
+        for w in d.tags.actor:
+            if not _INPUT_NAME.fullmatch(w):
+                found.append(Finding("TAG-ACTOR-NAME", f"{name}'s @actor names {w!r}: write '@actor "
+                                     "<one-word who>'", where))
     holder = next_holder(mod, cfg)
     for name, d in mod.definitions.items():
         for word, why in d.tags.inputs:
@@ -946,9 +983,11 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
             elif len(why) > DESCRIPTION_LIMIT or spec_syntax(why):
                 found.append(Finding("TAG-INPUTS-WHY", f"@inputs none's reason must be the person's words in at most "
                                      f"{DESCRIPTION_LIMIT} characters, with no spec syntax: {why!r}", where))
-            if seen:
+            actor_whos = sorted({w for d2 in mod.definitions.values() for w in d2.tags.actor})
+            if seen or actor_whos:
+                says = [f"@input {n}" for n in seen] + [f"@actor {w}" for w in actor_whos]
                 found.append(Finding("TAG-INPUTS-CONTRADICTS", f"@inputs none on {name}, but "
-                                     f"{', '.join('@input ' + n for n in seen)} says a step does depend on one: "
+                                     f"{', '.join(says)} says a step does depend on one: "
                                      "remove one of them", where))
     whys: dict[str, str] = {}
     for name, d in mod.definitions.items():
@@ -958,9 +997,10 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
         if not d.tags.req or name not in actions:
             found.append(Finding("TAG-LOCAL-PLACE", f"{name} carries @local but is not a Next action carrying @req: "
                                  "put '@local: <why>' on each step it speaks for", where))
-        if d.tags.input:
+        used = [f"@input {n}" for n, _ in d.tags.input] + [f"@actor {w}" for w in d.tags.actor]
+        if used:
             found.append(Finding("TAG-LOCAL-CONTRADICTS", f"{name} carries both @local and "
-                                 f"{', '.join('@input ' + n for n, _ in d.tags.input)}: a step either uses something "
+                                 f"{', '.join(used)}: a step either uses something "
                                  "from outside or it does not; remove one of them", where))
         for why in d.tags.local:
             if not why:

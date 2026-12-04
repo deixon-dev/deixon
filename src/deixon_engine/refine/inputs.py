@@ -24,7 +24,9 @@ question, and ``done`` holds until they confirm it; any other answer goes back t
 
 Step 5: agents can pass with one summary "none" the
 driver confirms, without weighing each step. So every ``@req`` step of Next says for itself: ``@input``,
-``@unknown``, or ``@local: <why>``; until each does, ``inputs-undeclared`` holds ``done`` and names the steps left.
+``@unknown``, ``@local: <why>`` or ``@actor <who>``; until each does, ``inputs-undeclared`` holds ``done``
+and names the steps left. Actor steps draw no ``unknown-input`` question: one ``inputs-confirm`` covers
+every actor's claim instead.
 
 Agents can hide an input in an ``@local`` why the
 confirm never quotes, so the driver confirms "Nothing else" without seeing it. So each ``@local`` step's claim is
@@ -77,6 +79,18 @@ def inputs(mod) -> list[tuple[str, str, list[str], list[str]]]:
 
 def branches(mod, name: str) -> list[str]:
     return [a for a, d in mod.definitions.items() if name in d.tags.unknown]
+
+
+def actors(mod) -> list[tuple[str, list[str], list[str]]]:
+    """(who, actions, their @req ids) per ``@actor`` name, in definition order. One actor
+    may start several steps: same who on each, one confirmation."""
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    for a, d in mod.definitions.items():
+        for w in d.tags.actor:
+            actions, ids = out.setdefault(w, ([], []))
+            actions.append(a)
+            ids.extend(r for r in d.tags.req if r not in ids)
+    return [(w, acts, ids) for w, (acts, ids) in out.items()]
 
 
 def findings(mod, reqs, root: str | Path | None, fires: Callable[[str], bool | None]) -> list[RefineFinding]:
@@ -145,12 +159,12 @@ def req_steps(mod, cfg) -> list[str]:
 
 
 def uncovered(mod, cfg) -> list[str]:
-    """Step 5: the ``@req`` steps of Next that carry none of ``@input``, ``@unknown`` (it models an input failing)
-    and ``@local``, in Next's order."""
+    """Step 5: the ``@req`` steps of Next that carry none of ``@input``, ``@unknown`` (it models an input failing),
+    ``@local`` and ``@actor``, in Next's order."""
     out = []
     for s_ in req_steps(mod, cfg):
         t = mod.definitions[s_].tags
-        if not (t.input or t.unknown or t.local):
+        if not (t.input or t.unknown or t.local or t.actor):
             out.append(s_)
     return out
 
@@ -166,7 +180,7 @@ def undeclared(mod, cfg, reqs) -> RefineFinding | None:
     steps = req_steps(mod, cfg)
     if not steps:
         return None
-    declared = bool(inputs(mod)) or declared_none(mod) is not None
+    declared = bool(inputs(mod)) or declared_none(mod) is not None or bool(actors(mod))
     left = uncovered(mod, cfg)
     if declared and not left:
         return None
@@ -180,7 +194,8 @@ def undeclared(mod, cfg, reqs) -> RefineFinding | None:
                         f"{'these steps do' if len(named) > 1 else 'this step does'} not say whether "
                         f"{'they depend' if len(named) > 1 else 'it depends'} on something outside the system. "
                         f"For each of {', '.join(named)}, on its own: does it use an outcome from {OUTSIDE}? Tag "
-                        "each one that does with '@input <name>: <words>', and each one that does not with "
+                        "each one that does with '@input <name>: <words>' (or '@actor <who>' if an outside party "
+                        "only starts it), and each one that does not with "
                         "'@local: <why this step uses nothing from outside>', a different why per step." + tail,
                         [], "inputs")
 
@@ -189,6 +204,7 @@ CONFIRM = "inputs-confirm"
 NONE_YES, NONE_NO = "Yes, nothing outside", "No, something is (say what)"
 LIST_YES, LIST_NO = "Nothing else", "Something else is (say what)"
 LOCAL_YES, LOCAL_NO = "Yes, local", "No, it uses outside (say what)"
+ACTOR_YES, ACTOR_NO = "Yes, outsiders start them", "No, the system starts some (say which)"
 OUTSIDE_SHORT = "a database, lookup or payment"      # short: a 60-character why still fits FORM_LIMIT
 
 
@@ -274,6 +290,54 @@ def confirmed(mod, root: str | Path | None) -> dict | None:
         return None
     q = QuestionLog(root).questions().get(question_id(CONFIRM, asked[0]))
     return {"id": q.id, "answer": q.answer} if q is not None and q.status == "answered" else None
+
+
+def actor_question(mod) -> tuple[str, list[str]] | None:
+    """The one question that puts the spec's actor claim to the person, and its choices;
+    None when no step carries ``@actor``. The text carries the claim (who starts which
+    steps), so its id changes with the claim and a changed claim is asked again."""
+    from .questions import question_form
+    tagged = actors(mod)
+    if not tagged:
+        return None
+    lists = ["; ".join(f"{', '.join(acts)} ({who})" for who, acts, _ in tagged),
+             "; ".join(who for who, _, _ in tagged),
+             f"{sum(len(acts) for _, acts, _ in tagged)} steps started from outside"]
+    for listed in lists:
+        text = f"An outside party starts these steps: {listed}. Right?"
+        if len(question_form(text, "", None, [ACTOR_YES, ACTOR_NO])) <= FORM_LIMIT:
+            break
+    return text, [ACTOR_YES, ACTOR_NO]
+
+
+def actor_confirm_finding(mod, cfg, reqs, root: str | Path | None) -> RefineFinding | None:
+    """``inputs-confirm`` while the person has not confirmed the spec's actor claim: ask them
+    (the exact call), or, after any answer but the confirming one, act on what they said. Same
+    kind as the list question, so the done gate, the driver and the skill flows are unchanged;
+    one finding covers every actor step. Only for a Next with ``@req`` steps."""
+    steps = req_steps(mod, cfg)
+    if not steps:
+        return None
+    asked = actor_question(mod)
+    if asked is None:
+        return None
+    text, choices = asked
+    ids = []
+    for _, acts, _ in actors(mod):
+        for s_ in acts:
+            ids.extend(r for r in mod.definitions[s_].tags.req if r not in ids)
+    q = (QuestionLog(root).questions() if root is not None else {}).get(question_id(CONFIRM, text))
+    if q is None or q.status != "answered":
+        return RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
+                            f"the person has not confirmed that outsiders start these steps: ask them with "
+                            f"ask_user, kind {CONFIRM!r}, question {text!r}, choices {choices!r}, requirement_ids "
+                            f"{ids!r}", [], "inputs")
+    if q.answer == ACTOR_YES:
+        return None
+    return RefineFinding(CONFIRM, ids, _sentences(reqs, ids),
+                        f"the person answered {q.answer!r} ({q.id}): if they named who starts the steps, update "
+                        f"the '@actor' tags to match (a changed claim is asked again); otherwise find the steps "
+                        f"the system starts itself and tag each '@local: <why>'", [], "inputs")
 
 
 def summary(mod, root: str | Path | None, cfg=None) -> dict:
