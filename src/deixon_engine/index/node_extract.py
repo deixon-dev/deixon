@@ -307,6 +307,8 @@ class _File:
         self._consts: dict[str, tuple[str, str]] = {}  # module const -> ("str", v)|("for", d)|("bare", name)
         self._binds_symbol: bool = False      # module binds its own Symbol: Symbol.* never folds
         self.deferred: list[dict] = []        # {kind, callback q, scheduler q, line} edges
+        self.removals: list[dict] = []        # {method, recv, event, handler q, scheduler q, line}
+        self.destroys: list[dict] = []        # {method, recv, has_callback, scheduler q, line}
         self._pending: list[tuple] = []       # (name, node, fn q, rw) in-scope refs, resolved post-pass
         self._bind_cache = None               # binder caches (nodekeyed; reset with _by_q)
         self._ctors: set[str] = set()         # constructor row qs (marked pre-walk)
@@ -2399,6 +2401,8 @@ class _File:
             self._arg_edges(f, scope, calls, n, recv, name, args)
             return                              # starts/SAB/messages rows instead of a call row
         rec = self._deferral(f, scope, n, recv, name, args)   # needs no resolution (recv often unknown)
+        self._removal(f, scope, n, recv, name, args)
+        self._destroy(f, scope, n, recv, name, args)
         self._mutator_write(f, scope, n, head, accesses)
         targets, status = self._resolve(f, scope, recv, name, is_new)
         if status == "skip":
@@ -2460,8 +2464,9 @@ class _File:
             q = self._fn_arg_q(f, scope, arglist[i])
             if not q:
                 continue
+            event = self._plain_string(arglist[0]) if kind == "event" else None
             self.deferred.append({"kind": kind, "method": name, "recv": recv, "callback": q,
-                                  "scheduler": f["q"], "line": _line(n)})
+                                  "scheduler": f["q"], "line": _line(n), "event": event})
             recorded = True
             for g in self.functions:
                 if g["q"] == q:
@@ -2492,6 +2497,33 @@ class _File:
                 if any(g["q"] == q for g in self.functions):
                     return q
         return ""
+
+    _REMOVAL_FNS = frozenset({"off", "removeListener", "removeAllListeners"})
+
+    def _removal(self, f, scope: dict, n, recv: str | None, name: str | None, args):
+        """Listener-removal rows: ``emitter.off(event, handler)`` and kin, recorded regardless
+        of resolution (emitter receivers are usually params). The event is a plain string or
+        None (non-literal/absent); the handler resolves like any function argument (None when
+        absent — ``removeAllListeners(event)`` — or unresolvable)."""
+        if name not in self._REMOVAL_FNS or not recv or args is None:
+            return
+        arglist = [c for c in _ceff(args) if c.is_named]
+        event = self._plain_string(arglist[0]) if arglist else None
+        handler = self._fn_arg_q(f, scope, arglist[1]) if len(arglist) > 1 else ""
+        self.removals.append({"method": name, "recv": recv, "event": event,
+                              "handler": handler or None, "scheduler": f["q"], "line": _line(n)})
+
+    def _destroy(self, f, scope: dict, n, recv: str | None, name: str | None, args):
+        """Teardown-call rows: method-form ``.destroy(...)`` recorded even when the receiver is
+        unresolved (the usual dispatcher case; bare ``destroy()`` already resolves to call
+        rows). ``has_callback`` is whether any argument is function-valued under the same rule
+        as arg edges — an unresolvable reference reads as data (documented approximation)."""
+        if name != "destroy" or not recv or args is None:
+            return
+        arglist = [c for c in _ceff(args) if c.is_named]
+        has_cb = any(self._fn_arg_q(f, scope, c) for c in arglist)
+        self.destroys.append({"method": name, "recv": recv, "has_callback": has_cb,
+                              "scheduler": f["q"], "line": _line(n)})
 
     def _arg_edges(self, f, scope: dict, calls: list, n, recv, name, args):
         """Status-``arg`` rows for function-valued arguments (Java precedent; reachability needs them)."""
@@ -3113,12 +3145,16 @@ def extract_tree(root: str | Path) -> dict:
         files[rel].rethread_params(calls_by_callee)
     varrows: list[dict] = []
     deferred: list[dict] = []
+    removals: list[dict] = []
+    destroys: list[dict] = []
     for rel in sorted(files):
         f = files[rel]
         f.walk_bodies()
         f.resolve_captured()
         f.resolve_starts()
         deferred.extend({**r, "file": rel} for r in f.deferred)
+        removals.extend({**r, "file": rel} for r in f.removals)
+        destroys.extend({**r, "file": rel} for r in f.destroys)
         for nm, ln in sorted(f.lets.items()):
             varrows.append({"name": f"{f.module}.{nm}", "file": rel, "line": ln})
         for g in f.functions:
@@ -3148,6 +3184,8 @@ def extract_tree(root: str | Path) -> dict:
             "functions": functions, "classes": classes, "starts": starts, "vars": varrows,
             "guards": {rel: files[rel].guard_rows for rel in sorted(files)},
             "deferred": sorted(deferred, key=lambda r: (r["scheduler"], r["line"], r["callback"])),
+            "removals": sorted(removals, key=lambda r: (r["scheduler"], r["line"])),
+            "destroys": sorted(destroys, key=lambda r: (r["scheduler"], r["line"])),
             "shared": {"allocs": [r for r in shared if r["kind"] == "alloc"],
                        "views": [r for r in shared if r["kind"] == "view"],
                        "ops": [r for r in shared if r["kind"] == "atomic"]},

@@ -1546,6 +1546,9 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
     elif r.lang == "go":                              # the pattern track on Go
         from .go_patterns import go_patterns
         _pats = go_patterns(raw, root, built=(r, b))
+    elif r.lang == "node":                          # the pattern track on Node
+        from .node_patterns import node_patterns
+        _pats = node_patterns(raw, root, built=(r, b))
     elif r.lang == "python":              # transcribed (computed natively in the emitter)
         _pats = _dec(raw["placed"]["patterns"])
     else:

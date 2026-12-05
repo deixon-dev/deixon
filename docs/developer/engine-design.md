@@ -114,7 +114,10 @@ out-of-process; they emit v2 rows natively. The Node producer is
 in-process (tree-sitter, zero toolchain) and emits the same v2 rows;
 its rows additionally carry the loop/worker/deferral evidence the
 Node pairing arms read (`awaits`/`switch_points` on fn rows, top-level
-`deferred` edges, worker/threading rows).
+`deferred` edges, worker/threading rows), plus listener-removal and
+destroy rows feeding Node's own pattern track
+(`facts/node_patterns.py`: uneven listener removal, sibling teardown
+sharing, destroy-then-redrive).
 
 ### Inputs unchanged at v1; `_derived` carries the union
 
