@@ -129,6 +129,35 @@ def test_computed_ctor_assigns_declare_fields(dispatcher):
     assert fields["plain.Plain"] == ["count", "key"]
 
 
+def test_shadowed_symbol_never_folds_to_the_registry(dispatcher):
+    fns = by_q(dispatcher)
+    assert fns["followups.C.m"]["accesses"] == []
+    assert [a["state"] for a in fns["symshadow.S.readIt"]["accesses"]] == ["symshadow.kS"]
+
+
+def test_symbol_namespace_literals_escape_instead_of_merging(dispatcher):
+    got = rows(by_q(dispatcher)["followups.D.readBoth"], 13)
+    assert ("read", "followups.D.symbol:bare:kOpen", "attribute") in got
+    assert ("read", "followups.D.str:symbol:bare:kOpen", "attribute") in got
+
+
+def test_ctor_body_locals_shadow_like_accesses_do(dispatcher):
+    fields = {c["name"]: [f["name"] for f in c["fields"]] for c in dispatcher["classes"]}
+    assert fields["followups.B"] == []
+    assert by_q(dispatcher)["followups.B.constructor"]["accesses"] == []
+
+
+def test_export_const_keys_fold(dispatcher):
+    got = rows(by_q(dispatcher)["followups.E.readExported"], 26)
+    assert ("read", "followups.E.ex", "attribute") in got
+
+
+def test_subscript_through_item_falls_back_to_the_container(dispatcher):
+    got = rows(by_q(dispatcher)["followups.readK"], 33)
+    assert ("read", "followups.m", "item") in got
+    assert not [r for r in got if r[1] == "followups.m.k"]
+
+
 def test_class_bases_recorded_in_both_grammars(classes):
     bases = {c["name"]: c["bases"] for c in classes["classes"]}
     assert bases["counter.NamedCounter"] == ["Counter"]

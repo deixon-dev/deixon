@@ -305,6 +305,7 @@ class _File:
         self.exports: dict[str, str] = {}     # exported -> local q-name or same-module name
         self.lets: dict[str, int] = {}         # module-scope bindings -> first binding line
         self._consts: dict[str, tuple[str, str]] = {}  # module const -> ("str", v)|("for", d)|("bare", name)
+        self._binds_symbol: bool = False      # module binds its own Symbol: Symbol.* never folds
         self.deferred: list[dict] = []        # {kind, callback q, scheduler q, line} edges
         self._pending: list[tuple] = []       # (name, node, fn q, rw) in-scope refs, resolved post-pass
         self._bind_cache = None               # binder caches (nodekeyed; reset with _by_q)
@@ -412,14 +413,24 @@ class _File:
     def _build_consts(self, root) -> dict[str, tuple[str, str]]:
         """Module top-level ``const`` bindings with static key values: strings fold to the
         literal, ``Symbol.for(d)`` to its registry key, bare ``Symbol()`` to the const's own
-        identity (unique per evaluation — never the description). First binding wins."""
+        identity (unique per evaluation — never the description). First binding wins.
+        ``export const`` counts (unwrapped); a module binding its own ``Symbol`` folds no
+        ``Symbol.*`` call (shadowed registry)."""
         out: dict[str, tuple[str, str]] = {}
+        lexes = []
         for stmt in root.children:
-            if stmt.type != "lexical_declaration":
+            if stmt.type == "lexical_declaration":
+                lexes.append(stmt)
+            elif stmt.type == "export_statement":
+                lexes.extend(c for c in stmt.children if c.type == "lexical_declaration")
+        self._binds_symbol = any(
+            (_head(d) is not None and _head(d).type == "identifier"
+             and _text(_head(d), self.src) == "Symbol")
+            for lex in lexes for d in _kids(lex, "variable_declarator"))
+        for lex in lexes:
+            if not any(c.type == "const" for c in lex.children):
                 continue
-            if not any(c.type == "const" for c in stmt.children):
-                continue
-            for d in _kids(stmt, "variable_declarator"):
+            for d in _kids(lex, "variable_declarator"):
                 nm = _head(d)
                 if nm is None or nm.type != "identifier":
                     continue
@@ -432,12 +443,22 @@ class _File:
                 if lit is not None:
                     out[name] = ("str", lit)
                     continue
+                if self._binds_symbol:
+                    continue
                 recv, desc = self._call_parts(_unwrap(value))
                 if recv == "Symbol.for" and desc is not None:
                     out[name] = ("for", desc)
                 elif recv == "Symbol":
                     out[name] = ("bare", name)
         return out
+
+    def _safe_literal(self, lit: str | None) -> str | None:
+        """A string key that cannot merge with a symbol canonical: literals spelling the
+        symbol (or escape) namespace escape with a ``str:`` prefix; one level, everything
+        else untouched."""
+        if lit is not None and (lit.startswith("symbol:") or lit.startswith("str:")):
+            return f"str:{lit}"
+        return lit
 
     def _const_key(self, expr, scope) -> str | None:
         """Canonical name for a computed key, else None (resolve-or-silent).
@@ -454,7 +475,7 @@ class _File:
         if expr is None:
             return None
         if expr.type == "string":
-            return self._plain_string(expr)
+            return self._safe_literal(self._plain_string(expr))
         if expr.type == "identifier":
             name = _text(expr, self.src)
             if scope and name in scope:
@@ -464,11 +485,13 @@ class _File:
                 return None
             kind, val = hit
             if kind == "str":
-                return val
+                return self._safe_literal(val)
             if kind == "for":
                 return f"symbol:for:{val}"
             return f"symbol:bare:{name}"
         if expr.type == "call_expression":
+            if (scope and "Symbol" in scope) or self._binds_symbol:
+                return None                       # Symbol shadowed: not the registry
             recv, desc = self._call_parts(expr)
             if recv == "Symbol.for" and desc is not None:
                 return f"symbol:for:{desc}"
@@ -589,6 +612,7 @@ class _File:
                 if mn != "constructor":
                     continue
                 params = set(_fn_param_info(m, self.src)[0])
+                params.update(self._own_declarators(m))   # body locals shadow too: fields must agree with accesses
                 for d in _walk(m):
                     if d.type not in ("assignment_expression", "augmented_assignment_expression"):
                         continue
