@@ -8,7 +8,7 @@
 into formal models and runs the **TLC** and **Alloy** model checkers over them. Findings come back in your terms:
 for code, the function names, states, and the exact interleaving or configuration that breaks. **No specs to read.**
 
-deixon catches two classes of hard-to-spot failures:
+deixon has found two classes of hard-to-spot failures in open-source Python and Java code ([claims](docs/claims.md)):
 
 - **Temporal bugs:** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
 - **Structural bugs:** missing guards, bad defaults, and unchecked cross-component assumptions.
@@ -17,17 +17,17 @@ deixon is an MCP server, installed as a Python wheel, that works through your co
 lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model
 checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness) and
 **Alloy** for structure (relations, data models, schema constraints). Every counterexample is checked step by step
-against the real code's source before it is called a bug: deixon never runs your code. Accepted properties guard
-later changes against regressions.
+against the real code's source before it is called a bug: deixon never runs your code. Accepted properties can guard
+later changes against regressions (experimental).
 
 ## Two modes
 
 - **From code**: point it at an existing Python, Java, Go, Node.js, or Lean codebase. It takes a first look, models the
-  riskiest slices as small TLA+ and Alloy specs, checks them, and confirms each counterexample against the real code
-  before calling it a bug — except on Lean text reads, which propose but never confirm (see
-  `docs/user-manual/lean-audit.md`). It also reviews diffs and guards changes against a golden store of accepted properties.
-- **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, finds
-  the gaps and contradictions, and resolves them with you through questions only a person can answer.
+  riskiest slices as small TLA+ and Alloy specs, checks them, and has confirmed counterexamples against the real code
+  before calling them bugs — except on Lean text reads, which propose but never confirm (see
+  `docs/user-manual/lean-audit.md`). It can also review diffs and guard changes against a golden store of accepted properties (experimental).
+- **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, has found
+  gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolves them with you through questions only a person can answer.
 
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is
