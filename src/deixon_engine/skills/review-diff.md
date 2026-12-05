@@ -45,7 +45,9 @@ names another.
    interface. If it did not, list every client re-check and its outcome.
    - Every client listed under `out_of_clone_clients` MUST be named, with the version it
      pins (**No check**: submit the report to `check_review_report`; E3 submission is agent
-     discipline). Those re-checks are handed to whoever has those modules.
+     discipline). Those re-checks are handed to whoever has those modules. The version-less
+     unknown flag (`<bundle>: base pin registry unavailable; out-of-clone clients unknown`)
+     names no client: report it as its whole sentence instead.
 4. **Deployment changes**: what changed per profile and what re-checks found.
    - The new deployment model is UNCONFIRMED until a person confirms it through
      `confirm_deployment_model`. Say so.

@@ -14,7 +14,7 @@ from deixon_engine.compose.interfaces import (
     publish_interface,
     read_record,
 )
-from deixon_engine.errors import Refusal, RegistryFormatRefused
+from deixon_engine.errors import Refusal, RegistryFormatRefused, SpecError
 from deixon_engine.index.python import build_index
 from deixon_engine.layout import (
     REGISTRY_ENV,
@@ -176,6 +176,17 @@ def test_neighbours_name_references(provider, reg):
     # LATEST still v1 (publish leaves it; only promote moves it)
     assert neighbours_of(index, mod) == {
         "shop.inventory": f"published (reg:interfaces/shop.inventory@{v1})"}
+
+
+def test_neighbours_refuse_an_interface_dir_with_two_specs(provider):
+    _publish(provider, None)
+    d = provider / ".deixon/interfaces/shop.inventory"
+    (d / "Old_Iface.tla").write_text((d / "Inventory_Iface.tla").read_text())
+    index = build_index(provider)
+    mod = read_module("---- MODULE C ----\nEXTENDS Naturals\nI == INSTANCE Inventory_Iface\n====\n")
+    with pytest.raises(SpecError, match="several specs") as exc:
+        neighbours_of(index, mod)
+    assert "Old_Iface.tla" in str(exc.value) and "Inventory_Iface.tla" in str(exc.value)
 
 
 def test_resolve_ref(provider, reg):

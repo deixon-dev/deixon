@@ -236,6 +236,43 @@ def test_a_deleted_interface_with_base_pins_missing_flags_unknown(trees):
                                          "clients unknown"]
 
 
+def test_a_deleted_interface_with_corrupt_base_pins_flags_unknown(trees):
+    base, head = trees
+    (base / ".deixon/interfaces/shop.inventory/interface.json").write_text("{nope")
+    (head / IFACE).unlink()
+    (head / ".deixon/interfaces/shop.inventory/interface.json").unlink()
+    r = review(base, head, service="shop", profile="dev")
+    assert r["out_of_clone_clients"] == ["shop.inventory: base pin registry unavailable; out-of-clone "
+                                         "clients unknown"]
+
+
+def test_non_dict_clients_refuses_cleanly(trees):
+    base, head = trees
+    jp = head / ".deixon/interfaces/shop.inventory/interface.json"
+    data = json.loads(jp.read_text())
+    data["clients"] = ["shop.audit"]
+    jp.write_text(json.dumps(data))
+    with pytest.raises(ReviewRefused, match="not a pin record"):
+        review(base, head, service="shop", profile="dev")
+
+
+def test_null_registry_refuses_cleanly(trees):
+    base, head = trees
+    (head / ".deixon/interfaces/shop.inventory/interface.json").write_text("null")
+    with pytest.raises(ReviewRefused, match="not a pin record"):
+        review(base, head, service="shop", profile="dev")
+
+
+def test_unknown_key_registry_refuses_cleanly(trees):
+    base, head = trees
+    jp = head / ".deixon/interfaces/shop.inventory/interface.json"
+    data = json.loads(jp.read_text())
+    data["zzz"] = 1
+    jp.write_text(json.dumps(data))
+    with pytest.raises(ReviewRefused, match="not a pin record"):
+        review(base, head, service="shop", profile="dev")
+
+
 def test_interface_pair_reads_tree_copies_under_a_registry(tmp_path):
     from deixon_engine.registry.folder import create_registry
     reg = create_registry(tmp_path / "reg")
@@ -413,3 +450,12 @@ def test_interface_path_names_both_specs_when_ambiguous(trees):
     with pytest.raises(ReviewRefused, match="several specs") as exc:
         _interface_path(base, ("shop.inventory",))
     assert "Old_Iface.tla" in str(exc.value) and "Inventory_Iface.tla" in str(exc.value)
+
+
+def test_review_ignores_identical_stale_siblings_with_no_changes(trees):
+    base, head = trees
+    for root in (base, head):
+        d = root / ".deixon/interfaces/shop.inventory"
+        (d / "Old_Iface.tla").write_text((d / "Inventory_Iface.tla").read_text())
+    r = review(base, head, service="shop", profile="dev")
+    assert r["modules"] == []

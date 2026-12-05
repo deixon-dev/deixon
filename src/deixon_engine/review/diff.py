@@ -33,7 +33,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..compose.check import check_module_spec
-from ..compose.interfaces import check_refinement, instances, library, tree_read_record
+from ..compose.interfaces import check_refinement, instances, interface_file_of, library, tree_read_record
 from ..deploy.infer import propose
 from ..errors import Refusal
 from ..index.python import CodeIndex, bundle_name
@@ -46,7 +46,7 @@ from .touched import base_proposals, touched_proposals
 from ..survey.coverage import module_specs, spec_code_refs
 from ..tla.cfg import read_cfg
 from ..tla.text import TlaModule, read_module, top_level_conjuncts
-from ..layout import STATE, state_path, tree_interface_dir
+from ..layout import STATE, tree_interface_dir
 
 DEPLOY_SUFFIXES = (".yaml", ".yml")
 
@@ -449,14 +449,13 @@ def _refinement_under(spec: Path, iface: Path, model, lib):
 def _interface_path(root: Path, bundle: tuple[str, ...]) -> Path | None:
     """The bundle's interface spec, from the tree's own copy: review compares trees, and the
     registry-routed path would read shared LATEST bytes for both sides. Refuses when several
-    specs are present rather than guessing which one the interface is."""
-    d = tree_interface_dir(root, bundle_name(bundle))
-    tla = sorted(d.glob("*.tla")) if d.is_dir() else []
-    if len(tla) > 1:
-        raise ReviewRefused(f"{bundle_name(bundle)}: interface dir holds several specs "
-                            f"({', '.join(p.name for p in tla)}); remove the stale file(s) so review "
+    specs are present rather than guessing which one the interface is. Multi-.tla dirs refuse
+    here (one-tla-per-dir design) instead of comparing an arbitrary first member plus the json."""
+    try:
+        return interface_file_of(tree_interface_dir(root, bundle_name(bundle)))
+    except ValueError as exc:
+        raise ReviewRefused(f"{bundle_name(bundle)}: {exc}; remove the stale file(s) so review "
                             "reads one interface")
-    return tla[0] if tla else None
 
 
 def _iface_json_bytes(root: Path, bundle: tuple[str, ...]):
@@ -466,6 +465,15 @@ def _iface_json_bytes(root: Path, bundle: tuple[str, ...]):
         return p.read_text(errors="replace") if p.exists() else None
     except OSError:
         return object()
+
+
+def _interface_bytes(root: Path, bundle: tuple[str, ...]) -> tuple:
+    """A bundle's interface bytes for change detection: every .tla name+bytes plus the json
+    bytes. Never refuses (unlike _interface_path): lets the scan skip unchanged bundles
+    before resolving any path, so a stale dir nobody touched refuses nothing."""
+    d = tree_interface_dir(root, bundle_name(bundle))
+    tla = sorted((p.name, p.read_bytes()) for p in d.glob("*.tla")) if d.is_dir() else []
+    return (tla, _iface_json_bytes(root, bundle))
 
 
 def _clients_of(index: CodeIndex, iface_module: str) -> list[tuple[tuple[str, ...], Path]]:
@@ -537,11 +545,15 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         changed_specs = sorted(k for k in set(hs) | set(bs) if _texts(hs.get(k)) != _texts(bs.get(k)))
         # an interface-only change reviews too: clients pin the text, so a new, changed or
         # deleted contract is news even when no code moved (byte-compared, like module specs)
-        hi0 = _interface_path(head_root, b)
-        bi0 = _interface_path(base_root, b) if all(m in base.modules for m in b) else None
-        iface_differs = (hi0.read_text(errors="replace") if hi0 else None) != \
-            (bi0.read_text(errors="replace") if bi0 else None) or \
-            _iface_json_bytes(head_root, b) != _iface_json_bytes(base_root, b)
+        if all(m in base.modules for m in b) and \
+                _interface_bytes(base_root, b) == _interface_bytes(head_root, b):
+            iface_differs = False             # unchanged interface: no path needed, no refusal
+        else:
+            hi0 = _interface_path(head_root, b)
+            bi0 = _interface_path(base_root, b) if all(m in base.modules for m in b) else None
+            iface_differs = (hi0.read_text(errors="replace") if hi0 else None) != \
+                (bi0.read_text(errors="replace") if bi0 else None) or \
+                _iface_json_bytes(head_root, b) != _iface_json_bytes(base_root, b)
         if changed_specs or any(m in touched_modules for m in b) or iface_differs:
             spec_bundles.append((b, hs, bs, changed_specs))
 

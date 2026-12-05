@@ -151,6 +151,16 @@ def read_record(root: Path, bundle: str) -> InterfaceRecord | None:
     return InterfaceRecord(**json.loads(p.read_text())) if p.exists() else None
 
 
+def interface_file_of(bundle_dir: Path) -> Path | None:
+    """The bundle dir's one interface spec: None when empty; ValueError naming every file
+    when several (callers turn that into refusal — review's ReviewRefused, composition's
+    SpecError — never a guess at which file the interface is)."""
+    tla = sorted(bundle_dir.glob("*.tla")) if bundle_dir.is_dir() else []
+    if len(tla) > 1:
+        raise ValueError(f"interface dir holds several specs ({', '.join(p.name for p in tla)})")
+    return tla[0] if tla else None
+
+
 def tree_read_record(root: Path, bundle: str) -> InterfaceRecord | None:
     """Tree-local pin record; None when the tree has no ``interface.json``.
 
@@ -295,6 +305,10 @@ def neighbours_of(index: CodeIndex, mod: TlaModule, *, touched: list[str] = (),
                 depth = 2
         if hit is not None:
             bundle = hit.parent.name if depth == 1 else hit.parent.parent.name
+            try:
+                interface_file_of(hit.parent)
+            except ValueError as exc:
+                raise SpecError(f"{bundle}: {exc}; remove the stale file(s) so checks read one interface")
             out[bundle] = _published_qualifier(reg, client, bundle)
             continue
         assumed = next((p for p in index.root.rglob(f"{STATE}/assumed/*/{name}.tla")), None)
