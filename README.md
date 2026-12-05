@@ -22,12 +22,12 @@ later changes against regressions (experimental).
 
 ## Two modes
 
-- **From code**: point it at an existing Python, Java, Go, Node.js, or Lean codebase. It takes a first look, models the
-  riskiest slices as small TLA+ and Alloy specs, checks them, and has confirmed counterexamples against the real code
-  before calling them bugs — except on Lean text reads, which propose but never confirm (see
-  `docs/user-manual/lean-audit.md`). It can also review diffs and guard changes against a golden store of accepted properties (experimental).
-- **From requirements**: hand it a prose requirements document. It refines the text into Alloy and TLA+ specs, has found
-  gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolves them with you through questions only a person can answer.
+- **From code**: point it at an existing Python or Java codebase. It has taken a first look, modeled the
+  riskiest slices as small TLA+ and Alloy specs, checked them, and confirmed counterexamples against the real code
+  before calling them bugs. Go and Node.js code is supported on thinner evidence (Demonstrated, thin); Lean text
+  reads propose but never confirm (Experimental — see `docs/user-manual/lean-audit.md`). It can also review diffs and guard changes against a golden store of accepted properties (experimental).
+- **From requirements**: hand it a prose requirements document. It has refined the text into Alloy and TLA+ specs, found
+  gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer.
 
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is

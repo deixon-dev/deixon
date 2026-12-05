@@ -2,7 +2,7 @@
 
 Every public claim deixon makes about what it can do, with the evidence grade behind it.
 Wording anywhere else (README, user manual, blog, release notes) must stay within the
-grade its row allows. Grades are certified by the evaluator; this file records the wording.
+grade its row allows. Grades are certified by the project's independent evaluator (a standing role, not a session); supporting run records are kept privately. This file records the wording.
 
 ## The grade ladder
 
@@ -17,6 +17,11 @@ grade its row allows. Grades are certified by the evaluator; this file records t
 A sentence covering several scope cells reports the lowest grade, or splits. A grade goes
 stale when the engine changes in its area (the `area` column); stale rows are re-certified
 or downgraded before the next release announces them.
+
+Two compound labels appear below. **Demonstrated (thin)** is Demonstrated on limited
+evidence: same allowed wording, with the thinness noted. A **split grade** (e.g.
+Experimental / Mechanism-tested) marks a claim with a mechanism half and an efficacy half;
+each half's wording follows its own grade.
 
 ## Registry
 
