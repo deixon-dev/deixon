@@ -7,6 +7,7 @@ tree-sitter-go is absent; integration needs the Go toolchain to build the helper
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,9 @@ FIX = Path(__file__).parent / "fixtures" / "go" / "inittrack"
 
 needs_go = pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
 
-_START = {"sync": 4, "guards": 4, "cache": 4, "wrap": 16, "wrap-inner": 4, "store": 4, "iface": 11,
-          "iface-cache": 44, "iface-dual": 60, "iface-ambig": 84, "iface-solo": 104, "iface-neg": 121}
+_START = {"sync": 4, "guards": 4, "cache": 4, "wrap": 16, "wrap-inner": 4, "store": 4, "iface": 13,
+          "iface-cache": 46, "iface-dual": 62, "iface-ambig": 86, "iface-solo": 106, "iface-neg": 123,
+          "iface-mixed": 143}
 
 
 def _facts(stem, cls):
@@ -102,18 +104,18 @@ def test_candidates_over_a_real_index():
 
 def test_interface_named_constructor_binds_from_return_site():
     c = _facts("iface", "memStore")
-    assert c.initializer == "NewStore"
-    assert c.methods["NewStore"] == 18
-    assert c.writes("NewStore") >= {"items", "total", "ready", "seen"}
+    assert c.initializer == "NewIStore"
+    assert c.methods["NewIStore"] == 20
+    assert c.writes("NewIStore") >= {"items", "total", "ready", "seen"}
     assert c.direct_writes("Put") == {"items"}
     assert c.direct_writes("Wipe") == {"total"}
 
 
 def test_direct_literal_single_result_binds():
     c = _facts("iface-cache", "memCache")
-    assert c.initializer == "NewCache"
-    assert c.methods["NewCache"] == 48
-    assert c.writes("NewCache") == {"values"}
+    assert c.initializer == "NewICache"
+    assert c.methods["NewICache"] == 50
+    assert c.writes("NewICache") == {"values"}
 
 
 def test_conventional_constructor_wins_over_interface_named():
@@ -129,6 +131,16 @@ def test_two_qualifying_constructors_bind_nothing():
 def test_bare_return_and_non_literal_bind_nothing():
     assert _facts("iface-solo", "Solo") is None
     assert _facts("iface-neg", "Neg") is None
+
+
+def test_mixed_bare_and_value_returns_bind_nothing():
+    assert _facts("iface-mixed", "Mixed") is None
+
+
+@needs_go
+def test_fixture_folder_builds():
+    r = subprocess.run(["go", "build", "./..."], cwd=FIX, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
 
 def test_struct_named_constructor_with_interface_results_binds():

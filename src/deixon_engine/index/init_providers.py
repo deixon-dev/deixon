@@ -1627,7 +1627,8 @@ def _go_returns_construct(fn, src, name):
     """Whether every non-nil return site of the func constructs ``T`` (and at least one
     does): a first result expression that is a ``T`` composite literal, or an identifier
     whose single assignment builds ``T``. ``nil`` is tolerated (error paths); bare returns
-    are not sites (named-result ctors stay missed); anything else disqualifies. Returns
+    disqualify (a bare path returns whatever the named results hold, so a mixed bare/value
+    func may return a non-``T``); anything else disqualifies. Returns
     inside nested func literals are not the func's returns."""
     bd = next((c for c in _named(fn) if c.type == "block"), None)
     if bd is None:
@@ -1645,12 +1646,12 @@ def _go_returns_construct(fn, src, name):
     for n in sites(bd):
         kids = [c for c in _named(n)]
         if not kids:
-            continue
+            return False                   # bare return: named results may hold a non-T
         first = kids[0]
         if first.type == "expression_list":
             inner = _named(first)
             if not inner:
-                continue
+                return False               # no values at all: same as bare
             first = inner[0]
         if first.type == "nil":
             continue

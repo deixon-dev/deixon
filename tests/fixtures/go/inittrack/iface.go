@@ -1,10 +1,12 @@
 package inittrack
 
+import "errors"
+
 // Interface-named constructors: binding resolves from the composite literal
 // at the return site. R-quiet by design (no variant pairs, no divisions, no
 // field comparisons), so the real-index candidate test stays unchanged.
 
-type Store interface {
+type IStore interface {
 	Put(k string, v int)
 }
 
@@ -15,7 +17,7 @@ type memStore struct {
 	seen  int
 }
 
-func NewStore(seed int) (Store, error) {
+func NewIStore(seed int) (IStore, error) {
 	if seed < 0 {
 		return nil, errors.New("bad seed")
 	}
@@ -37,7 +39,7 @@ func (s *memStore) Wipe() {
 	s.total = 0
 }
 
-type Cache interface {
+type ICache interface {
 	Get(k string) int
 }
 
@@ -45,11 +47,11 @@ type memCache struct {
 	values map[string]int
 }
 
-func NewCache() Cache {
+func NewICache() ICache {
 	return memCache{values: map[string]int{}}
 }
 
-func (c *memCache) Get(k string) int {
+func (c memCache) Get(k string) int {
 	return c.values[k]
 }
 
@@ -132,4 +134,24 @@ func NewNeg() NStore {
 
 func (n *Neg) Run() {
 	n.n++
+}
+
+type MStore interface {
+	Run()
+}
+
+type Mixed struct {
+	n int
+}
+
+func NewMixed(flag bool, other MStore) (r MStore, err error) {
+	if flag {
+		return &Mixed{n: 1}, nil
+	}
+	r = other
+	return
+}
+
+func (m *Mixed) Run() {
+	m.n++
 }
