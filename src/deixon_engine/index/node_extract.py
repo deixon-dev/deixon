@@ -452,6 +452,18 @@ class _File:
                     out[name] = ("bare", name)
         return out
 
+    def _symbol_shadowed(self, scope) -> bool:
+        """Whether ``Symbol`` is shadowed where it stands: a param/local/import/class binding
+        (the stdlib global itself never shadows — it *is* the registry). Dict scopes carry
+        binding kinds; sets (ctor scan) carry shadowing names only."""
+        if self._binds_symbol:
+            return True
+        if not scope:
+            return False
+        if isinstance(scope, dict):
+            return scope.get("Symbol", "global") != "global"
+        return "Symbol" in scope
+
     def _safe_literal(self, lit: str | None) -> str | None:
         """A string key that cannot merge with a symbol canonical: literals spelling the
         symbol (or escape) namespace escape with a ``str:`` prefix; one level, everything
@@ -490,7 +502,7 @@ class _File:
                 return f"symbol:for:{val}"
             return f"symbol:bare:{name}"
         if expr.type == "call_expression":
-            if (scope and "Symbol" in scope) or self._binds_symbol:
+            if self._symbol_shadowed(scope):
                 return None                       # Symbol shadowed: not the registry
             recv, desc = self._call_parts(expr)
             if recv == "Symbol.for" and desc is not None:

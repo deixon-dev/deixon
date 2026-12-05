@@ -27,6 +27,12 @@ class E {
   }
 }
 
+class F {
+  readInline () {
+    return this[Symbol.for('live')]
+  }
+}
+
 const m = {}
 
 function readK (i) {

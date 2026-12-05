@@ -135,6 +135,11 @@ def test_shadowed_symbol_never_folds_to_the_registry(dispatcher):
     assert [a["state"] for a in fns["symshadow.S.readIt"]["accesses"]] == ["symshadow.kS"]
 
 
+def test_unshadowed_inline_symbol_for_still_folds(dispatcher):
+    got = rows(by_q(dispatcher)["followups.F.readInline"], 32)
+    assert ("read", "followups.F.symbol:for:live", "attribute") in got
+
+
 def test_symbol_namespace_literals_escape_instead_of_merging(dispatcher):
     got = rows(by_q(dispatcher)["followups.D.readBoth"], 13)
     assert ("read", "followups.D.symbol:bare:kOpen", "attribute") in got
@@ -153,7 +158,7 @@ def test_export_const_keys_fold(dispatcher):
 
 
 def test_subscript_through_item_falls_back_to_the_container(dispatcher):
-    got = rows(by_q(dispatcher)["followups.readK"], 33)
+    got = rows(by_q(dispatcher)["followups.readK"], 39)
     assert ("read", "followups.m", "item") in got
     assert not [r for r in got if r[1] == "followups.m.k"]
 
