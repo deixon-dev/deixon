@@ -1,8 +1,19 @@
-"""Run a checker process with a hard timeout.
+"""Run a checker process with a hard timeout that holds even when its parent dies.
 
 Ported rule from the archived runtime: no checker process may outlive its timeout. The
 process runs in its own process group, and on timeout the whole group is killed, so a
-JVM's child processes cannot survive it.
+JVM's child processes cannot survive it. Three layers enforce it:
+
+1. **Inside the child.** A JVM is launched through ``tools/DxeLauncher.java``, a native checker
+   through a small supervisor passed to ``python -c``. Each exits on its own deadline, or when its
+   stdin reaches end of input. ``_run`` gives the child a stdin pipe it never writes to, so the pipe
+   closes when the parent dies by any means, SIGKILL included. That is the parent-death signal macOS
+   does not have.
+2. **On every exit path.** ``_run`` kills the group in a ``BaseException`` handler, so an interrupt
+   or an error while waiting does not leave it running.
+3. **At start-up.** Each launch is recorded (pid, process start time, deadline). The first launch in
+   a process reaps recorded groups whose deadline has passed and whose start time still matches, so
+   a reused pid is never touched, and removes stale ``dxe-*`` temporary folders.
 
 JDK resolution: ``java()`` used to return the first ``java`` on PATH with no
 validation, so on a default macOS shell it handed back the Apple stub (which only asks
@@ -19,6 +30,8 @@ path, size and modification time (workspace review 2026-10-27): before, every ``
 from __future__ import annotations
 
 import glob
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -26,7 +39,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +50,85 @@ from ..errors import BackendUnavailable
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 MAX_TIMEOUT = 3600
 VALIDATE_TIMEOUT = 30
+
+#: Exit codes the launcher and supervisor use; each also prints ``_DEADLINE_MARKER``.
+DEADLINE_EXIT = 124
+PARENT_GONE_EXIT = 125
+_DEADLINE_MARKER = "[deixon] deadline reached"
+#: Extra wait after the deadline before the parent kills the group itself (a stuck wrapper).
+_GRACE = 5.0
+
+_LAUNCHER = "DxeLauncher"
+_LAUNCHER_SOURCE = TOOLS / f"{_LAUNCHER}.java"
+_SIGKILL = getattr(signal, "SIGKILL", 9)
+_UNSET = object()
+_launcher_dir: object = _UNSET
+_launcher_lock = threading.RLock()
+
+#: The supervisor a native checker runs under (``python -c <this>``). It is a string rather than a module
+#: so the shipped package grows no shell entry point (GOVERNANCE Rule 11). It runs the command with
+#: this process's stdout/stderr and ``/dev/null`` stdin, then guards it in the same process group:
+#: a deadline, end of input on stdin (the caller's pipe closing when it dies), and SIGTERM/INT/HUP.
+#: On any of them it prints a marker and SIGKILLs the whole group, so nothing the command spawned
+#: outlives the caller. A JVM needs none of this: ``DxeLauncher`` does the same from inside.
+_SUPERVISOR = r'''
+import os, signal, subprocess, sys, threading, time
+
+DEADLINE_EXIT = 124
+PARENT_GONE_EXIT = 125
+DEADLINE_MARKER = "[deixon] deadline reached"
+PARENT_GONE_MARKER = "[deixon] parent gone"
+
+
+def die(code, marker):
+    try:
+        sys.stderr.write(marker + "\n")
+        sys.stderr.flush()
+    except BaseException:
+        pass
+    try:
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+    except BaseException:
+        pass
+    os._exit(code)
+
+
+def watch_parent():
+    try:
+        while os.read(0, 4096):
+            pass
+    except BaseException:
+        pass
+    die(PARENT_GONE_EXIT, PARENT_GONE_MARKER)
+
+
+def watch_clock(deadline):
+    left = deadline - time.monotonic()
+    if left > 0:
+        time.sleep(left)
+    die(DEADLINE_EXIT, DEADLINE_MARKER)
+
+
+def main(argv):
+    if len(argv) < 4 or argv[2] != "--":
+        sys.stderr.write("usage: supervisor <deadline-ms> -- <command> [args...]\n")
+        return 2
+    deadline = time.monotonic() + int(argv[1]) / 1000.0
+    command = argv[3:]
+    threading.Thread(target=watch_parent, daemon=True).start()
+    threading.Thread(target=watch_clock, args=(deadline,), daemon=True).start()
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda *_: die(DEADLINE_EXIT, DEADLINE_MARKER))
+    try:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        sys.stderr.write("[deixon] cannot start %s: %s\n" % (command[0], exc))
+        return 127
+    return child.wait()
+
+
+sys.exit(main(sys.argv))
+'''
 
 #: Explicit JDK overrides, in precedence order. Each may point at the home directory
 #: or directly at the ``java`` binary.
@@ -298,20 +392,349 @@ def run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None = None)
     return _run(cmd, timeout=timeout, cwd=cwd)
 
 
-def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None) -> ProcessResult:
+def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,
+         wrap: bool = True) -> ProcessResult:
+    _reap_once()
+    argv, watch = _wrap(cmd, timeout) if wrap else (cmd, False)
     start = time.monotonic()
     try:
-        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(argv, cwd=cwd,
+                                stdin=subprocess.PIPE if watch else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
     except FileNotFoundError as exc:
         raise BackendUnavailable(f"cannot start {cmd[0]}: {exc}") from exc
+    entry = _register(proc.pid, timeout) if watch else None
+    out: list[str] = []
+    err: list[str] = []
+    readers = [threading.Thread(target=_drain, args=(proc.stdout, out), daemon=True),
+               threading.Thread(target=_drain, args=(proc.stderr, err), daemon=True)]
+    for reader in readers:
+        reader.start()
+    timed_out = False
     try:
-        out, err = proc.communicate(timeout=timeout)
-        return ProcessResult(proc.returncode, out, err, False, time.monotonic() - start)
-    except subprocess.TimeoutExpired:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            proc.wait(timeout=timeout + _GRACE)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _terminate(proc)
+    except BaseException:
+        _kill_group(proc.pid)
+        raise
+    finally:
+        _unregister(entry)
+        _close_stdin(proc)
+        for reader in readers:
+            reader.join(timeout=5)
+        if proc.returncode is None:
+            _kill_group(proc.pid)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+    code = proc.returncode
+    stdout, stderr = "".join(out), "".join(err)
+    if _DEADLINE_MARKER in stderr and code in (DEADLINE_EXIT, PARENT_GONE_EXIT, -_SIGKILL):
+        timed_out = True
+    return ProcessResult(None if timed_out else code, stdout, stderr, timed_out,
+                         time.monotonic() - start)
+
+
+def _drain(stream, sink: list[str]) -> None:
+    try:
+        data = stream.read()
+        if data:
+            sink.append(data)
+    except Exception:
+        pass
+    finally:
+        try:
+            stream.close()
+        except Exception:
             pass
-        out, err = proc.communicate()
-        return ProcessResult(None, out or "", err or "", True, time.monotonic() - start)
+
+
+def _close_stdin(proc: subprocess.Popen) -> None:
+    try:
+        if proc.stdin is not None:
+            proc.stdin.close()
+    except (OSError, ValueError):
+        pass
+
+
+def _kill_group(pid: int) -> None:
+    if not hasattr(os, "killpg"):
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+        return
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _terminate(proc: subprocess.Popen) -> None:
+    """Ask the wrapper to stop (it kills its group), then kill the group if it does not."""
+    try:
+        proc.terminate()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=3)
+        return
+    except subprocess.TimeoutExpired:
+        _kill_group(proc.pid)
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _wrap(cmd: list[str], timeout: float) -> tuple[list[str], bool]:
+    """(argv, watched): wrap ``cmd`` and say whether its stdin is a parent-liveness pipe."""
+    deadline_ms = int(timeout * 1000)
+    if cmd and Path(cmd[0]).name == _java_name():
+        if _java_target(cmd[1:]) is None:     # a probe (-version, -help): nothing to watch
+            return cmd, False
+        wrapped = _through_launcher(cmd, deadline_ms)
+        return (wrapped, True) if wrapped is not None else (cmd, False)
+    wrapped = _through_supervisor(cmd, deadline_ms)
+    return (wrapped, True) if wrapped is not None else (cmd, False)
+
+
+def _through_launcher(cmd: list[str], deadline_ms: int) -> list[str] | None:
+    parsed = _java_target(cmd[1:])
+    if parsed is None:
+        return None
+    launcher = _launcher_classpath()
+    if launcher is None:
+        return None
+    options, classpath, main, args = parsed
+    path = launcher if not classpath else f"{launcher}{os.pathsep}{classpath}"
+    kept: list[str] = []
+    i = 0
+    while i < len(options):
+        if options[i] in ("-cp", "-classpath", "--class-path"):
+            i += 2
+            continue
+        kept.append(options[i])
+        i += 1
+    return [cmd[0], *kept, "-cp", path, _LAUNCHER, str(deadline_ms), main, *args]
+
+
+def _through_supervisor(cmd: list[str], deadline_ms: int) -> list[str] | None:
+    if os.name == "nt":          # no process groups to kill; the platform keeps the old path
+        return None
+    if not _command_exists(cmd[0]):
+        return None
+    return [sys.executable, "-c", _SUPERVISOR, str(deadline_ms), "--", *cmd]
+
+
+def _command_exists(program: str) -> bool:
+    if os.sep in program or (os.altsep and os.altsep in program):
+        return os.path.exists(program)
+    return shutil.which(program) is not None
+
+
+#: java options that take the next token as their value.
+_JAVA_VALUE_OPTIONS = frozenset({
+    "-cp", "-classpath", "--class-path", "-p", "--module-path",
+    "--add-modules", "--add-exports", "--add-opens", "--add-reads",
+    "--patch-module", "--limit-modules",
+})
+#: java options that name no main class at all.
+_JAVA_TERMINAL_OPTIONS = frozenset({
+    "-version", "--version", "-help", "--help", "-?", "-X",
+    "--list-modules", "--describe-module", "--show-version",
+})
+
+
+def _java_target(tokens: list[str]) -> tuple[list[str], str | None, str, list[str]] | None:
+    """(jvm options, classpath, main class, app args) of a java launch, or None for a probe.
+
+    The jar form is normalised: ``-jar x.jar`` becomes ``-cp x.jar`` with the manifest's Main-Class
+    as the main class, which the launcher invokes reflectively."""
+    options: list[str] = []
+    classpath = None
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "-jar":
+            if i + 1 >= len(tokens):
+                return None
+            jar = tokens[i + 1]
+            main = _jar_main_class(jar)
+            return (options, jar, main, tokens[i + 2:]) if main else None
+        if tok in _JAVA_VALUE_OPTIONS:
+            if i + 1 >= len(tokens):
+                return None
+            if tok in ("-cp", "-classpath", "--class-path"):
+                classpath = tokens[i + 1]
+            options.extend(tokens[i:i + 2])
+            i += 2
+            continue
+        if tok.startswith("-"):
+            if tok in _JAVA_TERMINAL_OPTIONS:
+                return None
+            options.append(tok)
+            i += 1
+            continue
+        return options, classpath, tok, tokens[i + 1:]
+    return None
+
+
+def _jar_main_class(path: str | os.PathLike) -> str | None:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            text = archive.read("META-INF/MANIFEST.MF").decode("utf-8", "replace")
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+    headers: dict[str, str] = {}
+    key = None
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if line.startswith(" ") and key:
+            headers[key] += line[1:]
+        elif ":" in line:
+            key, _, value = line.partition(":")
+            key = key.strip().lower()
+            headers[key] = value.strip()
+        else:
+            key = None
+    return headers.get("main-class") or None
+
+
+def _launcher_classpath() -> str | None:
+    """Directory holding the compiled launcher, or None when it cannot be built (no javac)."""
+    global _launcher_dir
+    with _launcher_lock:
+        if _launcher_dir is _UNSET:
+            _launcher_dir = _build_launcher()
+        return _launcher_dir  # type: ignore[return-value]
+
+
+def _build_launcher() -> str | None:
+    if not _LAUNCHER_SOURCE.is_file():
+        return None
+    key = hashlib.sha256(_LAUNCHER_SOURCE.read_bytes()).hexdigest()[:16]
+    out = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "deixon_engine" / f"launcher-{key}"
+    if (out / f"{_LAUNCHER}.class").is_file():
+        return str(out)
+    try:
+        compiler = javac()
+    except BackendUnavailable:
+        return None
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    _run([compiler, "-d", str(out), str(_LAUNCHER_SOURCE)], timeout=120, cwd=out.parent, wrap=False)
+    return str(out) if (out / f"{_LAUNCHER}.class").is_file() else None
+
+
+def _registry_dir() -> Path:
+    override = os.environ.get("DEIXON_CHECKER_REGISTRY")
+    if override:
+        return Path(override)
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "deixon" / "checkers"
+
+
+def _process_start(pid: int) -> str | None:
+    """A token that changes when a pid is reused: the kernel start time where it is readable."""
+    try:
+        data = Path(f"/proc/{pid}/stat").read_bytes()
+        tail = data[data.rfind(b")") + 1:].split()
+        return "proc:" + tail[19].decode("ascii")
+    except (OSError, IndexError):
+        pass
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    token = out.stdout.strip()
+    return "ps:" + token if out.returncode == 0 and token else None
+
+
+def _register(pid: int, timeout: float) -> Path | None:
+    entry = {"pid": pid, "start": _process_start(pid), "deadline": time.time() + timeout}
+    path = _registry_dir() / f"{pid}.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(entry))
+        tmp.replace(path)
+    except OSError:
+        return None
+    return path
+
+
+def _unregister(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def reap_orphaned_checkers() -> list[int]:
+    """Kill recorded groups past their deadline whose start time still matches; remove stale temp dirs.
+
+    A group is touched only when its deadline has passed and the pid still names the process that was
+    recorded, so a reused pid is never killed. Returns the pids whose groups were killed."""
+    killed: list[int] = []
+    now = time.time()
+    try:
+        entries = list(_registry_dir().glob("*.json"))
+    except OSError:
+        entries = []
+    for path in entries:
+        try:
+            entry = json.loads(path.read_text())
+            pid = int(entry["pid"])
+            start = entry["start"]
+            deadline = float(entry["deadline"])
+        except (OSError, ValueError, KeyError, TypeError):
+            _unregister(path)
+            continue
+        if now < deadline:
+            continue
+        if start is None or _process_start(pid) != start:
+            _unregister(path)
+            continue
+        _kill_group(pid)
+        _unregister(path)
+        killed.append(pid)
+    _remove_stale_temp(now)
+    return killed
+
+
+def _remove_stale_temp(now: float) -> None:
+    cutoff = now - (MAX_TIMEOUT + 900)
+    try:
+        candidates = list(Path(tempfile.gettempdir()).glob("dxe-*"))
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            if path.is_dir() and path.stat().st_mtime < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            continue
+
+
+_REAPED = False
+
+
+def _reap_once() -> None:
+    global _REAPED
+    if _REAPED:
+        return
+    _REAPED = True
+    try:
+        reap_orphaned_checkers()
+    except Exception:
+        pass

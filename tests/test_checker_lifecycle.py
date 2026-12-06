@@ -1,0 +1,313 @@
+"""A checker process cannot outlive the process that started it.
+
+Constructed fixtures only: a tiny ``Sleeper`` class, a Python sleeper and a shell command. A test
+that needs the JVM launcher skips when the JDK is incomplete; the tool cannot guard a JVM without a
+compiler, and these tests do not pretend otherwise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+import deixon_engine.checker.process as process
+
+SLEEPER = """
+public final class Sleeper {
+    public static void main(String[] a) throws Exception {
+        System.out.println("awake");
+        Thread.sleep(Long.parseLong(a[0]));
+    }
+}
+"""
+
+#: A child process that runs ``run()`` on a long JVM. Its parent (this test) can then be killed
+#: outright, which is the failure the research describes.
+SLEEPER_CHILD = (
+    "import os, sys\n"
+    "from deixon_engine.checker import process\n"
+    "process.run([process.java(), '-Ddxe.tag=' + os.environ['DXE_TEST_TAG'],\n"
+    "             '-cp', sys.argv[1], 'Sleeper', '300000'], timeout=3600)\n"
+)
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+HAVE_JDK = shutil.which("java") is not None and shutil.which("javac") is not None
+POSIX = os.name != "nt"
+needs_jdk = pytest.mark.skipif(not (HAVE_JDK and POSIX), reason="needs a JDK and POSIX process groups")
+needs_posix = pytest.mark.skipif(not POSIX, reason="needs POSIX process groups")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(tmp_path / "registry"))
+    monkeypatch.setattr(process, "_REAPED", False)
+
+
+@pytest.fixture(scope="module")
+def sleeper(tmp_path_factory):
+    if not HAVE_JDK:
+        pytest.skip("needs a JDK")
+    out = tmp_path_factory.mktemp("sleeper")
+    source = out / "Sleeper.java"
+    source.write_text(SLEEPER)
+    subprocess.run(["javac", "-d", str(out), str(source)], check=True,
+                   capture_output=True, timeout=120)
+    return out
+
+
+def _env(tag: str | None = None) -> dict:
+    env = {**os.environ, "PYTHONPATH": str(SRC)}
+    if tag is not None:
+        env["DXE_TEST_TAG"] = tag
+    return env
+
+
+def _tagged(tag: str) -> list[str]:
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=15)
+    return [line for line in out.stdout.splitlines() if tag in line]
+
+
+def _await(predicate, timeout=15.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return predicate()
+
+
+def _assert_no_tag(tag: str, timeout=15.0) -> None:
+    assert _await(lambda: not _tagged(tag), timeout), f"leaked processes: {_tagged(tag)}"
+
+
+# --- layer 1: a JVM watches its parent -----------------------------------------------------------
+
+
+@needs_jdk
+def test_a_launched_jvm_dies_when_its_parent_is_killed(sleeper):
+    tag = f"dxe-jvm-{os.getpid()}-{int(time.time() * 1000)}"
+    child = subprocess.Popen([sys.executable, "-c", SLEEPER_CHILD, str(sleeper)], env=_env(tag))
+    try:
+        assert _await(lambda: _tagged(tag), 30), "the JVM never started"
+        os.kill(child.pid, signal.SIGKILL)     # the parent dies with no cleanup at all
+        child.wait()
+        _assert_no_tag(tag)
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+@needs_jdk
+def test_an_interrupt_leaves_no_jvm_behind(sleeper):
+    tag = f"dxe-int-{os.getpid()}-{int(time.time() * 1000)}"
+    child = subprocess.Popen([sys.executable, "-c", SLEEPER_CHILD, str(sleeper)], env=_env(tag))
+    try:
+        assert _await(lambda: _tagged(tag), 30), "the JVM never started"
+        os.kill(child.pid, signal.SIGINT)      # KeyboardInterrupt inside _run's wait
+        child.wait()
+        _assert_no_tag(tag)
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+@needs_jdk
+def test_the_in_child_deadline_stops_a_jvm(sleeper):
+    tag = f"dxe-deadline-{os.getpid()}-{int(time.time() * 1000)}"
+    start = time.monotonic()
+    result = process.run(
+        [process.java(), f"-Ddxe.tag={tag}", "-cp", str(sleeper), "Sleeper", "300000"],
+        timeout=2)
+    assert result.timed_out and result.exit_code is None
+    assert process._DEADLINE_MARKER in result.stderr, "the deadline was enforced outside the JVM"
+    assert time.monotonic() - start < 2 + process._GRACE
+    _assert_no_tag(tag)
+
+
+# --- layer 1 for a native command: the supervisor ------------------------------------------------
+
+
+@needs_posix
+def test_a_native_command_dies_when_its_parent_is_killed():
+    tag = f"dxe-native-{os.getpid()}-{int(time.time() * 1000)}"
+    code = ("import sys\n"
+            "from deixon_engine.checker import process\n"
+            "process.run([sys.executable, '-c', 'import time; time.sleep(300)', sys.argv[1]], timeout=3600)\n")
+    child = subprocess.Popen([sys.executable, "-c", code, tag], env=_env())
+    try:
+        assert _await(lambda: _tagged(tag), 30), "the command never started"
+        os.kill(child.pid, signal.SIGKILL)
+        child.wait()
+        _assert_no_tag(tag)
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+# --- layer 2: every exit path --------------------------------------------------------------------
+
+
+@needs_posix
+def test_a_timeout_still_reports_the_old_contract():
+    start = time.monotonic()
+    result = process.run(["/bin/sh", "-c", "sleep 30 & sleep 30"], timeout=1)
+    assert result.timed_out and result.exit_code is None
+    assert time.monotonic() - start < 10
+
+
+@needs_jdk
+def test_an_interrupt_kills_the_group_while_the_parent_stays_alive(sleeper):
+    """Layer 2 alone: the parent survives the interrupt, so only the every-exit kill can stop it."""
+    import threading
+
+    tag = f"dxe-layer2-{os.getpid()}-{int(time.time() * 1000)}"
+
+    def interrupt_when_up():
+        if _await(lambda: _tagged(tag), 30):
+            os.kill(os.getpid(), signal.SIGINT)
+
+    threading.Thread(target=interrupt_when_up, daemon=True).start()
+    with pytest.raises(KeyboardInterrupt):
+        process.run([process.java(), f"-Ddxe.tag={tag}", "-cp", str(sleeper), "Sleeper", "300000"],
+                    timeout=60)
+    _assert_no_tag(tag)
+
+
+@needs_posix
+def test_exit_124_without_our_marker_is_not_a_timeout():
+    result = process.run(["/bin/sh", "-c", "exit 124"], timeout=10)
+    assert result.exit_code == 124 and not result.timed_out
+
+
+# --- layer 3: the reaper -------------------------------------------------------------------------
+
+
+@needs_posix
+def _start_tagger(tag: str) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", tag],
+                            start_new_session=True)
+
+
+def _record(registry: Path, pid: int, start: str | None, deadline: float) -> None:
+    registry.mkdir(parents=True, exist_ok=True)
+    (registry / f"{pid}.json").write_text(json.dumps({"pid": pid, "start": start, "deadline": deadline}))
+
+
+@needs_posix
+def test_the_reaper_kills_a_group_past_its_deadline(tmp_path, monkeypatch):
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    proc = _start_tagger("dxe-reap-kill")
+    try:
+        _record(registry, proc.pid, process._process_start(proc.pid), time.time() - 1)
+        assert process.reap_orphaned_checkers() == [proc.pid]
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@needs_posix
+def test_the_reaper_never_touches_a_reused_pid(tmp_path, monkeypatch):
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    proc = _start_tagger("dxe-reap-reuse")
+    try:
+        _record(registry, proc.pid, "a different process", time.time() - 1)
+        assert process.reap_orphaned_checkers() == []
+        time.sleep(0.3)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+@needs_posix
+def test_the_reaper_leaves_a_group_before_its_deadline(tmp_path, monkeypatch):
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    proc = _start_tagger("dxe-reap-live")
+    try:
+        _record(registry, proc.pid, process._process_start(proc.pid), time.time() + 3600)
+        assert process.reap_orphaned_checkers() == []
+        time.sleep(0.3)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+@needs_posix
+def test_the_reaper_removes_a_stale_temp_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(process.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(tmp_path / "registry"))
+    stale = tmp_path / "dxe-als-stale"
+    fresh = tmp_path / "dxe-als-fresh"
+    stale.mkdir()
+    fresh.mkdir()
+    old = time.time() - (process.MAX_TIMEOUT + 1000)
+    os.utime(stale, (old, old))
+    process.reap_orphaned_checkers()
+    assert not stale.exists() and fresh.exists()
+
+
+# --- command rewriting ---------------------------------------------------------------------------
+
+
+@needs_posix
+def test_a_probe_is_not_wrapped():
+    argv, watched = process._wrap(["java", "-version"], 30)
+    assert not watched and argv[1] == "-version"
+
+
+@needs_jdk
+def test_a_class_launch_puts_the_launcher_first_on_the_classpath():
+    argv, watched = process._wrap(["java", "-Xmx64m", "-cp", "/app", "Main", "one"], 30)
+    assert watched
+    assert argv[argv.index(process._LAUNCHER) + 1] == "30000"
+    assert argv[argv.index(process._LAUNCHER) + 2] == "Main"
+    classpath = argv[argv.index("-cp") + 1]
+    assert classpath.endswith(f"{os.pathsep}/app") and "-Xmx64m" in argv
+
+
+@needs_posix
+def test_a_native_command_is_wrapped_in_the_supervisor():
+    argv, watched = process._wrap(["/bin/echo", "hi"], 30)
+    assert watched and argv[1:3] == ["-c", process._SUPERVISOR] and argv[-1] == "hi"
+
+
+def test_a_jar_launch_is_normalised_to_its_manifest_main(tmp_path):
+    jar = tmp_path / "app.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nMain-Class: u.Main\r\n\r\n")
+    assert process._java_target(["-jar", str(jar), "arg"]) == ([], str(jar), "u.Main", ["arg"])
+
+
+def test_a_wrapped_manifest_line_is_joined(tmp_path):
+    jar = tmp_path / "app.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF",
+                         "Manifest-Version: 1.0\nMain-Class: com.example.v\n ery.LongName\n\n")
+    assert process._jar_main_class(jar) == "com.example.very.LongName"
+
+
+def test_a_non_zip_has_no_main_class(tmp_path):
+    assert process._jar_main_class(Path(__file__)) is None
+
+
+@needs_posix
+def test_a_missing_binary_is_not_wrapped_and_still_refuses():
+    argv, watched = process._wrap(["dxe-no-such-binary"], 30)
+    assert not watched and argv == ["dxe-no-such-binary"]
+    with pytest.raises(process.BackendUnavailable):
+        process.run(["dxe-no-such-binary"], timeout=10)
