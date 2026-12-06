@@ -156,3 +156,25 @@ def test_results_naming_the_struct_exclude_path_b():
     src = ("package p\n\ntype Box struct {\n\tn int\n}\n\n"
            "func NewDefault() *Box {\n\treturn &Box{n: 1}\n}\n")
     assert go_facts(src, 3, "Box", "p.go") is None
+
+
+def test_a_goroutine_started_by_the_initializer_adds_no_writes():
+    src = ("package p\n\n"
+           "type Sink interface {\n\tDrain()\n}\n\n"
+           "type tank struct {\n\tlevel int\n\tflow  chan int\n}\n\n"
+           "func NewTank() Sink {\n"
+           "\tt := &tank{level: 1}\n"
+           "\tgo t.pump()\n"
+           "\treturn t\n"
+           "}\n\n"
+           "func (t *tank) pump() {\n"
+           "\tt.flow = make(chan int)\n"
+           "}\n\n"
+           "func (t *tank) Drain() {\n"
+           "\tt.level = 0\n"
+           "}\n")
+    c = go_facts(src, 7, "tank", "p.go")
+    assert c.initializer == "NewTank"
+    assert c.direct_writes("NewTank") == {"level"}
+    assert c.writes("NewTank") == {"level"}
+    assert c.writes("pump") == {"flow"}

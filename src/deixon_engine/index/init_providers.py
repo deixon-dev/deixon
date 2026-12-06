@@ -15,8 +15,8 @@ Known limits: a class's methods outside its own file are missed (sharpest in Go,
 whose methods roam files), and every miss costs candidates, never adds a bogus
 one. Go additionally skips structs with neither ``NewT`` nor a single interface-named
 constructor resolving to them, single-variable ranges do
-not alias, ``go`` calls attribute as if synchronous, and type aliases are not
-followed.
+not alias, ``go``-launched calls add none of their callee's writes (a goroutine
+does not initialise at construction), and type aliases are not followed.
 """
 
 from __future__ import annotations
@@ -1268,13 +1268,17 @@ class _GoFacts:
                     for c in kids[1:]:
                         walk(c, False)
                     return
+                # A ``go`` call starts a goroutine: its callee runs later, not during
+                # construction, so it adds nothing to the caller's synchronous writes.
+                launched = n.parent is not None and n.parent.type == "go_statement"
                 base, seg = _go_direct_call(fn, self._src)
-                if base in self._names(recv, tracked) and seg in self.methods:
+                if not launched and base in self._names(recv, tracked) and seg in self.methods:
                     calls.add(seg)
                 elif fn.type == "identifier":
                     callee = _text(fn, self._src)
                     if callee in mvalues:
-                        calls.add(mvalues[callee])
+                        if not launched:
+                            calls.add(mvalues[callee])
                     elif callee in _GO_MUTATING_BUILTINS:
                         args = next((c for c in kids[1:] if c.type == "argument_list"), None)
                         first = _named(args)[0] if args is not None and _named(args) else None
