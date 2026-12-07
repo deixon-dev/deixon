@@ -10,7 +10,7 @@ JVM's child processes cannot survive it. Three layers enforce it:
    ``communicate`` does not close it) that it never writes to, so the pipe closes when the parent dies
    by any means, SIGKILL included. That is the parent-death signal macOS does not have. The launcher
    needs ``javac`` to build: without one the command runs unwrapped, with no in-child deadline or
-   parent watch, and only layers 2 and 3 apply.
+   parent watch, and only layers 2 and 3 apply (the launch is still recorded for the reaper).
 2. **On every exit path.** ``_run`` waits with ``communicate``; on its own timeout it kills the group
    unconditionally, before draining, and it kills the group in a ``BaseException`` handler. A run
    reported as timed out always ends with a group kill, so nothing the wrapper started survives.
@@ -430,7 +430,7 @@ def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,
                                 stdin=stdin_fd if watch else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
-        entry = _register(proc.pid, timeout) if watch else None
+        entry = _register(proc.pid, timeout) if wrap else None
         try:
             out, err = proc.communicate(timeout=timeout + _GRACE)
         except subprocess.TimeoutExpired:

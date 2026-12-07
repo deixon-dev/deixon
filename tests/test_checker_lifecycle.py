@@ -232,6 +232,18 @@ def test_the_first_launch_runs_the_reaper(monkeypatch):
 
 
 @needs_jdk
+def test_an_unwrapped_launch_is_still_recorded(monkeypatch, sleeper):
+    """Without javac there is no launcher and no in-child deadline; the reaper must still see the run."""
+    java = process.java()
+    seen = []
+    monkeypatch.setattr(process, "_launcher_classpath", lambda: None)
+    monkeypatch.setattr(process, "_register", lambda pid, timeout: seen.append(pid) or None)
+    result = process.run([java, "-cp", str(sleeper), "Sleeper", "0"], timeout=30)
+    assert result.exit_code == 0
+    assert seen, "an unwrapped launch was not recorded for the reaper"
+
+
+@needs_jdk
 def test_an_interrupt_kills_the_group_while_the_parent_stays_alive(sleeper):
     """Layer 2 alone: the parent survives the interrupt, so only the every-exit kill can stop it."""
     import threading
