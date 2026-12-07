@@ -20,7 +20,11 @@ it threatens explicitly, and a hit is a place to look, not a bug:
 
 Recall ceilings worth one sentence each: registrations with unresolvable handlers never
 join any group (resolve-or-silent); receivers match by raw text, so two bindings spelled
-alike share a group and the evidence names lines for the screen.
+alike share a group and the evidence names lines for the screen; a method call on a
+parameter or local receiver resolves "unresolved" and is counted, never rowed, so the
+method-form redrives and teardowns above are missed on such receivers; and a non-literal
+event name forms no event row at all (a variable; a template literal forms a row whose
+event is unknown, which can never join a removal group).
 """
 
 from __future__ import annotations
@@ -60,13 +64,6 @@ def _matches(name: str, vocab: tuple) -> bool:
 
 def _is_new(call: dict) -> bool:
     return (call.get("text") or "").lstrip().startswith("new ")
-
-
-def _file_of(raw: dict, q: str) -> str:
-    for f in raw.get("functions", []):
-        if f.get("q") == q:
-            return f.get("file", "")
-    return ""
 
 
 def uneven_removals(raw: dict) -> list[Pattern]:

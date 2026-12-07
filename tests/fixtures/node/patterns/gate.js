@@ -46,3 +46,23 @@ function wireSolo (solo) {
 }
 
 module.exports = { wireGate, wireDock, wireSolo }
+
+// One callback of a pair reaches the teardown; sharing needs two (silent).
+function releaseVault (vault) {
+  vault.free = true
+}
+
+function onVaultA (vault) {
+  releaseVault(vault)
+}
+
+function onVaultB (vault) {
+  vault.note = true
+}
+
+function wireVault (vault) {
+  vault.on('a', onVaultA)
+  vault.on('b', onVaultB)
+}
+
+module.exports.wireVault = wireVault

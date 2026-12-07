@@ -27,7 +27,16 @@ def test_uneven_removal_fires_and_balanced_is_quiet(patterns):
     p = patterns["listener-removed-unevenly", "lane.severLane"]
     assert p.property == "exactly-once" and "upgradeLane" in p.evidence
     assert ("listener-removed-unevenly", "lane.unlinkDuct") not in patterns
-    assert not [k for k, f in patterns if k == "listener-removed-unevenly" and "Pipe" in f]
+
+
+def test_every_handler_removed_and_single_handler_groups_are_quiet(patterns):
+    # Every handler of a >=2 group removed: nothing is left to fire.
+    assert ("listener-removed-unevenly", "lane.closeHatch") not in patterns
+    # One handler, itself removed: balanced, not uneven.
+    assert ("listener-removed-unevenly", "lane.shutPipe") not in patterns
+    # One registered handler but a removal naming a different one: the group-size guard
+    # keeps the stray removal from reading as a leftover handler.
+    assert ("listener-removed-unevenly", "lane.releaseLatch") not in patterns
 
 
 def test_remove_all_and_unattributed_removals_silence(patterns):
@@ -41,7 +50,8 @@ def test_shared_teardown_fires_and_fan_out_is_quiet(patterns):
     assert p.property == "lost update" and "releaseGate" in p.evidence
     assert "gate.onShut" in p.functions
     assert not [k for k, f in patterns if k == "sibling-teardown-sharing" and "Dock" in f]
-    assert not [k for k, f in patterns if k == "sibling-teardown-sharing" and "Solo" in f]
+    # One of a pair reaches the teardown: sharing needs two callers.
+    assert not [k for k, f in patterns if k == "sibling-teardown-sharing" and "Vault" in f]
 
 
 def test_callee_key_prefers_resolved_target():
@@ -61,6 +71,50 @@ def test_destroy_then_redrive_fires_and_guarded_is_quiet(patterns):
 
 def test_unresolvable_callback_reads_as_absent(patterns):
     assert ("destroy-then-redrive", "revive.quench") in patterns
+
+
+def test_vocabulary_matches_whole_words_not_prefixes(patterns):
+    # ``ConnectionError`` carries "connection", not "connect": no redrive.
+    assert ("destroy-then-redrive", "revive.reviveError") not in patterns
+
+
+def test_a_constructor_is_not_a_redrive(patterns):
+    # ``new Dispatch()`` is a constructor, not a redrive call.
+    assert ("destroy-then-redrive", "revive.reviveNew") not in patterns
+    # The real redrive after it is still the one reported.
+    p = patterns["destroy-then-redrive", "revive.reviveAfterNew"]
+    assert "`connect`" in p.evidence
+
+
+def test_the_fixture_fires_exactly_these_patterns(patterns):
+    assert set(patterns) == {
+        ("listener-removed-unevenly", "lane.severLane"),
+        ("sibling-teardown-sharing", "gate.onOpen"),
+        ("destroy-then-redrive", "revive.revive"),
+        ("destroy-then-redrive", "revive.quench"),
+        ("destroy-then-redrive", "revive.reviveAfterNew"),
+    }
+
+
+def test_non_literal_event_names_are_a_disclosed_ceiling(raw, patterns):
+    # The variable name forms no row; the template literal forms one row whose event is
+    # unknown. When the extractor learns to name these, this test flips (and the module
+    # docstring's ceiling sentence with it).
+    rows = [d for d in raw["deferred"] if d.get("scheduler") == "lane.openValve"]
+    assert [r.get("event") for r in rows] == [None]
+    assert not [k for k in patterns if "Valve" in k[1]]
+
+
+def test_method_calls_on_parameter_receivers_are_a_disclosed_ceiling(raw, patterns):
+    # ``client.resume()`` and ``slot.close()`` resolve unresolved: counted, never rowed
+    # (module docstring). Pinned so the ceiling is visible when it lifts.
+    calls = {f["q"]: [c.get("method") for c in f.get("calls", [])]
+             for f in raw["functions"]}
+    assert "resume" not in calls.get("revive.cycle", [])
+    assert ("destroy-then-redrive", "revive.cycle") not in patterns
+    assert "close" not in calls.get("lane.looseA", [])
+    assert not [k for k in patterns if k[0] == "sibling-teardown-sharing"
+                and k[1] in ("lane.looseA", "lane.looseB")]
 
 
 def test_node_arm_wires_all_three_kinds(raw):
