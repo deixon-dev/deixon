@@ -8,6 +8,10 @@ import pytest
 os.environ["DX_JAVA_CACHE"] = "0"
 # the same for the Go input cache; tests/test_go_cache.py turns it on per test.
 os.environ["DX_GO_CACHE"] = "0"
+# a test that amends a commit must never block on an editor reading the suite's inherited stdin. No editor is
+# configured in this environment, so `git commit --amend` would start vi and hang the whole run
+# (tests/test_review_branches.py is the one that does it). An editor the environment names is left as it is.
+os.environ.setdefault("GIT_EDITOR", "true")
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures"
