@@ -4,16 +4,20 @@ Ported rule from the archived runtime: no checker process may outlive its timeou
 process runs in its own process group, and on timeout the whole group is killed, so a
 JVM's child processes cannot survive it. Three layers enforce it:
 
-1. **Inside the child.** A JVM is launched through ``tools/DxeLauncher.java``, a native checker
+1. **Inside the child.** A JVM is launched through ``tools/DxeLauncher.java``; a native checker
    through a small supervisor passed to ``python -c``. Each exits on its own deadline, or when its
-   stdin reaches end of input. ``_run`` gives the child a stdin pipe it never writes to, so the pipe
-   closes when the parent dies by any means, SIGKILL included. That is the parent-death signal macOS
-   does not have.
-2. **On every exit path.** ``_run`` kills the group in a ``BaseException`` handler, so an interrupt
-   or an error while waiting does not leave it running.
-3. **At start-up.** Each launch is recorded (pid, process start time, deadline). The first launch in
-   a process reaps recorded groups whose deadline has passed and whose start time still matches, so
-   a reused pid is never touched, and removes stale ``dxe-*`` temporary folders.
+   stdin reaches end of input. ``_run`` gives the child a stdin pipe (as a plain file descriptor, so
+   ``communicate`` does not close it) that it never writes to, so the pipe closes when the parent dies
+   by any means, SIGKILL included. That is the parent-death signal macOS does not have. The launcher
+   needs ``javac`` to build: without one the command runs unwrapped, with no in-child deadline or
+   parent watch, and only layers 2 and 3 apply.
+2. **On every exit path.** ``_run`` waits with ``communicate``; on its own timeout it kills the group
+   unconditionally, before draining, and it kills the group in a ``BaseException`` handler. A run
+   reported as timed out always ends with a group kill, so nothing the wrapper started survives.
+3. **At start-up.** Each launch is recorded (pid, process start time, wall and monotonic deadlines).
+   The first launch in a process reaps recorded groups past *both* deadlines whose start time still
+   matches, so a reused pid is never touched and a clock step or a suspend does not make a live
+   checker look expired, and removes stale ``dxe-*`` temporary folders.
 
 JDK resolution: ``java()`` used to return the first ``java`` on PATH with no
 validation, so on a default macOS shell it handed back the Apple stub (which only asks
@@ -64,6 +68,9 @@ _SIGKILL = getattr(signal, "SIGKILL", 9)
 _UNSET = object()
 _launcher_dir: object = _UNSET
 _launcher_lock = threading.RLock()
+
+#: Temporary-folder names deixon creates; the start-up sweep removes only these, never a stranger's dir.
+_TEMP_PREFIXES = ("dxe-jvm-", "dxe-als-", "dxe-tlc-", "dxe-graph-", "dxe-apalache-", "dxe-launcher-")
 
 #: The supervisor a native checker runs under (``python -c <this>``). It is a string rather than a module
 #: so the shipped package grows no shell entry point (GOVERNANCE Rule 11). It runs the command with
@@ -124,7 +131,21 @@ def main(argv):
     except OSError as exc:
         sys.stderr.write("[deixon] cannot start %s: %s\n" % (command[0], exc))
         return 127
-    return child.wait()
+    code = child.wait()
+    if code < 0:
+        # Keep the signal's meaning: exit(-N) would reach the caller as 256-N.
+        sig = -code
+        if sig not in (signal.SIGKILL, signal.SIGSTOP):
+            try:
+                signal.signal(sig, signal.SIG_DFL)
+            except (OSError, ValueError):
+                pass
+        try:
+            os.kill(os.getpid(), sig)
+        except BaseException:
+            pass
+        os._exit(128 + sig)
+    return code
 
 
 sys.exit(main(sys.argv))
@@ -396,70 +417,71 @@ def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,
          wrap: bool = True) -> ProcessResult:
     _reap_once()
     argv, watch = _wrap(cmd, timeout) if wrap else (cmd, False)
+    stdin_fd = write_fd = None
+    if watch:
+        stdin_fd, write_fd = os.pipe()
+    entry = None
+    proc: subprocess.Popen | None = None
+    timed_out = False
+    out = err = ""
     start = time.monotonic()
     try:
         proc = subprocess.Popen(argv, cwd=cwd,
-                                stdin=subprocess.PIPE if watch else subprocess.DEVNULL,
+                                stdin=stdin_fd if watch else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
-    except FileNotFoundError as exc:
-        raise BackendUnavailable(f"cannot start {cmd[0]}: {exc}") from exc
-    entry = _register(proc.pid, timeout) if watch else None
-    out: list[str] = []
-    err: list[str] = []
-    readers = [threading.Thread(target=_drain, args=(proc.stdout, out), daemon=True),
-               threading.Thread(target=_drain, args=(proc.stderr, err), daemon=True)]
-    for reader in readers:
-        reader.start()
-    timed_out = False
-    try:
+        entry = _register(proc.pid, timeout) if watch else None
         try:
-            proc.wait(timeout=timeout + _GRACE)
+            out, err = proc.communicate(timeout=timeout + _GRACE)
         except subprocess.TimeoutExpired:
             timed_out = True
-            _terminate(proc)
+            _kill_group(proc.pid)
+            out, err = _drain_after_timeout(proc)
+    except FileNotFoundError as exc:
+        raise BackendUnavailable(f"cannot start {cmd[0]}: {exc}") from exc
     except BaseException:
-        _kill_group(proc.pid)
+        if proc is not None:
+            _kill_group(proc.pid)
         raise
     finally:
+        for fd in (stdin_fd, write_fd):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
         _unregister(entry)
-        _close_stdin(proc)
-        for reader in readers:
-            reader.join(timeout=5)
-        if proc.returncode is None:
+        if proc is not None and proc.returncode is None:
             _kill_group(proc.pid)
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
-    code = proc.returncode
-    stdout, stderr = "".join(out), "".join(err)
-    if _DEADLINE_MARKER in stderr and code in (DEADLINE_EXIT, PARENT_GONE_EXIT, -_SIGKILL):
+    code = proc.returncode if proc is not None else None
+    out, err = out or "", err or ""
+    if _DEADLINE_MARKER in err and code in (DEADLINE_EXIT, PARENT_GONE_EXIT, -_SIGKILL):
         timed_out = True
-    return ProcessResult(None if timed_out else code, stdout, stderr, timed_out,
+    if timed_out and proc is not None:
+        _kill_group(proc.pid)      # a launcher halted only its own JVM; anything it spawned is still here
+    return ProcessResult(None if timed_out else code, out, err, timed_out,
                          time.monotonic() - start)
 
 
-def _drain(stream, sink: list[str]) -> None:
+def _drain_after_timeout(proc: subprocess.Popen) -> tuple[str, str]:
+    """Collect what is left after the group kill, never blocking past one grace period."""
     try:
-        data = stream.read()
-        if data:
-            sink.append(data)
-    except Exception:
-        pass
-    finally:
-        try:
-            stream.close()
-        except Exception:
-            pass
+        return proc.communicate(timeout=_GRACE)
+    except subprocess.TimeoutExpired as exc:
+        _kill_group(proc.pid)
+        return _as_text(exc.output), _as_text(exc.stderr)
 
 
-def _close_stdin(proc: subprocess.Popen) -> None:
-    try:
-        if proc.stdin is not None:
-            proc.stdin.close()
-    except (OSError, ValueError):
-        pass
+def _as_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value
 
 
 def _kill_group(pid: int) -> None:
@@ -473,23 +495,6 @@ def _kill_group(pid: int) -> None:
     try:
         os.kill(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
-        pass
-
-
-def _terminate(proc: subprocess.Popen) -> None:
-    """Ask the wrapper to stop (it kills its group), then kill the group if it does not."""
-    try:
-        proc.terminate()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=3)
-        return
-    except subprocess.TimeoutExpired:
-        _kill_group(proc.pid)
-    try:
-        proc.wait(timeout=3)
-    except subprocess.TimeoutExpired:
         pass
 
 
@@ -513,7 +518,8 @@ def _through_launcher(cmd: list[str], deadline_ms: int) -> list[str] | None:
     if launcher is None:
         return None
     options, classpath, main, args = parsed
-    path = launcher if not classpath else f"{launcher}{os.pathsep}{classpath}"
+    # A launch with no -cp uses java's default classpath, the working directory; keep it.
+    path = f"{launcher}{os.pathsep}{'.' if classpath is None else classpath}"
     kept: list[str] = []
     i = 0
     while i < len(options):
@@ -628,9 +634,20 @@ def _build_launcher() -> str | None:
         return None
     try:
         out.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="dxe-launcher-", dir=out.parent))
     except OSError:
         return None
-    _run([compiler, "-d", str(out), str(_LAUNCHER_SOURCE)], timeout=120, cwd=out.parent, wrap=False)
+    try:
+        # Compile beside the cache and replace atomically: two processes may build at once, and a
+        # half-written class file must never be visible.
+        _run([compiler, "-d", str(work), str(_LAUNCHER_SOURCE)], timeout=120, cwd=out.parent, wrap=False)
+        built = work / f"{_LAUNCHER}.class"
+        if built.is_file():
+            os.replace(built, out / f"{_LAUNCHER}.class")
+    except (OSError, BackendUnavailable):
+        return None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return str(out) if (out / f"{_LAUNCHER}.class").is_file() else None
 
 
@@ -659,7 +676,9 @@ def _process_start(pid: int) -> str | None:
 
 
 def _register(pid: int, timeout: float) -> Path | None:
-    entry = {"pid": pid, "start": _process_start(pid), "deadline": time.time() + timeout}
+    at = time.monotonic()
+    entry = {"pid": pid, "start": _process_start(pid),
+             "deadline": time.time() + timeout, "deadline_mono": at + timeout}
     path = _registry_dir() / f"{pid}.json"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -681,12 +700,14 @@ def _unregister(path: Path | None) -> None:
 
 
 def reap_orphaned_checkers() -> list[int]:
-    """Kill recorded groups past their deadline whose start time still matches; remove stale temp dirs.
+    """Kill recorded groups past both deadlines whose start time still matches; remove stale temp dirs.
 
-    A group is touched only when its deadline has passed and the pid still names the process that was
-    recorded, so a reused pid is never killed. Returns the pids whose groups were killed."""
+    A group is touched only when the wall clock *and* the monotonic clock have passed the recorded
+    deadline and the pid still names the process that was recorded, so a reused pid is never killed and
+    a clock step or a suspend does not make a live checker look expired. Returns the pids killed."""
     killed: list[int] = []
-    now = time.time()
+    now_wall = time.time()
+    now_mono = time.monotonic()
     try:
         entries = list(_registry_dir().glob("*.json"))
     except OSError:
@@ -697,10 +718,13 @@ def reap_orphaned_checkers() -> list[int]:
             pid = int(entry["pid"])
             start = entry["start"]
             deadline = float(entry["deadline"])
+            deadline_mono = entry.get("deadline_mono")
         except (OSError, ValueError, KeyError, TypeError):
             _unregister(path)
             continue
-        if now < deadline:
+        if now_wall < deadline:
+            continue
+        if isinstance(deadline_mono, (int, float)) and now_mono < float(deadline_mono):
             continue
         if start is None or _process_start(pid) != start:
             _unregister(path)
@@ -708,22 +732,24 @@ def reap_orphaned_checkers() -> list[int]:
         _kill_group(pid)
         _unregister(path)
         killed.append(pid)
-    _remove_stale_temp(now)
+    _remove_stale_temp(now_wall)
     return killed
 
 
 def _remove_stale_temp(now: float) -> None:
     cutoff = now - (MAX_TIMEOUT + 900)
-    try:
-        candidates = list(Path(tempfile.gettempdir()).glob("dxe-*"))
-    except OSError:
-        return
-    for path in candidates:
+    base = Path(tempfile.gettempdir())
+    for prefix in _TEMP_PREFIXES:
         try:
-            if path.is_dir() and path.stat().st_mtime < cutoff:
-                shutil.rmtree(path, ignore_errors=True)
+            candidates = list(base.glob(prefix + "*"))
         except OSError:
             continue
+        for path in candidates:
+            try:
+                if path.is_dir() and path.stat().st_mtime < cutoff:
+                    shutil.rmtree(path, ignore_errors=True)
+            except OSError:
+                continue
 
 
 _REAPED = False

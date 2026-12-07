@@ -30,6 +30,19 @@ public final class Sleeper {
 }
 """
 
+#: A JVM that starts a child (inheritIO, so it holds the JVM's stdout/stderr) and then sleeps. The
+#: child is the shape a launcher's own halt does not reach: only a group kill stops it.
+SPAWNER = """
+public final class Spawner {
+    public static void main(String[] a) throws Exception {
+        new ProcessBuilder(a[0], "-c", "import time; time.sleep(300)", a[1]).inheritIO().start();
+        System.out.println("spawned");
+        System.out.flush();
+        Thread.sleep(300000);
+    }
+}
+"""
+
 #: A child process that runs ``run()`` on a long JVM. Its parent (this test) can then be killed
 #: outright, which is the failure the research describes.
 SLEEPER_CHILD = (
@@ -59,6 +72,18 @@ def sleeper(tmp_path_factory):
     out = tmp_path_factory.mktemp("sleeper")
     source = out / "Sleeper.java"
     source.write_text(SLEEPER)
+    subprocess.run(["javac", "-d", str(out), str(source)], check=True,
+                   capture_output=True, timeout=120)
+    return out
+
+
+@pytest.fixture(scope="module")
+def spawner(tmp_path_factory):
+    if not HAVE_JDK:
+        pytest.skip("needs a JDK")
+    out = tmp_path_factory.mktemp("spawner")
+    source = out / "Spawner.java"
+    source.write_text(SPAWNER)
     subprocess.run(["javac", "-d", str(out), str(source)], check=True,
                    capture_output=True, timeout=120)
     return out
@@ -133,6 +158,18 @@ def test_the_in_child_deadline_stops_a_jvm(sleeper):
     _assert_no_tag(tag)
 
 
+@needs_jdk
+def test_a_jvm_that_spawns_a_child_cannot_leave_it_behind(spawner):
+    """A halt stops the JVM, not the process it started: the run must report the timeout and kill it."""
+    tag = f"dxe-grandchild-{os.getpid()}-{int(time.time() * 1000)}"
+    result = process.run([process.java(), "-cp", str(spawner), "Spawner", sys.executable, tag], timeout=3)
+    assert result.timed_out, result
+    assert result.exit_code is None
+    assert "spawned" in result.stdout, result.stdout
+    assert process._DEADLINE_MARKER in result.stderr, result.stderr
+    _assert_no_tag(tag)
+
+
 # --- layer 1 for a native command: the supervisor ------------------------------------------------
 
 
@@ -161,7 +198,37 @@ def test_a_timeout_still_reports_the_old_contract():
     start = time.monotonic()
     result = process.run(["/bin/sh", "-c", "sleep 30 & sleep 30"], timeout=1)
     assert result.timed_out and result.exit_code is None
+    assert process._DEADLINE_MARKER in result.stderr
     assert time.monotonic() - start < 10
+
+
+@needs_posix
+def test_a_descendant_holding_the_pipe_does_not_erase_the_output():
+    """The direct child exits at once; its backgrounded child holds the pipe past the deadline."""
+    result = process.run(["/bin/sh", "-c", "sleep 30 & echo hi"], timeout=1)
+    assert result.timed_out and result.exit_code is None, result
+    assert result.stdout == "hi\n", repr(result.stdout)
+
+
+@needs_posix
+def test_an_undecodable_byte_fails_loudly():
+    with pytest.raises(UnicodeDecodeError):
+        process.run(["/bin/sh", "-c", r"printf '\351'"], timeout=10)
+
+
+@needs_posix
+def test_a_signal_killed_native_command_keeps_its_signal_code():
+    result = process.run(["/bin/sh", "-c", "kill -9 $$"], timeout=10)
+    assert result.exit_code == -signal.SIGKILL and not result.timed_out, result
+
+
+@needs_posix
+def test_the_first_launch_runs_the_reaper(monkeypatch):
+    calls = []
+    monkeypatch.setattr(process, "_REAPED", False)
+    monkeypatch.setattr(process, "reap_orphaned_checkers", lambda: calls.append(1) or [])
+    process.run(["/bin/sh", "-c", "true"], timeout=10)
+    assert calls
 
 
 @needs_jdk
@@ -197,9 +264,13 @@ def _start_tagger(tag: str) -> subprocess.Popen:
                             start_new_session=True)
 
 
-def _record(registry: Path, pid: int, start: str | None, deadline: float) -> None:
+def _record(registry: Path, pid: int, start: str | None, deadline: float,
+            deadline_mono: float | None = None) -> None:
+    if deadline_mono is None:
+        deadline_mono = time.monotonic() + (deadline - time.time())
     registry.mkdir(parents=True, exist_ok=True)
-    (registry / f"{pid}.json").write_text(json.dumps({"pid": pid, "start": start, "deadline": deadline}))
+    (registry / f"{pid}.json").write_text(json.dumps(
+        {"pid": pid, "start": start, "deadline": deadline, "deadline_mono": deadline_mono}))
 
 
 @needs_posix
@@ -248,6 +319,28 @@ def test_the_reaper_leaves_a_group_before_its_deadline(tmp_path, monkeypatch):
 
 
 @needs_posix
+def test_the_reaper_needs_both_clocks(tmp_path, monkeypatch):
+    """A suspend or a clock step moves the wall clock; the monotonic deadline must not agree."""
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    proc = _start_tagger("dxe-reap-both")
+    try:
+        _record(registry, proc.pid, process._process_start(proc.pid),
+                time.time() - 1, time.monotonic() + 3600)
+        assert process.reap_orphaned_checkers() == []
+        time.sleep(0.3)
+        assert proc.poll() is None
+        _record(registry, proc.pid, process._process_start(proc.pid),
+                time.time() - 1, time.monotonic() - 1)
+        assert process.reap_orphaned_checkers() == [proc.pid]
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@needs_posix
 def test_the_reaper_removes_a_stale_temp_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(process.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(tmp_path / "registry"))
@@ -278,6 +371,18 @@ def test_a_class_launch_puts_the_launcher_first_on_the_classpath():
     assert argv[argv.index(process._LAUNCHER) + 2] == "Main"
     classpath = argv[argv.index("-cp") + 1]
     assert classpath.endswith(f"{os.pathsep}/app") and "-Xmx64m" in argv
+
+
+@needs_jdk
+def test_a_launch_with_no_classpath_keeps_the_working_directory(tmp_path):
+    source = tmp_path / "Main.java"
+    source.write_text('public final class Main { public static void main(String[] a) { '
+                      'System.out.println("ran"); } }\n')
+    subprocess.run(["javac", "-d", str(tmp_path), str(source)], check=True,
+                   capture_output=True, timeout=120)
+    result = process.run([process.java(), "Main"], cwd=tmp_path, timeout=30)
+    assert result.exit_code == 0 and result.stdout.strip() == "ran", (
+        result.exit_code, result.stdout, result.stderr)
 
 
 @needs_posix

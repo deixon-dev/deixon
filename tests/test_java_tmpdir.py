@@ -51,8 +51,8 @@ def test_other_commands_are_untouched(monkeypatch):
 def test_the_private_tmpdir_is_removed_on_timeout(monkeypatch):
     seen = _watch_cleanup(monkeypatch)
     sleeper = [process.java(), "-cp", str(process.jar("tla2tools.jar")), "tlc2.TLC", "-help"]
-    monkeypatch.setattr(process.subprocess.Popen, "wait",
-                        _timeout_once(process.subprocess.Popen.wait))
+    monkeypatch.setattr(process.subprocess.Popen, "communicate",
+                        _timeout_once(process.subprocess.Popen.communicate))
     res = process.run(sleeper, timeout=5)
     assert res.timed_out
     d = seen[-1][0]
@@ -61,13 +61,13 @@ def test_the_private_tmpdir_is_removed_on_timeout(monkeypatch):
 
 
 def _timeout_once(real):
-    """Raise ``TimeoutExpired`` for the checker on its first wait, leaving every other subprocess alone."""
+    """Raise ``TimeoutExpired`` for the checker's first wait, leaving every other subprocess alone."""
     state = {"once": True}
 
-    def wait(self, timeout=None):
-        if state["once"] and any("tlc2.TLC" in str(a) for a in self.args):
+    def communicate(self, *a, **k):
+        if state["once"] and any("tlc2.TLC" in str(x) for x in self.args):
             state["once"] = False
-            raise process.subprocess.TimeoutExpired(self.args, timeout)
-        return real(self, timeout=timeout)
+            raise process.subprocess.TimeoutExpired(self.args, k.get("timeout"))
+        return real(self, *a, **k)
 
-    return wait
+    return communicate
