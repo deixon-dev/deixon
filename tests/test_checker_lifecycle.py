@@ -181,7 +181,9 @@ def test_a_native_command_dies_when_its_parent_is_killed():
             "process.run([sys.executable, '-c', 'import time; time.sleep(300)', sys.argv[1]], timeout=3600)\n")
     child = subprocess.Popen([sys.executable, "-c", code, tag], env=_env())
     try:
-        assert _await(lambda: _tagged(tag), 30), "the command never started"
+        # One match is this test's own launcher, whose argv holds the tag; wait until the
+        # supervisor exists too, or the kill lands before anything the parent watch must stop.
+        assert _await(lambda: len(_tagged(tag)) >= 2, 30), "the supervisor never started"
         os.kill(child.pid, signal.SIGKILL)
         child.wait()
         _assert_no_tag(tag)
