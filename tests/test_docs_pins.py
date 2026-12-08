@@ -9,7 +9,7 @@ from pathlib import Path
 from deixon_engine.mcp.server import build_server
 
 ROOT = Path(__file__).resolve().parents[1]
-LATEST_TAG = "v0.5.2"
+LATEST_TAG = "v0.6.0"
 PINNED_FILES = ("README.md", "docs/user-manual/getting-started.md")
 
 

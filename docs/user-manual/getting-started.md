@@ -24,7 +24,7 @@ pip install deixon-engine
 `deixon_engine/skills/`, and the server hands them to your agent itself —
 nothing to copy or configure. The user guides stay in the repo; clone it
 too if you want them locally. To install a wheel from a GitHub release
-instead: `gh release download v0.5.2 -R deixon-dev/deixon -p "*.whl"`
+instead: `gh release download v0.6.0 -R deixon-dev/deixon -p "*.whl"`
 followed by `pip install ./deixon_engine-*-py3-none-any.whl` — or install
 from a checkout directly with `pip install /path/to/deixon`.)
 
