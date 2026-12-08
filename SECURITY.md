@@ -26,7 +26,11 @@ print(deixon_engine.__version__)"`) or commit.
 ## Scope
 
 deixon reads code trees you point it at and runs model checkers over models of them. It never runs code from those
-trees: confirmation is static. Of special interest:
+trees to reach a verdict: confirmation is static. The one fresh-run exception is `model_derived_tests`, which runs code
+through an agent-written adapter, as guidance, not as a verdict. One legacy path still runs code from your tree: the
+**recorded-call replay**, which with `DEIXON_REPLAY` set re-executes a `reproduce_*` call recorded before deixon went
+static-only, when the tree's own recorded evidence choice allows that mode. No fresh call reaches it, and it reaches no
+verdict. Of special interest:
 
 - anything that lets a scanned tree run code or write outside its own temporary or `.deixon/` folders without
   being asked;

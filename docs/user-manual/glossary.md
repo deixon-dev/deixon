@@ -7,7 +7,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
 - **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
 - **Arithmetic retry** — a Java proposer pattern: retries or back-offs between components that can repeat forever; fix with capped back-off, jitter, and deterministic tie-breaking.
-- **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code. Nothing else earns the word.
+- **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code to reach a verdict; the one fresh-run exception is `model_derived_tests`, which runs code through an agent-written adapter, as guidance (a legacy recorded-call replay can still re-run an old reproduction: see `SECURITY.md`). Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
 - **Change review** — base-vs-head verdict: what the change restores, breaks, drifts, or leaves unmodelled.
 - **Code-tag gate** — checking refuses specs whose actions lack `@code` tags (terminally named ones excepted), so every checked step attributes to code.
@@ -17,7 +17,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Deployment model** — what the code runs as (threads, runtime, replicas, options). Every verdict names its conditions.
 - **Drop log** — the golden store's `dropped` list: every guard property dropped, with who approved it. A property the person accepted is dropped only with their yes.
 - **EGM (Elephant-Goldfish Model)** — Google's open-source design-review plugin ([repo](https://github.com/google/elephant-goldfish-model)): a long "Elephant" session drafts, fresh "Goldfish" agents review the document alone. deixon works with it upstream and downstream.
-- **Evidence policy** — retired: deixon is static-only. It reads code and never runs it, and a bug must be statically confirmed. A policy file recording another choice is ignored.
+- **Evidence policy** — retired: deixon is static-only. It reads code and never runs it to reach a verdict, and a bug must be statically confirmed. A policy file recording another choice is ignored.
 - **Estimate** — a long call's opening time bid from tree size, with a refined ETA as stages complete.
 - **E0 / E1 / E2 / E3** — the workflow's four entries: adoption on existing code, new system from prose, change with stated intent, check-in. Each runs stages S1–S5 in order toward a golden copy.
 - **Falsifiable** — a requirement carried by a property shown able to fail. Unrefuted properties ship no findings.

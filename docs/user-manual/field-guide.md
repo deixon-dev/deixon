@@ -165,7 +165,7 @@ so far against the per-call token cap.
 
 ## Neighboring tools: what deixon won't do
 
-deixon checks models of code without running it. Two families of
+deixon checks models of code without running it to reach a verdict. Two families of
 questions belong elsewhere, on purpose:
 
 - *Runtime and post-run questions* go to tools that watch executions,

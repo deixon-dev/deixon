@@ -102,7 +102,7 @@ Reviewing a change, `review_diff(base, head, service)` and the lazy check (`src/
 
 Each scenario is a small project, `base/`, and one change, `head/`. The agent's specs are in `specs/`. "Statically
 confirmed" means `confirm_counterexample` checked every step of TLC's trace against the source: which threads and
-pools reach each step, which locks are held, and what each step writes. The code is never run.
+pools reach each step, which locks are held, and what each step writes. The code is never run to reach a verdict.
 
 ### T1. A new caller from a new thread reaches lazy initialisation
 

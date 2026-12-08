@@ -250,8 +250,10 @@ are skipped.
 ### Static-only confirmation
 
 The `reproduce_*` tools and `choose_evidence_policy` are retired: confirmation reads the
-real code's source step by step and never runs it. Generated test outlines are marked
-NOT EXECUTED.
+real code's source step by step and never runs it to reach a verdict. Generated test outlines are marked
+NOT EXECUTED. The one fresh-run exception is `model_derived_tests`, which runs code through an
+agent-written adapter, as guidance, not as a verdict; the recorded-call replay (`DEIXON_REPLAY`)
+is the other path that can run code, and SECURITY.md owns that inventory.
 
 ### MCP-only enforcement
 

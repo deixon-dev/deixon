@@ -226,7 +226,7 @@ holding and falsifiable there, and only then archives specs-R.
 
 **You have:** a bug report — a deadlock trace, a flaky failure, a wrong
 result under concurrency.
-**You do:** model the suspect code (deixon reads it, never runs it) → verify candidate fixes
+**You do:** model the suspect code (deixon reads it, never runs it to reach a verdict) → verify candidate fixes
 *before* implementing → land the fix with its spec as a durable regression
 artifact.
 **You get:** certainty the fix addresses the root cause (not a symptom),

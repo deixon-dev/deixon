@@ -97,7 +97,7 @@ feature's requirements prose. Flow:
 [use-cases.md](use-cases.md), Use-case 3. Skills: `review-diff`, `change-guard`.
 
 **A bug fix.** You have a bug report — a deadlock trace, a flaky failure, a wrong
-result under concurrency. Model the suspect code (deixon reads it, never runs it), verify candidate fixes
+result under concurrency. Model the suspect code (deixon reads it, never runs it to reach a verdict), verify candidate fixes
 before implementing, and keep the spec as the regression artifact. Flow:
 [use-cases.md](use-cases.md), Use-case 2. Skill: `model-slice`.
 

@@ -176,8 +176,10 @@ A *model-level finding* is a hypothesis: the checker broke something.
 It becomes a *bug* only when statically confirmed: each step of the
 counterexample is checked against the real code's source (can the threads
 run at once, which locks they hold, where a thread can be switched out, what
-each step writes). deixon never runs your code; the test outline it writes
-is marked NOT EXECUTED, and running it is your call. A one-thread failure is
+each step writes). deixon never runs your code to reach a verdict; the one
+fresh-run exception is `model_derived_tests`, which runs code through an agent-written
+adapter, as guidance. The test outline it writes is marked NOT EXECUTED, and
+running it is your call. A one-thread failure is
 a *deterministic defect*, a narrower verdict. Recorded via `report_finding`,
 never by hand-waving.
 
@@ -352,11 +354,11 @@ stalling unexplained — the run is slow, not stuck.
 The *deployment model* records what the code runs as: threads or event
 loops, runtimes, replicas, options set to non-default values. Checks
 run under it, so a verdict always names its conditions. Evidence is
-static: deixon reads the code and never runs it, so every verdict is at
+static: deixon reads the code and never runs it to reach a verdict, so every verdict is at
 most "statically confirmed". The deployment model is set by the person,
 never assumed by the agent.
 
 Example: the pool's library model (single process, hundreds of threads
 on one pool) is why its TLA+ check uses two threads and strong
 fairness; every verdict stays "statically confirmed", because deixon
-never runs the code.
+never runs the code to reach a verdict.

@@ -17,8 +17,10 @@ deixon is an MCP server, installed as a Python wheel, that works through your co
 lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model
 checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness) and
 **Alloy** for structure (relations, data models, schema constraints). Every counterexample is checked step by step
-against the real code's source before it is called a bug: deixon never runs your code. Accepted properties can guard
-later changes against regressions (experimental).
+against the real code's source before it is called a bug: deixon never runs your code to reach a verdict. The one
+fresh-run exception is `model_derived_tests`: it runs code through an agent-written adapter, as guidance, not as a
+verdict (SECURITY.md names the legacy path that can still run a recorded call).
+Accepted properties can guard later changes against regressions (experimental).
 
 ## Two modes
 
@@ -32,7 +34,7 @@ later changes against regressions (experimental).
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is
 not a bug until it is confirmed against the real code, statically: deixon reads
-your code and never runs it.
+your code and never runs it to reach a verdict.
 
 Pick your track:
 
