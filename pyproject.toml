@@ -36,7 +36,7 @@ where = ["src", "shims/python"]
 include = ["deixon_engine*", "dxshim*"]
 
 [tool.setuptools.package-data]
-deixon_engine = ["tools/dx-java-extract.jar", "tools/*.java", "tools/PROVENANCE.md", "tools/jars.yaml", "tools/go-extract/*", "tools/lean-extract/Main.lean", "tools/lean-extract/lakefile.lean", "tools/lean-extract/lean-toolchain", "platform/*.tla", "platform/LIBRARY.json", "platform/probes/*.tla", "platform/probes/*.cfg", "catalogue/meta_patterns.yaml", "catalogue/examples/*/*.tla", "catalogue/examples/*/*.cfg", "catalogue/examples/*/*.als", "skills/*.md", "judge/*.json"]
+deixon_engine = ["tools/dx-java-extract.jar", "tools/*.java", "tools/PROVENANCE.md", "tools/jars.yaml", "tools/go-extract/*", "tools/lean-extract/Main.lean", "tools/lean-extract/lakefile.lean", "tools/lean-extract/lean-toolchain", "tools/lean-extract/lake-manifest.json", "platform/*.tla", "platform/LIBRARY.json", "platform/probes/*.tla", "platform/probes/*.cfg", "catalogue/meta_patterns.yaml", "catalogue/bundles.yaml", "catalogue/examples/*/*.tla", "catalogue/examples/*/*.cfg", "catalogue/examples/*/*.als", "skills/*.md", "judge/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
