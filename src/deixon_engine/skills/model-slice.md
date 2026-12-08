@@ -236,10 +236,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 
 ## 5. Counterexamples and static confirmation
 
-deixon never runs the code to reach a verdict: there are no harnesses and
-no `reproduce_*` calls (the tools refuse every fresh invocation; only the
-recorded-call replay may run them). `model_derived_tests` runs the coding
-agent's own adapter as implementer guidance; its results are not verdicts.
+Static only, as `first-look.md` step 0 says: every counterexample below is settled from
+the code alone.
 
 - Confirm every counterexample statically: call `confirm_counterexample(root, bundle, module, cfg, service, profile)`
   (`confirm_composition_counterexample` for a composition spec). It runs nothing: it checks
@@ -275,30 +273,11 @@ agent's own adapter as implementer guidance; its results are not verdicts.
     before the anchor line). The flag can mask a misanchored region — the confirmation will
     not convert until the region covers a real write. A `diagnostics` entry, when present,
     names where the tagged state IS written: start there.
-  - A `diagnostics` entry with `"shape": "effect-timing"` says the only switch point is inside a
-    later blocking call (`join`, `get`, `wait`), before its effect and after the call's own
-    loads on its line: it cannot serve a failure your step raises *before the call is entered*.
-    That is a step-semantics problem, not a missing switch point. If the real failure can only
-    arise after the call's loads or its effect, split the step at the call: one step ending at
-    the call's entry, and the failure-raising effect in the step located at or after the call
-    line. If the failure genuinely is raised before entry (the re-read itself faults), the race
-    needs a switch between the check and that line — model the check and the call as separate
-    steps so the confirmation can judge the window between them.
-  - A `diagnostics` entry with `"shape": "unlocated-step"` says a step has no location — no
-    `@at` on its action and no `<Spec>.points.json` entry — so nothing about it can be checked
-    against the code, and every confirmation of the spec stays `uncertain`. A spec with
-    unlocated steps is unfinished, however good its model is: locate every step before
-    judging (an `@at` per action, or the points file), using the entry's `@code` as the
-    anchor target — the line of that function the step models. Treat the entries as a
-    checklist: if every spec carries them, the specs were written without the location pass, and no
-    window or runtime work downstream can compensate.
-  - A `diagnostics` entry with `"shape": "derived-state"` says a variable is tagged to a value
-    derived from state (`@code ...:iter` and kin) that the code never produces as tagged. A
-    derived value is not itself code state: if it is bookkeeping (a join of several fields, a
-    snapshot), mark it `@ghost` and let its steps follow the state it derives from; if the
-    derived value itself matters, model it explicitly with the steps that compute it. Do not
-    leave the state tag on it and hope: its writes can never be matched, and every confirmation
-    of the spec stays `uncertain`.
+  - A `diagnostics` entry with `"shape": "effect-timing"` carries the remedy in its `hint`: follow it.
+  - A `diagnostics` entry with `"shape": "unlocated-step"` carries the fix in its `hint`: follow it.
+    Treat repeated entries as a checklist: specs written without the location pass cannot be
+    compensated downstream — locate every step before judging.
+  - A `diagnostics` entry with `"shape": "derived-state"` carries the remedy in its `hint`: follow it.
   - A step whose blocking happens in code the caller supplies (a callback such as
     `get_time`, a user-held lock, test-harness code) is an *environment step*: it has no
     project location of its own, and locating it in the harness leaves the confirmation
@@ -544,13 +523,6 @@ callbacks the loop could pick, and no order splits a callback. A failing order (
   `deterministic` when one caller making the calls in order is enough. Callbacks the loop invokes are not such
   calls: their order is the loop's. It is never `race`, and there is no GIL question.
 
-### Loop and callback harnesses (retired)
-
-Loop harnesses, callback harnesses and `reproduce_counterexample` are retired with running
-code (static-only): the sections that taught them are removed. Confirm event-loop and
-project-loop counterexamples statically like any other. The paragraphs above on `@loop`
-tags, whole-callback ordering and `ordering`/`deterministic` kinds still apply.
-
 ## The Java memory model (Java threads)
 
 Java has no interpreter lock: any two statements of different threads may interleave.
@@ -778,14 +750,9 @@ Rules:
   end that no call makes is `:ended`: anchor the step that writes it where the target's code runs to its end (its
   `return`, or the line the thread leaves its loop from), not inside the loop. `:iter` is not a length snapshot:
   `range(len(self._processes), n)` iterates a range, not `_processes`, so tag what it has left `:len`.
-- **A value derived from state is not code state.** `:iter` (and `:tmp`, `:len`) name a form the
-  code produces; tagging a variable to a derived value the code never produces as tagged (a join
-  of several fields, a string built from state, a snapshot computed in the spec) leaves its
-  writes unmatchable and every confirmation `uncertain` — the record's `diagnostics` names it
-  (`"shape": "derived-state"`). Model bookkeeping derived from state as `@ghost` (its steps
-  follow the state it derives from), or model the derived value explicitly with the steps that
-  compute it. Never tag a variable to a derived form unless the code really runs that form over
-  that state.
+- **A value derived from state is not code state**: a variable tagged to a form the code never
+  runs over that state (`:iter`, `:tmp`, `:len`) is bookkeeping, classified `@ghost` — its writes
+  cannot be matched.
 - **A file on disk** is external state changed through the builtin `open()`: tag it
   `@external builtins.open` (also `shutil.move`, `os.remove`, ... as the steps use them). A
   bare `open` is refused: a builtin is named by its module. `io.open` is the same call. A

@@ -2,7 +2,9 @@
 
 What belongs in an agent skill, what belongs in code, and how the line is enforced.
 Source: the skills-generation research answer (board, 2026-12-03); numbers below are
-fresh on this tree (`tools/dev/skill_lint.py`).
+fresh on this tree (`tools/dev/skill_lint.py`, run with `PYTHONPATH=src`: without the engine
+importable its tool-name and finding-kind sets come back empty and it miscounts refusals and
+prompts).
 
 ## The rule
 
@@ -15,12 +17,17 @@ Apply these questions to each sentence, in order:
 - Q5: per-input knowledge (a language, a diagnostic shape) is served by the tool that sees the input.
 - Q6: only agent judgement and wording for the person stay prose, each obligation with a check marker.
 
+A skill is a specification run by a learned, context-sensitive interpreter and code is an
+implementation run by a fixed one, so prototype a behaviour as a skill and move each part into code
+as the need for guarantees rises — Q1–Q6 are that move applied sentence by sentence (board,
+2026-12-07; `skills-vs-code` §6), and every such move must still measure (:58-59).
+
 ## Today
 
-279 unmarked-unprompted + 9 unmarked-prompted must-do sentences across 11 skills (353 total).
-`model-slice` (833 lines) and `first-look` (507) are the two past the 500-line ceiling.
-`workflow` (0 unmarked) is the model to copy. Three diagnostic shapes live in `model-slice`
-while their `hint`s exist in `confirm.py`; 6 of 113 tools return `next`.
+228 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 11 skills (350 total).
+`model-slice` (800 lines) and `first-look` (507) are the two past the 500-line ceiling.
+`workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
+(one home, `confirm.py`) and the skill keeps a pointer bullet; 6 of 113 tools return `next`.
 
 ## Kinds
 
@@ -38,15 +45,15 @@ frontmatter.
 - Normative words: MUST, MUST NOT, never only, each marked.
 - Enforcement (all in CI): the lint is a ratchet (unmarked counts per file never grow —
   `tests/test_skill_lint.py`), a tool-name existence test (every cited tool call names a
-  real tool), and parse checks on fenced TLA+/Alloy examples; the one-home overlap test
-  lands with the dedupe (item 2).
+  real tool), parse checks on fenced TLA+/Alloy examples, and the one-home overlap test
+  (one home per diagnostic shape and its remedy, one for the static-only rule — same file).
 - A judgement-skill change is benched before merge: self-generated skills scored below
   none in SkillsBench.
 
 ## Rollout
 
 Pre-0.6.0: (1) this policy, the ratchet and the tests; (2) one-home dedupe;
-(3) `refine-requirements` to the standard. After 0.6.0: (4) operational skills to `next`;
+(3) `refine-requirements` to the standard (done). After 0.6.0: (4) operational skills to `next`;
 (5) `model-slice` split by language; (6) `first-look` to a run state with `next`;
 (7) triage of the remaining unmarked obligations. Items 5 and 6 each carry a bench: no
 study shows code-moved prose improves deixon's own outcomes, so those moves must measure.

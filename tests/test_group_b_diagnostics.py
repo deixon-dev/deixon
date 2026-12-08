@@ -7,6 +7,8 @@ now names the authoring fix in the record's post-decision
 - effect-timing: the only switch point is inside a later blocking
   call, before its effect and after its own loads — split the
   step at the call;
+- unlocated-step: a step with no location (no `@at`, no points
+  entry) — give its action the tag, anchored on its `@code` function;
 - derived-state: a variable tagged to a derived form (:iter/:tmp/:len)
   the code never produces as tagged — @ghost bookkeeping or explicit
   modelling, never a state tag.
@@ -231,3 +233,17 @@ def test_derived_state_diagnostic_names_the_tag(tmp_path):
 def test_no_derived_state_diagnostic_when_the_code_iterates(tmp_path):
     c = _run(tmp_path / "b", "m.py", BAG_CODE_ITER, "SnapRace", BAG_SPEC)
     assert not [d for d in c.diagnostics if d.get("shape") == "derived-state"], c.diagnostics
+
+
+#: The same spec with one step left unlocated: no `@at` on the action and no points file.
+UNLOCATED_SPEC = BAG_SPEC.replace(
+    "    \\* @at pkg/m.py: self._items = [] within Bag.clear\n", "")
+
+
+def test_unlocated_step_diagnostic_names_the_fix(tmp_path):
+    assert BAG_SPEC.count("@at ") == 3 and UNLOCATED_SPEC.count("@at ") == 2   # Clear lost its tag
+    c = _run(tmp_path, "m.py", BAG_CODE, "SnapRace", UNLOCATED_SPEC)
+    diag = [d for d in c.diagnostics if d.get("shape") == "unlocated-step"]
+    assert len(diag) == 1, c.diagnostics
+    assert "clear" in diag[0]["step"].lower(), diag[0]
+    assert "give its action an @at tag" in diag[0]["hint"]

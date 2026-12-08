@@ -146,7 +146,7 @@ By default, whenever the change touches a proposal, unless the person says not t
      finding (bug status needs a confirmation; open stays reportable as model-level).
 
 A counterexample in a review is a model-level finding until `confirm_counterexample`
-confirms it statically (static-only: nothing runs the code).
+confirms it statically.
 
 If the repository keeps a golden store, also guard the change with `golden_run`, following
 `change-guard.md`, beside this file.

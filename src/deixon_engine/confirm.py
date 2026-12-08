@@ -9853,7 +9853,10 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
                              "failure the modelled step raises before the call is entered. If the real "
                              "failure can only arise after the call's loads or its effect, split the "
                              "step at the call: one step ending at the call's entry, and the "
-                             "failure-raising effect in the step located at or after the call line"})
+                             "failure-raising effect in the step located at or after the call line. "
+                             "If the failure is genuinely raised before entry, model the check and "
+                             "the call as separate steps so the confirmation can judge the window "
+                             "between them"})
         _gate_on_need(blocked)
         return out
 

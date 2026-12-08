@@ -4,6 +4,7 @@ The lint is a development tool over deixon's own
 skills; it never runs on a target project.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -129,6 +130,66 @@ def test_unmarked_counts_never_grow():
         got = current.get(name, (0, 0))
         assert got[0] <= allowed[0] and got[1] <= allowed[1], \
             f"{name}: unmarked {tuple(got)} exceeds baseline {allowed} — mark it or fix the lint"
+
+
+#: One home per piece of input knowledge (the policy's Q5): each diagnostic shape's name, each
+#: shape's remedy wording and the run's static-only rule live in one place, and every other site
+#: points at it. A second copy is how a skill and a `hint` drift apart.
+SHAPES = ("effect-timing", "unlocated-step", "derived-state")
+#: The remedy each shape's `hint` carries inside `confirm.py`.
+REMEDIES = ("split the step at the call", "give its action an @at tag", "mark it @ghost")
+STATIC_ONLY_HOME = "first-look.md"
+CONFIRM = ROOT / "src" / "deixon_engine" / "confirm.py"
+
+
+def _skills() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in SKILLS.glob("*.md")}
+
+
+def _tool_prose(path: Path) -> str:
+    """The module's prose with the breaks of an implicit string concatenation joined: a `hint` is
+    one sentence, written across as many source lines as it likes."""
+    return re.sub(r'"\s*\n\s*"', "", path.read_text(encoding="utf-8"))
+
+
+def test_each_diagnostic_shape_has_one_skill_home():
+    texts = _skills()
+    for shape in SHAPES:
+        homes = [n for n, t in texts.items() if shape in t]
+        assert homes == ["model-slice.md"], (shape, homes)
+        assert texts["model-slice.md"].count(shape) == 1, shape     # one pointer bullet, not two
+    section = texts["model-slice.md"].split("## 5. Counterexamples and static confirmation", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    pointers = [ln for ln in section.splitlines() if ln.strip().startswith("- A `diagnostics` entry")]
+    assert len(pointers) == len(SHAPES), pointers
+    for shape, line in zip(SHAPES, pointers):
+        assert f'"shape": "{shape}"' in line, (shape, line)
+        assert "`hint`" in line, (shape, line)      # the pointer sends the agent to the tool's words
+
+
+def test_a_diagnostic_remedy_lives_in_the_tool_not_in_a_skill():
+    prose = _tool_prose(CONFIRM)
+    texts = _skills()
+    for phrase in REMEDIES:
+        assert phrase in prose, phrase
+        copied = [n for n, t in texts.items() if phrase in t]
+        assert copied == [], (phrase, copied)
+
+
+def test_the_retired_harness_section_is_gone_and_its_refusal_has_one_home():
+    texts = _skills()
+    for name, text in texts.items():
+        assert "Loop and callback harnesses" not in text, name
+    homes = [n for n, t in texts.items() if "reproduce_counterexample" in t]
+    assert homes == ["model-slice.md"], homes
+
+
+def test_the_static_only_rule_has_one_skill_home():
+    texts = _skills()
+    for marker in ("never runs the code to reach a verdict", "recorded-call replay"):
+        homes = [n for n, t in texts.items() if marker in t]
+        assert homes == [STATIC_ONLY_HOME], (marker, homes)
+    assert f"`{STATIC_ONLY_HOME}` step 0" in texts["model-slice.md"]
 
 
 #: Backticked call-forms (``name(``) in skill prose that are not MCP tools, with why
