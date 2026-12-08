@@ -30,7 +30,9 @@ trees to reach a verdict: confirmation is static. The one fresh-run exception is
 through an agent-written adapter, as guidance, not as a verdict. One legacy path still runs code from your tree: the
 **recorded-call replay**, which with `DEIXON_REPLAY` set re-executes a `reproduce_*` call recorded before deixon went
 static-only, when the tree's own recorded evidence choice allows that mode. No fresh call reaches it, and it reaches no
-verdict. Of special interest:
+verdict. Reading a Lean project starts no `lean`, `lake` or `elan`: the build helper a Lake-based reader once used
+(`index/lean.py::_ensure_build`) is still shipped, but no product code calls it, and a test keeps it that way
+(`tests/test_lean_nospawn.py`). Of special interest:
 
 - anything that lets a scanned tree run code or write outside its own temporary or `.deixon/` folders without
   being asked;

@@ -260,6 +260,35 @@ is the other path that can run code, and SECURITY.md owns that inventory.
 Rule 11: the engine is an MCP server, with no shell CLIs (`mcp/cli.py` and
 `mcp/tty_prompt.py` are deleted) and `tests/test_mcp_only.py` enforcing it.
 
+### The checker process lifecycle
+
+A checker is a child process (a JVM for TLC and Alloy), and 0.6.0 closed the ways one could outlive its parent or
+pass a timeout off as a verdict (`checker/process.py`, `tests/test_checker_lifecycle.py`):
+
+- **Every JVM starts through a launcher** (`tools/DxeLauncher.java`) that calls the real main in the same JVM and
+  exits on its own deadline or when its stdin reaches end of input. The parent hands it a pipe it never writes to,
+  so the pipe closes when the parent dies by any means, SIGKILL included — the parent-death signal macOS does not
+  have. A command that is not a JVM gets the same watch from a supervisor passed to `python -c`.
+- **The group is killed on every exit path**, not only on a timeout, and a run reported as timed out always ends
+  in a group kill. Output is drained with `communicate` before the kill, so a descendant holding the inherited
+  pipe can no longer discard the stream and the deadline marker (an emptied Alloy run used to be able to read as
+  clean).
+- **The reaper compares a monotonic deadline as well as the wall clock**, so a clock step or a suspend cannot make
+  a live checker look expired; it matches the recorded process start time, so a reused pid is never touched, and
+  its stale-temp sweep touches only deixon's own folder names.
+- **The first checker launch in a process reaps recorded groups past their deadline** and removes stale temp
+  folders, so a crashed earlier run leaves nothing running.
+
+### Shipped data (package data)
+
+Everything the engine reads at run time ships in the wheel: the pattern catalogue and its examples, the
+change-shape bundles (`catalogue/bundles.yaml`), the platform modules and probes, the skills, the Java extractor jar
+and the Go/Lean extractor sources. An earlier 0.6.0 build omitted `catalogue/bundles.yaml`, so `load_bundles()` raised
+`FileNotFoundError` from an installed wheel (reached from `mine_history` and the bundle-overlay gate path) while the
+source tree passed; the 0.6.0 wheel carries it, and `tests/test_packaging.py` now builds the wheel and asserts the
+shipped set — including a test that walks the package for runtime data and fails when a new file is not declared in
+`[tool.setuptools.package-data]`.
+
 ### The fix-history miner
 
 The `mine_history` tool scans a repo's fix-like commits for bundle×fix co-occurrence,

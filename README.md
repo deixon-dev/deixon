@@ -26,10 +26,16 @@ Accepted properties can guard later changes against regressions (experimental).
 
 - **From code**: point it at an existing Python or Java codebase. It has taken a first look, modeled the
   riskiest slices as small TLA+ and Alloy specs, checked them, and confirmed counterexamples against the real code
-  before calling them bugs. Go and Node.js code is supported on thinner evidence (Demonstrated, thin); Lean text
-  reads propose but never confirm (Experimental — see `docs/user-manual/lean-audit.md`). It can also review diffs and guard changes against a golden store of accepted properties (experimental).
+  before calling them bugs. Go and Node.js code is supported on thinner evidence: 4 pattern kinds and 1 worked
+  example for Go, 3 pattern kinds and 1 for Node (Demonstrated, thin). Lean text reads propose but never confirm
+  (Experimental; 0 detector kinds — see `docs/user-manual/lean-audit.md`). It can also review diffs and guard
+  changes against a golden store of accepted properties (experimental).
 - **From requirements**: hand it a prose requirements document. It has refined the text into Alloy and TLA+ specs, found
-  gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer.
+  gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer. The questions reach past a bare contradiction: a rule whose
+  trigger nothing else causes is put to you as a `gap`; a rule that can never apply is classified by the
+  requirements it rests on, and reported as a contradiction when those are not the rule's own; a step an outside
+  party only starts says so (`@actor`) and gets one confirmation, not an input question per step; and a document
+  that names times gets one question about what measures them.
 
 Three principles govern everything: real checkers judge (no mocked
 verdicts); no claim survives without falsification; a model-level finding is
@@ -62,13 +68,13 @@ Pick your track:
 | Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
 | Change guard | Golden store of accepted properties; advisory post-commit hook |
-| Requirements | Prose-to-spec refinement with user-resolved questions, acceptance scenarios, model-derived tests |
+| Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
-| Languages | Python (3.12+), Java (17+), Go, Node.js (JS/TS), and Lean (text reads, graded weak), through one language-neutral facts contract |
+| Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads only; 0 detector kinds, proposes never confirms), through one language-neutral facts contract |
 
 The engine ships its MCP tools together with the agent skills that say how to use them (start, first look, slice
 modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams, judge setup,
@@ -84,7 +90,12 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   [*Elephants, Goldfish and the New Golden Age of Software Engineering*](https://research.google/pubs/elephants-goldfish-and-the-new-golden-age-of-software-engineering/).
   Upstream, deixon can number requirements from an EGM design doc and leaves the design part in EGM. Downstream,
   it writes its checked constraints for EGM's reviewers. Guide: [egm-and-fresh-readers.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/egm-and-fresh-readers.md).
-- **Spec Kit, Kiro and OpenSpec**: their markdown specs in the repository can be the requirements input.
+- **Spec Kit, Kiro and OpenSpec**: their markdown specs in the repository can be the requirements input
+  (experimental: the readers are tested, and no downstream efficacy is measured yet). Each format's files sort into
+  what numbers and how does not (Spec Kit's `spec.md`, Kiro's `requirements.md`), its `[NEEDS CLARIFICATION]`
+  markers, its Given/When/Then, EARS and `Scenario:` blocks and its `SC-###` lines are imported, duplicate FR ids
+  are namespaced in read order with the map kept, and every file read is hash-recorded so `integration_status`
+  reports drift.
 - **Petra**: its solver tools, when your agent has them, as cross-checks.
 
 ## Requirements
@@ -114,7 +125,10 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
-This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. Clone
+This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. The
+release wheel is the published 0.6.0 artifact: a wheel is not byte-reproducible here, so the release is the file
+built once and published, never rebuilt. `pip install deixon-engine` works too, but installs whatever the Python package
+index holds, which lags a fresh release (0.5.2 while 0.6.0 is the release). Clone
 the repository too for the guides:
 
 ```bash
@@ -162,6 +176,9 @@ runner (they spawn a JVM and attach via JDWP); where spawn or loopback IPC is bl
 ## Project layout
 
 - `src/deixon_engine/` — the engine (index, checkers, review, guard, requirements mode, MCP server)
+- `src/deixon_engine/catalogue/` — the pattern catalogue (`meta_patterns.yaml`), the change-shape bundles
+  (`bundles.yaml`) and their example specs, all shipped in the wheel as package data; a wheel that omits them
+  cannot load bundles or mine history, so `tests/test_packaging.py` fails on any new data file that is not declared
 - `src/deixon_engine/skills/` — the agent skill docs, shipped in the wheel; the supported path is through the server, since folder copies go stale and skip the sha256 check
 - `shims/` — deterministic scheduler shims (Python, Java)
 - `extractors/` — Java extractor (Maven project) and Go extractor (plain `go build`); the Node extractor is
@@ -176,7 +193,8 @@ traceability, one home per fact).
 ## Status
 
 Active research project. The Python path is the most exercised; Java support follows it from indexing
-through confirmation.
+through confirmation. Go and Node.js follow with fewer detector kinds (4 and 3); Lean is read as text and graded
+weak, so it proposes and never confirms.
 
 ## Why "deixon"?
 

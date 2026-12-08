@@ -67,8 +67,10 @@ deixon is this repository's engine, run as an MCP server; this walkthrough uses 
 
 1. **Prerequisites.** Python 3.12 or later, with `mcp>=2`, `pydantic>=2` and `pyyaml>=6`. Java 17 or later on `PATH`,
    for TLC, Alloy and the Java extractor.
-2. **The engine.** Install it from PyPI into a virtualenv: `pip install deixon-engine` (or from
-   a checkout with `pip install /path/to/deixon`). TLC and Alloy are not bundled: they
+2. **The engine.** Install the 0.6.0 release wheel into a virtualenv: `gh release download v0.6.0 -R
+   deixon-dev/deixon -p "*.whl"`, then `pip install ./deixon_engine-*-py3-none-any.whl` (or from
+   a checkout with `pip install /path/to/deixon`; `pip install deixon-engine` follows the package index, which
+   lags the release). TLC and Alloy are not bundled: they
    download on first use, hash-verified, into `~/.cache/deixon`.
 3. **Register the server** in your project, in `tix/.mcp.json`:
 

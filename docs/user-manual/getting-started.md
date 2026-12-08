@@ -17,16 +17,19 @@ assume a POSIX shell).
 ```bash
 mkdir my-project && cd my-project
 python3 -m venv .venv && source .venv/bin/activate
-pip install deixon-engine
+gh release download v0.6.0 -R deixon-dev/deixon -p "*.whl"
+pip install ./deixon_engine-*-py3-none-any.whl
 ```
+
+That is the 0.6.0 release wheel, built and published once (a wheel is not byte-reproducible here, so the
+release is never rebuilt). `pip install deixon-engine` also works, but it installs whatever the Python package
+index holds, and the index lags a fresh release: it carries 0.5.2 while 0.6.0 is the release. Either way you can
+install from a checkout with `pip install /path/to/deixon`.
 
 (The eleven agent skills ship inside the package, under
 `deixon_engine/skills/`, and the server hands them to your agent itself —
 nothing to copy or configure. The user guides stay in the repo; clone it
-too if you want them locally. To install a wheel from a GitHub release
-instead: `gh release download v0.6.0 -R deixon-dev/deixon -p "*.whl"`
-followed by `pip install ./deixon_engine-*-py3-none-any.whl` — or install
-from a checkout directly with `pip install /path/to/deixon`.)
+too if you want them locally.)
 
 Any MCP client with tools, prompts, and resources works; form-style questions
 need elicitation, and MCP sampling is never needed

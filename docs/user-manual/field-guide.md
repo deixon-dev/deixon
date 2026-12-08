@@ -76,8 +76,22 @@ Every report line ends in an action. The common ones:
   found a second way to read R2, and you have not been asked about it yet.
   Answer the question; your answer edits R2. The idea of a fresh reader is borrowed
   from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model).
+- `gap: fact Trace, R4: nothing in the requirements says when a refund is requested` — a rule fires on a
+  trigger, and nothing else in the requirements causes that trigger. Action: answer when it happens (the question's
+  kind is `gap`), and the answer edits the requirements; if the trigger is owned by another requirement, the finding
+  comes to you as a `contradiction` naming both ids instead.
+- `never-applies: the rule's trigger (…) can never happen under the other requirements` — the rule checks nothing.
+  Action: say what would make the trigger possible, or drop the rule. When the unsat core blames other requirements,
+  you get the contradiction above rather than this line.
+- `unknown-input` with "what measures these times, and who must meet them?" — the document names times ("within 3
+  days", "promptly") and no step tags a clock or timer. Action: answer who measures them and who must meet them; if
+  it names a clock or timer, tag that input, and its unavailability becomes its own question. Answering clears this
+  one; a bare `within` ("within the building") never raises it.
+- `inputs-confirm` with "An outside party starts these steps: … Right?" — steps tagged `@actor`. Action: confirm, or
+  say the system starts some and the agent tags those steps `@input`. One answer covers every actor step.
 - An open question's `origin` — `checker`, `fresh reader, judged by Alloy`,
-  `fresh reader (advisory)` or `agent`. `ask_together` lists requirements that
+  `fresh reader (advisory)`, `requirements ledger` (a requirement removed since the last read), `drift check (S3)`,
+  or `agent`. `ask_together` lists requirements that
   several open questions share: expect them in one round.
 - `owed: ...` — proposals below the screen line, named debt to the
   next sweep. Debt is fine; unnamed debt is a gap.

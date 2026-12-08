@@ -113,6 +113,14 @@ across paths, losing updates unless guarded or atomic) and *arithmetic retry* (J
 back-offs between components that can repeat forever; the fix is capped back-off with
 jitter and deterministic tie-breaking).
 
+The pattern tracks by language, in counts: Python 18 kinds, Java 8 (its 7 plus the lock-order cycle read from the
+Java facts), Go 4 (double close, send on a closed channel, `WaitGroup.Add` after `go`, a re-entrant
+`sync.Once`) and Node.js 3 dispatcher kinds (a listener removed unevenly across one event's handlers, sibling
+callbacks sharing one teardown callee, a destroy followed by a redrive). The init track runs on Python, Java, Node
+and Go; in Go it binds an interface-named constructor from the return site that produces it and takes only the
+constructor's own writes, so a goroutine the constructor starts does not count as initialising the fields that
+goroutine writes later.
+
 ## Requirement and tags
 
 A requirement is one numbered sentence (`R1. …`), the only home of its
@@ -270,7 +278,8 @@ EGM judges with readers. deixon keeps a checker as the referee: two fresh reader
 Alloy facts, and Alloy compares their readings with the drafting agent's model, one requirement at a time. A third
 reader restates each requirement; that one is advisory. Fresh readers are opt-in, and the person is asked once.
 
-Every open question carries its *origin*: `checker`, `fresh reader, judged by Alloy`, `fresh reader (advisory)` or
+Every open question carries its *origin*: `checker`, `fresh reader, judged by Alloy`, `fresh reader (advisory)`,
+`requirements ledger` (a requirement that left the document since a check last read it), `drift check (S3)`, or
 `agent`. A checker's verdict and a reader's note are different evidence, and the label keeps them apart.
 
 Example: for "R2. The approver of an expense is not its owner", the drafting agent's model said the approvers and the

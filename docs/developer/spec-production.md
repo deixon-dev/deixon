@@ -118,6 +118,14 @@ are compared with the agent's model by Alloy. See
 [greenfield-run.md](../user-manual/greenfield-run.md) and
 [egm-and-fresh-readers.md](../user-manual/egm-and-fresh-readers.md).
 
+The deterministic parts grew in 0.6.0, and each replaces an agent judgement: a rule whose trigger cannot happen is
+classified by the unsat core of the failed trigger before it is asked, and reported as a contradiction when the
+core blames requirements other than the rule's own (`analysis.py`); a document whose sentences carry timing words
+raises one clock question while no `@input` names a clock or timer (`refine/inputs.py`); and an `@actor` step is
+read as an initiation claim, covered by one confirmation instead of an input question per step (`refine/inputs.py`,
+with the tag lint in `lints/tla.py`). Non-type invariants are explored in one batched run (plus one re-run per
+violation), and the guard questions run even when an interaction or deadlock was found first (`behaviour.py`).
+
 ## From skeleton to checkable spec
 
 The fixture's [Inventory.tla](../../tests/fixtures/shop/shop/inventory/.deixon/Inventory.tla)

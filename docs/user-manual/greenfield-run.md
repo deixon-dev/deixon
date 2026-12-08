@@ -135,6 +135,41 @@ still works for readers) or the API chosen, `run_fresh_readers` has deixon start
 folders, and only those readings count; otherwise the done report labels the readings "recorded, not proven
 fresh". The queue example above predates this step and did not use it.
 
+## 2b. What the requirements checks ask you about
+
+The checkers produce facts; you answer the questions. The kinds you will meet, in the person's terms:
+
+| the finding | what it means | what you are asked |
+|---|---|---|
+| `contradiction` | no situation satisfies the requirements named | which requirement gives way |
+| `never-applies` | a rule's trigger cannot happen under the other requirements, so the rule checks nothing | what would make the trigger possible, or whether the rule goes |
+| `gap` | a rule's trigger, and nothing else in the requirements, causes it | when it does happen |
+| `allowed` | the requirements permit a situation they neither require nor forbid | is this allowed? (with an example) |
+| `consequence` | an expected implication is missing from the requirements | is it intended? |
+| `vacuous` / `uncovered` | a requirement excludes nothing as written / nothing carries it | fix the model, not the text |
+| `unknown-input` on a timed document | the document names times and no step tags a clock or timer | what measures these times, and who must meet them? |
+| `inputs-confirm` on an actor claim | steps are tagged `@actor` (an outside party starts them, and nothing of the outcome comes from outside) | "An outside party starts these steps: … Right?" |
+
+Three behaviours worth knowing, because they decide what you are *not* asked:
+
+- **A rule that can never apply is classified before it is asked.** The engine reads the unsat core of the failed
+  trigger: when the core names requirements other than the rule's own, the finding is reported as a contradiction
+  between those requirements instead of a dead rule; otherwise it stays `never-applies`. At most 10 extra core
+  runs are spent per pass, and a trigger left over the cap keeps `never-applies` rather than being guessed at.
+- **Timing words raise one question per document, not one per sentence.** "within 3 days", "for 2 hours",
+  "promptly", "instantly" and "immediately" name no clock, so nothing downstream depends on one; the question stops
+  once a step tags a clock or timer input, whose unavailability then draws its own `unknown-input` question. A bare
+  `within` counts only with a duration: "the agent operates within the building" asks nothing. A bare `after` is
+  event sequencing, never timing. The `for <n> <unit>` form reads hours and days only, so "for 30 minutes" or "for
+  2 weeks" stays silent; the duration forms beside `within` cover seconds through years.
+- **An actor step draws no input question.** A step an outside party only starts is tagged `@actor <who>` instead
+  of `@input`; every actor step shares one confirmation, and a "No, the system starts some" answer sends the agent
+  back to tag those steps.
+
+On the TLA+ side the same pass is cheaper and more complete: all non-type invariants are explored in one run (plus
+one re-run per violation), and the guard questions (`unstated-guard`) are asked even when an interaction, a
+never-served request or a deadlock was found first, instead of being deferred behind it.
+
 ## 3. Compose
 
 Merge the edited per-feature requirements back under their `## Feature` headings (an id
