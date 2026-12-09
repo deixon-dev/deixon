@@ -6,9 +6,12 @@
 #         While the repository is private, the weekly run is skipped to save Actions minutes; run it by hand.
 # release — on a v* tag only, after full passes: the wheel full built and smoke-tested goes to PyPI (trusted
 #         publishing: PyPI checks this workflow's identity, so no token is stored) and onto a GitHub release.
+# publish — by hand, naming an existing tag (workflow_dispatch -f publish_tag=v0.6.1): a tag whose full run
+#         cannot finish is still published without a token. It checks out that tag, builds the wheel, runs the
+#         same fresh-venv smoke and tag-vs-version gate, publishes it and creates the GitHub release if absent.
 #
 # Linux only. Actions are pinned to full commit SHAs. The workflow token can only read, except in the release
-# job, which may create the release and request the PyPI identity token. No secrets are used.
+# and publish jobs, which may create the release and request the PyPI identity token. No secrets are used.
 
 name: ci
 
@@ -20,13 +23,24 @@ on:
   schedule:
     - cron: "17 6 * * 1"      # Mondays 06:17 UTC
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: >-
+          Publish this existing release tag to PyPI through trusted publishing (e.g. v0.6.1). Empty: run the
+          full suite as usual. Used when a tag's full run cannot complete; it needs no token.
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A publish dispatch gets a group of its own and is never cancelled: an ordinary push to main must not kill an
+  # upload half-way, and a repeated dispatch of the same tag waits rather than replacing it. Every other run keeps
+  # exactly the group and the cancel policy it had.
+  group: "ci-${{ github.ref }}${{ inputs.publish_tag && format('-publish-{0}', inputs.publish_tag) || '' }}"
+  cancel-in-progress: ${{ !inputs.publish_tag }}
 
 jobs:
   fast:
@@ -80,12 +94,19 @@ jobs:
           tests/test_mcp_only.py tests/test_mcp_capabilities.py tests/test_public_wording.py
 
   full:
+    # `!inputs.publish_tag` keeps a publish dispatch from also running `full` and then `release`, whatever ref it
+    # was dispatched on: one dispatch names one tag, and one job publishes it. Every other trigger is unchanged,
+    # because `inputs` is empty for them and an empty input is falsy.
     if: >
-      github.event_name == 'workflow_dispatch'
+      ((github.event_name == 'workflow_dispatch' && inputs.publish_tag == '')
       || startsWith(github.ref, 'refs/tags/v')
-      || (github.event_name == 'schedule' && !github.event.repository.private)
+      || (github.event_name == 'schedule' && !github.event.repository.private))
+      && !inputs.publish_tag
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # A tag run must finish, because `release` waits on it. The whole suite ran 18:59 to 20:59 on a two-core runner
+    # and was cancelled at the old 120-minute limit, so the tag never released. Three hours covers a slow runner,
+    # and the suite below is sized to the runner instead of oversubscribing it.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
@@ -117,7 +138,10 @@ jobs:
           gh release download solvers-v1 -R "$GITHUB_REPOSITORY" -p tla2tools.jar
           -D "$HOME/.cache/deixon/tools" --skip-existing
       - name: Full suite
-        run: python -m pytest -q -p no:cacheprovider -rfE --durations=15
+        # xdist, sized to the runner. pyproject's addopts already ask for a fixed 4 workers, so the suite was not
+        # serial before; on a two-core runner those 4 CPU-bound workers oversubscribe the cores instead. `-n auto`
+        # runs one worker per core, and addopts' `--dist loadfile` still keeps whole files together.
+        run: python -m pytest -q -p no:cacheprovider -rfE --durations=15 -n auto
       - name: Release gate — build the wheel
         run: python -m build --wheel --outdir dist
       - name: Release gate — fresh-venv smoke
@@ -174,3 +198,74 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/*.whl -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "deixon $GITHUB_REF_NAME" \
             --notes "The wheel this run built, tested and published to PyPI as deixon-engine ${GITHUB_REF_NAME#v}."
+
+  # The manual, token-free publish path. `release` waits for `full`; when `full` cannot finish inside its runner's
+  # limit, a tag is stuck and a human token is the only way out. This job takes the tag by name instead and repeats
+  # the release gate itself, so nothing is taken on trust:
+  #
+  #     gh workflow run ci.yml -f publish_tag=v0.6.1
+  #
+  # It authenticates the same way `release` does — PyPI checks this workflow's identity through OIDC, so no secret
+  # is stored and none is passed. It does not wait for `full`, by design: that is the run that could not complete.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: pypi
+      url: https://pypi.org/project/deixon-engine/
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # PyPI trusted publishing
+    steps:
+      - name: The dispatch input names a release tag
+        # Checked before anything else touches the network: this job publishes a tag the workflow was not run on,
+        # so the input itself is what has to be a v* release tag, not the ref.
+        env:
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          case "$PUBLISH_TAG" in
+            v[0-9]*) ;;
+            *) echo "publish_tag must name a release tag such as v0.6.1, got '$PUBLISH_TAG'" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ inputs.publish_tag }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
+      - name: Install
+        run: python -m pip install build setuptools wheel
+      - name: Release gate — build the wheel
+        run: python -m build --wheel --outdir dist
+      - name: Release gate — fresh-venv smoke
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install dist/*.whl
+          /tmp/smoke/bin/python -c "import deixon_engine; print(deixon_engine.__version__)"
+      - name: Release gate — the tag names the package version
+        # The same check `full` makes, against the tag named on the dispatch: this run is not on the tag's ref.
+        env:
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          v=$(/tmp/smoke/bin/python -c "import deixon_engine; print(deixon_engine.__version__)")
+          test "$PUBLISH_TAG" = "v$v" || { echo "tag $PUBLISH_TAG but package version $v" >&2; exit 1; }
+      - name: Publish to PyPI
+        # PyPI first: a version on PyPI can never be replaced, so a re-run skips it rather than failing.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
+        with:
+          packages-dir: dist/
+          skip-existing: true
+      - name: GitHub release with the same wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          if gh release view "$PUBLISH_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $PUBLISH_TAG already exists"; exit 0
+          fi
+          gh release create "$PUBLISH_TAG" dist/*.whl -R "$GITHUB_REPOSITORY" --verify-tag \
+            --title "deixon $PUBLISH_TAG" \
+            --notes "The wheel this run built, tested and published to PyPI as deixon-engine ${PUBLISH_TAG#v}."
