@@ -230,15 +230,26 @@ def test_planted_tree_runs_nothing(planted):
 
 
 def test_process_creation_trapped(planted, monkeypatch):
+    """Nothing the Lean read path touches is executed — no checker, no ``lake``, no shell.
+
+    One process is declared and allowed: ``ps -o lstart=`` (``checker/process.py:_process_start``), the
+    pid-reuse query §5.20's census lists and every run's record needs. It reads the kernel's process table
+    and writes no temp, so it cannot run the planted tree; everything else — including any checker — raises.
+    Before the run pool this was a blanket trap only because nothing on this path needed a pid either."""
     import subprocess
 
-    def _boom(*a, **k):
+    real = subprocess.Popen
+
+    def _no_spawn(*a, **k):
+        argv = a[0] if a else k.get("args") or ()
+        if isinstance(argv, (list, tuple)) and list(argv[:2]) == ["ps", "-o"] and "lstart=" in argv:
+            return real(*a, **k)
         raise AssertionError("spawn attempted")
 
-    monkeypatch.setattr(subprocess, "Popen", _boom)
+    monkeypatch.setattr(subprocess, "Popen", _no_spawn)
     if hasattr(__import__("os"), "posix_spawn"):
-        monkeypatch.setattr(__import__("os"), "posix_spawn", _boom)
-    monkeypatch.setattr(__import__("os"), "system", _boom)
+        monkeypatch.setattr(__import__("os"), "posix_spawn", _no_spawn)
+    monkeypatch.setattr(__import__("os"), "system", _no_spawn)
     _invoke_all(planted)
     _no_markers(planted)
 

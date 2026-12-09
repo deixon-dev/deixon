@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import rundir
 from ..errors import SpecError
 from ..tla.cfg import TlcConfig, load_cfg
 from ..tla.values import parse_state
@@ -105,6 +106,12 @@ def state_graph(module: str | Path, cfg: str | Path | TlcConfig, *, library: lis
         cmd = [java(), "-XX:+UseParallelGC", *_library(library), "-cp", str(jar("tla2tools.jar")), "tlc2.TLC",
                *DETERMINISM, "-noGenerateSpecTE", "-deadlock", "-metadir", str(dpath / "meta"),
                "-config", str(dpath / "graph.cfg"), "-dump", "dot,actionlabels", str(dpath / "graph"), module.stem]
+        # the ceiling is registered *before* TLC starts (§2.4): the largest single artefact this step may
+        # write is the dump, and a run that cannot hold it is refused now, naming both numbers, instead of
+        # dying mid-write as a disk failure. A crossing is the graph's own cap (`GraphTooLarge`), never the
+        # aggregate quota; with no run bound there is no budget to fit in and nothing to declare.
+        if rundir.current() is not None:
+            rundir.ceiling("max_dot_bytes", max_dot_bytes)
         result = run(cmd, timeout=timeout, cwd=dpath)
         dot = dpath / "graph.dot"
         if result.timed_out or result.exit_code != 0 or not dot.exists():

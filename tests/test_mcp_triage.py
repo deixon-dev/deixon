@@ -94,8 +94,10 @@ def test_gate_change_passes_and_refuses(tmp_path):
     assert out["verdict"] == "PASS"
     assert [b["id"] for b in out["guardrails"]["bundles"]] == ["new-thread"]
     unknown = fn(**{**args, "baseline": "0" * 64})
-    assert unknown == {"refused": "GateError", "reason": unknown["reason"]}
-    assert "unknown baseline" in unknown["reason"]
+    assert unknown["refused"] == "GateError" and "unknown baseline" in unknown["reason"]
+    # every refusal leaves by the one funnel, which says where the call's scratch went (§2.3)
+    assert set(unknown) == {"refused", "reason", "run_dir", "run_dir_kept"}
+    assert unknown["run_dir_kept"] is False
     bad = fn(**{**args, "diff_path": str(tmp_path / "missing.diff")})
     assert bad["refused"] == "InvalidPath"
 

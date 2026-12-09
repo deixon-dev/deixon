@@ -267,6 +267,8 @@ from .checker.tlc import TLCRun
 from .errors import Refusal
 from .layout import state_dir
 from .outline import outline_test
+from .rundir import child_env
+
 
 def _shims() -> Path:
     """The directory holding ``dxshim``. In a source checkout, ``<repo>/shims/python`` (so a
@@ -1806,7 +1808,7 @@ def _in_child(job: dict, hard: float) -> dict:
         killed = False
         with (d / "output.txt").open("wb") as out:
             p = subprocess.Popen([sys.executable, "-c", _CHILD, str(_PKG_PARENT), str(SHIMS), str(d / "job.json")],
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=child_env())
             try:
                 p.wait(hard + _KILL_MARGIN)
             except subprocess.TimeoutExpired:

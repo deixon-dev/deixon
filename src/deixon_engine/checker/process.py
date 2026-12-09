@@ -49,6 +49,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import rundir
 from ..errors import BackendUnavailable
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
@@ -70,7 +71,18 @@ _launcher_dir: object = _UNSET
 _launcher_lock = threading.RLock()
 
 #: Temporary-folder names deixon creates; the start-up sweep removes only these, never a stranger's dir.
-_TEMP_PREFIXES = ("dxe-jvm-", "dxe-als-", "dxe-tlc-", "dxe-graph-", "dxe-apalache-", "dxe-launcher-")
+#: One list, held equal to the call sites by ``test_every_temp_prefix_is_in_the_swept_list``: the 30
+#: ``prefix=`` values the 32 runtime ``tempfile`` sites in ``src/`` pass, plus ``dxe-launcher-``, which
+#: belongs to the one ``dir=`` site (``_build_launcher``, which writes in the checker registry) and is here
+#: for a 0.6.0-era dir left in the ambient temp. A new prefix in ``src/`` fails that lint until it is added
+#: here, so the sweep cannot quietly stop reaching what the engine creates (§2.7).
+_TEMP_PREFIXES = (
+    "dx-judge-", "dxe-als-", "dxe-apalache-", "dxe-assume-", "dxe-beh-", "dxe-bothsides-", "dxe-cache-",
+    "dxe-ctl-", "dxe-gold-", "dxe-golden-", "dxe-graph-", "dxe-guard-", "dxe-jreplay-", "dxe-jvm-",
+    "dxe-kind-", "dxe-launcher-", "dxe-loop-", "dxe-mod-", "dxe-order-", "dxe-pause-", "dxe-plat-",
+    "dxe-ref-", "dxe-replay-", "dxe-rev-", "dxe-review-", "dxe-step-", "dxe-tlc-", "dxe-touched-",
+    "dxe-var-", "golden-p5-", "golden-review-",
+)
 
 #: The supervisor a native checker runs under (``python -c <this>``). It is a string rather than a module
 #: so the shipped package grows no shell entry point (GOVERNANCE Rule 11). It runs the command with
@@ -401,7 +413,13 @@ def run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None = None)
     A JVM gets a private ``java.io.tmpdir``, removed when the process ends (timeout included). TLC makes one
     ``tlc-<n>`` directory per run in the JVM's temp directory and never removes it; in the shared user temp
     folder 538,383 had built up (workspace review, 2026-10-27). macOS JVMs ignore ``TMPDIR``, so the property
-    is passed on the command line."""
+    is passed on the command line.
+
+    Every child here gets ``rundir.child_env()`` (§2.2): its ``TMPDIR``/``TMP``/``TEMP``/``GOTMPDIR`` and
+    ``DEIXON_RUN_ID`` are the bound run's, so a checker's scratch lands inside the run dir the sampler walks.
+    A launcher that is not our own ``java`` — Apalache's ``apalache-mc`` execs a JVM of its own — gets
+    ``JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=<run>/jvm`` as well, because the ``-D`` on the command line never
+    reaches that JVM."""
     if not 0 < timeout <= MAX_TIMEOUT:
         raise ValueError(f"timeout must be in (0, {MAX_TIMEOUT}] seconds, got {timeout}")
     if cmd and Path(cmd[0]).name == _java_name():
@@ -410,11 +428,19 @@ def run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None = None)
             return _run([cmd[0], f"-Djava.io.tmpdir={jtmp}", *cmd[1:]], timeout=timeout, cwd=cwd)
         finally:
             shutil.rmtree(jtmp, ignore_errors=True)
-    return _run(cmd, timeout=timeout, cwd=cwd)
+    return _run(cmd, timeout=timeout, cwd=cwd, foreign_jvm=bool(cmd))
+
+
+def _child_env(foreign_jvm: bool = False) -> dict[str, str]:
+    """The run env for one checker child (``rundir.child_env``); the JVM property only when it is needed.
+
+    A thread does not inherit a context, so this resolves the binding at spawn time, on the calling thread."""
+    bound = rundir.current() if foreign_jvm else None
+    return rundir.child_env(java_scratch=(bound.path / "jvm") if bound is not None else None)
 
 
 def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,
-         wrap: bool = True) -> ProcessResult:
+         wrap: bool = True, foreign_jvm: bool = False) -> ProcessResult:
     _reap_once()
     argv, watch = _wrap(cmd, timeout) if wrap else (cmd, False)
     stdin_fd = write_fd = None
@@ -426,10 +452,13 @@ def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,
     out = err = ""
     start = time.monotonic()
     try:
-        proc = subprocess.Popen(argv, cwd=cwd,
+        proc = subprocess.Popen(argv, cwd=cwd, env=_child_env(foreign_jvm),
                                 stdin=stdin_fd if watch else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
+        # the record's second half (§2.5): this child leads its own group (``start_new_session``), so reap
+        # kills the group it recorded and never a guessed one. A no-op with no run bound.
+        rundir.launched(proc.pid)
         entry = _register(proc.pid, timeout) if wrap else None
         try:
             out, err = proc.communicate(timeout=timeout + _GRACE)
@@ -737,8 +766,13 @@ def reap_orphaned_checkers() -> list[int]:
 
 
 def _remove_stale_temp(now: float) -> None:
+    """The sweep of the *ambient* temp, never the run's (§2.7).
+
+    ``tempfile.gettempdir()`` is the bound run's dir once ``rundir`` has patched it, so a sweep that asked
+    it would sweep the run dir and nothing else — the 0.6.0-era dirs outside the pool it exists for would
+    never be reached again. ``rundir.ambient_temp()`` is the dir captured before the patch."""
     cutoff = now - (MAX_TIMEOUT + 900)
-    base = Path(tempfile.gettempdir())
+    base = Path(rundir.ambient_temp())
     for prefix in _TEMP_PREFIXES:
         try:
             candidates = list(base.glob(prefix + "*"))

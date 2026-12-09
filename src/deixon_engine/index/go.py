@@ -19,6 +19,7 @@ from pathlib import Path
 
 from ..facts.contract import Inputs
 from ..facts.raw import inputs_from_raw
+from ..rundir import child_env
 from . import go_cache
 
 # package-relative, so installed wheels resolve it (a repo-root path silently
@@ -83,10 +84,13 @@ def helper(override: str | Path | None = None) -> Path:
     with tempfile.TemporaryDirectory(dir=d) as tmp:
         out = Path(tmp) / "dx-go-extract"
         # the helper build is the one load allowed the proxy (pinned by go.sum); it never
-        # writes into the tree under study, only the tool cache
+        # writes into the tree under study, only the tool cache. ``go`` reads ``GOTMPDIR``
+        # before ``TMPDIR``, which is why the run env carries it (§2.2): the toolchain's own
+        # work directory is the run's, and an overshoot reads as the engine's ``engine_writer``
+        # ``DiskQuota`` rather than as a silent overrun
         try:
             r = subprocess.run([binary, "build", "-o", str(out), "."], cwd=SRC, capture_output=True,
-                               text=True, timeout=600)
+                               text=True, timeout=600, env=child_env())
         except subprocess.TimeoutExpired:
             raise GoError("building the Go extractor timed out after 600 s")
         if r.returncode != 0:

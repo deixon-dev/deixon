@@ -49,6 +49,7 @@ from ..deploy.store import DeploymentStore, apply_answers_file, file_profile
 from ..elicitations import open_questions as _open_elicitations, record_asked, has_open_library_questions
 from ..errors import Refusal
 from .. import progress
+from .. import rundir
 from ..progress import ProgressMiddleware
 from ..refine.analysis import QUESTION_KINDS, analyse_alloy, done
 from ..refine.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, route_for, run_state
@@ -1433,18 +1434,35 @@ def _with_warnings(out: dict, run, module, cfg) -> dict:
 
 
 def _refusal(exc: Refusal) -> dict:
+    """The one funnel every expected failure leaves by, and where the run's scratch went (§2.3).
+
+    The bound run is closed here, with the exception's *own* text as its ``reason``, and only then is
+    ``run_dir`` added to the body — the order is the mechanism: a reason read after the body already cites
+    the run dir would make every refusal self-citing, and keep rule 2 would be true of all of them. ``close``
+    is idempotent, so a run a step already closed (a declared ceiling refuses and closes) reports what that
+    close decided. With no run bound (a tool outside ``_needs_run``) the body is the refusal alone."""
     out = {"refused": type(exc).__name__, "reason": str(exc)}
     if isinstance(exc, OverconstrainedModel):
         out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
+    closed = rundir.close(failed=True, reason=str(exc))
+    if closed:
+        out["run_dir"] = closed["run_dir"]
+        out["run_dir_kept"] = bool(closed["run_dir_kept"])
     return out
 
 
 def _needs_run(param: str = "root"):
-    """Gate a tool on a begun (or bypassed) run at its path argument. The refusal keeps the
-    {"refused": ...} shape; functools.wraps preserves the signature the tool schema is built
-    from. A None path skips the gate (the tool resolves its own context)."""
+    """Gate a tool on a begun (or bypassed) run at its path argument, and give the call a run dir of its own.
+
+    The refusal keeps the {"refused": ...} shape; functools.wraps preserves the signature the tool schema is
+    built from. A None path skips the gate (the tool resolves its own context) and takes no run. The run opens
+    *after* the gate passes, so a tree that has not begun a run costs no pool slot, and it closes on the way
+    out — done on a normal return, failed with the exception's text on a raise, and classified by ``_refusal``
+    when the refusal is the body rather than an exception (§2.3). ``kind`` is the tool's own name, so the
+    record and the refusal's ``run_dir`` say which tool's call it was."""
     def deco(func):
         sig = inspect.signature(func)
+        kind = func.__name__
 
         def _path(args, kwargs):
             try:
@@ -1452,27 +1470,47 @@ def _needs_run(param: str = "root"):
             except TypeError:
                 return None
 
+        def _begin(path):
+            """The gate, then the run: a refusal body to return, or None with the run bound."""
+            if path is None:
+                return None
+            try:
+                require_run(path)
+                rundir.open(kind=kind)
+            except Refusal as exc:
+                return _refusal(exc)
+            return None
+
+        def _failed(exc: BaseException) -> None:
+            rundir.close(failed=True, reason=f"{type(exc).__name__}: {exc}")
+
         if inspect.iscoroutinefunction(func):
             @functools.wraps(func)
             async def aw(*args, **kwargs):
-                path = _path(args, kwargs)
-                if path is not None:
-                    try:
-                        require_run(path)
-                    except Refusal as exc:
-                        return _refusal(exc)
-                return await func(*args, **kwargs)
+                refused = _begin(_path(args, kwargs))
+                if refused is not None:
+                    return refused
+                try:
+                    return await func(*args, **kwargs)
+                except BaseException as exc:
+                    _failed(exc)
+                    raise
+                finally:
+                    rundir.close()
             return aw
 
         @functools.wraps(func)
         def sw(*args, **kwargs):
-            path = _path(args, kwargs)
-            if path is not None:
-                try:
-                    require_run(path)
-                except Refusal as exc:
-                    return _refusal(exc)
-            return func(*args, **kwargs)
+            refused = _begin(_path(args, kwargs))
+            if refused is not None:
+                return refused
+            try:
+                return func(*args, **kwargs)
+            except BaseException as exc:
+                _failed(exc)
+                raise
+            finally:
+                rundir.close()
         return sw
     return deco
 
@@ -4957,4 +4995,10 @@ def main() -> None:
     warnings.filterwarnings("ignore", category=SyntaxWarning)
     from .. import memguard
     memguard.start()                        # refuse above DX_MEM_LIMIT_MB instead of growing
+    # the pool's two process-level pieces (§2.4, §2.5), installed beside the memory ceiling and before the
+    # first tool body runs: a reap so what a dead owner left goes before this process opens anything, and the
+    # one sampler thread that walks every live run dir. Main is where a refusal must stop the server (a lock
+    # dir that cannot be taken refuses here, not at the first call), so the reap is not wrapped.
+    rundir.reap()
+    rundir.start_sampler()
     build_server().run("stdio")

@@ -356,8 +356,11 @@ def test_the_reaper_needs_both_clocks(tmp_path, monkeypatch):
 
 @needs_posix
 def test_the_reaper_removes_a_stale_temp_folder(tmp_path, monkeypatch):
-    monkeypatch.setattr(process.tempfile, "gettempdir", lambda: str(tmp_path))
+    # the sweep's base is the *ambient* temp and never ``tempfile.gettempdir()``, which follows the run
+    # binding (§2.7): pointing the ambient temp at the case's folder is what makes this the sweep's folder
+    monkeypatch.setattr(process.rundir, "ambient_temp", lambda: str(tmp_path))
     monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(tmp_path / "registry"))
+    assert process.tempfile.gettempdir() != str(tmp_path) or process.rundir.current() is None
     stale = tmp_path / "dxe-als-stale"
     fresh = tmp_path / "dxe-als-fresh"
     stale.mkdir()

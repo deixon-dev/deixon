@@ -36,7 +36,9 @@ def manifest() -> dict:
 
 
 def cache_dir() -> Path:
-    return Path(os.environ.get("DX_TOOLS_DIR") or Path.home() / ".cache" / "deixon" / "tools")
+    """The tools cache: ``DX_TOOLS_DIR``, else ``<home>/tools`` (``home.deixon_home``)."""
+    from ..home import deixon_home
+    return Path(os.environ.get("DX_TOOLS_DIR") or deixon_home() / "tools")
 
 
 def package_tools() -> Path:
