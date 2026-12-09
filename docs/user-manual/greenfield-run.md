@@ -39,6 +39,19 @@ NFR-1. The queue holds at most 3 items.
 `read_egm_source` labels each section *what*, *how* or *unsure*. Only the *what* sections are numbered; the *how*
 stays in the EGM doc, and each *unsure* heading is asked.
 
+**Starting from a review thread.** A discussion thread — several voices, a long proposal pasted inside it — is
+evidence, not a requirements document. Ask the person first, record it with
+`set_integration(name="thread", enabled=true)`, then read it with
+`read_thread_source(root, path, proposal=...)`: one row per message, quoting its own text verbatim and counting it
+(the id, author, byte range, first own line, its slice ids, `repeats` and `later_same_words`), never a paraphrase
+the tool wrote. `proposal=` names the message carrying the proposal; that message's range is the only one sliced.
+A proposal big enough that its slice index would not fit the answer reports the index capped to its first entries
+with `slices_count` and `slices_omitted` beside it, and the region is still read by byte range (`slice={"start": n,
+"end": m}`), so one long paste cannot refuse the whole read.
+Cite `Source: thread <file>#<message-id> <slice-id>` above each requirement and copy nothing back into the thread,
+and cite a synthetic id with `(positional)` beside it. A rejected alternative is the sentence the row's
+`rejected` list quotes, never the tool's summary of it.
+
 A functional requirement under no heading is a slicing gap: re-slice, never model it twice
 or drop it. Each feature then runs the usual refine loop (skill: refine-requirements, steps
 1–8) on its own files: its slice plus the system-wide NFRs.

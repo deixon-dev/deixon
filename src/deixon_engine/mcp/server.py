@@ -2346,8 +2346,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def set_integration(root: str, name: str, enabled: bool, options: dict | None = None) -> dict:
         """Record the person's choice for an optional integration (``sdd``, ``petra``, ``egm``,
-        ``fresh-readers``), and that the offer was made. ``egm`` takes ``options`` ``{"upstream": bool,
-        "downstream": bool}``, the person's answer to each. Refused for unknown integrations or options."""
+        ``fresh-readers``, ``thread``), and that the offer was made. ``egm`` takes ``options`` ``{"upstream": bool,
+        "downstream": bool}``, the person's answer to each. ``thread`` is never detected: the reader
+        (``read_thread_source``) refuses until this records the yes. Refused for unknown integrations or options."""
         from ..integrations.record import set_choice
         try:
             return set_choice(root, name, enabled, options)
@@ -2436,6 +2437,26 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
             return run(root, model, requirements, readers=readers, formalize_variant=formalize_variant)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    @_needs_run()
+    def read_thread_source(root: str, path: str, proposal: str | None = None,
+                            slice: str | dict | None = None, page: int | None = None) -> dict:
+        """Read one markdown thread file as a ledger of citations: rows, one per message, each with the id, date,
+        author, byte range, own-text length, the first own line verbatim, its slice ids, ``repeats`` and
+        ``later_same_words``, and the sentences of its own text that match the one fixed ``rejected`` vocabulary. No
+        row is a sentence this tool wrote: it quotes the source verbatim or counts it. ``proposal=<message id>``
+        selects the message carrying the proposal and makes it the one region that is sliced; ``slice=<slice id>``
+        reads one of those slices, and ``slice={"start": n, "end": m}`` reads a byte range of the file in
+        ≤2,048-byte pieces with ``next_range``; ``page`` selects one page of the rows. Records the file's hash, so
+        ``integration_status`` reports drift since, and ``changed`` says what the record held before this call.
+        Refused until the person chose this reader (set_integration(name="thread"))."""
+        from ..integrations.thread import read_thread_source as read
+        try:
+            return read(root, path, proposal=proposal, slice=slice,
+                        page=1 if page is None else page)
         except Refusal as exc:
             return _refusal(exc)
 
