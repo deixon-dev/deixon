@@ -663,7 +663,7 @@ def resolve_locator(record: Mapping[str, Any], head: Any) -> Resolved:
     return Resolved(2, "unit") if head.has_unit(record) else Resolved(3, "unresolved", head.why(record))
 
 
-# --- LOCATOR_PROBE_BUDGET, read from the pre-registration that sets it (§2.3b, §8, §9 item 4) ----------------
+# --- LOCATOR_PROBE_BUDGET, read from the sealed pre-run record that sets it (§2.3b, §8, §9 item 4) ----------------
 
 _BUDGET_FILE = Path(__file__).with_name("probe-budget.yaml")
 
@@ -676,7 +676,7 @@ def _load_budget(path: Path = _BUDGET_FILE) -> dict:
 PROBE_BUDGET_RECORD = _load_budget()
 
 #: §2.3b: a recorded constant that **refuses rather than truncates**.  It is read from the
-#: pre-registration, not written here, because §9's item 4 makes the value the recording's
+#: the sealed pre-run record, not written here, because §9's item 4 makes the value the recording's
 #: and the test's expectation the recording's too — 24 is the provisional figure the page
 #: states, and the recording carries both.
 LOCATOR_PROBE_BUDGET: int = int(PROBE_BUDGET_RECORD["value"])

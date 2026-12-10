@@ -20,9 +20,9 @@ blocking findings are F1 and F2 and which carries **A6** forward as an advisory.
 - `report_finding`'s parameters gaining the contract's fields and losing `title` — unchanged at
   `src/deixon_engine/mcp/server.py`.
 - `review_diff`'s report rendered by this renderer — unwired.
-- "the pre-registration section itself: the seven numbers … dated and committed before the
+- "the sealed pre-run section itself: the seven numbers … dated and committed before the
   first replay" — absent, while `probe-budget.yaml` is §9 item 4's recording and not the
-  pre-registration.
+  sealed record.
 - The replay harness's "re-render a stored round's raw findings under the contract shape" — a
   stub (`run.Raw` + `first_sighting`, which is the *migration* half).
 
