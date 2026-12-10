@@ -1,0 +1,55 @@
+schema: "probe-budget/1.0"
+
+# §2.3b, §9 item 4: LOCATOR_PROBE_BUDGET is a **ceiling on unit size**, not a cost, and 24 was
+# recorded as provisional because no round had measured a site distribution.  This file is the
+# recording §9's fourth item asks for: the distribution, the command that produces it, and the
+# constant beside it.  `contract.LOCATOR_PROBE_BUDGET` reads `value` from here; nothing else in
+# the tree spells the number, and the probe tests read their expectation from the distribution
+# rather than from the literal.
+
+provisional: 24
+value: 24
+state: recorded-from-a-stand-in-population
+
+# Why the provisional figure is kept rather than replaced by the measurement's own percentile:
+# the two-sided constraint is in the page, and it is checked here.
+#   1. §5's probe row plants "a 30-statement function with one confirmed missing-synchronisation
+#      finding" and requires it to be refused.  A 30-statement function has at least 30 sites, so
+#      a budget of 30 or more would accept it and the plant would be unwitnessable.  The budget
+#      must therefore be < 30, and `test_the_budget_is_below_the_thirty_statement_plant` asserts
+#      it against this file.
+#   2. §2.3b states the budget as a ceiling: "a unit of more than 24 sites yields no confirmable
+#      finding at all".  The measurement below says what that ceiling costs on a real tree.
+
+measurement:
+  date: "2026-12-10"
+  command: "python3 tools/measure_site_distribution.py --at 18a66ed --json"
+  # The population is pinned to a revision and not to "this tree", because a count taken over the
+  # tree that contains the code which reads it moves with every commit to that code — the drift the
+  # design's own apparatus paragraph argues about.  The base commit is the tree the build started
+  # from, and the exclusion (this build's own five new modules) is in the method sentence:
+  # a stand-in for the first round's distribution, because no tool round has run on a user tree.
+  population: >-
+    every function definition under src/deixon_engine and tests **at 18a66ed**, the base of this
+    build — excluding the contract's own new modules, which would make the population depend on
+    the code that sets the constant
+  unit: "one site per §2.3b's walk — a statement or a clause header"
+  encoding: "src/deixon_engine/findings/contract.py:encode"
+  files: 844
+  units: 12745
+  min: 1
+  median: 5
+  mean: 8.83
+  p75: 9
+  p90: 18
+  p95: 27
+  p99: 61
+  max: 2225
+  over_budget_24: 756
+  over_24_share: "5.9%"
+  conclusion: >-
+    At 24 the Python row can report on 94.1% of that tree's units and refuses 5.9% of them by size
+    alone.  The tail is real but thin: the p95 unit is 27 sites, so a budget set at the p95 would
+    refuse nothing that 24 does not already refuse except one unit in twenty — and it would make
+    §5's 30-statement plant pass, which the page requires to fail.  The figure stays 24 and the
+    cost is printed rather than discovered: 756 of 12,745 units.

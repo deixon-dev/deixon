@@ -1,0 +1,21 @@
+# §2.7 pattern-level gate enablement: one entry per (mode, kind, language row), and an unlisted
+# pattern reads `off`.  The language row is a required key because the ladder makes the same
+# (mode, kind) a different claim on a row with sites and a row without: on the Python row a
+# confirmed finding on an added statement is `introduced` at rung 1, and on the Java row the same
+# evidence is `in-touched` at rung 2 — so a gate enabled for Python is not a gate for Java.
+#
+# Every entry needs `mode`, `kind`, `language`, `on_since`, `by` and `reason`; the validator
+# refuses an entry missing any of them, and a rendered report that gates an unlisted pattern
+# fails `test_a_gate_needs_a_name_and_a_date`.
+#
+# The default is empty, and that is the decision §2.7 states: "a gate switched on by a new analysis
+# class is how a tool gets turned off".  An entry looks like this —
+#
+#   - mode: code
+#     kind: wait-without-predicate-loop
+#     language: Python
+#     on_since: "r1"
+#     by: owner
+#     reason: "measured precision 0.96 on the sealed suite; it has never fired on a clean tree"
+#
+[]
