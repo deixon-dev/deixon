@@ -262,6 +262,11 @@ the code alone.
     state against the client calls the step's code makes. It never compares a ghost, and
     lists every ghost as an assumption. An unclassified variable leaves the verdict
     uncertain. Its `variables` section says what was checked for each variable.
+- **A security slice.** When `<root>/.deixon/security/<slice>.json` names this spec (`security/manifest.py`
+  states the contract), the confirmation's reply also carries `admission`: the six gates, each one's verdict,
+  and — only at 6/6 — the one sentence a security category may be stated in. Anything less comes back
+  `temporal-only` and names no CWE. Never write a CWE, a severity or an exploit into a finding because the race
+  looks hostile: the gates decide the category, and G5 needs a reviewer who did not implement the change.
   - Its verdict is one of `confirmed`, `refuted`, `mismatch` (a step's writes or location do not
     match the code: fix the spec's tags or abstraction, or say why not) or `uncertain`. It does
     not check `Init`: an initial state the counterexample rests on is a premise you check by

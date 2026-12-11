@@ -104,6 +104,9 @@ STATE_KINDS = (
     (("integrations.yaml",), "repo", "tree", "yaml", "integrations/record.py"),
     (("reproductions.jsonl",), "repo", "tree", "jsonl", "repro.py"),
     (("findings.jsonl",), "repo", "tree", "jsonl", "repro.py"),
+    (("confirmations.jsonl",), "repo", "tree", "jsonl", "confirm_java.py"),
+    (("security",), "repo", "tree", "dir", "security/manifest.py"),
+    (("security", "*.json"), "repo", "tree", "json", "security/manifest.py"),
     # the tree's stable identity for registry entries. Generated, not decided; never
     # committed knowingly (two clones sharing one would read as one tree: delete and regenerate).
     (("root_id",), "repo", "tree", "text", "layout.py"),

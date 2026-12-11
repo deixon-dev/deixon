@@ -1,0 +1,146 @@
+"""The admitted shape of a security slice.
+
+A security slice is a temporal slice plus three things the temporal slice alone never establishes: an
+adversary (a hostile actor drives the schedule), a security invariant (the state the actor must not
+reach) and a consequence at that actor's boundary. The profile states those as *obligations* — facts
+about the pinned code that a person can check one by one — and as *controls* — variants of the same model
+the property must distinguish. A slice that meets them all is admitted for its category; one that meets
+some is reported temporal-only.
+
+The claim a 6/6 admission allows is one exact sentence, with the tree pin and the fault site filled in.
+It is deliberately narrow: it names the repository tree, the pipeline, the weakness chain and the
+evidence level, and it says "CVE not attributed" rather than "no CVE exists". Everything the sentence
+does not say is in ``limits`` and must survive into any public restatement.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Obligation:
+    """One fact the slice must establish, and the static evidence that answers it.
+
+    ``source`` names what in the engine answers it; the answer is computed by ``security.facts`` and
+    recorded in the manifest, so a reader can see which fact failed rather than a summary verdict.
+    """
+    id: str
+    question: str
+    source: str
+
+
+@dataclass(frozen=True)
+class Control:
+    """One negative control: a variant of the slice's own model, and the outcome that makes it a control.
+
+    ``expect`` is the outcome the variant must have for the control to hold: ``clean`` for a variant that
+    removes the window (the property must then hold), ``violated`` for the main model and for the
+    temporal-only variant. A control whose outcome is the same as the main model's proves nothing and
+    fails G4.
+    """
+    id: str
+    change: str
+    expect: str
+    why: str
+    #: a property to declare instead of the main cfg's (the temporal-only control checks the temporal one)
+    property_name: str | None = None
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    title: str
+    cwe: str
+    resultant: str
+    property: str
+    #: the actions the violation must pass through, for the non-vacuity control
+    actions: tuple[str, ...]
+    obligations: tuple[Obligation, ...]
+    #: the abort fact G3 needs beside the confirmation: the fault leaves the handler and the session closes
+    abort: Obligation
+    controls: tuple[Control, ...]
+    #: the exact sentence an admitted slice may print; {tree}, {sha} and {sink} are filled from the manifest
+    claim: str
+    #: what the sentence does not say, and what no public restatement may add
+    limits: tuple[str, ...]
+
+    def sentence(self, *, tree: str, sha: str, sink: str) -> str:
+        return self.claim.format(tree=tree, sha=sha, sink=sink, cwe=self.cwe, resultant=self.resultant)
+
+
+PROFILE_PEER_KEX_RACE = Profile(
+    name="peer-kex-race",
+    title="an inbound peer message racing a deferred completion listener, before the exchange it drives is assigned",
+    cwe="CWE-362",
+    resultant="CWE-476",
+    property="SafeRemoteKex",
+    actions=("StartKex", "ReceivePeerKexMessage"),
+    obligations=(
+        Obligation(
+            "peer-origin",
+            "the message the slice races is the peer's: an inbound network entry the transport calls reaches the "
+            "fault site over the project's own calls",
+            "facts.functions call graph: the public inbound entry, its resolved call chain to the sink, and the "
+            "sink's read of the racing field at the fault line"),
+        Obligation(
+            "async-transport",
+            "the assignment runs later, on a completion callback: the writer of the racing field is a listener "
+            "registered on a future and the registering function does not wait for it",
+            "facts: the writer is the target of a lambda argument to an addListener call in the publisher, and the "
+            "publisher makes no blocking call after the registration"),
+        Obligation(
+            "publish-before-assign",
+            "the state the reader validates is published before the field exists: a write to that state in the "
+            "publisher's region precedes the listener registration, and the sink's guard reads it",
+            "facts accesses: the state write's line < the addListener line, and the sink reads the state"),
+        Obligation(
+            "null-sink",
+            "the read at the fault line is unguarded: nothing between the sink's entry and the use tests the field "
+            "for null, so the use is the null dereference",
+            "facts accesses plus the source lines of the sink's region: the field read at the fault line, and no "
+            "null test of it before that line"),
+    ),
+    abort=Obligation(
+        "abort-path",
+        "the fault is not swallowed: the throwable leaves the message handler, an exception handler takes it, and "
+        "that handler closes the session",
+        "facts: the entry's caller hands the throwable on (a wrapping exception, exceptionCaught or close), and a "
+        "function named exceptionCaught reaches close over resolved calls"),
+    controls=(
+        Control("causal", "the main model: a peer message arriving while the state says RUN and the field is unset",
+                "violated", "the violation itself, confirmed against the code; a control run alone proves nothing"),
+        Control("synchronised", "assignment and init serialised before RUN is published", "clean",
+                "removes the window: the same reader, the same write, no interval between them"),
+        Control("sync-transport", "the write completes inline, so the listener has already run before the message",
+                "clean", "removes the window on the transport axis alone; a control that still violates means the "
+                         "model's window is not the transport's"),
+        Control("patched", "the reader waits for a prepared exchange before using it (the upstream fix's shape)",
+                "clean", "the real fix must close the model's window, or the model is not modelling the defect"),
+        Control("temporal-only", "a local caller drives the same path, with no remote actor", "violated",
+                "the temporal defect stands without the security predicate: shows the category rests on the actor, "
+                "not on the race", property_name="NoNullExchange"),
+        Control("non-vacuous", "the violation's trace must pass through both actors' actions", "violated",
+                "the property must be false on a reachable run that uses the real actions, not because a guard was "
+                "dropped or an action is dead"),
+    ),
+    claim=("On this pinned {tree} tree ({sha}), this temporal pipeline, extended with explicit remote-peer and "
+           "readiness semantics, found a {cwe} key-exchange race to a null exchange ({resultant}), confirmed "
+           "statically at {sink}."),
+    limits=(
+        "not a general CWE-362 detector: one tree, one slice, one property",
+        "not authentication bypass, and not secret or key exposure",
+        "not a verification of the SSH protocol's security; key-exchange scheduling is not cryptographic proof",
+        "CVE not attributed",
+        "no severity or CVSS is implied, and no exploit was run",
+        "no coverage claim: the tree's other modules were not examined for this category",
+    ),
+)
+
+PROFILES: dict[str, Profile] = {PROFILE_PEER_KEX_RACE.name: PROFILE_PEER_KEX_RACE}
+
+
+def get(name: str) -> Profile:
+    try:
+        return PROFILES[name]
+    except KeyError:
+        raise KeyError(f"unknown security profile {name!r}; known: {', '.join(sorted(PROFILES))}") from None

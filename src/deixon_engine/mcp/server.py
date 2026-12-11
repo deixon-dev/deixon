@@ -1557,6 +1557,24 @@ def _has_usage_answers(root: str) -> bool:
     return any(k.startswith(("usage:", "lifecycle:")) for k in qa)
 
 
+def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
+    """A security slice's admission beside its confirmation, when a manifest names this spec.
+
+    The gates are the product's (``security/gates.py``): six binary checks over the tree's facts, the controls'
+    outcomes, the recorded confirmation and the review. The block is added only when a manifest exists for the
+    spec's name, so every other confirmation is unchanged; a manifest that cannot be read is reported in the
+    block rather than raised, because it must never cost a temporal verdict its confirmation.
+    """
+    try:
+        from ..security.admission import for_module
+        block = for_module(root, module, cfg)
+    except Exception as exc:             # noqa: BLE001 - the security record never breaks the confirmation
+        block = {"refused": "SecurityManifestRefused", "reason": f"{type(exc).__name__}: {exc}"}
+    if block:
+        out["admission"] = block
+    return out
+
+
 def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer:
     problems = check_prerequisites() if prerequisite_problems is None else prerequisite_problems
     server = MCPServer("deixon", instructions=SKILL_INSTRUCTIONS, middleware=[ProgressMiddleware()])
@@ -4459,7 +4477,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 from ..queries import JavaQueries
                 conf = _confirm_java(JavaQueries(root), run, module, cfg, subject=v.subject)
                 FindingLog(root).record_confirmation(conf)
-                return _confirmation(conf, v)
+                return _with_admission(_confirmation(conf, v), root, module, cfg)
             if lang == "go":                # Go's checks, through the same interface
                 from ..confirm_go import confirm_counterexample as _confirm_go
                 from ..queries import GoQueries
