@@ -126,9 +126,9 @@ pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
 This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. The
-release wheel is the published 0.6.0 artifact: a wheel is not byte-reproducible here, so the release is the file
+release wheel is the published 0.7.0 artifact: a wheel is not byte-reproducible here, so the release is the file
 built once and published, never rebuilt. `pip install deixon-engine` works too, but installs whatever the Python package
-index holds, which lags a fresh release (0.5.2 while 0.6.0 is the release). Clone
+index holds, which lags a fresh release (0.6.0 while 0.7.0 is the release). Clone
 the repository too for the guides:
 
 ```bash
