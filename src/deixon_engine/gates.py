@@ -279,15 +279,23 @@ def check_alloy(model: str | Path, *, profile: str, neighbours: Mapping[str, str
             msgs.append(Finding("ALS-WITNESS-UNSAT", f"run {label} has no instance; these facts cannot hold "
                                 f"together: {names or 'the declarations alone'}"))
         raise OverconstrainedModel(msgs, core)
-    decl_only = alloy_lints.lint_asserts_can_fail(m, timeout=timeout)
+    # A @seeded-for check is evidence, not an obligation: its intended counterexample must not
+    # read as a violation, and it covers the facts-removed control only once it is measured to
+    # find that counterexample and only when it is the assert's own formula by construction
+    # (lints/alloy.py, alloy/seeded.py) -- an unrelated seed covers nothing.
+    seeded, unmeasured = alloy_lints.seeded_evidence(m, run=run, timeout=timeout)
+    if unmeasured:
+        raise LintRejected(unmeasured)
+    decl_only = alloy_lints.lint_asserts_can_fail(m, timeout=timeout, evidence=seeded)
     if decl_only:
         raise LintRejected(decl_only)
-    violated = [c.label for c in run.commands if c.counterexample]
+    violated = [c.label for c in run.commands if c.counterexample and c.label not in seeded]
     bounds = {c.label: _scope(c.command) for c in run.commands}
     falsified, unrefuted = {}, ()
     if falsify:
         from .falsify import falsify_alloy
-        results = [r for r in falsify_alloy(m, timeout=min(timeout, 120)) if r.obligation not in violated]
+        results = [r for r in falsify_alloy(m, timeout=min(timeout, 120))
+                   if r.obligation not in violated and r.obligation not in seeded]
         falsified = {r.obligation: r.by for r in results if r.refuted}
         unrefuted = tuple(r.obligation for r in results if not r.refuted)
     verdict = Verdict(tool="alloy", outcome="violated" if violated else "clean", subject=m.path.stem if m.path else "",

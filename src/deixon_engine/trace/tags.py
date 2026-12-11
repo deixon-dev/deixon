@@ -31,6 +31,16 @@
     @inputs none: why     (requirements mode, on Next) no step depends on an outcome from outside the
                           system; ``why`` says why, in the person's words. Without it or an ``@input``, the
                           gate refuses (``inputs-undeclared``)
+    @seeded-for Assert    (Alloy, on a check) the check seeds ``Assert``: it covers the facts-removed
+                          test for ``Assert`` and for itself only when its command is ``Assert``'s own
+                          formula by construction -- the assert's body with the one transform call
+                          renamed to ``Seeded<F>T[h, h2]``, that predicate ``some h1: History |
+                          T[h, h1] and Break<F>[h1, h2]``, and ``Break<F>`` the engine's edit for a
+                          family the conclusion uses (``alloy/seeded.py``, checked by
+                          ``lints.alloy.seed_reasons``) -- and it is measured to find its
+                          counterexample. The check, ``Assert`` and its own assert share one model
+                          file (``ALS-SEEDED-ARRANGEMENT``, ``ALS-SEEDED-NO-TRANSFORM``,
+                          ``ALS-SEEDED-NO-COUNTEREXAMPLE``)
     @local: why           (requirements mode, on a Next action carrying @req) this step uses nothing from
                           outside the system; ``why`` says why, in the person's words. Every @req step on Next
                           carries @input, @unknown or @local (``inputs-undeclared``)
@@ -41,9 +51,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor)\b"
+_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
                   r"([^@\n]*)")
-_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor)\b"
+_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
 # ``Class.method$lambda#56:24`` (an ``@`` would end the tag); parens for extractor state keys such as
 # a Lean ref's ``VAR(r)`` (a ``(comment`` still ends the tag: it cannot start one)
@@ -81,11 +91,12 @@ class Tags:
     carried_from: list[str] = field(default_factory=list)        # specs-R elements this def carries (S5)
     grounded: list[str] = field(default_factory=list)            # grounding targets: Interface:op or golden:prop
     actor: list[str] = field(default_factory=list)               # who starts the step, per @actor tag
+    seeded_for: list[str] = field(default_factory=list)          # asserts a @seeded-for check seeds (Alloy part B)
 
     def empty(self) -> bool:
         return not (self.req or self.code or self.bound or self.saturation or self.not_checked or self.question
                     or self.at or self.external or self.input or self.unknown
-                    or self.inputs or self.local or self.carried_from)
+                    or self.inputs or self.local or self.carried_from or self.seeded_for)
 
     def external_calls(self) -> list[str]:
         return [c for tag in self.external for c in tag]
@@ -102,7 +113,8 @@ class Tags:
                     inputs=self.inputs + other.inputs, local=self.local + other.local,
                     unclassifiable=self.unclassifiable + other.unclassifiable,
                     carried_from=self.carried_from + other.carried_from,
-                    grounded=self.grounded + other.grounded, actor=self.actor + other.actor)
+                    grounded=self.grounded + other.grounded, actor=self.actor + other.actor,
+                    seeded_for=self.seeded_for + other.seeded_for)
 
 
 @dataclass(frozen=True)
@@ -213,6 +225,10 @@ def parse_tags(comment: str) -> Tags:
             # leads its line; the lint refuses any other shape
             if _leads_line(comment, m.start()):
                 t.grounded.extend(words)
+        elif kind == "seeded-for":
+            # it must lead its comment line, like @actor and @grounded: prose can mention it
+            if _leads_line(comment, m.start()):
+                t.seeded_for.extend(words)
         elif kind == "actor":
             # "@actor who", only where the tag leads its line; the lint refuses anything
             # but one word
