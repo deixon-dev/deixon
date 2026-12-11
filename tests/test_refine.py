@@ -325,7 +325,7 @@ def test_server_with_unmet_prerequisites_exposes_no_checking_tools():
                                          "driver_envelope_info", "file_issue", "gate_change",
                                          "gate_hook", "hunt_symptoms", "mine_history", "note_stateless",
                                          "open_questions", "override_block", "override_regen", "prerequisites", "read_skill",
-                                         "redact_issue_bundle", "report_finding", "review_issue_bundle",
+                                         "record_disposition", "redact_issue_bundle", "report_finding", "review_issue_bundle",
                                          "withdraw_finding"]
 
 
