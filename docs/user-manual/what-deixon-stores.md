@@ -2,10 +2,15 @@
 
 *Level L2 · Audience: users with a tree deixon has touched · Time: 10 min · Prereqs: none · Next: [sharing-between-repositories.md](sharing-between-repositories.md)*
 
-Everything deixon writes lives in state folders: `.deixon/` beside the code it
+Everything deixon writes **into a tree** lives in state folders: `.deixon/` beside the code it
 describes (per module) and at the tree root (shared state). The complete inventory is the
 `STATE_KINDS` table in the engine, and the `state_inventory` tool lists what is actually
 present under a tree, with class, size and writer.
+
+The one thing that is not in a tree is a call's **scratch**, which is not state at all: it is
+bounded — with the exceptions named under "what bounded means" below — deleted when the call ends,
+and lives under `~/.cache/deixon/tmp` (see
+[Scratch: the run pool](#scratch-the-run-pool-not-in-your-tree) below).
 
 ## The classes
 
@@ -15,6 +20,7 @@ present under a tree, with class, size and writer.
 | `repo` | belongs with the code | specs, `slices/`, `workflow/`, `findings.jsonl`, `judge.jsonl` (recorded judge calls) |
 | `contract` | shared across modules or teams | `interfaces/`, `greenfield_pins.json` |
 | `cache` | rebuildable; safe to delete | `cache/` |
+| `scratch` | one call's working space; never committed, deleted when the call ends | the run pool, below |
 
 No secrets live under a state folder. The driver private key stays where it was made, and the judge API
 key stays in its file outside any checkout: only the choice to use it is recorded, in `policy.yaml`.
@@ -22,6 +28,8 @@ key stays in its file outside any checkout: only the choice to use it is recorde
 ## What you can delete, move, or commit
 
 - Delete `cache/` any time; it is rebuilt on demand.
+- Delete `~/.cache/deixon/tmp` when no call is running: it holds no state, and the next call
+  recreates the pool. Never delete it while a run is live — that run's scratch goes with it.
 - Commit specs and interfaces with the code: a clone that brings the module brings its
   spec. Decision files (`answers.*`, `policy.yaml`) are also worth committing once the
   person has ruled: they record judgement, and reviews diff them.
@@ -30,6 +38,84 @@ key stays in its file outside any checkout: only the choice to use it is recorde
   is generated on next use.
 - Golden stores keep per-approval history beside the file (`<store>.history/`),
   newest wins. The file itself stays the current snapshot.
+
+## Scratch: the run pool (not in your tree)
+
+The calls that take a run work in a run directory of their own under `~/.cache/deixon/tmp/run-<id>/` —
+101 of the 114 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
+`TMP`, `TEMP` and `GOTMPDIR` point there, so TLC metadata, JVM scratch, Apalache out-dirs and a Go
+build's work directory all land inside it instead of in the shared system temp. **Thirteen tools take no
+run**: `read_skill`, `note_stateless`, `prerequisites`, `driver_envelope_info`, `redact_issue_bundle`,
+`review_issue_bundle`, `verify_issue_repro`, `tla_check`, `alloy_check`, `analyse_requirements`,
+`begin_run`, `export_acceptance_scenarios` and `assumption_check`. Two of those are the checker tools:
+`tla_check` and `alloy_check` write their TLC and Alloy scratch in the shared OS temp, outside the pool,
+outside the per-run quota and outside every bound on this page. `DX_HOME` moves the whole root;
+`DEIXON_RUN_POOL` moves only the pool.
+
+| path | what it is |
+|---|---|
+| `tmp/run-<id>/` | one live call's scratch; `run.json` is its record |
+| `tmp/run-<id>/run.json` | the ownership token: the owner's pid and its start token, the deadline, and the checker group a reap is allowed to kill |
+| `tmp/kept/<id>/` | a kept call's scratch, moved here and named by the refusal |
+| `runs/<pid>-<id>.json` | one file per live call — what an admission reads across processes |
+| `locks/` | the pool slots, the admission lock, and the prune/reap locks |
+
+A successful call deletes its directory. A failed one is kept — moved to `tmp/kept/` — only when it has
+something to keep: **a checker it launched, a refusal that names its own scratch, or
+`DX_KEEP_ARTIFACTS=1`**. Every other refusal deletes the directory and says `run_dir_kept: false`; in
+both cases the refusal names the path (`run_dir`). `DX_KEEP_ARTIFACTS=1` also keeps a successful call's
+scratch. `tmp/kept/` is pruned oldest-first under its cap, anything older than seven days goes, and the
+newest directory is never dropped.
+
+A call that is **killed** leaves its directory for the *next* engine start: a `SIGKILL` runs no cleanup,
+so the cleaner is the next engine process, and it reads the dead call's own `run.json`. What it does at
+that start is a rule, not a deadline. It **kills the recorded checker group at once**, so nothing of a
+dead call keeps writing; and it **deletes the directory at once when no refusal names it** — a crash
+files no refusal, so *kill a run, its temp is gone* holds at the next start. A directory whose refusal
+names it (a run closed by a quota crossing) is the exception: it is kept until its deadline, because the
+refusal cites that path and the directory is the evidence. The ledger entry
+(`runs/<pid>-<id>.json`) is the record that always waits: it stands until the deadline in both cases, so
+the reservation still counts against the pool while an orphaned writer might still be out there.
+
+Until that start, the dead call is not merely lingering — it is **unbounded**. A checker without the
+launcher can outlive its engine, and a `SIGKILL` leaves no supervisor and no sampler, so nothing enforces
+the run's quota and the directory grows with no cap at all: measured against a 1 MiB quota, 2 MiB at the
+kill and 27 MiB 0.6 seconds later. `DEADLINE_S` (4,500 seconds, 75 minutes) is the window a *kept*
+directory waits for; it is not a bound on a crashed one's growth.
+
+The bounds, and the knob that sets each:
+
+| knob | default | what it bounds |
+|---|---|---|
+| `DX_RUN_TMP_MB` | 1024 | one run directory, in MiB |
+| `DX_RUN_TMP_ENTRIES` | 200000 | one run directory, in entries |
+| `DX_RUN_TMP_TICK` | 5 | how often the sampler measures, in seconds |
+| `DX_TMP_RATE_MBPS` | 500 | the write rate the overshoot allowance assumes |
+| `DX_POOL_SLOTS` | 6 | concurrent run directories on the machine |
+| `DX_KEPT_MB` | 4096 | `tmp/kept/` |
+| `DX_HOST_RESERVE_MB` | 10240 | free space a launch may not eat into |
+| `DX_TMP_POOL_GB` | 10 | the pool's steady-state occupancy |
+| `DX_POOL_WAIT` | 60 | how long an admission waits before refusing, in seconds |
+| `DX_HOME` | `~/.cache/deixon` | the root of all of it |
+
+Three relations hold between those numbers, and a start that breaks one is refused with the
+numbers named: `DX_KEPT_MB` must be at least `DX_RUN_TMP_MB + DX_RUN_TMP_TICK ×
+DX_TMP_RATE_MBPS` (one kept directory has to fit under the cap that governs it);
+`DX_POOL_SLOTS × DX_RUN_TMP_MB + DX_KEPT_MB` must not exceed `DX_TMP_POOL_GB × 1024` (the cap
+has to be the cap it claims); and every knob above must be positive **except `DX_POOL_WAIT`, which may
+be 0** — an admission that refuses at once instead of waiting. A launch is admitted only when
+the volume can absorb what the admitted runs may *still* write, plus the launching run's whole
+headroom, plus `kept/`'s remaining headroom, plus the host reserve — so a busy volume refuses a
+launch rather than filling the disk, and names the numbers it compared.
+
+What "bounded" means here, exactly, and what it does not bound. **Mid-flight on macOS and Linux**,
+where a crossing kills the checker's whole process group. **At each launch on Windows**, where there is
+no process group and a grandchild can outlive the kill. **Not over a checker orphaned by an engine
+`SIGKILL`, until the next engine start**: the sampler died with its engine, so the per-run quota has
+nothing enforcing it in that window, and the stop is the next start's group kill and delete above (that
+is what the crash paragraph's magnitude is about — it is not bounded by a number). And the engine bounds
+the environment it hands a child, not what the child does with it: a program that overrides
+`TMPDIR`/`TMP`/`TEMP`/`GOTMPDIR` for its own children is outside this bound.
 
 ## Shared across repositories
 

@@ -25,11 +25,12 @@ Four things this module owns (design ``0.7.0-bounded-temp-and-run-dirs.md`` §2.
 
 Phase B adds the lifecycle around the run, and each piece is one section below:
 
-- :func:`reap` — the triple test (a dead owner **and** both clocks past the deadline, never pid death
-  alone), the recorded-group kill with pid-reuse detection, the unmarked-dir age rule, and the reverse
-  direction the page states for the two records: an index entry with no dir is unlinked, a dir with no
-  entry is the dir's rule. Under ``locks/reap.lock``, and its every ``rmtree``/unlink tolerates losing
-  the race (A-9).
+- :func:`reap` — the ruling of 2026-12-10 in two acts for a dead owner: **kill early** (the recorded
+  group, at the next start, whatever the deadline says) and **delete by whether a refusal names the
+  directory** (a crash files no refusal, so its temp goes at that same start; a crossing's directory
+  waits for its deadline). The ledger entry waits for the deadline in both cases. Plus the unmarked-dir
+  age rule and the direction the page gives for the two records: a dir with no entry is the dir's rule.
+  Under ``locks/reap.lock``, and its every ``rmtree``/unlink tolerates losing the race (A-9).
 - :func:`prune` — ``kept/`` under one precedence, stated so it cannot be read two ways: **newest-dir
   prohibition > 7-day rule > the cap**. A dir over its charge is kept and recorded as ``over_charge``
   rather than dropped, which is the one *reported* non-convergence this design allows (C-5, B-2). Under
@@ -48,7 +49,10 @@ Phase C wires the module into the engine, and each call site says which half it 
 
 - ``mcp/server.py`` — ``_needs_run`` opens the run after the begun-run gate and closes it on the way out
   (done, failed, or classified by ``_refusal``, which passes the exception's text as the ``reason`` before
-  it adds ``run_dir`` to the body); ``main()`` reaps and starts the one sampler.
+  it adds ``run_dir`` to the body); ``main()`` reaps and starts the one sampler. A run the sampler answered
+  (it killed the writer at a bound) is *failed* whatever the call thought it was doing: ``close`` reports the
+  crossing in its own result and the decorator returns it instead of the verdict (§2.4's "kill the writer,
+  keep the answer").
 - ``checker/process.py:run`` / ``repro.py`` / ``index/go.py`` — ``child_env()`` on the three children that
   run product code or resolve a temp of their own (``GOTMPDIR`` for ``go build``), and ``launched()`` at the
   checker's ``Popen``; ``_remove_stale_temp`` sweeps ``ambient_temp()``, never the run binding.
@@ -541,21 +545,47 @@ class RunDir:
     closed: bool = False
     result: dict = field(default_factory=dict)
     entry: dict = field(default_factory=dict)
+    #: The sampler's answer when it killed this run's writer at a bound (§2.4). Adopted at ``close`` so
+    #: the call reports the bound instead of a verdict from a checker that no longer exists.
+    refusal: "Refusal | None" = None
 
     def child_env(self, java_scratch: str | os.PathLike[str] | None = None) -> dict[str, str]:
         return child_env(java_scratch)
 
     def close(self, *, failed: bool = False, reason: str | None = None,
               keep: bool | None = None) -> dict:
-        """Delete on success, keep on failure (§2.3); always release the slot and reset the token."""
+        """Delete on success, keep on failure (§2.3); always release the slot and reset the token.
+
+        A run the sampler killed at a bound is a *failure* whatever the caller thought it was doing: the
+        writer that produced this call's outcome no longer exists, so the answer is the sampler's and the
+        directory holds its evidence. "Kill the writer, keep the answer" (§2.4) is therefore two lines here
+        — adopt the answer before the registry entry goes, and report it in the close's own result."""
         if self.closed:
             return self.result
-        self.closed = True
         try:
-            kept = _keep_artifacts() if not failed else (self.record.get("launched") or _keep_artifacts()
-                                                         or _cites_run(reason, self.run, self.path))
-            if keep is not None:
-                kept = keep
+            # B1, as the invariant it is: the sampler's publication of a crossing and this call's
+            # keep/delete decision are **one decision under one lock**. ``closed`` is set inside that
+            # section, so a tick that has measured a crossing either published it before this look (and
+            # is adopted below) or finds ``closed`` and backs out. The other order — a close deciding a
+            # success, deleting the directory, and *then* a tick publishing a refusal that names the
+            # deleted path — is what a verdict from a killed checker with both answers absent is made of.
+            with _LIVE_LOCK:
+                if self.closed:
+                    return self.result
+                self.closed = True
+                state = _LIVE.get(self.run)
+                crossing = state.refusal if state is not None else None
+                if crossing is not None:
+                    self.refusal = crossing
+                    failed = True
+                    # the sampler's own words name this run's directory, so keep rule 2 sees them and the
+                    # dir that holds the crossing's evidence is kept even when no checker was launched
+                    # (the engine-side writer case) — a refusal must never cite a path it then deletes
+                    reason = reason or str(crossing)
+                kept = _keep_artifacts() if not failed else (self.record.get("launched") or _keep_artifacts()
+                                                             or _cites_run(reason, self.run, self.path))
+                if keep is not None:
+                    kept = keep
             target = self.path
             if kept:
                 target = pool_root() / "kept" / self.run
@@ -565,6 +595,9 @@ class RunDir:
                 _rmtree(self.path)
             _unlink_index(self.run)
             self.result = {"run": self.run, "run_dir": str(target), "run_dir_kept": bool(kept)}
+            if self.refusal is not None:
+                self.result["refused"] = type(self.refusal).__name__
+                self.result["reason"] = str(self.refusal)
             return self.result
         finally:
             with _LIVE_LOCK:
@@ -952,18 +985,44 @@ def _owns_pool() -> bool:
     return isinstance(body, dict) and body.get("format") == 1 and body.get("home") == str(deixon_home())
 
 
-def _owner_dead(entry: dict) -> bool:
-    """The recorded owner is gone, or its pid now names a different process (a reused pid)."""
+def _owner_verdict(entry: dict) -> str:
+    """``"dead"``, ``"alive"`` or ``"unknown"`` for the recorded owner — three answers, not two.
+
+    ``_owner_dead`` collapses "the pid is gone" and "the token could not be read" into one answer, which
+    is the right direction once a deadline has passed (the evidence is kept either way). Deleting a
+    directory *at once* has no such slack — a ``ps`` that failed must not cost a live run its scratch —
+    so the early path asks for a positive ``dead`` and keeps the directory on ``unknown``."""
     pid = entry.get("pid")
     if not isinstance(pid, int) or pid <= 0:
-        return True
-    current = _process_start(pid)
-    if current is None:
-        return True
+        return "dead"
     start = entry.get("start")
     if start is None:
-        return True
-    return current != start
+        return "dead"
+    if not hasattr(os, "killpg"):
+        # no process groups here (Windows): ``os.kill(pid, 0)`` *terminates* the process on that platform,
+        # so the liveness probe is not available and the start token is the whole test — the two-answer
+        # rule this module had, kept for the platform that cannot ask the cheaper question
+        current = _process_start(pid)
+        return "dead" if current is None or current != start else "alive"
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return "dead"
+    except (PermissionError, OSError):
+        return "unknown"
+    current = _process_start(pid)
+    if current is None:
+        return "unknown"
+    return "alive" if current == start else "dead"
+
+
+def _owner_dead(entry: dict) -> bool:
+    """The recorded owner is positively gone, or its pid now names a different process (a reused pid).
+
+    ``"unknown"`` — the pid exists but its start token could not be read — is *not* dead: the deadline
+    rule and the early delete both keep the record and the next start asks again, which is the fail-safe
+    direction for evidence and for a live run's scratch alike."""
+    return _owner_verdict(entry) == "dead"
 
 
 def _both_clocks_past(entry: dict, now_wall: float, now_mono: float) -> bool:
@@ -975,9 +1034,48 @@ def _both_clocks_past(entry: dict, now_wall: float, now_mono: float) -> bool:
     return now_wall >= float(deadline) and now_mono >= float(deadline_mono)
 
 
+#: How long reap waits for a group it has just killed to leave the process table, before deleting the
+#: directory that group was writing into. A group kill is asynchronous, and a writer that is still alive
+#: recreates entries as fast as ``rmtree`` removes them — so the delete depends on the kill having landed.
+_GROUP_GONE_S = 2.0
+
+
+def _await_group_gone(pgid: int, timeout: float = _GROUP_GONE_S) -> bool:
+    """Wait, bounded, for a killed group to be gone. ``False`` when it outlives the wait or is not ours to
+    signal: the caller deletes anyway, because an unlinked directory costs nothing even with a writer."""
+    if not hasattr(os, "killpg"):
+        return False
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except (PermissionError, OSError):
+            return False
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+
+
 def _reap_dirs(now_wall: float, now_mono: float, report: dict) -> None:
-    """Every ``run-*`` dir, by the triple test — and the direction the page gives for a dir with no index
-    entry: it is reapable by *its own* ``run.json`` alone, because the record in the dir decides."""
+    """Every ``run-*`` dir, by the ruling of 2026-12-10: kill early, delete by whether a refusal names it.
+
+    A dead owner is the whole condition for the two acts, and neither waits for the deadline:
+
+    - **kill early** — the group the record names is killed at the next start, so no run of a dead owner
+      keeps writing for the deadline's 75 minutes;
+    - **delete by whether a refusal names it** — a crashed run files no refusal, so its dir goes at this
+      same start (the scope's *"kill a run, its temp is gone"*); a run whose crossing recorded a refusal
+      that cites this path is kept until its deadline, because its refusal names it. The ledger entry is
+      the thing that waits for the deadline in both cases (:func:`_reap_index`), so the reservation still
+      stands while an orphan may still write.
+
+    A dir with no index entry is still reapable by *its own* ``run.json`` alone: the record in the dir
+    decides. The owner test is the expensive one — on a platform without ``/proc`` it is a ``ps`` child —
+    and it is asked of every dir that is not this process's own live run, which is the cost of deciding
+    without a deadline rather than a style.
+    """
     root = pool_root()
     try:
         dirs = sorted(d for d in root.iterdir() if d.is_dir() and d.name.startswith("run-"))
@@ -1008,33 +1106,45 @@ def _reap_dirs(now_wall: float, now_mono: float, report: dict) -> None:
                 report["unmarked_kept"].append({"run": path.name, "age_s": int(age),
                                                 "pool_marked": marked})
             continue
-        # the clocks are tested first, and that order is a cost, not a style: ``_owner_dead`` asks the
-        # kernel for the owner's start token, which on a platform without /proc is a ``ps`` child, and a
-        # run opened a moment ago can never be reaped — so the ordinary open, which reaps, spawns nothing.
-        if not (_both_clocks_past(record, now_wall, now_mono) and _owner_dead(record)):
+        run_id = record.get("run") if isinstance(record.get("run"), str) else path.name
+        if _owner_verdict(record) != "dead":
             report["dirs_kept"].append(path.name)
             continue
-        # the group it recorded, not a group it guesses: only while the leader's token still matches
+        # kill early: the recorded group, and only while its leader's token still matches
         pgid = record.get("pgid")
         pgid_start = record.get("pgid_start")
         if isinstance(pgid, int) and pgid > 0 and pgid_start:
-            if _process_start(pgid) == pgid_start:
+            leader = _process_start(pgid)
+            if leader is None:
+                pass                                  # already gone: nothing to kill and nothing to report
+            elif leader == pgid_start:
                 _kill_group(pgid)
-                report["killed"].append({"run": path.name, "pgid": pgid})
+                _await_group_gone(pgid)
+                report["killed"].append({"run": run_id, "pgid": pgid})
             else:
-                report["group_kill_skipped"].append({"run": path.name, "why": "reuse", "pgid": pgid})
+                report["group_kill_skipped"].append({"run": run_id, "why": "reuse", "pgid": pgid})
+        # delete by whether a refusal names it: only a refusal citing this directory earns the deadline
+        if _cites_run(record.get("refusal"), run_id, path) and not _both_clocks_past(record, now_wall, now_mono):
+            report["dirs_kept"].append(path.name)
+            report["refusals_kept"].append(path.name)
+            continue
         _rmtree(path)
-        _unlink_index(record.get("run") or path.name, record.get("pid"))
+        if path.exists():
+            # a writer we could not stop recreated it between the kill and the walk: say so rather than
+            # claim a delete that did not happen — the next start tries again, and the entry still stands
+            report["dirs_kept"].append(path.name)
+            continue
         report["dirs_reaped"].append(path.name)
-        report["entries_unlinked"].append({"run": record.get("run") or path.name, "why": "dir reaped"})
 
 
 def _reap_index(now_wall: float, now_mono: float, report: dict) -> None:
-    """The ledger, by the same triple test — deliberately slower than "the owner is gone" (§2.5).
+    """The ledger, by the dead owner *and* both clocks — the one record that waits for the deadline.
 
-    When the two records disagree **the dir's ``run.json`` decides**: an entry with no dir is unlinked,
-    and an entry whose dir exists is judged on the dir's record, so a reap that judged the entry alone
-    could unlink a reservation the dir still claims."""
+    The ruling keeps this rule in both cases: a crashed run's directory is deleted at the next start, and
+    its entry stays until the deadline, because the entry is the reservation while an orphaned writer may
+    still write (C-7). So an entry with no dir is no longer unlinked on sight, and when the two records
+    disagree **the dir's ``run.json`` decides**: an entry whose dir exists is judged on the dir's record,
+    so a reap that judged the entry alone could unlink a reservation the dir still claims."""
     try:
         paths = sorted(runs_root().glob("*.json"))
     except OSError:
@@ -1054,37 +1164,37 @@ def _reap_index(now_wall: float, now_mono: float, report: dict) -> None:
             continue
         pid = entry.get("pid") if isinstance(entry.get("pid"), int) else None
         directory = pool_root() / run
-        if not directory.is_dir():
-            # index entry with no dir: unlink the entry; the dir's run.json decides when there is one
-            _unlink_index(run, pid)
-            report["entries_unlinked"].append({"run": run, "why": "no dir"})
-            continue
-        try:
-            owner = json.loads((directory / "run.json").read_text())
-        except (OSError, ValueError):
-            owner = entry
-        if not isinstance(owner, dict):
-            owner = entry
+        owner = entry
+        if directory.is_dir():
+            try:
+                read = json.loads((directory / "run.json").read_text())
+            except (OSError, ValueError):
+                read = entry
+            if isinstance(read, dict):
+                owner = read
         if _both_clocks_past(owner, now_wall, now_mono) and _owner_dead(owner):
             _unlink_index(run, pid)
-            report["entries_unlinked"].append({"run": run, "why": "dead and past both clocks"})
+            report["entries_unlinked"].append(
+                {"run": run, "why": "dead and past both clocks" if directory.is_dir()
+                 else "no dir, dead and past both clocks"})
             continue
         report["entries_kept"].append(run)
 
 
 def reap(*, config: PoolConfig | None = None, now_wall: float | None = None,
           now_mono: float | None = None) -> dict:
-    """Delete what a dead owner left that is past *both* clocks, and prune the ledger by the same test.
+    """Kill what a dead owner left, delete its dir unless a refusal names it, and prune the ledger.
 
     Runs under ``locks/reap.lock``: two engines starting at once may both reach the same victim, and
     the loser of that race must not raise — every ``rmtree`` is ``ignore_errors`` and every unlink is
-    ``missing_ok`` (A-9). ``reap()`` never deletes a run dir this process is walking, never deletes a
-    dir whose owner is live, and never deletes a dir whose owner died but whose deadline still stands:
-    an unwrapped checker can outlive its engine, and while the deadline stands its reservation does."""
+    ``missing_ok`` (A-9). ``reap()`` never deletes a run dir this process is walking, never touches a
+    dir whose owner is live, and — the ruling of 2026-12-10 — kills a dead owner's recorded group at
+    once and deletes its directory at once unless a refusal names that directory, in which case the
+    directory waits for its deadline. The ledger entry waits for the deadline in both cases."""
     wall = time.time() if now_wall is None else now_wall
     mono = time.monotonic() if now_mono is None else now_mono
-    report: dict = {"dirs_reaped": [], "dirs_kept": [], "unmarked_reaped": [], "unmarked_kept": [],
-                    "killed": [], "group_kill_skipped": [], "entries_unlinked": [],
+    report: dict = {"dirs_reaped": [], "dirs_kept": [], "refusals_kept": [], "unmarked_reaped": [],
+                    "unmarked_kept": [], "killed": [], "group_kill_skipped": [], "entries_unlinked": [],
                     "entries_kept": [], "entries_unreadable": []}
     if config is not None:
         config.check()
@@ -1277,8 +1387,10 @@ class Sampler:
 
     Order inside one tick, and the order is the mechanism: measure → **rewrite ``used``** (that one
     write is what makes the admission's Σ_live readable from another process, so it happens *before*
-    any kill) → test the ceilings, then bytes, then entries → kill the writer's group if the crossing
-    is attributable to a live checker, else name it an ``engine_writer`` and stop admissions. The
+    any kill) → test the ceilings, then bytes, then entries → then, if a crossing is found, re-check
+    ``run.closed``, kill the writer's group if the crossing is attributable to a live checker (else name
+    it an ``engine_writer`` and stop admissions), and publish — **all inside ``_LIVE_LOCK``**, which is
+    the same lock ``RunDir.close`` decides under, so a close and this publication cannot cross (B1). The
     engine process does not exit: ``memguard`` exits, and here that would throw away the answer.
     """
 
@@ -1303,6 +1415,15 @@ class Sampler:
                 state.rate_mbps = (measured.used_mb - state.used_mb) / max(cfg.tick_s, 1)
             state.used_mb, state.entries = measured.used_mb, measured.entries
             _rewrite_used(run, measured.used_mb)
+            if state.refusal is not None:
+                # already answered. Its writer is dead, so the measurement can no longer cross anything new;
+                # re-testing would re-attribute a *checker's* crossing to ``engine_writer`` on the next tick
+                # (the killed group's leader has no start token any more) and stop admissions as if the
+                # engine itself had overrun — the answer belongs to the crossing that produced it.
+                report.append({"run": run.run, "used_mb": measured.used_mb, "entries": measured.entries,
+                               "rate_mbps": round(state.rate_mbps, 1), "crossed": None, "killed": None,
+                               "answered": type(state.refusal).__name__})
+                continue
             crossed = _crossing(run, cfg, measured)
             answer = {"run": run.run, "used_mb": measured.used_mb, "entries": measured.entries,
                       "rate_mbps": round(state.rate_mbps, 1), "crossed": None, "killed": None}
@@ -1312,12 +1433,33 @@ class Sampler:
             # the attribution decides both halves: the group to kill, and whether the answer is a bug
             # report (``engine_writer``) rather than a checker's own crossing (§2.4, A-5)
             pgid = _writer_group(run)
-            if pgid is None:
-                # the excursion must not be compounded by a new run until this one closes (§2.4)
-                with _LIVE_LOCK:
+            # **B1, as the invariant it is:** publishing the crossing and deciding the close are one
+            # decision under one lock. The re-check of ``run.closed`` is *inside* the section, the kill is
+            # too, and the refusal is written into the run's own record before the lock is given back — so
+            # a close either adopts this answer (and keeps the directory it names) or has already decided,
+            # and this tick backs out instead of answering a path the call has deleted. Without the lock,
+            # a tick that has passed its ``closed`` check can publish after the close decided success: the
+            # caller then gets the verdict of a checker this tick has killed, and both answers are absent.
+            with _LIVE_LOCK:
+                if run.closed:
+                    # the call closed while this tick was measuring: its own result stands, and a refusal
+                    # published now would name a directory that close has already deleted
+                    continue
+                if pgid is not None:
+                    _kill_group(pgid)
+                refusal = _answer(run, crossed, measured, pgid)
+                state.refusal = refusal
+                # the refusal, and what unit it crossed, go into the run's own record: reap deletes a
+                # directory by whether a refusal names it (2026-12-10's ruling), and the kept copy of a
+                # crossed run is then its own evidence
+                run.record["crossed"] = crossed[0].__name__
+                run.record["refusal"] = str(refusal)
+                if pgid is None:
+                    # the excursion must not be compounded by a new run until this one closes (§2.4)
                     _STOP_ADMISSIONS[run.run] = "engine_writer"
-            else:
-                _kill_group(pgid)
+                with contextlib.suppress(OSError):
+                    _publish_record(run)
+            if pgid is not None:
                 answer["killed"] = pgid
                 # the bytes this answer reports are read *after* the kill (§2.4), so the number the
                 # person reads is what is left rather than what the crossing measured
@@ -1325,8 +1467,6 @@ class Sampler:
                 state.used_mb, state.entries = settled.used_mb, settled.entries
                 _rewrite_used(run, settled.used_mb)
                 answer["used_mb"], answer["entries"] = settled.used_mb, settled.entries
-            refusal = _answer(run, crossed, measured, pgid)
-            state.refusal = refusal
             answer["crossed"] = crossed[0].__name__
             answer["refusal"] = str(refusal)
             answer["engine_writer"] = bool(getattr(refusal, "engine_writer", False))

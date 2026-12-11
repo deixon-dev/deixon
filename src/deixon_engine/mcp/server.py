@@ -1445,10 +1445,29 @@ def _refusal(exc: Refusal) -> dict:
     if isinstance(exc, OverconstrainedModel):
         out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
     closed = rundir.close(failed=True, reason=str(exc))
+    answered = _answered(closed)
+    if answered is not None:
+        # the run was killed at a bound: that crossing is the answer, not what its death looked like to
+        # whichever tool was parsing the output (§2.4). A call whose checker the sampler stopped must name
+        # the unit it crossed, the numbers, and where the scratch went — never a bare failure of the checker.
+        return answered
     if closed:
         out["run_dir"] = closed["run_dir"]
         out["run_dir_kept"] = bool(closed["run_dir_kept"])
     return out
+
+
+def _answered(closed: dict) -> dict | None:
+    """The refusal body for a call whose run the sampler answered, or ``None`` for an ordinary close (§2.4).
+
+    "Kill the writer, keep the answer": when a run's checker was killed at a bound, the verdict the tool was
+    about to return was computed by a process that no longer exists — so the *answer* is the crossing, not
+    the verdict. ``rundir.close`` reports the sampler's refusal in its own result (and keeps the dir, because
+    a killed writer's dir is the evidence), and this is the one place it becomes the call's body."""
+    if not closed or "refused" not in closed:
+        return None
+    return {"refused": closed["refused"], "reason": closed["reason"],
+            "run_dir": closed["run_dir"], "run_dir_kept": bool(closed["run_dir_kept"])}
 
 
 def _needs_run(param: str = "root"):
@@ -1491,12 +1510,11 @@ def _needs_run(param: str = "root"):
                 if refused is not None:
                     return refused
                 try:
-                    return await func(*args, **kwargs)
+                    out = await func(*args, **kwargs)
                 except BaseException as exc:
                     _failed(exc)
                     raise
-                finally:
-                    rundir.close()
+                return _answered(rundir.close()) or out
             return aw
 
         @functools.wraps(func)
@@ -1505,12 +1523,13 @@ def _needs_run(param: str = "root"):
             if refused is not None:
                 return refused
             try:
-                return func(*args, **kwargs)
+                out = func(*args, **kwargs)
             except BaseException as exc:
                 _failed(exc)
                 raise
-            finally:
-                rundir.close()
+            # the run is closed *before* the answer is chosen: a sampler's crossing (§2.4) replaces a
+            # verdict, because the checker that produced it was killed at a bound
+            return _answered(rundir.close()) or out
         return sw
     return deco
 

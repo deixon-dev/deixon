@@ -49,6 +49,45 @@ CHILD_TEMP = (
 )
 
 
+#: A checker the way the engine starts one on a real run: a wrapper in its own session (``_run``'s
+#: ``start_new_session=True``) with a "TLC" grandchild that writes one-megabyte files into its own TMPDIR,
+#: then a long sleep. The grandchild outlives a killed wrapper, which is why the *group* and not the direct
+#: child is the unit a kill has to reach.
+FINGERPRINTS = (
+    "import os, sys, tempfile, time\n"
+    "pause = float(sys.argv[1])\n"
+    "d = tempfile.mkdtemp(prefix='dxe-tlc-')\n"
+    "blob = b'x' * (1 << 20)\n"
+    "i = 0\n"
+    "while True:\n"
+    "    with open(os.path.join(d, 'file-%06d' % i), 'wb') as fh:\n"
+    "        fh.write(blob)\n"
+    "    i += 1\n"
+    "    time.sleep(pause)\n"
+)
+CHECKER = (
+    "import os, subprocess, sys, time\n"
+    "kid = subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]])\n"
+    "with open(os.path.join(os.environ['TMPDIR'], 'checker.pid'), 'w') as fh:\n"
+    "    fh.write(str(kid.pid))\n"
+    "time.sleep(600)\n"
+)
+#: An engine process: it opens a run, starts a checker in that run's environment, records the group, prints
+#: the record, and then does what a long tool call does — sleeps. It never closes the run, so a crash here is
+#: the case the acceptance test is about.
+KILLED_ENGINE = (
+    "import json, os, subprocess, sys, time\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import deixon_engine.rundir as rundir\n"
+    "run = rundir.open(kind='killed', deadline_s=float(sys.argv[2]))\n"
+    "checker = subprocess.Popen([sys.executable, '-c', sys.argv[3], sys.argv[4], sys.argv[5]],\n"
+    "                           start_new_session=True, env=rundir.child_env())\n"
+    "rundir.launched(checker.pid)\n"
+    "print(json.dumps({'run': run.run, 'dir': str(run.path), 'pgid': checker.pid}), flush=True)\n"
+    "time.sleep(600)\n"
+)
+
+
 def _statvfs_result(mb: int):
     return os.statvfs_result((MiB, MiB, 10**12, mb, mb, 0, 0, 0, 0, 255))
 
@@ -366,11 +405,13 @@ def test_two_admissions_at_the_boundary_cannot_both_admit(pool, monkeypatch):
 def _make_run(pool: Path, *, kind: str = "synthetic", pid: int | None = None,
               start: str | None = "proc:999999", started: float | None = None,
               deadline: float | None = None, pgid: int | None = None,
-              pgid_start: str | None = None, launched: bool = False) -> dict:
+              pgid_start: str | None = None, launched: bool = False,
+              refusal: bool = False) -> dict:
     """A run dir and both its records written directly, so a clock or a pid can be set to the case's
     value. ``rundir.open()`` is deliberately not used: every one of these cases is about a record whose
     owner is dead or whose deadline has moved, and only a constructed record is past a deadline
-    without waiting for one."""
+    without waiting for one. ``refusal=True`` writes the crossing the sampler writes — a ``DiskQuota``
+    whose text names the directory — which is what reap deletes by (2026-12-10's ruling)."""
     now = time.time()
     run = f"run-{int(started if started is not None else now - 120)}-{pid or 4242}-{os.urandom(4).hex()}"
     path = pool / run
@@ -382,6 +423,10 @@ def _make_run(pool: Path, *, kind: str = "synthetic", pid: int | None = None,
         "deadline_mono": time.monotonic() + 3600 if deadline is None else time.monotonic() + (deadline - now),
         "launched": launched, "pgid": pgid, "pgid_start": pgid_start,
     }
+    if refusal:
+        record["crossed"] = "DiskQuota"
+        record["refusal"] = (f"DiskQuota: {path} holds 2 MiB, over the 1 MiB quota of a run admitted at "
+                             f"its charge of 2 MiB; killed the checker group 424242 it recorded")
     (path / "run.json").write_text(json.dumps(record))
     runs = pool.parent / "home" / "runs"
     runs.mkdir(parents=True, exist_ok=True)
@@ -390,61 +435,100 @@ def _make_run(pool: Path, *, kind: str = "synthetic", pid: int | None = None,
     return {"run": run, "path": path, "record": record, "entry_path": entry_path}
 
 
-# --- reap: the both-directions gate (§5.5) and the recorded group (§5.3, §5.16) --------------------
+# --- reap: kill early, delete by whether a refusal names it (§5.5, the 2026-12-10 ruling) ----------
 
 
-def test_the_reaper_needs_a_dead_owner_and_both_clocks(pool, monkeypatch):
-    """Each condition is necessary on its own: a live owner is never reaped, one clock moved is not both,
-    and a pid whose start token changed is a *dead* owner even while the number is taken — the triple
-    test is copied, not simplified (C-7, §5.5)."""
-    dead = _make_run(pool, pid=999_001, deadline=time.time() - 1)
-    # (a) the owner is gone but the wall clock has not passed: the reservation must stand
-    early = _make_run(pool, pid=999_002, deadline=time.time() + 3600)
-    # (b) both clocks are past, but the owner is this live process and its token still matches
+def test_a_dead_owners_directory_goes_at_once_and_a_refusals_waits(pool):
+    """**The ruling of 2026-12-10, with both halves compared in one pass against one set of clocks.**
+
+    A dead owner is the whole condition for the two acts, and neither waits for the deadline any more:
+
+    - its directory is reaped **at once** when no refusal names it — a crash files no refusal, so the
+      scope's *"kill a run, its temp is gone"* is the next start's behaviour, not the deadline's — and
+      a deadline an hour away buys it nothing;
+    - its directory is **kept until both clocks pass** when a refusal cites it, because that refusal is
+      the evidence the directory holds. One clock moved is not both: it is still kept.
+
+    The ledger entry is the opposite of the directory in the crash case — it stays until the deadline,
+    which is where the reservation lives — and it goes with the directory's deadline in the refusal
+    case. A live owner is never touched, and a recycled pid is a dead owner.
+    """
+    # (a) dead owner, deadline an hour away, no refusal: the crash — gone at this start
+    crash = _make_run(pool, pid=999_001, deadline=time.time() + 3600)
+    # (b) both clocks past, but the owner is this live process and its token still matches
     mine = rundir._process_start(os.getpid())
     live = _make_run(pool, pid=os.getpid(), start=mine, deadline=time.time() - 1)
     # (c) the pid exists but its start token changed: a reused pid is a dead owner, so it *is* reaped
-    reuse = _make_run(pool, pid=os.getpid(), start="proc:1", deadline=time.time() - 1)
-    # (d) the owner is gone and the wall clock has passed, but the *monotonic* deadline has not
-    fail_closed = _make_run(pool, pid=999_003, deadline=time.time() - 1)
-    record = dict(fail_closed["record"])
+    reuse = _make_run(pool, pid=os.getpid(), start="proc:1", deadline=time.time() + 3600)
+    # (d) a refusal cites the directory and the owner is dead, but its deadline stands: kept
+    refused = _make_run(pool, pid=999_002, deadline=time.time() + 3600, refusal=True)
+    # (e) the same, with the wall clock past and the monotonic clock not: still kept (one is not both)
+    crossing = _make_run(pool, pid=999_003, deadline=time.time() - 1, refusal=True)
+    record = dict(crossing["record"])
     record["deadline_mono"] = time.monotonic() + 3600
-    (fail_closed["path"] / "run.json").write_text(json.dumps(record))
+    (crossing["path"] / "run.json").write_text(json.dumps(record))
 
     report = rundir.reap(now_wall=time.time(), now_mono=time.monotonic())
 
-    assert set(report["dirs_reaped"]) == {dead["run"], reuse["run"]}, report
-    assert set(report["dirs_kept"]) == {early["run"], live["run"], fail_closed["run"]}
-    assert not dead["path"].exists() and not dead["entry_path"].exists()
-    for kept in (early, live, fail_closed):
+    assert set(report["dirs_reaped"]) == {crash["run"], reuse["run"]}, report
+    assert set(report["dirs_kept"]) == {live["run"], refused["run"], crossing["run"]}
+    assert set(report["refusals_kept"]) == {refused["run"], crossing["run"]}
+    # the crash's directory is gone at this start, before its deadline, and its entry is not
+    assert not crash["path"].exists() and crash["entry_path"].is_file()
+    assert not reuse["path"].exists()
+    for kept in (live, refused, crossing):
         assert kept["path"].is_dir() and kept["entry_path"].is_file()
-    assert monkeypatch  # the seam this test relies on is the one the fixture installed
+
+    # the same pass, once the deadlines have passed: the refusal's directory and both entries go
+    late = rundir.reap(now_wall=time.time() + 7200, now_mono=time.monotonic() + 7200)
+
+    assert {refused["run"], crossing["run"]} <= set(late["dirs_reaped"]), late
+    assert not refused["path"].exists() and not crossing["path"].exists()
+    assert not refused["entry_path"].exists() and not crossing["entry_path"].exists()
+    # the crash's entry waited for the deadline in the first pass and is gone in this one
+    assert not crash["entry_path"].exists()
+    # a live owner is still a live owner: the future clocks do not expire it
+    assert live["path"].is_dir() and live["entry_path"].is_file()
 
 
 def test_the_live_run_index_is_pruned(pool):
-    """The ledger's own both-directions gate (§5.16, C-7): dead *and* past both clocks is unlinked; dead
-    with a deadline still standing is kept and still counted in the next admission's Σ_live."""
+    """The ledger's gate (§5.16, C-7) after the ruling: the entry is the record that waits.
+
+    A dead owner's directory is deleted at the next start, so the entry no longer follows its directory
+    out — it stands until the deadline in both cases, because the entry *is* the reservation while an
+    orphaned writer may still write. An entry whose deadline still stands is still counted in the next
+    admission's Σ_live, and a ghost entry (no directory at all) waits for its own deadline for the same
+    reason: what it carries is the reservation, not a directory."""
     standing = _make_run(pool, pid=999_101, deadline=time.time() + 3600)
     expired = _make_run(pool, pid=999_102, deadline=time.time() - 1)
-    ghost = standing["entry_path"].with_name(f"999103-run-1700000000-999103-deadbeef.json")
-    ghost.write_text(json.dumps({**standing["record"], "run": "run-1700000000-999103-deadbeef",
+    ghost_run = "run-1700000000-999103-deadbeef"
+    ghost = standing["entry_path"].with_name(f"999103-{ghost_run}.json")
+    ghost.write_text(json.dumps({**standing["record"], "run": ghost_run,
                                  "pid": 999103, "charge": 3524, "used": 0}))
+    ghost_expired_run = "run-1700000000-999104-deadbeef"
+    ghost_expired = standing["entry_path"].with_name(f"999104-{ghost_expired_run}.json")
+    ghost_expired.write_text(json.dumps({**standing["record"], "run": ghost_expired_run,
+                                         "pid": 999104, "deadline": time.time() - 1,
+                                         "deadline_mono": time.monotonic() - 1,
+                                         "charge": 3524, "used": 0}))
 
     report = rundir.reap(now_wall=time.time(), now_mono=time.monotonic())
 
     assert not expired["entry_path"].exists()
     assert standing["entry_path"].is_file()
-    # the expired dir is reaped by the triple test, and its entry goes with it — either order reaches
-    # both records, so the assertion is on the *pair* and not on which of the two walks found it first
+    # the expired dir is reaped at once (dead owner, no refusal), and its entry goes in the same pass
+    # because its own deadline has passed — not because its directory went
     assert expired["run"] in report["dirs_reaped"]
-    assert {"run": expired["run"], "why": "dir reaped"} in report["entries_unlinked"]
-    assert {"run": "run-1700000000-999103-deadbeef", "why": "no dir"} in report["entries_unlinked"]
-    assert not ghost.exists()
+    assert {"run": expired["run"], "why": "no dir, dead and past both clocks"} in report["entries_unlinked"]
+    # the ghost whose deadline stands holds a reservation, so it waits; the expired one does not
+    assert ghost.is_file()
+    assert not ghost_expired.exists()
+    assert {"run": ghost_expired_run, "why": "no dir, dead and past both clocks"} in report["entries_unlinked"]
 
-    # the reservation still stands: the entry is in the ledger the next admission reads
+    # the reservations still stand: both entries are in the ledger the next admission reads
     entries = rundir._read_index()
-    assert [e["run"] for e in entries] == [standing["run"]]
-    assert rundir._demand(rundir.PoolConfig(), entries).live_mb == 3524
+    assert {e["run"] for e in entries} == {standing["run"], ghost_run}
+    assert rundir._demand(rundir.PoolConfig(), entries).live_mb == 2 * 3524
 
 
 def test_an_unmarked_run_dir_is_reaped_after_the_grace(pool):
@@ -513,6 +597,42 @@ def test_reap_kills_the_group_it_recorded(pool, monkeypatch):
         assert not run["path"].exists()
         # neither the dir nor the group survives: the group kill is what makes the second half true
         assert child.wait(2.0) == -signal.SIGKILL
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(2.0)
+
+
+def test_a_dead_owners_group_is_killed_before_its_deadline(pool, monkeypatch):
+    """**Kill early** (2026-12-10): the recorded group goes at the next start, not at the deadline.
+
+    Every clock says "not yet" — the deadline is an hour away — and the group is still killed and the
+    directory still deleted, because a crash files no refusal for a deadline to protect and a dead
+    owner's run must not keep writing for 75 minutes. The ledger entry stays: the reservation waits for
+    the deadline even though the directory does not. Fails when the kill is put back behind the
+    deadline test, which is the shape the earlier ruling had."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                             start_new_session=True)
+    try:
+        group = os.getpgid(child.pid)
+        run = _make_run(pool, pid=999_401, deadline=time.time() + 3600, launched=True, pgid=group,
+                        pgid_start=rundir._process_start(child.pid))
+        kills: list[int] = []
+
+        def recording_kill(pgid: int) -> None:
+            kills.append(pgid)
+            os.killpg(pgid, signal.SIGKILL)
+
+        monkeypatch.setattr(rundir, "_kill_group", recording_kill)
+
+        report = rundir.reap(now_wall=time.time(), now_mono=time.monotonic())
+
+        assert kills == [group], report
+        assert report["killed"] == [{"run": run["run"], "pgid": group}]
+        assert not run["path"].exists()
+        assert child.wait(5.0) == -signal.SIGKILL, "the group survived a reap its deadline did not gate"
+        assert run["entry_path"].is_file(), (
+            "the ledger entry is the record that waits for the deadline; the directory is not")
     finally:
         if child.poll() is None:
             child.kill()
@@ -770,6 +890,87 @@ def test_the_sampler_kills_the_recorded_group_and_keeps_the_answer(pool, monkeyp
             recorder.kill()
             recorder.wait(2.0)
         run.close()
+
+
+# --- B1: the crossing and the close are one decision under one lock ---------------------------------
+
+
+def test_a_crossing_and_a_close_cannot_cross(pool, monkeypatch):
+    """**B1's gate, seeded from the reviewer's ``race_close.py``: the close runs inside the tick's window.**
+
+    ``close()`` reads the sampler's answer out of ``_LIVE``; ``Sampler.tick`` publishes it. When the
+    publication is outside the lock ``close`` decides under, the lock orders nothing: a tick that has
+    already passed its ``run.closed`` check publishes **after** the close decided the call succeeded, so
+    the caller returns the verdict of a checker that tick has killed, the directory is already deleted,
+    and the refusal naming it goes into a report list no caller reads — both answers absent.
+
+    The seam is ``_kill_group``, exactly where the seed puts it: the tick's crossing is measured and
+    decided, and nothing is published yet. The close is started from the main thread *at* that seam, and
+    a watchdog releases the tick after a grace period. Two properties, one per half of the fix:
+
+    1. the close cannot decide while the tick is between its re-check of ``closed`` and its publication —
+       it is blocked on the same lock (measured: it returns only after the grace);
+    2. when it does decide, it adopts the crossing and keeps the directory the refusal names — never a
+       success with the directory deleted, and never a refusal for a path that is gone.
+
+    Goes red when the crossing's publication (with the kill it belongs to) moves back out of the critical
+    section: the close then returns immediately, with no refusal and ``run_dir_kept: False``.
+    """
+    cfg = rundir.PoolConfig(run_mb=1, tick_s=1, rate_mbps=1, kept_mb=8, host_reserve_mb=1)
+    run = rundir.open(kind="race", config=cfg)
+    rundir.launched(os.getpid(), run=run)          # a group the record names and reap would kill
+    _measure(monkeypatch, 2)                       # 2 MiB against this run's 1 MiB quota
+
+    at_seam = threading.Event()
+    release = threading.Event()
+    kills: list[int] = []
+
+    def seam(pgid: int) -> None:
+        """The window: the crossing is decided, nothing is published, and the tick still holds the lock."""
+        at_seam.set()
+        assert release.wait(20.0), "the gate never released the tick"
+        kills.append(pgid)
+
+    monkeypatch.setattr(rundir, "_kill_group", seam)
+    answers: list[dict] = []
+    tick = threading.Thread(target=lambda: answers.extend(rundir.Sampler(cfg).tick()))
+    tick.start()
+    try:
+        assert at_seam.wait(20.0), "the tick never reached its crossing"
+
+        def release_after_a_grace() -> None:
+            time.sleep(0.5)
+            release.set()
+
+        watchdog = threading.Thread(target=release_after_a_grace)
+        watchdog.start()
+        started = time.monotonic()
+        closed = run.close()                      # the tool body returning, inside the tick's window
+        elapsed = time.monotonic() - started
+        watchdog.join(5.0)
+        tick.join(30.0)
+    finally:
+        release.set()
+        tick.join(30.0)
+
+    assert elapsed >= 0.3, (
+        "the close decided while the tick was between its crossing and its publication: the two are not "
+        f"one decision under one lock (it returned after {elapsed:.3f} s, inside the {0.5:.1f} s grace)")
+    assert not tick.is_alive(), "the tick never finished: the seam outlived the gate"
+    assert kills == [os.getpid()], kills
+
+    # what the caller got: the crossing, and the directory it names — kept, not deleted
+    assert closed["refused"] == "DiskQuota", closed
+    assert closed["run_dir_kept"] is True, closed
+    assert Path(closed["run_dir"]).parent == pool / "kept"
+    kept_record = json.loads((Path(closed["run_dir"]) / "run.json").read_text())
+    assert kept_record["crossed"] == "DiskQuota"
+    assert str(run.path) in kept_record["refusal"]
+
+    # the property in the words the review stated it in: never a verdict with the directory already gone
+    assert not (closed.get("refused") is None and not closed["run_dir_kept"]), closed
+    assert [a for a in answers if a["crossed"] == "DiskQuota"], answers
+    assert not run.path.exists() and rundir.live() == []
 
 
 # --- the record phase A left two fields short (§2.5) -----------------------------------------------
@@ -1158,6 +1359,70 @@ def test_every_thread_spawn_site_is_declared():
     assert ("rundir.py", "Sampler.start", "threading.Thread") in declared
 
 
+def _tools_without_a_run() -> list[str]:
+    """The ``@server.tool()`` functions that carry no ``_needs_run`` — read from the source, not the manual."""
+    source = ast.parse((_SRC / "mcp" / "server.py").read_text(encoding="utf-8"))
+    found: list[str] = []
+    for node in ast.walk(source):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        decorators = [(_dotted(d.func) if isinstance(d, ast.Call) else _dotted(d)) or ""
+                      for d in node.decorator_list]
+        if any(name.endswith("server.tool") for name in decorators) and \
+                not any("_needs_run" in name for name in decorators):
+            found.append(node.name)
+    return sorted(found)
+
+
+def test_the_manual_says_what_the_code_does():
+    """The manual's four corrected sentences and its magnitude, held against the code (A1–A4).
+
+    Each of these said more than the code does, and each is one of the review's conditions:
+
+    - "every tool call works in a run directory of its own" — true of the tools that carry
+      ``_needs_run``, and false for the 13 that do not, two of them checker tools whose scratch still
+      lands in the shared OS temp;
+    - "every knob must be positive" — false for ``DX_POOL_WAIT``, which the refusal tests pin to 0 and
+      ``PoolConfig.check`` deliberately does not test;
+    - "a failed one is moved to ``tmp/kept/``" — true only of a failure that launched a checker, kept
+      artifacts, or whose refusal cites the run;
+    - the crash paragraph carried no magnitude at all, and said the dead call "holds its share of the
+      volume" where the measured behaviour is uncapped growth.
+
+    This is the planted case for those edits: it fails when a sentence goes back to what it was, and it
+    fails when the code moves under it (a 14th tool outside ``_needs_run``, ``DX_POOL_WAIT`` no longer
+    accepted at 0, a different ``DEADLINE_S``)."""
+    manual = (Path(__file__).resolve().parent.parent / "docs" / "user-manual" /
+              "what-deixon-stores.md").read_text(encoding="utf-8")
+    # one space between words, so a re-wrapped paragraph is not a failing test and a corrected sentence
+    # still is: what is asserted is the claim, not its line breaks
+    flat = " ".join(manual.split())
+
+    # A2 — which calls take a run: the manual's thirteen are the code's thirteen, and it names them
+    no_run = _tools_without_a_run()
+    assert len(no_run) == 13, no_run
+    assert {"tla_check", "alloy_check"} <= set(no_run)
+    assert "Thirteen tools take no" in flat
+    for name in no_run:
+        assert f"`{name}`" in flat, f"the manual does not name {name}, which takes no run"
+
+    # A3 — the one knob that may be 0 is the one the code accepts at 0
+    assert "except `DX_POOL_WAIT`, which may be 0" in flat
+    rundir.PoolConfig(wait_s=0.0).check()          # accepted, as the manual now says
+    with pytest.raises(rundir.PoolConfigRefused):
+        rundir.PoolConfig(slots=0).check()         # and the rest still must be positive
+
+    # A1 — the three keep conditions, in the manual's own words
+    for condition in ("a checker it launched", "a refusal that names its own scratch", "DX_KEEP_ARTIFACTS=1"):
+        assert condition in flat, condition
+    assert "run_dir_kept: false" in flat
+
+    # A4 — the deadline's magnitude, the unbounded growth, and the third exclusion of the design's §9
+    assert f"{rundir.DEADLINE_S:,}" in flat and "75 minutes" in flat, rundir.DEADLINE_S
+    assert "unbounded" in flat
+    assert "orphaned by an engine `SIGKILL`" in flat
+
+
 # --- phase C: the call sites, each one asserted where it is wired -----------------------------------
 
 
@@ -1373,3 +1638,323 @@ def test_a_pool_marker_in_flight_is_not_a_stranger(pool, volume):
     in_flight.unlink()
     # the stranger case is unchanged; it is graded on a pool that carries no marker of its own
     # (``test_a_pool_that_is_not_ours_is_refused``)
+
+
+# --- item 1's acceptance: kill a run and its temp is gone; the cap enforced on real bytes -------------
+
+
+def _bytes_under(path: Path) -> int:
+    """What the writer has written so far, by the same measure the sampler uses (``lstat`` sizes)."""
+    total = 0
+    for base, _dirs, files in os.walk(path, onerror=lambda exc: None):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(base, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _wait_for_bytes(path: Path, minimum: int, timeout: float = 20.0) -> int:
+    end = time.monotonic() + timeout
+    size = 0
+    while time.monotonic() < end:
+        size = _bytes_under(path)
+        if size >= minimum:
+            return size
+        time.sleep(0.01)
+    return size
+
+
+def _dead(pid: int, timeout: float = 20.0) -> bool:
+    """A pid that no longer names a process. The wrapper's own death is ``wait()``-ed; a grandchild is
+    reparented when its wrapper dies, so its disappearance is the kernel's answer, not the wrapper's."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(0.02)
+    return False
+
+
+def _kill_group_quietly(pgid: int | None) -> None:
+    if not pgid:
+        return
+    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
+def test_a_killed_run_is_gone_at_the_next_start(pool, volume, tmp_path):
+    """**The scope's sentence, in the crash mode: "kill a run, its temp is gone" — at the next start.**
+
+    Nothing in the dying process can do this cleanup — a ``SIGKILL`` runs no ``finally``, no atexit hook and
+    no destructor — so the mechanism has to live *outside* the process it cleans up after: the run's own
+    record (``run.json``: the owner's pid, that pid's start token, the deadline, and the group a checker was
+    launched in) is what a later process reads. ``reap()`` is that later process, and ``main()`` runs it
+    before the server serves a tool.
+
+    The whole shape is driven with real processes: an engine child opens a run and starts a checker whose
+    grandchild writes 1 MiB files into the run's ``TMPDIR``; the test ``SIGKILL``s the engine; the directory
+    is still there **and still growing**, because the writer outlived the crash — which is why nothing short
+    of a group kill ends it. The *next start* then does both acts of the 2026-12-10 ruling at once: it
+    kills the group the record names (the writer stops) and deletes the directory, **before the deadline**
+    and with no sleep in this test to get there. The ledger entry is the half that waits: it stays until
+    the deadline, because the entry is the reservation while an orphan may still write.
+    """
+    src = str(Path(rundir.__file__).resolve().parents[1])
+    # the child resolves the volume with the real statvfs (the fake is this process's seam), so it runs with
+    # small numbers: the bound under test is the cleanup, not the admission
+    env = {**os.environ, "DX_RUN_TMP_MB": "1", "DX_RUN_TMP_TICK": "1", "DX_TMP_RATE_MBPS": "1",
+           "DX_KEPT_MB": "8", "DX_HOST_RESERVE_MB": "1"}
+    engine = subprocess.Popen(
+        [sys.executable, "-c", KILLED_ENGINE, src, "8", CHECKER, FINGERPRINTS, "0.02"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    record: dict = {}
+    try:
+        line = engine.stdout.readline()
+        assert line, f"the engine child never opened a run: {engine.stderr.read()}"
+        record = json.loads(line)
+        run_dir = Path(record["dir"])
+        assert run_dir.is_dir() and run_dir.parent == pool
+        assert _wait_for_bytes(run_dir, 2 * MiB) >= 2 * MiB, "the run's temp never grew: nothing to prove gone"
+
+        # the crash: the process is gone before it can clean up after itself
+        os.kill(engine.pid, signal.SIGKILL)
+        engine.wait(10)
+        at_crash = _bytes_under(run_dir)
+        assert run_dir.is_dir(), "something cleaned up on SIGKILL — an at-exit hook is not crash cleanup"
+        time.sleep(0.4)
+        assert _bytes_under(run_dir) > at_crash, (
+            "the writer died with the engine, so this test would prove nothing about a surviving writer")
+        writer = int((run_dir / "checker.pid").read_text())
+        rec = json.loads((run_dir / "run.json").read_text())
+        entry = pool.parent / "home" / "runs" / f"{rec['pid']}-{run_dir.name}.json"
+        assert entry.is_file()
+        assert time.time() < rec["deadline"], "the child's deadline had already passed: nothing early to prove"
+
+        # the next start — no sleep, no deadline: the group is killed and the directory goes at once
+        early = rundir.reap()
+
+        assert run_dir.name in early["dirs_reaped"], early
+        assert early["dirs_kept"] == [] and early["refusals_kept"] == [], early
+        assert not run_dir.exists(), "the run's temp survived the next start"
+        assert time.time() < rec["deadline"], "the reap only reached the directory by waiting out its deadline"
+        assert early["killed"] == [{"run": run_dir.name, "pgid": record["pgid"]}], early
+        assert _dead(writer), "the writer outlived the reap: the group kill missed it"
+        # the entry is the record that waits for the deadline, in this case as in the refusal's
+        assert entry.is_file(), "the ledger entry went with the directory: the reservation is lost"
+
+        # past the deadline the same start's ledger rule unlinks it, and nothing of the run is left
+        time.sleep(max(0.0, max(rec["deadline"] - time.time(),
+                                 rec["deadline_mono"] - time.monotonic()) + 0.4))
+        late = rundir.reap()
+        assert {"run": run_dir.name, "why": "no dir, dead and past both clocks"} in late["entries_unlinked"], late
+        assert list((pool.parent / "home" / "runs").glob("*.json")) == []
+    finally:
+        if engine.poll() is None:
+            engine.kill()
+            engine.wait(5)
+        _kill_group_quietly(record.get("pgid"))
+        engine.stdout.close()
+        engine.stderr.close()
+
+
+def test_the_run_cap_stops_a_real_writer_at_the_quota(pool, volume, monkeypatch):
+    """**No knob without an enforcement test**: ``DX_RUN_TMP_MB`` is read through ``PoolConfig.from_env()``
+    and enforced on *real* bytes — the sampler walks the real directory (no measurement seam), kills the
+    group the run recorded, and the directory stops growing at the cap.
+
+    The overshoot this test tolerates is the design's own term and not slack: a cap is a *quota*, and the
+    most one run can hold is its charge (quota + one tick's write rate), which is why admission reserves the
+    charge and not the quota (§2.4)."""
+    monkeypatch.setenv("DX_RUN_TMP_MB", "1")
+    monkeypatch.setenv("DX_RUN_TMP_TICK", "1")
+    monkeypatch.setenv("DX_TMP_RATE_MBPS", "1")
+    monkeypatch.setenv("DX_KEPT_MB", "8")
+    monkeypatch.setenv("DX_HOST_RESERVE_MB", "1")
+    cfg = rundir.PoolConfig.from_env()
+    assert cfg.run_mb == 1 and cfg.charge_mb == 2, "the knob under test is the one from the environment"
+
+    run = rundir.open(kind="capped", config=cfg)
+    checker = subprocess.Popen([sys.executable, "-c", CHECKER, FINGERPRINTS, "0.02"],
+                               start_new_session=True, env=rundir.child_env())
+    try:
+        assert os.getpgid(checker.pid) == checker.pid      # the group the record will name
+        rundir.launched(checker.pid)
+        answers: list[dict] = []
+        end = time.monotonic() + 20
+        while time.monotonic() < end and not answers:
+            answers = [a for a in rundir.Sampler(cfg).tick() if a["run"] == run.run and a["crossed"]]
+            time.sleep(0.01)
+        assert answers, "20 s of ticks measured no crossing: the cap is not enforced"
+        answer = answers[0]
+        assert answer["crossed"] == "DiskQuota", answer
+        assert answer["killed"] == checker.pid, answer
+        assert answer["used_mb"] > 1 and "over the 1 MiB quota" in answer["refusal"], answer
+
+        assert checker.wait(10) is not None, "the wrapper survived the group kill"
+        writer = int((run.path / "checker.pid").read_text())
+        assert _dead(writer), "the group kill missed the grandchild that writes"
+
+        # truncated at the cap: growth stops here, and where it stopped is one tick's write, not a volume
+        stopped = _bytes_under(run.path)
+        time.sleep(0.5)
+        assert _bytes_under(run.path) == stopped, "the directory is still growing after the kill"
+        assert stopped <= 16 * MiB, f"{stopped} bytes past a 1 MiB cap is not a bound"
+
+        # the ledger carries the measurement the next admission reads
+        index = pool.parent / "home" / "runs" / f"{os.getpid()}-{run.run}.json"
+        assert json.loads(index.read_text())["used"] >= 1
+
+        # and the crossing is on the run's own record, which is what reap deletes by: a directory whose
+        # refusal names it is the one the 2026-12-10 ruling keeps until its deadline, so the record has
+        # to carry the refusal and not only the sampler's memory of it
+        record = json.loads((run.path / "run.json").read_text())
+        assert record["crossed"] == "DiskQuota", record
+        assert str(run.path) in record["refusal"], record
+
+        # and the answer is fixed: a later tick must not re-attribute a checker's crossing to the engine
+        again = [a for a in rundir.Sampler(cfg).tick() if a["run"] == run.run]
+        assert again and again[0]["answered"] == "DiskQuota", again
+        assert rundir.stop_admissions() == {}
+    finally:
+        _kill_group_quietly(checker.pid)
+        if checker.poll() is None:
+            checker.kill()
+            checker.wait(5)
+        run.close(keep=False)
+    assert rundir.live() == []
+
+
+def test_the_quota_kills_the_group_and_no_verdict_is_returned(pool, volume, monkeypatch, tmp_path):
+    """§5.1's gate: a checker killed at the quota must not produce a verdict — "kill the writer, keep the
+    answer" (§2.4). ``memguard`` exits the process; here the process must stay up, because the refusal *is*
+    the answer the person reads.
+
+    The tick is driven where a live server drives it, inside the call, while the writer writes. Both ways a
+    call can end are graded: a body that returns the verdict it would have returned anyway must have that
+    verdict *replaced* by the crossing, and a body that funnels the checker's own death through ``_refusal``
+    must report the crossing rather than the symptom."""
+    from deixon_engine.mcp import server as server_mod
+
+    monkeypatch.setenv("DX_RUN_TMP_MB", "1")
+    monkeypatch.setenv("DX_RUN_TMP_TICK", "1")
+    monkeypatch.setenv("DX_TMP_RATE_MBPS", "1")
+    monkeypatch.setenv("DX_KEPT_MB", "8")
+    monkeypatch.setenv("DX_HOST_RESERVE_MB", "1")
+
+    def overrun() -> None:
+        """The call's own work: start a checker and stay in it until the sampler answers."""
+        run = rundir.current()
+        checker = subprocess.Popen([sys.executable, "-c", CHECKER, FINGERPRINTS, "0.02"],
+                                   start_new_session=True, env=rundir.child_env())
+        try:
+            rundir.launched(checker.pid)
+            end = time.monotonic() + 20
+            while time.monotonic() < end:
+                if [a for a in rundir.Sampler().tick() if a["run"] == run.run and a["crossed"]]:
+                    break
+                time.sleep(0.01)
+        finally:
+            _kill_group_quietly(checker.pid)
+            if checker.poll() is None:
+                checker.kill()
+                checker.wait(5)
+
+    def returning(root: str) -> dict:
+        overrun()
+        return {"verdict": "PASS", "states": 12}      # a verdict from a checker that no longer exists
+
+    def raising(root: str) -> dict:
+        overrun()
+        try:
+            # what a tool parsing the killed checker's output does: a refusal about the death, not the cap
+            raise rundir.Refusal("checker exited -9 with no verdict")
+        except rundir.Refusal as refused:
+            return server_mod._refusal(refused)
+
+    for body in (server_mod._needs_run()(returning)(str(tmp_path / "no-such-tree")),
+                 server_mod._needs_run()(raising)(str(tmp_path / "no-such-tree"))):
+        assert "verdict" not in body, f"a call whose checker was killed at the cap returned its verdict: {body}"
+        assert body["refused"] == "DiskQuota", body
+        assert body["run_dir_kept"] is True
+        assert Path(body["run_dir"]).parent == pool / "kept"
+        assert (Path(body["run_dir"]) / "run.json").exists(), "the evidence of the crossing was discarded"
+        assert "over the 1 MiB quota" in body["reason"]
+        assert rundir.current() is None
+
+
+def test_a_time_bound_is_not_a_byte_bound_and_the_run_cap_is(pool, volume, monkeypatch, tmp_path):
+    """A bound in seconds is not a bound in bytes — the shape a wall clock cannot catch.
+
+    A checker whose documented bound is a timeout writes at whatever rate its workload allows for the whole
+    window, so the timeout's worth of *bytes* is unbounded: a JVM dumping fingerprints at gigabytes a minute
+    passes any cap long before its wall fires, and a *grandchild* keeps writing after the wall stops the
+    wrapper. Both halves are graded here:
+
+    * (a) a time wall over the wrapper: the wall fires, the wrapper dies, and the grandchild keeps writing —
+      the write crossed the 1 MiB cap this test uses with no byte bound anywhere in sight. **This is the
+      assertion that goes red if the cap is ever replaced by a timeout**: a bound that is documented and not
+      enforced is worse than none, because the plan is built on it.
+    * (b) the same writer inside a run dir under ``DX_RUN_TMP_MB=1``, with the sampler running the way the
+      server runs it (its own thread, no test tick): the group is killed, the directory stops at the cap,
+      and the run's answer is the crossing."""
+    # (a) the time wall — the world where the only bound is a wall over the wrapper
+    outside = tmp_path / "unbounded"
+    outside.mkdir()
+    walled = subprocess.Popen([sys.executable, "-c", CHECKER, FINGERPRINTS, "0.02"],
+                              start_new_session=True,
+                              env={**os.environ, "TMPDIR": str(outside), "TMP": str(outside),
+                                   "TEMP": str(outside)})
+    try:
+        assert _wait_for_bytes(outside, MiB) >= MiB, "the writer never started"
+        before = _bytes_under(outside)
+        walled.kill()                      # what a time wall does: it stops the wrapper, not the writer
+        walled.wait(10)
+        time.sleep(0.6)
+        after = _bytes_under(outside)
+        writer = int((outside / "checker.pid").read_text())
+    finally:
+        _kill_group_quietly(walled.pid)
+        if walled.poll() is None:
+            walled.kill()
+            walled.wait(5)
+    assert after > before + MiB, (
+        "the time wall stopped the write, so this test cannot show what it is here for: a wall bounds "
+        f"seconds, not bytes (it wrote {after - before} bytes past the wall)")
+    assert _dead(writer)
+
+    # (b) the same writer under the run dir's byte cap, with the sampler as the server runs it
+    monkeypatch.setenv("DX_RUN_TMP_MB", "1")
+    monkeypatch.setenv("DX_RUN_TMP_TICK", "1")
+    monkeypatch.setenv("DX_TMP_RATE_MBPS", "1")
+    monkeypatch.setenv("DX_KEPT_MB", "8")
+    monkeypatch.setenv("DX_HOST_RESERVE_MB", "1")
+    cfg = rundir.PoolConfig.from_env()
+    run = rundir.open(kind="walled", config=cfg)
+    sampler = rundir.Sampler(cfg)
+    checker = subprocess.Popen([sys.executable, "-c", CHECKER, FINGERPRINTS, "0.1"],
+                               start_new_session=True, env=rundir.child_env())
+    try:
+        rundir.launched(checker.pid)
+        sampler.start()
+        assert checker.wait(20) is not None, "the sampler never stopped the writer at the cap"
+        answer = rundir._LIVE[run.run].refusal
+        assert type(answer).__name__ == "DiskQuota", answer
+        assert "over the 1 MiB quota" in str(answer)
+        assert _dead(int((run.path / "checker.pid").read_text())), "the group kill missed the writer"
+        stopped = _bytes_under(run.path)
+        time.sleep(0.5)
+        assert _bytes_under(run.path) == stopped, "the directory is still growing after the kill"
+        assert stopped <= 32 * MiB, f"{stopped} bytes past a 1 MiB cap is not a bound"
+    finally:
+        sampler.stop()
+        _kill_group_quietly(checker.pid)
+        if checker.poll() is None:
+            checker.kill()
+            checker.wait(5)
+        run.close(keep=False)
