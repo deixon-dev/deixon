@@ -6,7 +6,7 @@ elaborated environment a Lean build produces — and about what that read would 
 those gaps cannot be closed by reading the sources, whatever the reader does with them.
 
 One word about the title: the elaboration happens in a Lean build, not in deixon. deixon never starts `lean`, `lake`
-or `elan` on a tree it reads; the elaborated environment reaches it as facts a person's own build wrote out. So
+or `elan` on a tree it reads; the elaborated environment would reach it as facts a person's own build writes out. So
 "execution" here means the build that produces those facts, not a step deixon takes.
 
 ## What the kernel establishes
@@ -63,10 +63,10 @@ So the execution-level column above is **not reachable today**: nothing here des
 elaborated door is still being built. The page is written to stay true when it lands, and the condition is one line:
 **elaborated facts ingested** — the facts file a person's own build writes out, read in place of the text.
 
-When that read exists, the aspects become answerable in the order the refusals already queue: the seam first (it
-needs only arity and types), then the holes and their true users, then vacuity and weak types, then the model the
-concurrency aspects need. Coverage needs none of it: it is answerable from text, and it is the aspect that should
-stop a reader taking "Lean proved this" as "this code is verified".
+When that read exists, the aspects become answerable in the order of what they need: the seam asks only for arity and
+types, the holes for what the elaborated environment resolves and closes over, vacuity and weak types for bodies, and
+the concurrency aspects for the model built on the same facts. Coverage needs none of it: it is answerable from text,
+and it is the aspect that should stop a reader taking "Lean proved this" as "this code is verified".
 
 ## Three shapes, three reports
 
