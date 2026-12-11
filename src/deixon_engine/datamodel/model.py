@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..alloy.names import escape as names_escape
 from ..errors import Refusal
 from ..gates import check_alloy
 from ..index.python import CodeIndex
@@ -138,6 +139,24 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
         scalars[t.name] = {c for c in wanted if c in t.columns and c not in ref_cols
                            and not t.columns[c].check_in and not t.columns[c].primary_key}
 
+    # A column's name is the schema's; a field's name must also be one Alloy accepts. A column named
+    # for a keyword (a `no` column, say) would be a parse error, so its field gets a trailing `_` --
+    # escaped by deixon, which chose the name, rather than refused, so the model still exists. Every
+    # fact and assert below uses the escaped name, and the header lists each one.
+    field: dict[tuple[str, str], str] = {}
+    escaped: list[str] = []
+    for t in schema.tables.values():
+        taken: set[str] = set()
+        for c in sorted(t.columns.values(), key=lambda c: c.name):
+            safe = names_escape(c.name, taken)
+            taken.add(safe)
+            field[(t.name, c.name)] = safe
+            if safe != c.name:
+                escaped.append(f"{t.name}.{c.name} is `{safe}`")
+
+    def fld(table: str, col: str) -> str:
+        return field[(table, col)]
+
     def val_sig(table, col):
         return f"{_sig(table)}{_sig(col)}Value"
 
@@ -150,6 +169,9 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
              "-- a reference by name only. Plain columns appear only where a uniqueness constraint or a",
              "-- single-row read depends on them. Enforced constraints that are not declarations are facts",
              "-- citing their source. Candidate asserts state what the code assumes.", ""]
+    if escaped:
+        lines.insert(-1, "-- Field names Alloy reserves carry a trailing `_` (" + "; ".join(escaped)
+                     + "); the database names are unchanged.")
     for t in schema.tables.values():
         for c in sorted(t.columns.values(), key=lambda c: c.name):
             if c.check_in:
@@ -164,12 +186,14 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
         fields = []
         for r in by_table.get(t.name, []):
             mult = "one" if (r.enforced and not r.nullable) else "lone"
-            fields.append(f"{r.column}: {mult} {_sig(r.target)}")
+            fields.append(f"{fld(t.name, r.column)}: {mult} {_sig(r.target)}")
         for c in sorted(t.columns.values(), key=lambda c: c.name):
             if c.check_in:
-                fields.append(f"{c.name}: {'one' if c.not_null else 'lone'} {_sig(t.name)}{_sig(c.name)}")
+                fields.append(f"{fld(t.name, c.name)}: {'one' if c.not_null else 'lone'} "
+                              f"{_sig(t.name)}{_sig(c.name)}")
             elif c.name in scalars[t.name]:
-                fields.append(f"{c.name}: {'one' if c.not_null else 'lone'} {val_sig(t.name, c.name)}")
+                fields.append(f"{fld(t.name, c.name)}: {'one' if c.not_null else 'lone'} "
+                              f"{val_sig(t.name, c.name)}")
         lines.append(f"-- @origin generated  @code {t.source}#{t.name}.{next(iter(t.columns), 'id')}")
         lines.append(f"sig {_sig(t.name)} {{" + (" " + ", ".join(fields) + " " if fields else "") + "}")
         lines.append("")
@@ -183,14 +207,15 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
                 continue
             name = f"uq_{t.name}_{'_'.join(u)}"
             src = t.ref("uq_" + "_".join(u))
-            cond = " and ".join(f"a.{c} = b.{c} and some a.{c}" for c in u)
+            cond = " and ".join(f"a.{fld(t.name, c)} = b.{fld(t.name, c)} and some a.{fld(t.name, c)}" for c in u)
             lines += [f"-- @origin generated  @code {src}", f"fact {name} {{ all disj a, b: {_sig(t.name)} | not ({cond}) }}", ""]
             facts[name] = src
         for c in t.columns.values():
             if c.unique and c.name in modelled:
                 name = f"uq_{t.name}_{c.name}"
                 lines += [f"-- @origin generated  @code {t.ref(c.name)}",
-                          f"fact {name} {{ all disj a, b: {_sig(t.name)} | no a.{c.name} & b.{c.name} }}", ""]
+                          f"fact {name} {{ all disj a, b: {_sig(t.name)} | "
+                          f"no a.{fld(t.name, c.name)} & b.{fld(t.name, c.name)} }}", ""]
                 facts[name] = t.ref(c.name)
         for iname, cols, where in t.partial_uniques:
             w = re.fullmatch(r"\(?\s*(\w+)\s*=\s*'(\w+)'(?:::\w+)?\s*\)?", where.strip())
@@ -199,11 +224,11 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
                 unmodelled.append(f"{t.name} unique index {iname} WHERE {where}: condition not modelled")
                 continue
             atom = enum_atom(t.name, ec.name, w.group(2))
-            same = " and ".join(f"a.{c} = b.{c} and some a.{c}" for c in cols)
+            same = " and ".join(f"a.{fld(t.name, c)} = b.{fld(t.name, c)} and some a.{fld(t.name, c)}" for c in cols)
             name = f"uq_{t.name}_{iname}"
             lines += [f"-- @origin generated  @code {t.ref(iname)}  (unique while {ec.name} = '{w.group(2)}')",
-                      f"fact {name} {{ all disj a, b: {_sig(t.name)} | not (a.{ec.name} = {atom} and "
-                      f"b.{ec.name} = {atom} and {same}) }}", ""]
+                      f"fact {name} {{ all disj a, b: {_sig(t.name)} | not (a.{fld(t.name, ec.name)} = {atom} and "
+                      f"b.{fld(t.name, ec.name)} = {atom} and {same}) }}", ""]
             facts[name] = t.ref(iname)
         unmodelled += [f"{t.name} {c}" for c in t.unmodelled]
     lines.append("-- @origin generated")
@@ -218,7 +243,7 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
             why = (f"{r.table}.{r.column} names {r.target} by convention only (no REFERENCES), and "
                    f"{', '.join(sorted(set(deleted[r.target])))} deletes from {r.target}")
             lines += [f"-- @origin generated  candidate: {why}",
-                      f"assert {name} {{ all x: {_sig(r.table)} | some x.{r.column} }}", f"check {name} for 3", ""]
+                      f"assert {name} {{ all x: {_sig(r.table)} | some x.{fld(r.table, r.column)} }}", f"check {name} for 3", ""]
             candidates[name] = why
             subjects[name] = (_sig(r.table), [r.source])
     for s, cols, conds in reads:
@@ -243,18 +268,18 @@ def generate(index: CodeIndex, schema: Schema | None = None) -> DataModel:
         for ccol, lit in sorted(conds.items()):
             c = t.columns.get(ccol)
             if c is not None and c.check_in and lit in c.check_in:
-                extra += f" and x.{ccol} = {enum_atom(t.name, ccol, lit)}"
+                extra += f" and x.{fld(t.name, ccol)} = {enum_atom(t.name, ccol, lit)}"
                 label += f"When{_sig(ccol)}{_sig(_ident(lit))}"
         if len(items) == 1:
             col, dom, src = items[0]
             name = f"Lone{_sig(t.name)}Per{_sig(col)}{label}"
-            body = f"all v: {dom} | lone {{ x: {_sig(t.name)} | x.{col} = v{extra} }}"
+            body = f"all v: {dom} | lone {{ x: {_sig(t.name)} | x.{fld(t.name, col)} = v{extra} }}"
             sources = [src, f"{s.file}:{s.line}"]
             per = col
         else:
             # a multi-column single-row read assumes one row per tuple
             quants = ", ".join(f"v{i}: {dom}" for i, (_, dom, _) in enumerate(items))
-            cond = " and ".join(f"x.{col} = v{i}" for i, (col, _, _) in enumerate(items))
+            cond = " and ".join(f"x.{fld(t.name, col)} = v{i}" for i, (col, _, _) in enumerate(items))
             name = f"Lone{_sig(t.name)}Per{'_'.join(_sig(col) for col, _, _ in items)}{label}"
             body = f"all {quants} | lone {{ x: {_sig(t.name)} | {cond}{extra} }}"
             sources = [src for _, _, src in items] + [f"{s.file}:{s.line}"]

@@ -2604,9 +2604,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         'is this allowed?' situations, rules that can never apply, uncovered and vacuous requirements."""
         try:
             model, _ = _paths(None, None, None, model, None, ".als")
-        except Refusal as exc:
+            report = analyse_alloy(model, requirements)
+        except Refusal as exc:                       # a model Alloy refuses to parse is a refusal, not a crash
             return _refusal(exc)
-        report = analyse_alloy(model, requirements)
         return {"findings": [asdict(f) for f in report.findings], "coverage": report.coverage,
                 "falsified": sorted(report.alloy_falsified)}
 
@@ -5350,9 +5350,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``assumed`` lists context requirements, stated by the person, not checked against the code."""
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
-        except Refusal as exc:
+            report = analyse_alloy(model, requirements)
+        except Refusal as exc:                       # a model Alloy refuses to parse is a refusal, not a crash
             return _refusal(exc)
-        report = analyse_alloy(model, requirements)
         from ..refine.requirements import load_requirements
         _reqs = load_requirements(requirements)
         assumed = {rid for rid, r in _reqs.items.items() if r.context}

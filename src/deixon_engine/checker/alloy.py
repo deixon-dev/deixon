@@ -9,7 +9,9 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..errors import BackendUnavailable, SpecError
+from ..alloy.names import refusal_message as reserved_name_refusal
+from ..alloy.names import sites as reserved_name_sites
+from ..errors import AlloyNameRefused, BackendUnavailable, SpecError
 from .process import TOOLS, jar, java, javac, run
 
 DEFAULT_TIMEOUT = 300
@@ -67,8 +69,17 @@ class AlloyRun:
 
 
 def run_alloy(model: str | Path, *, timeout: float = DEFAULT_TIMEOUT) -> AlloyRun:
-    """Execute every command in ``model``. A parse or type error raises SpecError."""
+    """Execute every command in ``model``. A parse or type error raises SpecError; a name Alloy
+    reserves (a keyword used as a field, signature or argument) raises AlloyNameRefused first,
+    naming it, because Alloy's own message points at a brace and never at the name."""
     model = Path(model).resolve()
+    try:
+        text = model.read_text()
+    except OSError:
+        text = ""                    # an unreadable model is the run's own error to report, as before
+    found = reserved_name_sites(text) if text else []
+    if found:
+        raise AlloyNameRefused(reserved_name_refusal(found, model.name))
     res = run([java(), "-cp", _helper_classpath(), _HELPER, str(model)], timeout=timeout, cwd=model.parent)
     parsed = [json.loads(l) for l in res.stdout.splitlines() if l.startswith("{")]
     if parsed and "error" in parsed[0] and "index" not in parsed[0]:

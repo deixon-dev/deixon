@@ -21,6 +21,8 @@ import ast
 import re
 from dataclasses import dataclass, field
 
+from ..alloy.names import escape as alloy_escape
+from ..alloy.names import is_reserved as alloy_reserved
 from ..errors import Refusal
 from ..index.python import CodeIndex
 from .tla import Skeleton
@@ -52,21 +54,18 @@ class _Field:
 
 _ALLOY_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
 
-# Field names the checker's Alloy rejects as a `sig State` member, each probed
-# 2026-11-21 (`sig State { <w>: Int }` + a trivial run: RESERVED vs OK).
-# Notably `distinct`, `if`, `true`, `false`, `null`, `new`, `delete`,
-# `protected` and `static` parse there and stay modellable; re-probe on an
-# Alloy upgrade. Ops take only the ident check (`Op_set` is no keyword).
-_ALLOY_RESERVED = frozenset("""abstract all and as assert but check disj else enum exactly
-extends fact for fun iden iff implies in Int int let lone module no none not one open or pred
-private run seq set sig some String sum this univ""".split())
+# Field names the checker's Alloy rejects as a `sig State` member come from ``alloy.names``,
+# where each was probed on the installed Alloy (`sig State { <w>: Int }` + a trivial run).
+# Notably `distinct`, `if`, `true`, `false`, `null`, `new`, `delete`, `protected` and `static`
+# parse there and stay modellable; re-probe that list on an Alloy upgrade. Ops take only the
+# ident check (`Op_set` is no keyword).
 
 
 def _alloy_name_ok(name: str) -> str | None:
     """None when ``name`` is usable as an Alloy field; else the omit note."""
     if not _ALLOY_IDENT.fullmatch(name):
         return f"{name}: not an Alloy identifier, omitted"
-    if name in _ALLOY_RESERVED:
+    if alloy_reserved(name):
         return f"{name}: an Alloy keyword, omitted"
     return None
 
@@ -447,6 +446,17 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
         else:
             notes.append(f"{m}: not an Alloy identifier, omitted")
     ops = kept_ops
+
+    def arguments_ok(m, ex) -> bool:
+        """A predicate argument is Alloy's to read: its own word (`no`, `some`) or a name outside the
+        grammar is omitted with a note, and the method keeps its hand-written stub, because renaming it in
+        the extracted body would change what the formula says."""
+        bad = [n for n, _ in ex.params if not _ALLOY_IDENT.fullmatch(n) or alloy_reserved(n)]
+        if bad:
+            why = ", ".join(f"{n} is " + ("not an Alloy identifier" if not _ALLOY_IDENT.fullmatch(n)
+                                          else "an Alloy keyword") for n in bad)
+            notes.append(f"{m}: argument {why}, extraction omitted")
+        return not bad
     # mechanical bodies for decidable methods (Python by ast,
     # Java/Go/Node by tree-sitter, Node's grammar by file suffix; Lean has no
     # mechanical extraction in v0: elaborated-term translation is the follow-up).
@@ -463,6 +473,8 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
             why = verify(pytree, class_name, m, ex)
             if why is not None:
                 notes.append(f"{m}: extraction unverified ({why}), hand-TODO kept")
+                continue
+            if not arguments_ok(m, ex):
                 continue
             (guards if ex.kind == "guard" else extracted)[m] = ex
     elif lang in ("java", "go", "node"):
@@ -482,6 +494,8 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
                     why = verify_ts(src, glang, short, m, ex)
                     if why is not None:
                         notes.append(f"{m}: extraction unverified ({why}), hand-TODO kept")
+                        continue
+                    if not arguments_ok(m, ex):
                         continue
                     (guards if ex.kind == "guard" else extracted)[m] = ex
     if not fields:
@@ -543,11 +557,14 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
             out.append("  " + " and ".join(ex.lines + [f"s2.{f.name} = s.{f.name}" for f in rest]))
         out.append("}")
         out.append("")
+    taken = {f"Op_{op}" for op in ops} | {assert_name, "init", "step", "Witness", "State", "Thread", "Elem"}
     for g in [o for o in ops if o in guards]:
         ex = guards[g]
         par = "".join(f", {n}: {t}" for n, t in ex.params)
+        name = alloy_escape(g, taken)          # a guard called `run` is `run_`, and `run_` beside it is `run__`
+        taken.add(name)
         out.append(f"-- extracted pure predicate {class_name}.{g}: for asserts and guards")
-        out.append(f"pred {g}[s: State{par}] {{")
+        out.append(f"pred {name}[s: State{par}] {{")
         out.append(f"  {ex.lines[0]}")
         out.append("}")
         out.append("")

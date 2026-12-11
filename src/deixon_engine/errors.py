@@ -34,6 +34,11 @@ class SpecError(Refusal):
     """The checker could not process the spec (parse, semantic or configuration error)."""
 
 
+class AlloyNameRefused(SpecError):
+    """A model names a field, signature or argument with an Alloy keyword: Alloy cannot parse it, and
+    the name is the author's to change, so the model is refused with the name rather than run."""
+
+
 class RegistryFormatRefused(Refusal):
     """A registry folder is missing, malformed, or newer than this engine."""
 

@@ -21,8 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..alloy.core import all_cores
+from ..alloy.names import refusal_message as name_refusal
+from ..alloy.names import sites as name_sites
 from ..alloy.text import AlloyModel, Paragraph, load_model, read_model
 from ..checker.alloy import command_error_message, command_errors, run_alloy_text
+from ..errors import AlloyNameRefused
 from ..lints import alloy as alloy_lints
 from ..render import render_instance
 from .requirements import Requirements, load_requirements
@@ -241,6 +244,10 @@ def _fact_is_vacuous(model: AlloyModel, f: Paragraph, timeout: float) -> bool:
 def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, timeout: float = 120,
                   falsify: bool = True) -> RefineReport:
     model = load_model(model_path)
+    # A keyword used as a name is a parse error Alloy reports as a brace, so name it here, with the
+    # author's file and line, before anything runs: the name is theirs to change.
+    if (found := name_sites(model.text)):
+        raise AlloyNameRefused(name_refusal(found, model.path.name if model.path else "the model"))
     reqs = load_requirements(requirements_path)
     findings: list[RefineFinding] = []
 
