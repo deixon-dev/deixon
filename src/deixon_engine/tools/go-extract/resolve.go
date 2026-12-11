@@ -306,9 +306,13 @@ func (w *walker) go_(c *fnctx, g *ast.GoStmt) {
 }
 
 func (w *walker) chanop(c *fnctx, kind string, ch ast.Expr, line int) {
-	w.m.chanops = append(w.m.chanops, map[string]any{
+	op := map[string]any{
 		"function": c.q, "line": line, "kind": kind, "value": render(ch),
-	})
+	}
+	if w.deferred > 0 {
+		op["defer"] = true // it runs at the function's return (defer), not at this line
+	}
+	w.m.chanops = append(w.m.chanops, op)
 }
 
 // value renders an argument as the pipeline's value vocabulary: new: for a

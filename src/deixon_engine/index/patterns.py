@@ -60,7 +60,20 @@ The rules, listed so a reader can check a finding by hand:
   the handler does catch. A release that sits only in an exception handler runs only on a raise, so a
   ``return`` / ``continue`` / ``break`` before it (``return f`` before ``except: f.close()``) skips
   nothing. ``with`` items are never
-  acquisitions; ``return create(...)`` hands the resource to the caller.
+  acquisitions; ``return create(...)`` hands the resource to the caller. **A release the scope performs is not a
+  missing release**: an acquisition made *on the object a ``with`` statement made and bound*, when that object's
+  own end frees it (``with DefaultSelector() as sel:`` ... ``sel.register(...)``: closing a selector drops every
+  registration; or a project class whose ``__exit__``/``close`` calls the acquisition's own release on itself), is
+  released by the scope on every exit path, the early ``return`` out of the body included, so it is not reported.
+  A scope whose end frees something else is not that release -- ``with Session() as s: s.put(url)`` then
+  ``s.delete(url)``: closing the session does not undo the PUT, so the skipped ``delete`` is still a finding (see
+  ``_scope_frees``). Nor is a scope that frees on **one exit path only** -- a release inside an ``if`` in
+  ``__exit__``, or after an early ``return``/``raise`` there, or in a loop whose body jumps past it with a
+  ``break``/``continue`` written before it (a loop with no such jump does release on every path) -- or an
+  acquisition made through a name the body
+  has since **rebound to another object** (see ``_always_runs``, ``_scope_names``). The same fact in Go is a
+  ``defer``red close, which runs at return
+  (``facts/go_patterns.py``).
 - **lock-order-cycle** (deadlock freedom). The lock-order graph has an edge A -> B when lock B is
   acquired while A is held: in one function (nested ``with``, linear ``acquire``), or through a call
   made while A is held to a function that, transitively through the call graph, acquires B. Locks
@@ -165,7 +178,13 @@ The rules, listed so a reader can check a finding by hand:
   attribute counts as unconditional (the check climbs past that ``if``); so does a loop with an ``else`` that
   stores it, when every ``break`` of the loop follows a store of it in an enclosing block (the
   ``for driver in ...: ... store; break`` / ``else: store`` lookup); a store in a ``try`` body counts as
-  unconditional. A ``None``-guard does not protect the read, because evaluating the guard is itself the crash;
+  unconditional. **A store anywhere in the type refutes it**: an unconditional store in another ``__init__`` of
+  the hierarchy (a base class storing the default while the subclass overrides it under a condition), a class
+  attribute of that name (``_re_format = None`` in the class body), and a sibling branch that calls a project
+  method of the same object which stores it on every path through that method (``else: self.clear()``, where
+  ``clear`` stores it; a helper that calls the storing method under an ``if`` settles nothing). A *conditional*
+  store in a base ``__init__`` refutes nothing: both may skip. A ``None``-guard does not protect the read, because
+  evaluating the guard is itself the crash;
   a read in a ``try`` body whose handlers catch ``AttributeError`` (or ``Exception``, or bare) is protected.
   Reads in the same ``__init__``, ``del``, and ``hasattr``-dominated reads are not matched.
 - **restore-skipped-on-error** (orphaned reference). ``v = O.m(new)`` ... ``O.m(v)`` in one function: the saved
@@ -301,6 +320,12 @@ _PARKING = {"queue-get", "wait", "sleep", "select"}          # blocking-under-lo
 _SOCKET_RECV = {"recv", "recv_into", "recvfrom", "recvfrom_into", "accept"}
 _PIPE_OPS = {"recv", "recv_bytes", "poll"}          # parking_calls: multiprocessing Connection ops
 _CLEARS = {"clear", "pop", "popitem", "remove", "discard"}    # stop-without-join: teardown of an item
+# scope objects whose own end frees what was registered on them: a selector or poller drops every registration
+# when it is closed (selectors.BaseSelector.close: "make sure that any underlying resource is freed"), so a
+# registration on one is released by the `with` statement that made it, not by a later `unregister`.
+_SCOPE_REGISTRY = {"selectors.DefaultSelector", "selectors.SelectSelector", "selectors.PollSelector",
+                   "selectors.EpollSelector", "selectors.DevpollSelector", "selectors.KqueueSelector",
+                   "select.epoll", "select.poll"}
 _CLOSERS = {"close", "shutdown", "terminate"}
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
 # sync-lock-across-await / thread-local-across-await
@@ -450,8 +475,73 @@ def _inside(n, outer) -> bool:
     return _pos(outer) <= _pos(n) and _end(n) <= _end(outer)
 
 
+def _leaves_loop_around(jump, target, par, stop) -> bool:
+    """``jump`` (a ``break``/``continue``) leaves a loop that also encloses ``target``: that turn leaves before the
+    target runs. A jump whose innermost loop is a nested one ahead of the target leaves *that* loop only, and the
+    turn carries on to the target, so it skips nothing and this is False."""
+    loop = next((a for a in _ancestors(jump, par, stop) if isinstance(a, _LOOPS)), None)
+    return loop is not None and any(a is loop for a in _ancestors(target, par, stop))
+
+
 def _calls(region) -> list[ast.Call]:
     return [n for n in _own(region) if isinstance(n, ast.Call)]
+
+
+def _before(node, stop, fn, par) -> list:
+    """The statements inside ``stop`` that can run before ``node``: those ahead of it in each statement list on
+    its path, and, for a loop that encloses it, the whole of that loop's body -- an earlier turn round the loop
+    ran the ones written after it. In source order, which is the order a statement list runs in."""
+    out, cur = [], node
+    for a in list(_ancestors(node, par, stop)) + [stop]:
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            block = getattr(a, field, None)
+            if isinstance(block, list) and cur in block:
+                i = block.index(cur)
+                out += block[:i]
+                if isinstance(a, _LOOPS) and field == "body":
+                    out += block[i:]                   # the next turn round the loop
+        cur = a
+    out.sort(key=_pos)
+    return out
+
+
+def _target_names(t) -> list[str]:
+    """The names a store target binds: a plain name, both sides of a tuple/list unpack, a starred rest. An
+    attribute or subscript target binds no local name."""
+    if isinstance(t, ast.Name):
+        return [t.id]
+    if isinstance(t, ast.Starred):
+        return _target_names(t.value)
+    if isinstance(t, (ast.Tuple, ast.List)):
+        return [n for e in t.elts for n in _target_names(e)]
+    return []
+
+
+def _bindings(s) -> list[tuple]:
+    """``(name, value node or None)`` for each name statement ``s`` binds, in its own region (a nested ``def``'s
+    local names are not this function's). ``None`` is a store whose value is not one expression: an augmented
+    assignment, a loop or ``with`` target, an ``except ... as`` name, a delete."""
+    out: list[tuple] = []
+    for n in _own([s]):
+        if isinstance(n, ast.Assign):
+            out += [(x, n.value) for t in n.targets for x in _target_names(t)]
+        elif isinstance(n, ast.AnnAssign):
+            if n.value is not None:
+                out += [(x, n.value) for x in _target_names(n.target)]
+        elif isinstance(n, ast.NamedExpr):
+            out += [(x, n.value) for x in _target_names(n.target)]
+        elif isinstance(n, ast.AugAssign):
+            out += [(x, None) for x in _target_names(n.target)]
+        elif isinstance(n, ast.Delete):
+            out += [(x, None) for t in n.targets for x in _target_names(t)]
+        elif isinstance(n, (ast.For, ast.AsyncFor)):
+            out += [(x, None) for x in _target_names(n.target)]
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            out += [(x, None) for i in n.items if i.optional_vars is not None
+                    for x in _target_names(i.optional_vars)]
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            out.append((n.name, None))
+    return out
 
 
 class _Detectors:
@@ -759,6 +849,8 @@ class _Detectors:
                     continue
                 if any(_inside(acq, w) for w in withs) or isinstance(par.get(id(acq)), ast.Return):
                     continue
+                if self.scope_managed(acq, fn, par):
+                    continue
                 subj = self.subject(acq, fn, par)
                 if not (subj["recv"] or subj["target"] or subj["args"]):
                     continue
@@ -777,6 +869,141 @@ class _Detectors:
                 if local:
                     out += self.early_exits(fn, acq, subj, local, par, pair, state)
         return out
+
+    def scope_managed(self, acq: ast.Call, fn: _Fn, par) -> bool:
+        """The acquisition is made on an object a ``with`` statement made and owns **and that object's own end
+        releases it**, so the scope releases it on every exit path: ``with DefaultSelector() as sel:`` then
+        ``sel.register(...)`` -- closing a selector unregisters every file object, so the early ``return`` out of
+        the body leaks nothing and the pairing ``sel.unregister`` is the fd-change path, not the cleanup. A
+        scope-managed release is a release, and a deferred close is a close at return.
+
+        The object must free what is registered on it when it ends (``_scope_frees``): a selector or poller, or a
+        project class whose ``__exit__``/``close`` calls the acquisition's own release on itself **on every path
+        through it**. A scope that frees on one exit path only -- a release under an ``if`` in ``__exit__``, or
+        after an early ``return``/``raise`` there -- is not that release: the path it walks past leaves the
+        acquisition behind, so the skipped release in the body is still reported. A scope that merely ends
+        something else -- ``with requests.Session() as s: s.put(url) ... s.delete(url)``, where closing the
+        session does not undo the PUT -- is not that release either, and the early exit is still reported.
+        Only an item whose context expression *constructs* the object counts (``with make() as x``, never
+        ``with x:``): the ``with`` then owns the lifetime of the thing the acquisition was made on.
+
+        The receiver is read as a **binding**, not as text: the name the ``with`` bound denotes its object until
+        something stores something else in it (``sel = other`` inside the body), and a name assigned from it
+        denotes the same object (``sc = sel``). Rebinding the name first makes the acquisition one the scope does
+        not own -- reported -- and an alias of the bound name is still the scope's object -- not reported
+        (``_scope_names``)."""
+        recv = _text(acq.func.value) if isinstance(acq.func, ast.Attribute) else ""
+        if not recv:
+            return False
+        for a in _ancestors(acq, par, fn.node):
+            if not isinstance(a, (ast.With, ast.AsyncWith)) or not any(_inside(acq, s) for s in a.body):
+                continue
+            for item in a.items:
+                if isinstance(item.context_expr, ast.Call) and item.optional_vars is not None \
+                        and recv in self._scope_names(item, a, acq, fn, par) \
+                        and self._scope_frees(_last_name(acq.func), item.context_expr, fn):
+                    return True
+        return False
+
+    def _scope_names(self, item, w: ast.With, acq: ast.Call, fn: _Fn, par) -> set[str]:
+        """The names that denote the object ``item``'s ``with`` made, at the point of ``acq``: the name the
+        ``with`` bound, plus any name assigned from one of them since, less any name assigned anything else.
+        The stores are read in the order they run -- the statements ahead of ``acq`` on its path, and the whole
+        body of a loop enclosing it, whose later statements run before the next turn round the loop reaches it."""
+        target = item.optional_vars
+        if not isinstance(target, ast.Name):
+            return {_text(target)} if target is not None else set()
+        names = {target.id}
+        for s in _before(acq, w, fn, par):
+            for name, value in _bindings(s):
+                if isinstance(value, ast.Name) and value.id in names:
+                    names.add(name)
+                else:
+                    names.discard(name)
+        return names
+
+    def _scope_frees(self, name: str, call: ast.Call, fn: _Fn) -> bool:
+        """The object the scope made frees the acquisition when the scope ends: a stdlib selector or poller, whose
+        ``close()`` drops every registration (``selectors.BaseSelector.close``: "close the selector ... make sure
+        that any underlying resource is freed"), or a project class whose ``__exit__`` -- the one method a ``with``
+        runs -- reaches the acquisition's own release (``PAIRS[name]``) on itself, directly or through a method of
+        itself. A ``close`` the ``__exit__`` never calls, and a release only in ``__del__``, do not count: the
+        ``with`` runs neither."""
+        names = PAIRS[name]
+        if self.e.ext_name(call.func, fn) in _SCOPE_REGISTRY:
+            return True
+        for t in sorted(self.e.types(call, fn)):
+            if t not in self.e.classes:
+                continue
+            q = self.e.lookup(t, "__exit__")
+            g = self.e.fns.get(q) if q else None
+            if g is not None and self._release_on_self(g, names, frozenset({g.q})):
+                return True
+        return False
+
+    def _release_on_self(self, g: _Fn, names: set, seen: frozenset) -> bool:
+        """``g`` calls one of ``names`` on itself **on every path through it**, or calls a method of itself that
+        does (one hop per class, the set of callees followed bounding the recursion). A call the body can walk
+        past -- inside an ``if`` whose other branch does not make it, in a ``try``/``else`` or a handler -- is not
+        a release ``g`` performs: a scope that frees on one exit path only is a partially-releasing scope, and is
+        not a release-by-scope (``_always_runs``). A release inside a loop counts when nothing in the loop's body
+        ahead of it can jump past it: ``for fd in tags: unregister(fd)`` frees whatever there is whenever the loop
+        runs at all. A ``break``/``continue`` written before the release in that body is that jump, and the turn
+        that takes it frees nothing, so a release loop with such a jump in it is a partially-releasing scope too."""
+        return self._release_in(g.node, g, _parents(g.node), names, seen)
+
+    def _release_in(self, stmts, g: _Fn, par, names: set, seen: frozenset, ignore=None) -> bool:
+        """Some call in a statement list of ``g`` is one of ``names`` on ``g``'s own self -- directly, or through a
+        method of self that reaches one -- and every path through ``g`` makes it. ``ignore`` is the ``if`` that
+        asked about this list as its other branch: it is no obstacle to a call in it, and asking again would make
+        a release in both branches a question each branch asks of the other, forever."""
+        return any(self._releases_here(c, g, names, seen)
+                   and self._always_runs(c, g, par,
+                                         lambda a, sib: self._release_in(sib, g, par, names, seen, a),
+                                         ignore)
+                   for c in _calls(stmts))
+
+    def _releases_here(self, c: ast.Call, g: _Fn, names: set, seen: frozenset) -> bool:
+        """``c`` is a call on ``g``'s own self of one of ``names``, or of a method of self that reaches one."""
+        if not isinstance(c.func, ast.Attribute):
+            return False
+        recv = c.func.value
+        if not (isinstance(recv, ast.Name) and recv.id == g.self_name):
+            return False
+        if c.func.attr in names:
+            return True
+        for t in self.e.resolve_call(c, g).targets:
+            h = self.e.fns.get(t)
+            if h is None or h.self_name is None or h.q in seen:
+                continue
+            if self._release_on_self(h, names, seen | {h.q}):
+                return True
+        return False
+
+    @staticmethod
+    def _always_runs(node, fn: _Fn, par, sibling_does=None, ignore=None) -> bool:
+        """``node`` is reached on every path through ``fn``: not inside a branch, handler or ``try``/``else`` that
+        can walk past it, and with no ``return`` or ``raise`` ahead of it in a statement list on its path.
+        ``sibling_does(if node, its other branch)`` says that other branch does the same thing, in which case the
+        ``if`` skips nothing; ``ignore`` is an enclosing node that was already answered and is not asked again. A
+        loop enclosing it is not a skip: whatever the loop releases, it releases whenever the loop runs at all,
+        and the path that runs it zero times releases nothing there -- but a ``break``/``continue`` ahead of it in
+        that loop's body leaves the turn it is on before the release (``loop_jumps``)."""
+        for a in _ancestors(node, par, fn.node):
+            if isinstance(a, (ast.For, ast.AsyncFor, ast.While)) or a is ignore:
+                continue
+            if isinstance(a, ast.If):
+                sib = a.orelse if any(_inside(node, s) for s in a.body) else a.body
+                if sibling_does is None or not sibling_does(a, sib):
+                    return False
+                continue
+            if isinstance(a, ast.Try):
+                if any(_inside(node, s) for s in a.orelse):
+                    return False                       # a try/else: a success-path-only call
+                continue                               # the try body and the finally both run
+            if isinstance(a, (ast.ExceptHandler, ast.Match, ast.match_case)):
+                return False
+        return not _Detectors._exit_before(node, fn, par, loop_jumps=True)
 
     def subject_state(self, acq, fn, subj) -> str:
         for a in list(acq.args) + [k.value for k in acq.keywords]:
@@ -976,25 +1203,93 @@ class _Detectors:
         for fn in self.fns:
             if fn.kind != "method" or fn.node.name != "__init__" or fn.self_name is None:
                 continue
-            if self.e._method_owner(fn) is None:
+            owner = self.e._method_owner(fn)
+            if owner is None or owner.cls is None:
                 continue
             par = _parents(fn.node)
-            stores: dict[str, list] = {}
-            for target, _value, _ann in fn.attr_assigns:
-                if (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
-                        and target.value.id == fn.self_name):
-                    stores.setdefault(target.attr, []).append(target)
-            for attr, nodes in stores.items():
+            for attr, nodes in self._self_stores(fn).items():
                 if not all(self._conditional_store(n, attr, fn, par) for n in nodes):
                     continue                           # some store always runs
+                if self._stored_elsewhere_in_type(owner.cls, attr, fn):
+                    continue                           # the type stores it on a path that always runs
                 lines = ", ".join(str(n.lineno) for n in sorted(nodes, key=_pos))
                 out += self.attr_readers(fn, attr, lines)
         return out
 
-    def _conditional_store(self, target, attr: str, fn: _Fn, par) -> bool:
+    @staticmethod
+    def _self_stores(fn: _Fn) -> dict[str, list]:
+        """The names ``fn`` stores on its own ``self``, with the target node of every such store."""
+        out: dict[str, list] = {}
+        for target, _value, _ann in fn.attr_assigns:
+            if (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+                    and target.value.id == fn.self_name):
+                out.setdefault(target.attr, []).append(target)
+        return out
+
+    def _stored_elsewhere_in_type(self, cls: str, attr: str, init: _Fn) -> bool:
+        """The type defines ``attr`` on a path that always runs, so a read of it cannot raise
+        ``AttributeError``: a class attribute with a value (``_re_format = None`` in the class body, found on the
+        instance whenever the instance dict has none -- a bare annotation defines nothing and does not count) or
+        an unconditional store in another ``__init__`` **that building this type runs** (a base class that stores
+        the default and a subclass that overrides it under a condition). One such store refutes the finding; a
+        *conditional* store in another ``__init__`` does not, because both may skip.
+
+        An ``__init__`` the constructed path does not run refutes nothing (``_init_chain``): a subclass that
+        defines its own ``__init__`` and never calls ``super().__init__()`` skips the base's store entirely, and
+        one that calls it only on a branch runs it on that branch -- either way the attribute is left unset on
+        the instances the reader is called on, which is the finding, not a refutation."""
+        if cls not in self.e.classes:
+            return False
+        for c in self.e.mro(cls):
+            k = self.e.classes[c]
+            if any(name == attr and value is not None for name, value, _ann in k.class_values):
+                return True
+        for g in self._init_chain(cls):
+            if g is init or g.self_name is None:
+                continue
+            gpar = _parents(g.node)
+            nodes = self._self_stores(g).get(attr, [])
+            if nodes and not all(self._conditional_store(n, attr, g, gpar) for n in nodes):
+                return True
+        return False
+
+    def _init_chain(self, cls: str) -> list[_Fn]:
+        """The ``__init__`` methods an instance of ``cls`` runs, in the order they run: the first one in the MRO,
+        then each base ``__init__`` that one calls through ``super().__init__(...)`` (or ``Base.__init__(self,
+        ...)``) **on every path through it**. A ``super().__init__()`` under an ``if`` is a base that runs on one
+        path only, so the store after it is no guarantee for the others, and the chain stops there
+        (``_prefix_calls``)."""
+        out: list[_Fn] = []
+        for c in self.e.mro(cls):
+            q = self.e.classes[c].methods.get("__init__")
+            g = self.e.fns.get(q) if q else None
+            if g is not None and g.self_name is not None:
+                out.append(g)
+                break
+        while out:
+            nxt = self._super_init(out[-1])
+            if nxt is None or nxt.q in {g.q for g in out}:
+                break
+            out.append(nxt)
+        return out
+
+    def _super_init(self, g: _Fn) -> _Fn | None:
+        """The ``__init__`` that ``g`` calls in its straight-line prefix -- ``super().__init__(...)`` or
+        ``Base.__init__(self, ...)`` -- which is the next turn of the chain."""
+        for c in self._prefix_calls(g.node.body):
+            if not (isinstance(c.func, ast.Attribute) and c.func.attr == "__init__"):
+                continue
+            for t in self.e.resolve_call(c, g).targets:
+                h = self.e.fns.get(t)
+                if h is not None and h.node.name == "__init__" and h.self_name is not None:
+                    return h
+        return None
+
+    def _conditional_store(self, target, attr: str, fn: _Fn, par, seen: frozenset = frozenset()) -> bool:
         """The store runs only on some paths: under an ``if``/``for``/``while``/``match``, in an ``except``
         handler or a ``try``/``else`` -- unless both ``if`` branches store the attribute, in which case the
-        check climbs past that ``if``. A store in a ``try`` body counts as unconditional."""
+        check climbs past that ``if``. A store in a ``try`` body counts as unconditional. ``seen`` is carried
+        through ``_branch_stores`` to bound the mutual recursion there."""
         for a in _ancestors(target, par, fn.node):
             if isinstance(a, _LOOPS) and self._loop_settles(a, attr, fn, par):
                 continue                               # every exit of the loop stores (for/while...else)
@@ -1006,11 +1301,97 @@ class _Detectors:
                 continue
             if isinstance(a, ast.If):
                 sib = a.orelse if any(_inside(target, s) for s in a.body) else a.body
-                if not any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
-                           and n.value.id == fn.self_name and n.attr == attr
-                           and isinstance(n.ctx, ast.Store) for s in sib for n in ast.walk(s)):
+                if not self._branch_stores(sib, fn, attr, seen):
                     return True
+        return self._exit_before(target, fn, par)
+
+    @staticmethod
+    def _exit_before(target, fn: _Fn, par, loop_jumps: bool = False) -> bool:
+        """A ``return`` earlier in a statement list on the path to the store, or a ``raise`` when the object still
+        exists afterwards: the store does not run on every path, so it settles nothing (``if mode == "fast":
+        return`` and then the store leaves the attribute unset on the fast path).
+
+        A ``raise`` in ``__init__`` is not that: the constructor fails and no instance reaches the caller, so a
+        read of the attribute cannot happen on the raising path -- a validation ``raise`` followed by the store
+        leaves the attribute set on every object that exists. Two shapes that the object does escape are not
+        told apart: a ``raise`` caught inside the same ``__init__``, and an explicit ``__init__`` call on a live
+        object. Both leave the store missed, and the read raising.
+
+        ``loop_jumps`` also counts a ``break``/``continue`` ahead of the target: inside a loop that is the turn
+        leaving before the target runs (``for fd in tags:`` / ``if exc[0] is not None: continue`` /
+        ``unregister(fd)``), so a release loop that can jump past its release does not release on every path. A
+        ``continue``/``break`` cannot be written outside a loop, so the reading is the same wherever it is asked.
+        It counts only when the loop it leaves is one that also encloses the target: a jump that leaves a nested
+        inner loop ahead of the target never reaches past the target, which the enclosing turn still runs
+        (``for fd in tags:`` / ``for step in steps: continue`` / ``unregister(fd)`` releases every turn)."""
+        exits = (ast.Return,) if fn.node.name == "__init__" else (ast.Return, ast.Raise)
+        if loop_jumps:
+            exits += (ast.Continue, ast.Break)
+        node = target
+        for a in list(_ancestors(target, par, fn.node)) + [fn.node]:
+            for field in ("body", "orelse", "finalbody", "handlers"):
+                block = getattr(a, field, None)
+                if isinstance(block, list) and node in block:
+                    for s in block[:block.index(node)]:
+                        for n in _own([s]):
+                            if isinstance(n, exits) and (not isinstance(n, (ast.Continue, ast.Break))
+                                                         or _leaves_loop_around(n, target, par, fn.node)):
+                                return True
+            node = a
         return False
+
+    def _branch_stores(self, stmts, fn: _Fn, attr: str, seen: frozenset = frozenset()) -> bool:
+        """The branch stores ``self.<attr>``, directly or through a call it makes: a store is a store wherever
+        it is written. ``else: self.clear()`` stores the attribute when ``clear`` does, and the sibling branch
+        that calls it leaves the attribute set, so the conditional store in the other branch does not make the
+        read a crash."""
+        if any(self._stores_attr_node(n, fn.self_name, attr) for s in stmts for n in ast.walk(s)):
+            return True
+        return any(self._helper_stores(c, fn, attr, seen) for c in self._prefix_calls(stmts))
+
+    def _helper_stores(self, c: ast.Call, fn: _Fn, attr: str, seen: frozenset = frozenset()) -> bool:
+        """A call to project code that stores ``self.<attr>`` unconditionally, two calls deep (a helper that
+        calls the helper that stores). Only a call on the same object counts (``self.clear()``,
+        ``super().clear()``): a method that stores its *own* ``self.<attr>`` says nothing about this one
+        (``else: peer.reset()``). ``seen`` bounds the mutual recursion -- ``_helper_stores`` ->
+        ``_conditional_store`` -> ``_branch_stores`` -> ``_helper_stores`` -- so a method that calls itself in
+        a branch cannot run it forever."""
+        if not (isinstance(c.func, ast.Attribute) and (
+                (isinstance(c.func.value, ast.Name) and c.func.value.id == fn.self_name)
+                or (isinstance(c.func.value, ast.Call) and _last_name(c.func.value.func) == "super"))):
+            return False
+        for t in self.e.resolve_call(c, fn).targets:
+            g = self.e.fns.get(t)
+            if g is None or g.self_name is None or g.q in seen:
+                continue
+            deeper = seen | {g.q}
+            gpar = _parents(g.node)
+            nodes = self._self_stores(g).get(attr, [])
+            if nodes and not all(self._conditional_store(n, attr, g, gpar, deeper) for n in nodes):
+                return True
+            if any(self._helper_stores(x, g, attr, deeper) for x in self._prefix_calls(g.node.body)):
+                return True
+        return False
+
+    @staticmethod
+    def _prefix_calls(stmts) -> list[ast.Call]:
+        """Calls in the straight-line prefix of ``stmts``, up to its first branch (``if``/``for``/``while``/
+        ``try``/``match``, which may skip the rest or return early) or exit. What a branch or an exit encloses
+        does not always run, so it settles nothing."""
+        out = []
+        for s in stmts:
+            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match, ast.Return,
+                              ast.Raise)):
+                break
+            out += _calls([s])
+        return out
+
+    @staticmethod
+    def _stores_attr_node(n, self_name: str, attr: str) -> bool:
+        """``n`` is an ``Attribute`` node that stores ``self.<attr>``. One home for "this is a store of it":
+        a branch, a loop's ``else`` and a statement's targets all ask the same question of a node."""
+        return (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == self_name
+                and n.attr == attr and isinstance(n.ctx, ast.Store))
 
     @staticmethod
     def _stores_attr(s, self_name: str, attr: str) -> bool:
@@ -1021,16 +1402,14 @@ class _Detectors:
             targets = [s.target]
         else:
             return False
-        return any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == self_name
-                   and n.attr == attr and isinstance(n.ctx, ast.Store) for t in targets for n in ast.walk(t))
+        return any(_Detectors._stores_attr_node(n, self_name, attr) for t in targets for n in ast.walk(t))
 
     def _loop_settles(self, loop, attr: str, fn: _Fn, par) -> bool:
         """A loop with an ``else`` that stores ``self.<attr>``, every ``break`` of which follows a store of it
         in a block enclosing the ``break`` within the loop. The loop then leaves the attribute set on every exit
         (returns and raises are not considered, as elsewhere in this pattern)."""
-        if not loop.orelse or not any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
-                                      and n.value.id == fn.self_name and n.attr == attr
-                                      and isinstance(n.ctx, ast.Store) for s in loop.orelse for n in ast.walk(s)):
+        if not loop.orelse or not any(self._stores_attr_node(n, fn.self_name, attr)
+                                      for s in loop.orelse for n in ast.walk(s)):
             return False
         breaks, todo = [], list(loop.body)
         while todo:                                    # the loop's own breaks: nested loop bodies and defs skipped

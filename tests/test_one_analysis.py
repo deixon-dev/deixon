@@ -56,8 +56,16 @@ def test_patterns_from_a_used_analysis_equal_fresh_ones():
     facts = C.concurrency_facts(idx)
     # 64 once owntask's own create_task left basic's two untyped `self._loop` receivers unreported;
     # 68 with four bad loop-else cases in attrinits.py; 69 with pat/dbrows.py's db-read-modify-write;
-    # 73 with sql-shared-write (dbrows bad_withdraw plus three sqlqueue.py lease sites)
-    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 73
+    # 73 with sql-shared-write (dbrows bad_withdraw plus three sqlqueue.py lease sites); 84 with
+    # pat/scopes.py's bad_scope_kept (the true twin that keeps the `with`-scope fix honest) and
+    # typedstores' Conn.bad_read, Annotated.bad_conn and Node.bad_state (the three shapes the review
+    # of that fix said must stay reported); 89 with the three shapes the review of the refutations found
+    # over-reaching -- a scope that frees on one exit path only (bad_partial_scope,
+    # bad_early_exit_scope), a name rebound to another object before the registration
+    # (bad_rebound_before_use), and a base __init__ the construction never runs (OwnInit.bad_conn,
+    # BranchSuper.bad_conn); 91 with the two release loops that jump past the release (bad_continue_skip_scope,
+    # bad_break_skip_scope)
+    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 91
 
 
 def test_a_caller_that_brings_facts_or_a_provider_is_not_handed_the_analysis(built):

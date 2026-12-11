@@ -9,10 +9,12 @@ all instances share it). Anything else stays unresolved, never guessed
 
 Detectors (each names the catalogue property it threatens; a hit is a
 place to look, not a bug):
-- ``double-close``: two closes of one identity in one function (panics).
-- ``send-on-closed``: a close textually before a send of one identity in
-  one function (conservative: may fire across exclusive branches;
-  control flow would refine it).
+- ``double-close``: two closes of one identity in one function (panics). A ``defer``red
+  close counts: it runs too.
+- ``send-on-closed``: a close that runs at its line, textually before a send of one
+  identity in one function (conservative: may fire across exclusive branches;
+  control flow would refine it). A ``defer``red close runs at the function's return,
+  after every send in the body, so it is not one of these.
 - ``waitgroup-add-after-go``: a ``go`` statement textually before an
   ``Add`` with no ``Wait`` between (the classic missed-wait race).
   Same-function Add/Done counts are NOT compared: Add-in-parent with
@@ -138,6 +140,11 @@ def double_closes(raw: dict) -> list[Pattern]:
 
 
 def sends_on_closed(raw: dict) -> list[Pattern]:
+    """A close that runs at its own line before a send of one identity in one function.
+
+    A ``defer``red close runs at the function's return, after every send written in the body, so it is not a
+    close *before* anything in that body and is left out of the "closes" list (the extractor marks it). A
+    deferred close is still a close for ``double-close``: both it and an immediate one run."""
     ident = channel_identity(raw)
     by_key: dict[str, list] = {}
     for o in raw.get("channels", {}).get("ops", []):
@@ -148,7 +155,7 @@ def sends_on_closed(raw: dict) -> list[Pattern]:
             by_key.setdefault(f"{o['function']}\0{key}", []).append(o)
     out = []
     for func_key, ops in sorted(by_key.items()):
-        closes = sorted(o["line"] for o in ops if o["kind"] == "close")
+        closes = sorted(o["line"] for o in ops if o["kind"] == "close" and not o.get("defer"))
         sends = sorted(o["line"] for o in ops if o["kind"] == "send")
         if not closes or not any(s > closes[0] for s in sends):
             continue

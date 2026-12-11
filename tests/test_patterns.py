@@ -36,6 +36,15 @@ EXPECTED = {
     ("create-without-cleanup", "pat.cleanup.bad_early_return"),
     ("create-without-cleanup", "pat.cleanup.bad_open_swallow"),
     ("create-without-cleanup", "pat.cleanup.bad_handler_misses"),
+    ("create-without-cleanup", "pat.scopes.bad_scope_kept"),
+    ("create-without-cleanup", "pat.scopes.bad_remote_scope"),
+    ("create-without-cleanup", "pat.scopes.bad_close_not_called"),
+    ("create-without-cleanup", "pat.scopes.bad_del_only"),
+    ("create-without-cleanup", "pat.scopes.bad_partial_scope"),
+    ("create-without-cleanup", "pat.scopes.bad_early_exit_scope"),
+    ("create-without-cleanup", "pat.scopes.bad_rebound_before_use"),
+    ("create-without-cleanup", "pat.scopes.bad_continue_skip_scope"),
+    ("create-without-cleanup", "pat.scopes.bad_break_skip_scope"),
     ("lock-order-cycle", "pat.lockorder.Bank.bad_transfer"),
     ("callback-under-lock", "pat.callbacks.Emitter.bad_emit"),
     ("callback-under-lock", "pat.callbacks.Emitter._notify_close"),
@@ -75,6 +84,15 @@ EXPECTED = {
     ("conditional-store-unconditional-read", "pat.attrinits.ElseSkips.bad_pick"),
     ("conditional-store-unconditional-read", "pat.attrinits.SiblingStore.bad_choice"),
     ("conditional-store-unconditional-read", "pat.attrinits.NestedBreak.bad_cell"),
+    ("conditional-store-unconditional-read", "pat.typedstores.Conn.bad_read"),
+    ("conditional-store-unconditional-read", "pat.typedstores.Annotated.bad_conn"),
+    ("conditional-store-unconditional-read", "pat.typedstores.Node.bad_state"),
+    ("conditional-store-unconditional-read", "pat.typedstores.Cache.bad_slot"),
+    ("conditional-store-unconditional-read", "pat.typedstores.EarlyReturnHelper.bad_slot"),
+    ("conditional-store-unconditional-read", "pat.typedstores.FastChild.bad_slug"),
+    ("conditional-store-unconditional-read", "pat.typedstores.HelperRaises.bad_slot"),
+    ("conditional-store-unconditional-read", "pat.typedstores.OwnInit.bad_conn"),
+    ("conditional-store-unconditional-read", "pat.typedstores.BranchSuper.bad_conn"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_handler_returns"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_swallow"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_early_return"),
@@ -384,6 +402,146 @@ def test_loop_else_settles_the_store(found):
         assert f"pat.attrinits.{bad}" in cs, bad
 
 
+def test_a_base_class_store_refutes_the_conditional_store(found):
+    """``BasePool.__init__`` stores ``_open_implicit`` unconditionally and the subclass only overrides it under
+    a condition, so the read cannot raise. A check that reads one ``__init__`` on its own reports the read."""
+    assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.Pool.good_open_mode")
+
+
+def test_a_sibling_branch_store_through_a_helper_refutes_the_conditional_store(found):
+    """``_own_state`` set in ``clear()``: the ``if`` branch stores it, the ``else`` branch calls the helper
+    that stores it, and the analyzer followed neither the branch nor the call."""
+    assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.Registry.good_state")
+
+
+def test_a_class_attribute_refutes_the_conditional_store(found):
+    """``_re_format`` is a class attribute of the type; the ``if`` in ``__init__`` only overrides it. An
+    attribute the class body defines is found on every instance whose dict has none."""
+    assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.TimestampLoader.good_format")
+
+
+def test_a_scope_that_frees_what_is_registered_on_it_releases_it(found):
+    """``with DefaultSelector() as sel:`` closes the selector on every exit path, the early ``return`` out of the
+    body included, so no registration survives it; the pairing ``unregister`` is the fd-change path. A project
+    class whose ``close`` calls the pairing release is the same case. An object whose end frees *something else*
+    -- a session whose ``close`` does not undo a ``put`` -- is not that release: its skipped ``delete`` stands."""
+    assert not by(found, "create-without-cleanup", "pat.scopes.good_scope_managed")
+    assert not by(found, "create-without-cleanup", "pat.scopes.good_project_scope")
+    [p] = by(found, "create-without-cleanup", "pat.scopes.bad_scope_kept")
+    assert p.line == line_of("scopes", "    if not sel.select(timeout):") + 1
+    assert "sel.register" in p.evidence and "leaves before that release" in p.evidence
+    for shape in ("pat.scopes.bad_remote_scope", "pat.scopes.bad_close_not_called", "pat.scopes.bad_del_only"):
+        got = by(found, "create-without-cleanup", shape)
+        assert len(got) == 1, (shape, got)
+    assert "s.put" in by(found, "create-without-cleanup", "pat.scopes.bad_remote_scope")[0].evidence
+
+
+def test_a_scope_that_frees_on_only_some_exit_paths_is_not_a_release(found):
+    """A scope releases on every exit path or it is not a release-by-scope. ``PartialScope.__exit__`` releases
+    under an ``if`` and ``EarlyReturnScope.__exit__`` returns before it on the exception path: the path they walk
+    past leaves the registration behind, so the skipped ``unregister`` in the body is a finding. Both branches of
+    an ``if`` reaching the release skip nothing, and ``good_branching_scope`` stays clean."""
+    for shape in ("pat.scopes.bad_partial_scope", "pat.scopes.bad_early_exit_scope"):
+        got = by(found, "create-without-cleanup", shape)
+        assert len(got) == 1, (shape, got)
+        assert "leaves before that release" in got[0].evidence
+    assert not by(found, "create-without-cleanup", "pat.scopes.good_branching_scope")
+
+
+def test_a_loop_that_jumps_past_the_release_is_not_that_release(found):
+    """A release loop frees whatever is registered whenever it runs at all, but a ``break``/``continue`` written
+    ahead of the release in the loop's body leaves the turn before the release runs: that turn frees nothing, so
+    the scope is the partially-releasing kind and the skipped ``unregister`` in the body is a finding. A loop
+    with no jump in it is still the release (``good_unconditional_loop_scope``, and ``Watched.close`` behind
+    ``good_project_scope``)."""
+    for shape in ("pat.scopes.bad_continue_skip_scope", "pat.scopes.bad_break_skip_scope"):
+        got = by(found, "create-without-cleanup", shape)
+        assert len(got) == 1, (shape, got)
+        assert "w.unregister" in got[0].evidence and "leaves before that release" in got[0].evidence
+    for shape in ("pat.scopes.good_unconditional_loop_scope", "pat.scopes.good_project_scope"):
+        assert not by(found, "create-without-cleanup", shape), shape
+
+
+def test_a_jump_of_a_nested_loop_is_not_a_skip_of_the_release(found):
+    """The skip is the jump that leaves the loop holding the release. A ``break``/``continue`` of a loop nested
+    ahead of the release leaves that inner loop only, and the turn carries on to the release: the scope frees every
+    registration on every exit path, so the skipped ``unregister`` in the body is clean. (The review of the fix that
+    counted every jump found it over-firing here: the nested inner ``continue`` reported the clean scope.) A jump
+    written after the release is no skip either: no turn leaves before the release runs."""
+    for shape in ("pat.scopes.good_nested_loop_continue_scope", "pat.scopes.good_nested_loop_break_scope",
+                  "pat.scopes.good_jump_after_release_scope"):
+        got = by(found, "create-without-cleanup", shape)
+        assert not got, (shape, [p.evidence for p in got])
+
+
+def test_the_scope_owns_an_object_and_not_a_name(found):
+    """The ``with`` binds an object; the receiver is read as that binding, not as its text. ``w = other`` before
+    the registration makes it one the scope does not own, so the skipped release is a finding; the same name
+    rebound after its last use changes nothing, and ``sc = w`` is still the scope's own object."""
+    got = by(found, "create-without-cleanup", "pat.scopes.bad_rebound_before_use")
+    assert len(got) == 1, got
+    assert "w.register" in got[0].evidence and "leaves before that release" in got[0].evidence
+    for shape in ("pat.scopes.good_rebinding_after_use", "pat.scopes.good_alias_of_the_scope"):
+        assert not by(found, "create-without-cleanup", shape), shape
+
+
+def test_only_an_init_the_construction_runs_refutes_the_conditional_store(found):
+    """A base ``__init__``'s unconditional store refutes the subclass's conditional one only when building the
+    subclass runs it. ``OwnInit`` never calls it and ``BranchSuper`` calls it on one branch: the attribute is
+    unset on the objects their readers are called on, so the read is reported. ``ChainSuper`` calls it on every
+    path, and its read is quiet."""
+    for shape in ("pat.typedstores.OwnInit.bad_conn", "pat.typedstores.BranchSuper.bad_conn"):
+        got = by(found, "conditional-store-unconditional-read", shape)
+        assert len(got) == 1, (shape, got)
+        assert "AttributeError" in got[0].evidence
+    assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.ChainSuper.good_conn")
+
+
+def test_a_helper_that_calls_itself_in_a_branch_terminates(found):
+    """The review of this fix found the mutual recursion unbounded (_helper_stores -> _conditional_store ->
+    _branch_stores -> _helper_stores, with the depth reset at each turn): a method that calls itself in a branch
+    ran it forever, and the whole Python pattern pass with it. The set of functions already followed bounds it,
+    and the store stays conditional because nothing guarantees it."""
+    [p] = by(found, "conditional-store-unconditional-read", "pat.typedstores.Conn.bad_read")
+
+
+def test_a_bare_annotation_is_not_a_class_attribute(found):
+    """``_conn: object`` in a class body defines nothing: a conditional store in ``__init__`` still leaves the
+    read raising."""
+    [p] = by(found, "conditional-store-unconditional-read", "pat.typedstores.Annotated.bad_conn")
+
+
+def test_a_helper_settles_the_store_only_when_the_call_always_runs(found):
+    """A helper that calls the storing method under an ``if`` does not settle the store: the read is still
+    reported. (The review of the first version of this fix found the recursion following every self-call.)"""
+    assert len(by(found, "conditional-store-unconditional-read", "pat.typedstores.Cache.bad_slot")) == 1
+    early = by(found, "conditional-store-unconditional-read", "pat.typedstores.EarlyReturnHelper.bad_slot")
+    assert len(early) == 1, early            # the helper returns before it calls the storing method
+
+
+def test_a_store_after_an_early_return_settles_nothing(found):
+    """A base ``__init__`` that returns before it stores leaves the attribute unset on that path, so it does not
+    refute the subclass's conditional store: the read is still reported."""
+    assert len(by(found, "conditional-store-unconditional-read", "pat.typedstores.FastChild.bad_slug")) == 1
+
+
+def test_a_validation_raise_in_init_is_not_a_skipped_store(found):
+    """``if not url: raise ValueError`` and then the store: when the raise fires no instance exists, so the store
+    sets the attribute on every object that reaches a reader."""
+    assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.Validated.good_conn")
+
+
+def test_a_helper_that_raises_before_it_stores_settles_nothing(found):
+    """A raise in a helper leaves the object alive, and the store may not have run: the read is reported."""
+    assert len(by(found, "conditional-store-unconditional-read", "pat.typedstores.HelperRaises.bad_slot")) == 1
+
+
+def test_a_store_on_another_object_is_not_a_store_here(found):
+    """``else: peer.reset()`` stores the peer's state: the sibling branch stores nothing on this object, so the
+    read of this one still raises."""
+    [p] = by(found, "conditional-store-unconditional-read", "pat.typedstores.Node.bad_state")
+
+
 def test_restore_skipped_on_error(found):
     [p] = by(found, "restore-skipped-on-error", "pat.saverestore.Calibrator.bad_handler_returns")
     assert p.line == line_of("saverestore", "return None")
@@ -554,10 +712,8 @@ MUTANTS = {
                                          "for a in _ancestors(ex, par, fn.node):"),
     # the both-branches exemption: without it, Either.good_read (stored on both paths) is reported
     "attr: no both-branches exemption": (
-        "                sib = a.orelse if any(_inside(target, s) for s in a.body) else a.body\n"
-        "                if not any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)",
-        "                sib = []\n"
-        "                if not any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)"),
+        "                if not self._branch_stores(sib, fn, attr, seen):\n                    return True",
+        "                if True:\n                    return True"),
     # the caught-read exemption: without it, the good_caught readers are reported
     "attr: no caught-read exemption": ('                    if caught is None or bool(caught & {"BaseException", "Exception", "AttributeError"}):',
                                      "                    if False:"),
@@ -603,6 +759,81 @@ MUTANTS = {
 }
 
 
+# Each fix of a refuted shape, the one line that carries it, and the test that must go red when it is reverted:
+# a fix nobody has seen reverting is a fix assumed, not known (GOVERNANCE.md Rule 2).
+REVERSIONS = {
+    "a base class's unconditional store": (
+        "                if self._stored_elsewhere_in_type(owner.cls, attr, fn):\n                    continue",
+        "                if False:\n                    continue",
+        "test_a_base_class_store_refutes_the_conditional_store"),
+    "a class attribute": (
+        "            if any(name == attr and value is not None for name, value, _ann in k.class_values):\n                return True",
+        "            if False:\n                return True",
+        "test_a_class_attribute_refutes_the_conditional_store"),
+    "a sibling branch's store through a helper call": (
+        "        return any(self._helper_stores(c, fn, attr, seen) for c in self._prefix_calls(stmts))",
+        "        return False",
+        "test_a_sibling_branch_store_through_a_helper_refutes_the_conditional_store"),
+    "a with scope's own release": (
+        "                if self.scope_managed(acq, fn, par):\n                    continue",
+        "                if False:\n                    continue",
+        "test_a_scope_that_frees_what_is_registered_on_it_releases_it"),
+    "the scope's object must free what it holds": (
+        "                        and self._scope_frees(_last_name(acq.func), item.context_expr, fn):",
+        "                        and True:",
+        "test_a_scope_that_frees_what_is_registered_on_it_releases_it"),
+    "a project class's __exit__ frees it through the pairing release": (
+        '            q = self.e.lookup(t, "__exit__")',
+        "            q = None",
+        "test_a_scope_that_frees_what_is_registered_on_it_releases_it"),
+    "a raise inside __init__ is not a skipped store": (
+        '        exits = (ast.Return,) if fn.node.name == "__init__" else (ast.Return, ast.Raise)',
+        "        exits = (ast.Return, ast.Raise)",
+        "test_a_validation_raise_in_init_is_not_a_skipped_store"),
+    "a raise in a helper is a skipped store": (
+        '        exits = (ast.Return,) if fn.node.name == "__init__" else (ast.Return, ast.Raise)',
+        "        exits = (ast.Return,)",
+        "test_a_helper_that_raises_before_it_stores_settles_nothing"),
+    "a store after an early return": (
+        "        return self._exit_before(target, fn, par)",
+        "        return False",
+        "test_a_store_after_an_early_return_settles_nothing"),
+    "the straight-line prefix": (
+        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match, ast.Return,\n"
+        "                              ast.Raise)):\n                break",
+        "            if False:\n                break",
+        "test_a_helper_settles_the_store_only_when_the_call_always_runs"),
+    "a helper call that always runs": (
+        "            if any(self._helper_stores(x, g, attr, deeper) for x in self._prefix_calls(g.node.body)):",
+        "            if any(self._helper_stores(x, g, attr, deeper) for x in _calls(g.node)):",
+        "test_a_helper_settles_the_store_only_when_the_call_always_runs"),
+    "a scope's release runs on every exit path": (
+        "                   and self._always_runs(c, g, par,\n"
+        "                                         lambda a, sib: self._release_in(sib, g, par, names, seen, a),\n"
+        "                                         ignore)",
+        "                   and True",
+        "test_a_scope_that_frees_on_only_some_exit_paths_is_not_a_release"),
+    "a loop that jumps past the release is a skip": (
+        "        return not _Detectors._exit_before(node, fn, par, loop_jumps=True)",
+        "        return not _Detectors._exit_before(node, fn, par)",
+        "test_a_loop_that_jumps_past_the_release_is_not_that_release"),
+    "a jump counts only in the loop that holds the release": (
+        "                                                         or _leaves_loop_around(n, target, par, fn.node)):",
+        "                                                         or True):",
+        "test_a_jump_of_a_nested_loop_is_not_a_skip_of_the_release"),
+    "the scope's object is the binding, not the name": (
+        "                        and recv in self._scope_names(item, a, acq, fn, par) \\",
+        "                        and _text(item.optional_vars) == recv \\",
+        "test_the_scope_owns_an_object_and_not_a_name"),
+    "only an __init__ the construction runs": (
+        "        for g in self._init_chain(cls):",
+        "        for g in [x for x in (self.e.fns.get(self.e.classes[c].methods.get(\"__init__\"))\n"
+        "                               for c in self.e.mro(cls)) if x is not None]:",
+        "test_only_an_init_the_construction_runs_refutes_the_conditional_store"),
+}
+MUTANTS.update({f"fix reverted: {k}": (v[0], v[1]) for k, v in REVERSIONS.items()})
+
+
 def load_mutant(source: str):
     name = "deixon_engine.index._patterns_mutant"
     mod = types.ModuleType(name)
@@ -622,6 +853,18 @@ def test_mutant_is_caught(label, index):
     assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"
     mutant = load_mutant(source.replace(old, new))
     assert failures(mutant.bug_patterns(index)), f"mutant {label!r} survived"
+
+
+@pytest.mark.parametrize("label", sorted(REVERSIONS))
+def test_reverting_a_fix_reddens_its_named_test(label, index):
+    """Put the wrong shape back, and the test that named it must fail: the negative is held by the fix, not by
+    the fixture. The mutant's findings are run through the named test itself, so the reddening is measured."""
+    old, new, named = REVERSIONS[label]
+    source = SRC.read_text()
+    assert source.count(old) == 1, f"reversion site for {label!r} not found exactly once"
+    mutant = load_mutant(source.replace(old, new))
+    with pytest.raises(AssertionError):
+        globals()[named](mutant.bug_patterns(index))
 
 
 def test_unmutated_copy_passes(index):

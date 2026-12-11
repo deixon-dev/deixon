@@ -46,6 +46,7 @@ type walker struct {
 	info     *types.Info
 	pkgdirs  map[*types.Package]string // package -> root-relative dir
 	pkgpaths map[string]string         // import path -> dir (cross-universe)
+	deferred int                       // >0 while walking a defer's call: its channel ops run at return
 }
 
 func newWalker(m *model, p *packages.Package, pkgdirs map[*types.Package]string,
@@ -400,7 +401,10 @@ func (w *walker) literal(c *fnctx, lit *ast.FuncLit) string {
 	f["params"] = names
 	f["recv"] = ""
 	l.spans = w.collectLocks(l, lit.Body)
+	saved := w.deferred               // the literal's body runs at its own lines when it is called, not at the
+	w.deferred = 0                    // deferring site: only the defer's own call is deferred
 	w.stmts(l, lit.Body.List)
+	w.deferred = saved
 	for _, s := range l.spans {
 		f["acquires"] = append(f["acquires"].([]map[string]any), map[string]any{
 			"lock": s.lock, "line": s.start, "end": s.end, "on": "mutex", "type": "mutex",

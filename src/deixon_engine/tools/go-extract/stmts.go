@@ -81,7 +81,11 @@ func (w *walker) stmt(c *fnctx, s ast.Stmt) {
 	case *ast.GoStmt:
 		w.go_(c, t)
 	case *ast.DeferStmt:
+		// the call runs at the function's return, not here: its channel ops are marked so, and a
+		// deferred close is never a close before a send written in the body
+		w.deferred++
 		w.call(c, t.Call, w.line(t))
+		w.deferred--
 	case *ast.ReturnStmt:
 		for _, e := range t.Results {
 			w.expr(c, e, mRead)
