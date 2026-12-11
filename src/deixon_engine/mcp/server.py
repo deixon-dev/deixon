@@ -5402,6 +5402,7 @@ def main() -> None:
     # the code under study's ``SyntaxWarning: invalid escape sequence`` is about that code, not this server
     import warnings
     warnings.filterwarnings("ignore", category=SyntaxWarning)
+    from .stdio import serve
     from .. import memguard
     memguard.start()                        # refuse above DX_MEM_LIMIT_MB instead of growing
     # the pool's two process-level pieces (§2.4, §2.5), installed beside the memory ceiling and before the
@@ -5410,4 +5411,7 @@ def main() -> None:
     # dir that cannot be taken refuses here, not at the first call), so the reap is not wrapped.
     rundir.reap()
     rundir.start_sampler()
-    build_server().run("stdio")
+    # the loop exits on EOF (mcp/stdio.py): the launcher's death is this process's exit. ``run("stdio")``
+    # notices the EOF and can still never return — a reply half written to a pipe nobody reads parks the
+    # transport's writer thread, and its teardown waits for it — which is how a server outlives its client.
+    serve(build_server())

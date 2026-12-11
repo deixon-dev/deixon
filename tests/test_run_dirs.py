@@ -1171,6 +1171,9 @@ THREAD_SITES = {
         (1, "the replay watchdog inside the child: builds a record from thread stacks, no temp"),
     ("rundir.py", "Sampler.start", "threading.Thread"):
         (1, "the sampler: walks the runs it holds, never resolves tempdir(), creates no file"),
+    ("mcp/stdio.py", "serve", "threading.Thread"):
+        (1, "the EOF teardown: waits for stdin's EOF, then leaves the process if the serve loop cannot "
+            "join its parked reply writer, creates no file"),
 }
 
 
@@ -1353,7 +1356,7 @@ def test_every_thread_spawn_site_is_declared():
 
     declared = Counter({key: count for key, (count, _why) in THREAD_SITES.items()})
     assert found == declared, (found - declared, declared - found)
-    assert sum(declared.values()) == 4
+    assert sum(declared.values()) == 5
     for key, (_count, why) in THREAD_SITES.items():
         assert why.strip(), f"{key} is declared with no reason"
     assert ("rundir.py", "Sampler.start", "threading.Thread") in declared
@@ -1509,24 +1512,41 @@ def test_a_refusal_leaves_by_the_one_funnel_with_its_run_dir(pool, volume, tmp_p
 
 
 def test_main_reaps_and_starts_the_sampler(pool, volume, monkeypatch):
-    """``main()`` installs the two process-level pieces beside ``memguard.start()`` (§2.4, §2.5)."""
+    """``main()`` installs the two process-level pieces beside ``memguard.start()`` (§2.4, §2.5).
+
+    The serve loop is patched where ``main`` takes it from (``from .stdio import serve`` resolves at call
+    time), so what the order holds is which step ran when: the memory ceiling, the reap and the sampler
+    ahead of any serving, and the server ``build_server`` returned is the one handed to the loop. Serving
+    for real here would claim this process's stdin."""
     from deixon_engine import memguard
     from deixon_engine.mcp import server as server_mod
+    from deixon_engine.mcp import stdio as stdio_mod
 
     order: list[str] = []
+    served: list[object] = []
 
     class FakeServer:
         def run(self, transport: str) -> None:
             order.append(transport)
 
+    built = FakeServer()
+
+    def fake_serve(server) -> int:
+        order.append("serve")
+        served.append(server)
+        return 0
+
     monkeypatch.setattr(memguard, "start", lambda: order.append("memguard"))
     monkeypatch.setattr(rundir, "reap", lambda **kw: order.append("reap") or {})
     monkeypatch.setattr(rundir, "start_sampler", lambda *a, **k: order.append("sampler"))
-    monkeypatch.setattr(server_mod, "build_server", lambda **kw: FakeServer())
+    monkeypatch.setattr(server_mod, "build_server", lambda **kw: built)
+    monkeypatch.setattr(stdio_mod, "serve", fake_serve)
 
     server_mod.main()
 
-    assert order == ["memguard", "reap", "sampler", "stdio"]
+    assert order == ["memguard", "reap", "sampler", "serve"]
+    assert served == [built], served
+    assert order.index("reap") < order.index("serve"), "the reap must run before anything is served"
 
 
 def test_an_engine_side_crossing_stops_the_next_admission(pool, monkeypatch):
