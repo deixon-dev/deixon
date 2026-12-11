@@ -1130,6 +1130,8 @@ SPAWN_SITES = {
         (1, "git: a read, writes no temp"),
     ("guard/hook.py", "_export", "subprocess.run"):
         (1, "git archive into a dir the caller named: no temp of its own"),
+    ("guard/hook.py", "_ps", "subprocess.run"):
+        (1, "ps: the process table and a pid's state, so the budget can end the run's own children"),
     ("guard/jit.py", "_git", "subprocess.run"):
         (1, "git: a read, writes no temp"),
     ("guard/jit.py", "_export", "subprocess.run"):
@@ -1300,8 +1302,8 @@ def test_the_sweep_takes_the_ambient_temp_not_the_run(pool, volume):
 def test_every_spawn_site_is_declared():
     """A child the engine spawns is declared, and the three that run product code carry the run env (§5.20).
 
-    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 19 declared call
-    sites, so a twentieth anywhere in real code fails; the supervisor's own ``Popen`` inside the
+    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 20 declared call
+    sites, so a twenty-first anywhere in real code fails; the supervisor's own ``Popen`` inside the
     ``_SUPERVISOR`` string literal is asserted by name, because no AST scan can see it and it *is* the
     process that runs the checker; and a text scan for the exact spelling ``subprocess.Popen(`` equals five,
     which is the one spelling an AST scan misses inside a string."""
@@ -1313,7 +1315,7 @@ def test_every_spawn_site_is_declared():
 
     declared = Counter({key: count for key, (count, _why) in SPAWN_SITES.items()})
     assert found == declared, (found - declared, declared - found)
-    assert sum(declared.values()) == 19
+    assert sum(declared.values()) == 20
     for key, (_count, why) in SPAWN_SITES.items():
         assert why.strip(), f"{key} is declared with no reason"
 

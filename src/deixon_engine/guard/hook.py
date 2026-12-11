@@ -16,8 +16,8 @@ repository directory's name (``--service`` overrides).
 
 ``install`` writes ``<hooks dir>/post-commit`` (``core.hooksPath`` honoured), marked as this
 module's. It refuses to replace a post-commit hook it did not write. The hook starts ``run``
-detached and exits 0 at once, so a commit never waits for the guard and never fails because of
-it. ``DEIXON_GUARD=0`` turns it off for one commit.
+detached, with no terminal (``</dev/null``), and exits 0 at once, so a commit never waits for the
+guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for one commit.
 
 ``run`` guards ``<commit>^1..<commit>`` advisory-only (no gate) and writes the report to
 ``<git dir>/deixon-guard/<sha12>.txt``, and to ``latest.txt`` when that commit is still ``HEAD``. Runs
@@ -25,12 +25,24 @@ queue on a lock. Whatever happens (a first commit, no store, a guard error), ``r
 report saying so and returns normally. It never re-approves: making a change the new golden is
 the person's step (deixon_engine/skills/change-guard.md).
 
+One run carries a wall-clock budget (``--budget``, default 1800 s), armed here with
+``signal.setitimer``: ``SIGALRM`` interleaves between bytecodes, so it reaches the pure-Python index
+and survey work that a socket or subprocess timeout cannot. A run that passes its budget is ended,
+its children are ended with it, and it still writes its report -- saying which phase it was cut in
+and what had finished -- and exits 0, because the guard's value is the verdict and a report that
+says it was stopped is worth more than silence. The default is 1800 s, not 900: a cold run of this
+repository has been measured at about 19 minutes, so 900 s would truncate an honest run. ``run`` also
+makes itself its own process group, so a deadline outside it (a wrapper's ``timeout``) can end the
+review server with it: ``kill -- -PGID``, never just the wrapper.
+
 The report also names the slice proposals the commit touches
 (``review/touched.py``, in every track, unscreened first), when ``<pkg>`` changed; a flag is not a finding.
 ``DEIXON_TOUCHED=0`` turns that section off (it proposes slices on the whole package: ~85 s on this repository).
-The section reads the parent's proposals from a cache under
-``deixon-guard/proposals/`` when an earlier run left them, and each run caches its commit's proposals after writing
-the report.
+That figure is a warm estimate; a cold run has been measured with this section taking over ten minutes on the
+same repository. The two numbers disagree and why is its own measurement, unmeasured here and not chased by the
+wall-clock budget above -- which only ends such a run, and reports that it ended. The section reads the parent's
+proposals from a cache under ``deixon-guard/proposals/`` when an earlier run left them, and each run caches its
+own commit's proposals as well, for the next one.
 """
 
 from __future__ import annotations
@@ -39,9 +51,12 @@ import argparse
 import contextlib
 import fcntl
 import json
+import os
 import shlex
+import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -53,9 +68,154 @@ MARKER = "# deixon advisory guard"   # a substring of older hooks' marker too, s
 REVIEW_TIMEOUT = 600
 REVIEW_SHOWN = 10
 
+# One run's wall-clock budget. 1800 s, not 900: a cold run of this repository has been measured at
+# 19 minutes (guard 408 s, touched proposals 733 s, review 487 s of it overlapped), so 900 s would
+# truncate a run that was doing honest work.
+DEFAULT_BUDGET = 1800
+CHILD_GRACE = 1.0                    # seconds a child gets to leave on TERM before it is killed
+
 
 class HookRefused(Refusal):
     """The hook installer would replace or remove a post-commit hook it did not write."""
+
+
+class OverBudget(BaseException):
+    """The run passed its wall-clock budget: the deadline ended it in the phase it names.
+
+    A ``BaseException`` on purpose. Every section and guard step here catches ``Exception`` to stay
+    advisory, and a budget one of them could swallow would not bound anything.
+    """
+
+    def __init__(self, deadline: "Deadline"):
+        super().__init__(deadline.stopped)
+        self.deadline = deadline
+
+
+class Deadline:
+    """One run's wall-clock box, armed in the main thread with ``signal.setitimer``.
+
+    ``SIGALRM`` interleaves between bytecodes, so it interrupts the pure-Python index and survey work
+    that a socket or subprocess timeout cannot: this is the box for a run that is *busy*, not blocked.
+    Each phase the run enters is recorded, so a cut can name the phase it cut and what finished
+    before it, and the report written afterwards still says what the guard found.
+    """
+
+    def __init__(self, seconds: float):
+        self.seconds = float(seconds or 0)
+        self.phase: str | None = None
+        self.finished: list[str] = []
+        self.cut: str | None = None
+        self.elapsed = 0.0
+        self.armed = False
+        self._started = 0.0
+        self._previous = None
+
+    def at(self, phase: str) -> None:
+        """The phase the run is entering now."""
+        self.phase = phase
+
+    def done(self, phase: str) -> None:
+        """The phase that finished, in order: the report lists these when the deadline cut the run."""
+        self.finished.append(phase)
+        self.phase = None
+
+    def _fire(self, signum, frame):
+        signal.setitimer(signal.ITIMER_REAL, 0)         # one cut, not a storm of them
+        self.elapsed = time.time() - self._started
+        self.cut = self.phase or "start"
+        raise OverBudget(self)
+
+    def __enter__(self) -> "Deadline":
+        # a timer belongs to the main thread; an in-process caller that is not it runs unbounded
+        if self.seconds > 0 and threading.current_thread() is threading.main_thread():
+            self._started = time.time()
+            self._previous = signal.signal(signal.SIGALRM, self._fire)
+            self.armed = True
+            signal.setitimer(signal.ITIMER_REAL, self.seconds)      # the box: one run, one deadline
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        if self.armed:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, self._previous)
+            self.armed = False
+        return False
+
+    @property
+    def stopped(self) -> str:
+        """The report's line for a run the deadline ended: the budget, the phase, and what finished."""
+        return (f"budget:  stopped after {self.elapsed:.2f}s in phase {self.cut!r} "
+                f"(the run's budget is {self.seconds:g}s); "
+                f"finished: {', '.join(self.finished) or 'nothing'}")
+
+
+def own_group() -> None:
+    """Make this process its own process group, before it starts a child.
+
+    The installed hook starts ``run`` detached, and this is what lets a deadline end the review server
+    with it -- ``kill -- -PGID`` -- instead of leaving it behind, without ever reaching the group of
+    whatever started the run.
+    """
+    with contextlib.suppress(OSError):
+        os.setpgrp()
+
+
+def _ps(args: list[str]) -> list[list[str]]:
+    """One ``ps`` read, as whitespace-split rows: the only way Python lists this machine's processes, and
+    what :func:`end_children` needs to find the run's own children. No ``ps`` finds nothing rather than
+    failing, because the report matters more than the cleanup."""
+    try:
+        r = subprocess.run(["ps", *args], capture_output=True, text=True)
+    except OSError:
+        return []
+    return [line.split() for line in r.stdout.splitlines() if line.split()]
+
+
+def _process_table() -> list[tuple[int, int]]:
+    """(pid, ppid) for every process this machine runs."""
+    rows = _ps(["-A", "-o", "pid=", "-o", "ppid="])
+    return [(int(f[0]), int(f[1])) for f in rows if len(f) == 2 and f[0].isdigit() and f[1].isdigit()]
+
+
+def descendants(pid: int) -> list[int]:
+    """Every process below ``pid``, however deep: the review server and whatever it started."""
+    table, found, frontier = _process_table(), [], [pid]
+    while frontier:
+        below = [child for child, parent in table if parent in frontier]
+        found += below
+        frontier = below
+    return found
+
+
+def _running(pids: list[int]) -> list[int]:
+    """Those of ``pids`` still running. A zombie has exited and is not one: only its waiter is left."""
+    if not pids:
+        return []
+    live = []
+    for fields in _ps(["-o", "pid=", "-o", "stat=", "-p", ",".join(str(p) for p in pids)]):
+        if len(fields) >= 2 and fields[0].isdigit() and not fields[1].startswith("Z"):
+            live.append(int(fields[0]))
+    return live
+
+
+def end_children(grace: float = CHILD_GRACE) -> list[int]:
+    """End every process this run started, so a deadline leaves nothing behind running.
+
+    These are the run's own process group (``own_group``), so an outer ``kill -- -PGID`` reaches the same
+    set. TERM first and KILL after a short grace, as a group kill should; nothing outside this run's
+    descendants is ever signalled.
+    """
+    pids = descendants(os.getpid())
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGTERM)
+    end = time.time() + grace
+    while time.time() < end and _running(pids):
+        time.sleep(0.02)
+    for pid in _running(pids):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+    return pids
 
 
 def _git(repo: str, *args: str) -> str | None:
@@ -76,10 +236,13 @@ def report_dir(repo: str) -> Path:
 
 
 def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
-              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT) -> str:
+              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+              budget: int = DEFAULT_BUDGET) -> str:
     q = shlex.quote
     src = str(Path(__file__).resolve().parents[2])
-    flags = "" if review else " --no-review"
+    flags = f" --budget {int(budget)}"
+    if not review:
+        flags += " --no-review"
     if service:
         flags += f" --service {q(service)}"
     if review_timeout != REVIEW_TIMEOUT:
@@ -90,20 +253,21 @@ def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
 commit=$(git rev-parse HEAD) || exit 0
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 PYTHONPATH={q(src)}${{PYTHONPATH:+:$PYTHONPATH}} nohup {q(python)} -m deixon_engine.guard.hook run \\
-    --repo {q(repo)} --pkg {q(pkg)} --store {q(store)} --commit "$commit"{flags} >/dev/null 2>&1 &
+    --repo {q(repo)} --pkg {q(pkg)} --store {q(store)} --commit "$commit"{flags} </dev/null >/dev/null 2>&1 &
 exit 0
 """
 
 
 def install(repo: str, pkg: str, store: str, python: str | None = None, review: bool = True,
-            service: str | None = None, review_timeout: int = REVIEW_TIMEOUT) -> Path:
+            service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+            budget: int = DEFAULT_BUDGET) -> Path:
     path = hook_path(repo)
     if path.exists() and MARKER not in path.read_text(errors="replace"):
         raise HookRefused(f"{path} exists and was not written by this installer; "
                           "merge the guard into it by hand or move it aside first")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(hook_text(str(Path(repo).resolve()), pkg, store, python or sys.executable,
-                              review, service, review_timeout))
+                              review, service, review_timeout, budget))
     path.chmod(0o755)
     return path
 
@@ -119,7 +283,10 @@ def uninstall(repo: str) -> bool:
 
 
 def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
-        service: str | None = None, review_timeout: int = REVIEW_TIMEOUT) -> Path:
+        service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+        budget_seconds: float = DEFAULT_BUDGET) -> Path:
+    """One run for one commit, inside its wall-clock budget. A run the budget ends still writes its
+    report -- the deadline's line names the phase it cut and what finished -- and returns normally."""
     out = report_dir(repo)
     out.mkdir(parents=True, exist_ok=True)
     with open(out / ".lock", "w") as lock:
@@ -127,49 +294,84 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
         started, t0 = time.strftime("%Y-%m-%d %H:%M:%S"), time.time()
         parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
         store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
-        stats = None
-        if parent is None:
-            body = f"{commit[:12]} has no parent: nothing to compare."
-        elif not store_path.exists():
-            body = (f"no golden store at {store_path}. Approve one with the golden_approve tool "
-                    f"(your agent runs it): repo={repo} pkg={pkg} store={store}")
-        else:
-            try:
-                from .jit import run as guard
-                with parent_store(repo, store_path, parent, commit) as (judged, notes):   # the parent's store
-                    # registry=False: judge the commit's tree file, never the registry's LATEST
-                    _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
-                if notes:
-                    body = "\n".join(notes) + "\n\n" + body
-            except Exception:                        # advisory: an error is reported, never raised
-                body = "the guard failed:\n" + traceback.format_exc(limit=8)
-        seconds = time.time() - t0
-        t1 = time.time()
-        flags = touched_section(repo, pkg, parent, commit) if parent is not None else "no parent: nothing touched"
-        t2 = time.time()
-        examined = (review_section(repo, parent, commit, out, service, review_timeout) if review
-                    else "  off (installed with --no-review)")
+        stats = body = flags = examined = seconds = t1 = t2 = again = None
+        deadline = Deadline(budget_seconds)
+        try:
+            with deadline:                        # the box covers every phase, index work included
+                deadline.at("guard")
+                if parent is None:
+                    body = f"{commit[:12]} has no parent: nothing to compare."
+                elif not store_path.exists():
+                    body = (f"no golden store at {store_path}. Approve one with the golden_approve tool "
+                            f"(your agent runs it): repo={repo} pkg={pkg} store={store}")
+                else:
+                    try:
+                        from .jit import run as guard
+                        with parent_store(repo, store_path, parent, commit) as (judged, notes):   # the parent's store
+                            # registry=False: judge the commit's tree file, never the registry's LATEST
+                            _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
+                        if notes:
+                            body = "\n".join(notes) + "\n\n" + body
+                    except Exception:                    # advisory: an error is reported, never raised
+                        body = "the guard failed:\n" + traceback.format_exc(limit=8)
+                seconds = time.time() - t0
+                deadline.done("guard")
+                t1 = time.time()
+                deadline.at("touched proposals")
+                flags = (touched_section(repo, pkg, parent, commit) if parent is not None
+                         else "no parent: nothing touched")
+                deadline.done("touched proposals")
+                t2 = time.time()
+                deadline.at("E3 review")
+                examined = (review_section(repo, parent, commit, out, service, review_timeout) if review
+                            else "  off (installed with --no-review)")
+                deadline.done("E3 review")
+                deadline.at("proposals cache")
+                own = fill_cache(repo, pkg, commit)  # after the report's sections, for the next commit
+                if own is not None and parent is not None and "(from the parent's proposals, cached)" in flags:
+                    # a commit can create proposals it touches, which the parent's cannot hold: recheck with its own
+                    deadline.at("touched recheck")
+                    second = touched_section(repo, pkg, parent, commit, own=own)
+                    if second != flags:
+                        again = second
+                    deadline.done("touched recheck")
+        except OverBudget:
+            end_children()                        # the review server goes with the run, not after it
+        if again is not None:
+            flags += "\n  updated with the commit's own proposals:\n" + again
         text = "\n".join([
             f"commit:  {commit}", f"parent:  {parent or '-'}", f"package: {pkg}",
-            f"started: {started}", f"seconds: {seconds:.2f}", "", body, "",
-            "stats: " + (json.dumps(stats, sort_keys=True) if stats is not None else "-"), "",
-            "touched proposals:", flags, f"touched seconds: {time.time() - t1:.2f}", "",
-            "E3 review:", examined, f"review seconds: {time.time() - t2:.2f}", ""])
+            f"started: {started}", f"seconds: {_seconds(seconds)}", ""]
+            + ([deadline.stopped, ""] if deadline.cut else [])
+            + [_body(body, deadline), "",
+               "stats: " + (json.dumps(stats, sort_keys=True) if stats is not None else "-"), "",
+               "touched proposals:", flags or _cut_section(deadline, "touched proposals"),
+               f"touched seconds: {_seconds(None if t1 is None else time.time() - t1)}", "",
+               "E3 review:", examined or _cut_section(deadline, "E3 review"),
+               f"review seconds: {_seconds(None if t2 is None else time.time() - t2)}", ""])
         (out / f"{commit[:12]}.txt").write_text(text)
         if _git(repo, "rev-parse", "HEAD") == commit:   # a run for an older commit leaves latest alone
             (out / "latest.txt").write_text(text)
-        own = fill_cache(repo, pkg, commit)            # after the report, for the next commit
-        if own is not None and parent is not None and "(from the parent's proposals, cached)" in flags:
-            # a commit can create proposals it touches, which the parent's cannot hold: recheck with its own
-            again = touched_section(repo, pkg, parent, commit, own=own)
-            if again != flags:
-                text = text.replace("touched proposals:\n" + flags,
-                                    "touched proposals:\n" + flags + "\n  updated with the commit's own proposals:\n"
-                                    + again)
-                (out / f"{commit[:12]}.txt").write_text(text)
-                if _git(repo, "rev-parse", "HEAD") == commit:
-                    (out / "latest.txt").write_text(text)
     return out / f"{commit[:12]}.txt"
+
+
+def _seconds(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+def _body(body: str | None, deadline: Deadline) -> str:
+    """The guard's report, or -- for a run the budget ended before the guard finished -- a line that says
+    so instead of anything that could be read as a verdict."""
+    if body is not None:
+        return body
+    return (f"the guard did not finish: the deadline ended the run in phase {deadline.cut!r}, "
+            f"so this commit has no verdict.")
+
+
+def _cut_section(deadline: Deadline, phase: str) -> str:
+    """A section the deadline cut before it produced anything: never a half-written one."""
+    return (f"  stopped: the run's {deadline.seconds:g}s budget ended it in phase {deadline.cut!r} "
+            f"before this section finished")
 
 
 def _props(text: str | None) -> dict:
@@ -438,17 +640,23 @@ def main(argv=None) -> int:
             p.add_argument("--service", default=None)
             p.add_argument("--review-timeout", type=int, default=REVIEW_TIMEOUT)
             p.add_argument("--review", action=argparse.BooleanOptionalAction, default=True)
+            p.add_argument("--budget", type=int, default=DEFAULT_BUDGET, metavar="SECONDS",
+                           help="wall-clock budget for one run (default %(default)s)")
         if name == "run":
             p.add_argument("--commit", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "install":
             print(f"installed {install(a.repo, a.pkg, a.store, review=a.review, service=a.service,
-                                       review_timeout=a.review_timeout)}")
+                                       review_timeout=a.review_timeout, budget=a.budget)}")
         elif a.cmd == "uninstall":
             print("removed" if uninstall(a.repo) else "no post-commit hook")
         else:
-            print(run(a.repo, a.pkg, a.store, a.commit, a.review, a.service, a.review_timeout))
+            if argv is None:
+                # this is the hook's own process, not a library call inside somebody else's, so it may take
+                # a process group of its own: an outer deadline's kill then takes the review server with it
+                own_group()
+            print(run(a.repo, a.pkg, a.store, a.commit, a.review, a.service, a.review_timeout, a.budget))
     except HookRefused as e:
         print(f"refused: {e}")
         return 2

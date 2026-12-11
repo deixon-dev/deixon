@@ -539,6 +539,11 @@ waits for the guard and never fails because of it.
 - **Reports** go to `.git/deixon-guard/<sha12>.txt`: the commit, its parent, the time
   taken, the ranked report, and `stats`. `latest.txt` holds the report for the current
   `HEAD`. The full review JSON lands beside the report as `<sha12>-review.json`.
+- **Bounded:** the background run carries a wall-clock budget — `--budget`, 1800 s unless you
+  set one. A run that passes it is stopped, the processes it started with it, and its report
+  says so: `budget:  stopped after 1800.02s in phase 'E3 review' (the run's budget is 1800s);
+  finished: guard, touched proposals`. The report keeps what had already finished.
+  Either way the commit has already returned.
 - **Advisory only:** the hook never gates and never re-approves. Making a change the new
   golden stays your step (`golden_approve`).
 - **To skip it for one commit:** set `DEIXON_GUARD=0`. To skip the review once:
