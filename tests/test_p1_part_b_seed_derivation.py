@@ -16,6 +16,10 @@ The four cases the review named are here:
   not shown able to fail;
 * (c) a hand-written Break, off the list, is refused;
 * (d) with the derivation check deleted, (a) comes back clean -- the check is load-bearing.
+
+The fifth case is the one the part B landing's advisory 2 measured: the derivation reads the
+transform's *name*, not its body, so a hand-written no-op transform beside the engine's own Break
+is accepted today. That behaviour is **pinned, not approved** -- see the test's docstring.
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ from deixon_engine.alloy.seeded import (
     derive_seeded_body,
     seed_reading,
 )
-from deixon_engine.alloy.text import read_model
+from deixon_engine.alloy.text import normalise, read_model
 from deixon_engine.errors import LintRejected
 from deixon_engine.gates import check_alloy
 from deixon_engine.lints import alloy as A
@@ -59,6 +63,12 @@ check Unrelated for 3
 # The engine's Break with a body of our own: the name still says ``drop_call``, the text does not.
 HAND_WRITTEN_BREAK = emit_pairing_model(scope=(4, 3)).replace("h2.items = h1.items - c",
                                                               "h2.items = h1.items + c")
+
+# The emitted model with trim's body replaced by a no-op. The assert's text, the seed's shape,
+# Break's text and the tag are the engine's own byte for byte; only the transform's body is
+# written, and it does nothing. This is the case the part B landing's advisory 2 measured.
+NOOP_TRANSFORM = emit_pairing_model().replace("h2.items = h.items - c - (h.items & Reasoning & call.c)",
+                                              "h2.items = h.items")
 
 
 def _write(tmp_path, text, name="model.als"):
@@ -156,6 +166,50 @@ def test_a_hand_written_break_is_not_honoured_and_the_control_speaks(tmp_path):
     with pytest.raises(LintRejected) as e2:
         check_alloy(engine, profile="none", neighbours={}, falsify=False)
     assert "ALS-SEEDED-NO-COUNTEREXAMPLE" in _codes(e2.value.findings)
+
+
+# ---- (c2) a hand-written transform: pinned, not approved --------------------------------
+
+def test_a_hand_written_no_op_transform_beside_the_engines_break_is_pinned_accepted(tmp_path):
+    """Pinned, not approved: the derivation reads the transform's name, never its body.
+
+    A hand-written no-op transform sits beside the engine's own Break, with the assert's text and
+    the seed's shape verbatim. The derivation honours it, because it checks that the transform is
+    a predicate, that the seed calls it by name, and that Break is the engine's text -- and never
+    reads the transform's body. So the tagged model comes back **clean**, with
+    ``SeededTrimKeepsWellFormed`` SAT, while the same text without the tag is refused
+    ``ALS-DECLARATIONS-ONLY``: the seed's counterexample is Break's edit, not a counterexample of
+    the transform.
+
+    This test **pins** that measured behaviour; it does not approve it. A no-op transform is
+    accepted today, and a later decision to refuse it is a design question, not a test change:
+    when that decision is taken this test goes red and is changed deliberately, which is exactly
+    what pinning it is for.
+    """
+    model = read_model(NOOP_TRANSFORM)
+    # the transform's body is the hand-written no-op, asserted verbatim -- nothing else reads it
+    assert normalise(model.named("pred", "trim").body) == normalise(
+        "some c: h.items & FunctionCall |\n    h2.items = h.items\n    and Induced[h, h2]")
+    # and the rest of the derivation's inputs are the engine's own: the assert's text, the seed's
+    # shape and Break's text
+    assert model.named("assert", "TrimKeepsWellFormed").body == REAL_BODY
+    assert break_of(model, "BreakFunctionCallDropCall") == ("drop_call", "FunctionCall")
+    reading = _reading(model)
+    assert reading.transform == "trim" and reading.seed == "SeededTrim"
+    assert reading.honoured and reading.break_form == "drop_call"
+    assert A.seed_reasons(model) == {}
+
+    # the tagged gate: clean, and the seed's counterexample is the one it is measured on
+    tagged = _write(tmp_path, NOOP_TRANSFORM, "noop_tagged.als")
+    verdict, commands = check_alloy(tagged, profile="none", neighbours={}, falsify=False)
+    assert verdict.outcome == "clean"
+    assert next(c.sat for c in commands if c.label == "SeededTrimKeepsWellFormed") is True
+    # the same text without the tag: the control runs, and the assert is declarations-only
+    untagged = _write(tmp_path, NOOP_TRANSFORM.replace("-- @seeded-for TrimKeepsWellFormed\n", ""),
+                      "noop_untagged.als")
+    with pytest.raises(LintRejected) as e:
+        check_alloy(untagged, profile="none", neighbours={}, falsify=False)
+    assert _codes(e.value.findings) == {"ALS-DECLARATIONS-ONLY"}
 
 
 # ---- (d) the check is load-bearing -----------------------------------------------------
