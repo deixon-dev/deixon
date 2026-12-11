@@ -3,11 +3,14 @@
 Two claims, one test each, over real subprocesses (``python -m deixon_engine.mcp``):
 
 * ``test_stdio_exits_when_stdin_reaches_eof`` — the launcher's death, as a process: an ``initialize``
-  exchange happened, the 100 KB reply to ``tools/list`` sits in a stdout pipe nobody reads any more, and
+  exchange happened, the 100 KB reply to ``tools/list`` is parked in a stdout pipe nobody reads any more, and
   closing the server's stdin must end it with code 0 inside ``EXIT_WITHIN_S``. Without the EOF exit the
   process outlives its client indefinitely: the transport's reply writer is parked in ``write(2)`` and the
   loop's teardown waits for that thread (with the launcher gone, the pipe never empties and nothing can
-  join it), so the loop notices the EOF and still never returns.
+  join it), so the loop notices the EOF and still never returns. The park is waited for and proved
+  (``_park``), never assumed from a sleep: a loaded machine answers later, and a probe that slept instead
+  measured a server which had not written its reply yet — an EOF that arrived before the park, and so a
+  mutant that exited cleanly and a row that did not bite.
 * ``test_stdio_live_session_keeps_serving`` — an open stdin with a valid session must not exit: not after
   the EOF grace, not after ``IDLE_S`` of silence, and it must still answer after the silence. This is the
   test a fix that exits on any idle timeout fails.
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
@@ -28,18 +32,36 @@ from pathlib import Path
 
 import pytest
 
+try:                                    # POSIX: FIONREAD is where an unread pipe's occupancy comes from
+    import fcntl
+    import termios
+except ImportError:                     # pragma: no cover - the servers run on POSIX (CI is Linux)
+    fcntl = termios = None
+
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 
 pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1", reason="opt-out for constrained runners")
+
+#: Watching an unread pipe's occupancy needs ``FIONREAD``: the park cannot be proved off POSIX, and a probe
+#: that cannot prove it must not pass on a sleep, so the tests that drive the orphan probe skip there.
+needs_unread_pipe = pytest.mark.skipif(fcntl is None, reason="an unread pipe's occupancy needs FIONREAD (POSIX)")
 
 #: How long an EOF takes to become this process's exit. The EOF grace is 0.5 s; the rest is spawn and teardown.
 EXIT_WITHIN_S = 8.0
 #: Silence a live session must survive: longer than the EOF grace, so a timer armed at startup (rather than
 #: at the EOF) shows up here as a dead server.
 IDLE_S = 3.0
-#: The server writes this reply in one go: 64 KiB is a pipe's buffer, so its writer parks mid-reply.
+#: The server writes this reply in one go: 64 KiB is a pipe's buffer and the reply is 100 KB, so its writer
+#: fills the pipe and parks in ``write(2)`` with 36 KB still to write.
 BIG_REPLY_MS = "tools/list"
+#: How long the reply may take to fill the pipe. A bound on a fixture that has gone inert, not a timing
+#: assumption: the probe waits for the state itself, and a loaded machine only makes the wait longer.
+PARK_WITHIN_S = 30.0
+#: How long the pipe's occupancy must hold still to be its capacity rather than a pause mid-write.
+STILL_S = 0.25
+#: How long a parked writer may take to fill the byte a read frees: it is blocked, so this is a wakeup.
+REFILL_WITHIN_S = 15.0
 
 INITIALIZE = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -87,6 +109,72 @@ def _close(child: subprocess.Popen) -> None:
         pass
 
 
+# -- the unread pipe: the park, waited for and proved --------------------------------------------------
+
+def _buffered(fd: int) -> int:
+    """Bytes unread in the pipe ``fd`` (``FIONREAD``): the count, without reading any of them."""
+    return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\0\0\0\0"))[0]
+
+
+def _line(fd: int) -> bytes:
+    """One line from ``fd``, a byte at a time, so no part of a later reply is pulled out of the pipe."""
+    got = bytearray()
+    while (byte := os.read(fd, 1)):
+        got += byte
+        if byte == b"\n":
+            break
+    return bytes(got)
+
+
+def _line_when_ready(fd: int, within: float = PARK_WITHIN_S) -> bytes:
+    """One line from ``fd`` once it has one, waiting at most ``within``: a silent server must not hang."""
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline and not _buffered(fd):
+        time.sleep(0.02)
+    return _line(fd)
+
+
+def _park(read_end: int, within: float = PARK_WITHIN_S,
+          refill: float = REFILL_WITHIN_S) -> tuple[bool, str]:
+    """Wait until the reply fills the pipe and its writer is parked in ``write(2)`` on it; say what was seen.
+
+    The park *is* the fixture, so it is waited for rather than assumed. A sleep is a guess about how long a
+    machine takes to answer, and it guesses wrong under load: the EOF then arrives before the reply is
+    written, the loop shuts down with nothing parked, and a row that must bite passes. Here the pipe's
+    occupancy (``FIONREAD``, which reads nothing) is watched until it holds still — the reply's one
+    ``write`` has filled the pipe and cannot go further — and the block is then *proved*: one byte is read,
+    and the writer must take exactly the space that freed, landing back on the same count. A writer still
+    writing would have taken more, one that had finished would have taken none, and either is reported
+    instead of measured. What is left of the reply after that byte is 36 KB, so the writer stays parked.
+    """
+    deadline = time.monotonic() + within
+    held = 0
+    while time.monotonic() < deadline:
+        held, changed = 0, time.monotonic()
+        while time.monotonic() < deadline:
+            count = _buffered(read_end)
+            if count != held:
+                held, changed = count, time.monotonic()
+            elif held and time.monotonic() - changed >= STILL_S:
+                break
+            time.sleep(0.02)
+        if not held:
+            continue
+        os.read(read_end, 1)                    # the space a writer parked in write(2) is waiting for
+        refilled = time.monotonic() + refill
+        while time.monotonic() < refilled:
+            count = _buffered(read_end)
+            if count == held:
+                return True, f"{held} bytes of the reply parked, its writer waiting on the pipe to drain"
+            if count > held:
+                break                           # the writer had room: the pipe was not full, so wait again
+            time.sleep(0.02)
+        else:
+            return False, (f"the pipe held {held} bytes and its writer did not take the byte a read freed in "
+                           f"{refill:g}s: the reply fits a pipe, so nothing is parked")
+    return False, f"the reply never filled the pipe within {within:g}s ({held} bytes buffered)"
+
+
 # -- the two probes: (holds, what was seen) -----------------------------------------------------------
 
 def orphan_exit(src: Path = SRC) -> tuple[bool, str]:
@@ -97,12 +185,15 @@ def orphan_exit(src: Path = SRC) -> tuple[bool, str]:
     try:
         _send(child, INITIALIZE)
         _send(child, INITIALIZED)
-        _send(child, BIG_REPLY)                    # its reply (100 KB > 64 KiB) cannot be written whole
-        time.sleep(1.5)                            # ... so the writer is parked in write(2) by now
+        greeting = _line_when_ready(read_end)       # the session is up: its one small reply is read in full
+        assert greeting.strip(), "the server wrote nothing where the initialize reply was due"
+        _send(child, BIG_REPLY)                     # its reply (100 KB > a 64 KiB pipe) cannot be written whole
+        parked, note = _park(read_end)              # waited for and proved, so the EOF cannot beat the reply
+        assert parked, f"the orphan fixture never parked a reply ({note}), so it cannot measure anything"
         _close(child)
         exited, code, took = _wait(child, EXIT_WITHIN_S)
         seen = f"code={code} after {took:.1f}s" if exited else f"still alive {EXIT_WITHIN_S:g}s after EOF"
-        return exited and code == 0, seen
+        return exited and code == 0, f"{seen}; {note}"
     finally:
         if child.poll() is None:                    # a failed row must not leave the orphan it measured
             child.kill()
@@ -136,6 +227,7 @@ def live_session_keeps_serving(src: Path = SRC) -> tuple[bool, str]:
 
 # -- the tests -----------------------------------------------------------------------------------------
 
+@needs_unread_pipe
 def test_stdio_exits_when_stdin_reaches_eof():
     ok, seen = orphan_exit()
     assert ok, f"the server outlived its stdin's EOF: {seen}"
@@ -144,6 +236,29 @@ def test_stdio_exits_when_stdin_reaches_eof():
 def test_stdio_live_session_keeps_serving():
     ok, seen = live_session_keeps_serving()
     assert ok, f"a live session was ended early: {seen}"
+
+
+@needs_unread_pipe
+def test_the_park_is_not_taken_on_a_reply_that_fits():
+    """A reply that fits the pipe is reported as no park: ``_park`` proves a blocked writer, it does not sleep.
+
+    Without this, a ``_park`` that always said yes would put the orphan probe back on a bluff — measuring a
+    server whose reply was never written — and nothing in the file would fail. The ``initialize`` reply is
+    about 1 KB: it is written whole, so its writer has nothing to wait for.
+    """
+    read_end, write_end = os.pipe()
+    child = _spawn(write_end)
+    os.close(write_end)
+    try:
+        _send(child, INITIALIZE)                    # its reply fits, and nothing asks for a bigger one
+        _send(child, INITIALIZED)
+        parked, note = _park(read_end, within=10.0, refill=2.0)
+        assert not parked, f"a reply that fits a pipe was reported as parked: {note}"
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        os.close(read_end)
 
 
 # -- break-verification: every row applied to a symlinked copy of src, and probed ------------------------
@@ -215,6 +330,7 @@ def measure(rows: dict, tmp_path: Path) -> dict[str, tuple[bool, str]]:
     return verdicts
 
 
+@needs_unread_pipe
 def test_every_mutation_bites(tmp_path):
     missed = [f"{name}: {seen}" for name, (bit, seen) in measure(MUTATIONS, tmp_path).items() if not bit]
     assert not missed, f"{len(missed)} of {len(MUTATIONS)} rows do not bite:\n" + "\n".join(missed)
