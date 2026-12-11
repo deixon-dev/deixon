@@ -17,6 +17,23 @@ ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def _no_leaked_lean_export():
+    """Restore ``DX_LEAN_EXTRACT`` after every test.
+
+    The step-2 tests point it at a facts file in their own tmp dir. ``monkeypatch`` covers the ones
+    that set it through the fixture, but a test that assigns ``os.environ`` directly (the ingestion
+    suite does, to exercise the real read path) would otherwise leave a following test reading an
+    export whose file is gone — which shows up as one file's failures inside another's.
+    """
+    prev = os.environ.get("DX_LEAN_EXTRACT")
+    yield
+    if prev is None:
+        os.environ.pop("DX_LEAN_EXTRACT", None)
+    else:
+        os.environ["DX_LEAN_EXTRACT"] = prev
+
+
 @pytest.fixture
 def fix() -> Path:
     return FIX

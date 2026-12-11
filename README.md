@@ -27,8 +27,9 @@ Accepted properties can guard later changes against regressions (experimental).
 - **From code**: point it at an existing Python or Java codebase. It has taken a first look, modeled the
   riskiest slices as small TLA+ and Alloy specs, checked them, and confirmed counterexamples against the real code
   before calling them bugs. Go and Node.js code is supported on thinner evidence: 4 pattern kinds and 1 worked
-  example for Go, 3 pattern kinds and 1 for Node (Demonstrated, thin). Lean text reads propose but never confirm
-  (Experimental; 0 detector kinds — see `docs/user-manual/lean-audit.md`). It can also review diffs and guard
+  example for Go, 3 pattern kinds and 1 for Node (Demonstrated, thin). Lean proposes from text reads, and confirms
+  only from a facts file you export yourself (Experimental; 0 detector kinds — see
+  `docs/user-manual/lean-audit.md`). It can also review diffs and guard
   changes against a golden store of accepted properties (experimental).
 - **From requirements**: hand it a prose requirements document. It has refined the text into Alloy and TLA+ specs, found
   gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer. The questions reach past a bare contradiction: a rule whose
@@ -74,7 +75,7 @@ Pick your track:
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
-| Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads only; 0 detector kinds, proposes never confirms), through one language-neutral facts contract |
+| Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads; confirms only from a person-exported facts file; 0 detector kinds), through one language-neutral facts contract |
 
 The engine ships its MCP tools together with the agent skills that say how to use them (start, first look, slice
 modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams, judge setup,
@@ -194,7 +195,7 @@ traceability, one home per fact).
 
 Active research project. The Python path is the most exercised; Java support follows it from indexing
 through confirmation. Go and Node.js follow with fewer detector kinds (4 and 3); Lean is read as text and graded
-weak, so it proposes and never confirms.
+weak, so it proposes, and it confirms only from a person-exported facts file.
 
 ## Why "deixon"?
 

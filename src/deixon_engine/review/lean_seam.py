@@ -129,7 +129,14 @@ def parse_c_file(path: str | Path) -> tuple[list[dict], list[dict], list[str]]:
         name = m.group("name")
         if name in C_KEYWORDS:
             continue
-        if m.group("ret").split()[-1] in RET_KEYWORDS:
+        ret_words = m.group("ret").split()
+        if not ret_words:
+            # a real header holds lines the single-line signature regex half-matches (a macro body, a
+            # declaration whose prefix is only whitespace). Counted, never a crash: reaching the seam on
+            # a real tree is what made this reachable at all.
+            suspicious.append(f"{path}:{ln}: declaration with no readable return type")
+            continue
+        if ret_words[-1] in RET_KEYWORDS:
             continue
         raw_params = m.group("params").strip()
         if raw_params in ("", "void"):

@@ -16,6 +16,14 @@ toolchain's `lib/lean`. With `--prefix`, only constants under it are
 emitted (the rest of the environment is counted, never merged); without
 it, every constant is emitted.
 
+Option D step 2: the document carries `source_hashes` (per source file,
+`%016x` of Lean's `ByteArray` hash of the bytes read, which
+`index.lean_hash.source_hash_int` recomputes) and
+`provenance: {"reader": "lean-extract"}`. Ingestion refuses an export whose
+module set or hashes disagree with the tree, so a stale export is never read
+as fresh. `dxfacts_raw` stays 1: the keys are additive and an export without
+`source_hashes` refuses by shape.
+
 v1 limitations (counted in `stats`, fixed text in `limits`, never silent):
 - call/access/start rows are declaration-granular (elaborated terms carry
   no spans); every row of one declaration shares its start line.
@@ -72,6 +80,12 @@ def jarr (xs : List String) : String :=
 def jbool : Bool → String
   | true => "true"
   | false => "false"
+
+/-- A 64-bit hash as `%016x`: the spelling `index.lean_hash.source_hash_int` is compared
+against (`source_hashes` in the emitted document). -/
+def hex16 (h : UInt64) : String :=
+  let s := String.ofList (Nat.toDigits 16 h.toNat)
+  String.ofList (List.replicate (16 - s.length) '0') ++ s
 
 /-- Stream an array (giant `intercalate` joins are quadratic; rows stream). -/
 def writeArr (out : IO.FS.Stream) (xs : Array String) : IO Unit := do
@@ -362,10 +376,32 @@ def parseFile (env : Environment) (content fileName : String) : Array Syntax :=
         else loop st' n (acc.push cmd)
   loop {} 100000 #[]
 
-/-- Recursively list `.lean` files under a dir (skips dot-dirs and the lakefile).
-Dot segments are judged on the `dir`-relative path: absolute paths under
-dotted homes (`~/.elan/...`) must not filter everything out. -/
+/-- The Lake packages dir, relative, exactly as `index.lean._packages_dir` reads it:
+from `lake-manifest.json`, else `.lake/packages`; absolute and parent-relative values
+fall back to the default. Anything unreadable or unparseable falls back the same way,
+so a broken manifest cannot make one walk prune what the other reads. -/
+def packagesDirOf (root : System.FilePath) : IO String := do
+  let default := ".lake/packages"
+  let raw ← try
+      let text ← IO.FS.readFile (root / "lake-manifest.json")
+      match Lean.Json.parse text with
+      | .ok j => pure ((j.getObjValAs? String "packagesDir").toOption.getD "")
+      | .error _ => pure ""
+    catch _ => pure ""
+  let mut pkg := raw.replace "\\" "/"
+  while pkg.endsWith "/" do
+    pkg := (pkg.take (pkg.length - 1)).toString
+  if pkg.isEmpty || pkg.startsWith "/" || pkg.startsWith "../" then return default
+  return pkg
+
+/-- Recursively list `.lean` files under a dir, by the same walk `index.lean._modules` makes:
+dot *directories* and the manifest's packages dir are pruned (dependencies and build outputs
+are never read as project code), the lakefile is skipped, and dot-*file* names are kept.
+Dot segments are judged on the `dir`-relative path, so absolute paths under dotted homes
+(`~/.elan/...`) do not filter everything out. Both walks must agree or every ingestion
+refuses; `tests/test_lean_ingest.py` pins the agreement. -/
 def leanFiles (dir : System.FilePath) : IO (Array System.FilePath) := do
+  let pkgs ← packagesDirOf dir
   let base0 := dir.toString
   let base := if base0.endsWith "/" then (base0.take (base0.length - 1)).toString else base0
   let all ← dir.walkDir
@@ -373,8 +409,10 @@ def leanFiles (dir : System.FilePath) : IO (Array System.FilePath) := do
     let s := p.toString
     let rel := if s.startsWith (base ++ "/") then (s.drop (base.length + 1)).toString else s
     let segs := rel.splitOn "/"
+    let dirSegs := if segs.length > 1 then segs.take (segs.length - 1) else []
     s.endsWith ".lean" && p.fileName != some "lakefile.lean" &&
-      !(segs.any fun g => g.startsWith "." && g.length > 1)
+      !(dirSegs.any fun g => g.startsWith "." && g.length > 1) &&
+      !(rel == pkgs || rel.startsWith (pkgs ++ "/"))
 
 structure FileFacts where
   rel : String
@@ -987,13 +1025,23 @@ def main (args : List String) : IO Unit := do
      "v0: private declarations, recursors and quotients are skipped and counted",
      "v0: native_decide is a line-based word scan (isolated parsing sees builtins only)",
      "v0: proof-term edges are included (runtime erasure is not modeled)",
-     "v0: join rows are unpaired (no happens-before edges); structure bases are empty; field types are empty"])
+     "v0: join rows are unpaired (no happens-before edges); structure bases are empty",
+     "v0: field types are populated for structures (s-expressions); inductives other than structures are not"])
+  -- per-source content hashes (option D step 2): exactly Lean's `ByteArray` hash of the
+  -- bytes read, which `index.lean_hash.source_hash_int` recomputes. Ingestion refuses an
+  -- export whose hashes disagree with the tree, so a stale export can never be read as fresh.
+  let srcHashes := files.toList.map fun f =>
+    (f.rel, jstr (hex16 (hash f.content.toUTF8)))
   IO.eprintln "[extract] emitting"
   let out ← IO.getStdout
   out.putStr "{\"dxfacts_raw\":1,\"language\":"
   out.putStr (jstr "lean")
+  out.putStr ",\"provenance\":{\"reader\":\"lean-extract\"}"
   out.putStr ",\"files\":"
   out.putStr (jarr fileRows)
+  out.putStr ",\"source_hashes\":"
+  out.putStr (jobj srcHashes)
+
   out.putStr ",\"classes\":"
   writeArr out classRows
   out.putStr ",\"functions\":"

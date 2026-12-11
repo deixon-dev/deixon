@@ -3089,8 +3089,14 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Run the spec's behaviours against the code through the adapter: every transition (positive) and
         every forbidden step in reachable states (negative), plus the acceptance scenarios."""
         from ..refine.scenarios import export_scenarios
-        from ..testgen.model_tests import run_model_tests
+        from ..testgen.model_tests import refuse_lean_tree, run_model_tests
         try:
+            # static-only (2026-12-06-lean-static-only): the adapter is loaded in this process with the
+            # project root on sys.path, so on a Lean tree it could drive `lake`/`lean`. There is no Lean
+            # adapter, and deixon never runs a Lean tree, so this refuses before an adapter is loaded. The
+            # refusal is raised in `refuse_lean_tree`, not in this closure: Rule 2's negative test can name
+            # a function, and a literal raise here would also mark `build_server` as a refusing function.
+            refuse_lean_tree(root)
             module, cfg = _paths(root, None, None, module, cfg)
             sc = export_scenarios(module, cfg)
             r = run_model_tests(module, cfg, adapter, root=root, scenarios=sc)
@@ -4523,18 +4529,26 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..deploy.model import gil_specialisation, python_runtime
         try:
             from ..confirm_lean import refuse_if_weak_tree
-            # deliberate always-refuse until step 2 brings elaborated trees (revisit then):
-            # this tool confirms through the Python confirmer either way, so no inputs pass
-            refuse_if_weak_tree(root)
+            # Revisit site 1 of 2 (step-2 review, condition 3): this one takes elaborated passthrough. A
+            # text-read Lean tree still refuses here by what it is; with a person-exported document the
+            # gate opens and the checks below run over Lean's own query interface.
+            inputs, lang = _inputs_for(root)
+            refuse_if_weak_tree(root, inputs=inputs, lang=lang)
             model, basis = _model_basis(root, service, profile)
             spec, cfg = _paths(root, None, None, spec, cfg)
             v, run = check_composition(spec, cfg, root=root, falsify=False)
             require_thread_steps(run)
-            index = build_index(root)
-            answers, facts = _sharing_answers(root, index)
-            conf = _confirm(index, run, spec, cfg, runtime=python_runtime(model), answers=answers, subject=v.subject,
-                            deployment=model, gil_profile=gil_specialisation(model),
-                            **({"facts": facts} if facts is not None else {}))
+            if lang == "lean":          # Lean's checks, through the same interface the module path uses
+                from ..confirm_lean import confirm_counterexample as _confirm_lean
+                from ..queries import LeanQueries
+                conf = _confirm_lean(LeanQueries(root), run, spec, cfg, subject=v.subject)
+            else:
+                index = build_index(root)
+                answers, facts = _sharing_answers(root, index)
+                conf = _confirm(index, run, spec, cfg, runtime=python_runtime(model), answers=answers,
+                                subject=v.subject, deployment=model,
+                                gil_profile=gil_specialisation(model),
+                                **({"facts": facts} if facts is not None else {}))
         except Refusal as exc:
             return _refusal(exc)
         FindingLog(root).record_confirmation(conf)
@@ -4560,8 +4574,14 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             from ..confirm_lean import refuse_if_weak_tree
             from ..index.lean import is_lean_tree
             if is_lean_tree(root):
-                # deliberate always-refuse until step 2 brings elaborated trees (revisit then):
-                # tree-only, so no extraction runs before this refusal
+                # Revisit site 2 of 2 (step-2 review, condition 3): this refusal STAYS. The condition's
+                # trigger was "until typed fields land", and they have landed (the exporter emits
+                # structures' field types, so a Lean Alloy *skeleton* now generates through this same
+                # choke) — but instance confirmation needs more than the skeleton: it attributes each
+                # trace step to the `Op_` whose frame fits, and Lean has no mechanical `Op_` bodies
+                # (skeleton/alloy.py's Lean arm emits stubs), so every step would be unattributable.
+                # Lifting this is the Alloy side of the Lean track, not part of step 2. Tree-only, so no
+                # extraction runs before this refusal.
                 refuse_if_weak_tree(root)
             als, _ = _paths(None, None, None, model, None, ".als")
             inputs, _ = _inputs_for(root)

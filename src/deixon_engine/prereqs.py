@@ -13,9 +13,8 @@ from .checker.process import BackendUnavailable, java, java_major, run
 MIN_JAVA = 17
 MIN_PYTHON = (3, 12)          # the supported floor
 MIN_GO = (1, 22)              # the loopvar baseline; soft — required for Go trees only, never globally
-MIN_LEAN = (4, 36)            # the tested floor; soft — required for Lean trees only, never globally
 
-__all__ = ["MIN_JAVA", "MIN_PYTHON", "MIN_GO", "MIN_LEAN", "check_prerequisites", "java_major"]
+__all__ = ["MIN_JAVA", "MIN_PYTHON", "MIN_GO", "check_prerequisites", "java_major"]
 
 
 def check_prerequisites(*, python_version: tuple[int, int] | None = None) -> list[str]:

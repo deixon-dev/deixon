@@ -1,10 +1,12 @@
 # <img src="https://deixon-dev.github.io/deixon-blog/assets/favicon.svg" alt="deixon logo" width="28" height="28"> Auditing Lean code
 
-deixon reads Lean packages as text, with no toolchain: it extracts
-facts, proposes slices, and generates skeletons, all graded weak.
-Confirmation, seam checks, and drift need elaborated facts and refuse
-on text reads; elaborated facts arrive as a person-exported file
-(option D step 2, not yet available), and every weak-grade refusal names it.
+deixon reads Lean packages as text by default, with no toolchain: it
+extracts facts, proposes slices, and generates skeletons, all graded weak.
+Confirmation, seam checks, and drift need elaborated facts and refuse on
+text reads. You can supply those facts yourself: build and export with your
+own toolchain, point `DX_LEAN_EXTRACT` at the file, and the same tools read
+the elaborated rows ([Option D step 2](#option-d-step-2-elaborated-facts-you-export)).
+deixon does not run, offer or script that export.
 
 ## What a Lean proof doesn't cover
 
@@ -28,12 +30,16 @@ Why several of these rows cannot be closed by reading the text, and what an elab
 
 ## Prerequisites
 
-None beyond the sources: point the run at the package root. No
-`lean`, `lake`, or `elan` is started, nothing is built, and
-`DX_LEAN_EXTRACT` is unread, so nothing project-supplied can run. The
-module walk skips dot-folders, `.lake`, and the manifest's packages
-dir, so dependencies and build outputs are never read as project
-code.
+None beyond the sources: point the run at the package root. Nothing is
+built by deixon, and no `lean`, `lake` or `elan` process is started on the
+project it reads. The module walk skips dot-folders, `.lake`, and the
+manifest's packages dir, so dependencies and build outputs are never read
+as project code.
+
+Option D step 2 has one door, and only you open it: `DX_LEAN_EXTRACT` naming
+a facts file you exported yourself (below). That file is input, not a
+command: nothing in it is executed, and deixon neither offers to run the
+export nor tells an agent to.
 
 ## 1. Extract and read the trust spots
 
@@ -61,7 +67,9 @@ axioms are findings before any model is written.
 `check_extern_seam` refuses text-read trees outright: extern spots
 carry names and symbols but no arity or types, and an empty pairing
 would otherwise pass vacuously. The refusal names the person-exported
-facts it needs. The C-side bucket behavior (mismatch, unpaired,
+facts it needs. With an export it pairs the closed `@[extern]` list
+against the tree's `c/` (or the `c_dirs` you name) and returns `passed`
+plus the buckets. The C-side bucket behavior (mismatch, unpaired,
 needs-human, unsupported) is unchanged and still covered by tests on
 constructed C/C++ samples.
 
@@ -80,14 +88,122 @@ not candidates (their Alloy shape is algebraic, a follow-up).
 ## 4. Confirmation refuses on text
 
 `confirm_counterexample` refuses weak inputs before touching the run:
-a counterexample can only be confirmed against elaborated facts. The
-shared query-driven checks, the Lean memory model, and the deadlock
-reasoning all still apply — to person-exported facts, when step 2
-lands. The full loop (proposal, hand-written spec, TLC trace,
-`confirmed` verdict) is exercised in tests on committed person-export
-fixtures, which is also how the exporter itself is regression-tested.
+a counterexample can only be confirmed against elaborated facts. Point
+`DX_LEAN_EXTRACT` at your export and the same call runs: the shared
+query-driven checks, the Lean memory model, and the join rows the export
+carries. The full loop (proposal, hand-written spec, TLC trace,
+`confirmed` verdict) is exercised in tests through the shipped tool on a
+constructed package, and the exporter is regression-tested against the
+committed fixtures it regenerates.
+
+## Option D step 2: elaborated facts you export
+
+This is the only way elaborated facts reach deixon, and it is your act, not
+the tool's. deixon stays static-only: it reads a JSON file and runs nothing
+on the path.
+
+### Two decisions, made for you
+
+1. Your own build and export, outside deixon. The file you point at is
+   untrusted input; deixon reads it as data. Nothing in it is executed, and
+   the variable is a file path, never a command: an executable named there
+   is read as bytes and refused as "not JSON".
+2. No silent downgrade. If the file does not match the tree, deixon refuses
+   with the mismatch and reads nothing in its place. It never falls back to
+   the text grade behind your back.
+
+### The command
+
+Run this in the package you are auditing, with your own toolchain. Every
+step is yours; `lake build` runs your package's own code.
+
+```sh
+cd /path/to/your-package
+lake build                                     # your build, not deixon's
+
+LIB="$(lean --print-prefix | head -1)/lib/lean" # the toolchain's shipped oleans
+BUILD="$PWD/.lake/build/lib/lean"               # your package's oleans
+export LEAN_PATH="$BUILD:$LIB"
+
+deixon=$(python3 -c 'import deixon_engine, pathlib; print(pathlib.Path(deixon_engine.__file__).parent)')
+mods=$(cd "$BUILD" && find . -name '*.olean' | sed -e 's|^\./||' -e 's|\.olean$||' -e 's|/|.|g')
+
+lean --run "$deixon/tools/lean-extract/Main.lean" . --target-lib "$BUILD" $mods > facts.json
+DX_LEAN_EXTRACT="$PWD/facts.json" python3 -m deixon_engine.mcp   # the server you already run
+```
+
+`LEAN_PATH` must cover both directories or module resolution fails.
+`--target-lib` keeps only your package's constants. The module list is the
+built module set, which is the same walk deixon makes (dot-directories,
+`.lake` and the manifest's packages dir pruned, the lakefile skipped); if
+the two disagree, the refusal names the modules that differ.
+
+### What is checked, and what it costs
+
+The document must parse, carry a `dxfacts_raw` this engine reads, and carry
+`source_hashes`: one `%016x` per source file, computed with Lean's own
+`ByteArray` hash of the bytes read, which deixon recomputes. Beyond that:
+
+- its `files` must be exactly this tree's module set, both ways: a module
+  the export lacks and a module the export invents are both refusals;
+- every `source_hashes` entry must equal the hash of the current bytes on
+  disk, keyed by exactly the sources listed;
+- no gaps and no extras: a files row with no hash, a hash with no files row,
+  and a path that escapes the tree all refuse.
+
+The export is re-verified on every load, not only when the cache is cold, so
+a warm entry cannot answer for a tree the export no longer matches. The
+facts source is part of the cache key, so naming an export after a text read
+re-reads, and unsetting it goes back to text.
+
+The whole check costs about one pass over your sources instead of a read of
+them, and the export is the same document the tool would emit. The build is
+yours and happens once.
+
+### The trust boundary
+
+Consume only exports you produced, from the tree you are auditing. The
+hashes bind a specific tree revision. They bind staleness, not intent: the
+hasher is public, so a hand-edited export whose hashes agree with the tree
+is accepted. That is outside the model, and stated rather than defended. The
+person who writes the facts file already runs the same build unsandboxed.
+
+### What changes once the export is read
+
+- `confirm_counterexample` and `confirm_alloy_instance` stop refusing a Lean
+  tree on the weak grade. Confirmation runs over elaborated rows, with
+  `task_joins` answered through the blocking queries.
+- `check_extern_seam` pairs the closed `@[extern]` list with your C, arity
+  and type families checked. It still compiles and links nothing.
+- Drift, splits and the review surfaces get `LeanQueries` over elaborated
+  rows instead of a refusal.
+- `confirm_composition_counterexample` takes the elaborated path.
+- `confirm_alloy_instance` stays refused on Lean: the model's atoms have no
+  Lean `Op_` bodies to map through, and that track is still v0.
+
+What does **not** change: joins arrive as rows but unpaired, so
+happens-before still does not exist and no deadlock reasoning is gained;
+Alloy skeletons for a Lean structure still depend on the v0 fields and
+bodies; there are still zero Lean detector kinds.
+
+### Refusal meanings
+
+| Message says | Means |
+|---|---|
+| `which is not a JSON facts document` | the path holds bytes that are not a dxfacts document, or holds a program |
+| `carries no source_hashes` | the export predates per-source hashes, so staleness cannot be judged |
+| `is stale on <source>` | a source changed since the export; export again from the tree under audit |
+| `lists modules this tree does not have` / `is missing modules this tree has` | the two walks disagree: dependencies under a custom packages dir, a dot-file `.lean` module, or a module outside every `lean_lib` glob in the build |
+| `names a source outside the tree` | a `files` path is absolute or uses `..` |
+| `has a source_hashes key with no files row` (or the reverse) | the two lists are not the same set |
+| `is not a document this engine reads` | the `dxfacts_raw` version is newer than this engine |
+
+Two known sharp edges, both refusing loudly rather than guessing: a source
+that is not valid UTF-8 (the exporter hashes what it read as text), and a
+module with no build output, which cannot appear in the export.
 
 ## Release status
+
 
 The Lean stack shipped in 0.6.0: the release block on it was lifted for that release on a fresh reviewer's
 condition-3 evidence — six sentinels on one platform (macOS arm64, Lean 4.36.0) and one constructed toy project,

@@ -181,3 +181,27 @@ def test_fixture_lock_excludes(tmp_path):
             with pytest.raises(OSError) as e:
                 fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             assert e.value.errno in (errno.EACCES, errno.EAGAIN)
+
+
+def test_the_committed_export_carries_source_hashes(raw):
+    """Option D step 2 shape: a provenance stamp and one hash per source, equal to what ingestion
+    recomputes (``lean_hash.source_hash_int``) — a hashless document is refused by the choke."""
+    from deixon_engine.index.lean_hash import source_hash_int
+    assert raw["provenance"] == {"reader": "lean-extract"}
+    rels = sorted(f["path"] for f in raw["files"])
+    assert sorted(raw["source_hashes"]) == rels
+    for rel in rels:
+        assert raw["source_hashes"][rel] == "%016x" % source_hash_int((FIX / rel).read_bytes()), rel
+
+
+@pytest.mark.skipif(shutil.which("lean") is None or shutil.which("lake") is None,
+                    reason="needs the Lean toolchain")
+def test_the_exporter_hashes_the_bytes_ingestion_will():
+    """The regenerating e2e's hash half: a fresh export's hashes are the ones ``source_hash_int``
+    computes over the tree, so the person's command and the choke cannot drift apart."""
+    from deixon_engine.index import lean
+    from deixon_engine.index.lean_hash import source_hash_int
+    lean._ensure_build(FIX)
+    fresh = run_lean_exporter(FIX)
+    assert fresh["source_hashes"] == {rel: "%016x" % source_hash_int((FIX / rel).read_bytes())
+                                      for rel in fresh["source_hashes"]}

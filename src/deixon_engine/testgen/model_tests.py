@@ -156,6 +156,23 @@ def _run(adapter, steps: list[tuple[dict, str, dict]], initial: dict, negative: 
         return False, f"raised {type(exc).__name__}: {exc}"
 
 
+def refuse_lean_tree(root: str | Path | None = None) -> None:
+    """Refuse model-derived tests on a Lean tree, before any adapter is loaded.
+
+    The adapter is a Python file imported into this process with the project root on ``sys.path``, so on
+    a Lean tree it could drive ``lake``/``lean``. There is no Lean adapter and deixon reads Lean
+    statically (``2026-12-06-lean-static-only``), so this refuses. The refusal is a plain function, not a
+    literal raise inside the MCP tool's closure, so a negative test drives it with ``pytest.raises``
+    (GOVERNANCE Rule 2); the tool still returns it as its ``{"refused": ...}`` payload.
+    """
+    from ..errors import Refusal
+    from ..index.lean import is_lean_tree
+    if is_lean_tree(root if root is not None else Path.cwd()):
+        raise Refusal("model-derived tests need an adapter that imports the project's code: on a Lean "
+                      "tree that would run it, and deixon reads Lean statically (no Lean adapter "
+                      "exists). Read the tree with the Lean tools instead.")
+
+
 def run_model_tests(module: str | Path, cfg: str | Path, adapter: str | Path, *, root: str | Path | None = None,
                     library: list | None = None, scenarios: list[Scenario] | None = None,
                     negative_limit: int | None = 200, graph: StateGraph | None = None,

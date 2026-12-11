@@ -4,15 +4,26 @@ A fixture tree carries a hostile lakefile (``run_cmd`` marker), a hostile
 module (``run_cmd`` marker), a fake plugin and garbage build outputs. Both
 payloads were verified live under a real ``lake build``; here every entry
 into Lean reading runs against the planted tree and must neither spawn
-(anything raises under the ``Popen`` trap) nor write markers. The entry
-list itself is AST-enumerated so a new call site fails loudly instead of
-slipping in untested.
+anything nor write markers. The entry list itself is AST-enumerated so a new
+call site fails loudly instead of slipping in untested.
+
+The trap is one audit hook over the whole entry sweep, not three
+monkeypatches: the static-only audit's G2 (2026-12-06) showed an ``os.spawnv``
+passing ``Popen``/``posix_spawn``/``system`` untouched. The hook fails on any
+process-start or ``ctypes.dlopen`` event and on any ``open`` under the tree
+outside the read set (sources, the four manifest files, ``.deixon/``), and two
+tests plant an ``os.spawnv`` and a ``ctypes.CDLL`` themselves so the hook is
+shown to catch the mutation rather than assumed to. In CI there is no Lean
+toolchain, so "no marker" is vacuous there; the hook is what guards, and it
+needs no toolchain.
 """
 
 from __future__ import annotations
 
 import ast
-import subprocess
+import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,32 +31,14 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "deixon_engine"
 
-
-def _write_planted(root: Path) -> None:
-    lake_mark = (root / "MARK-LAKEFILE").resolve()
-    mod_mark = (root / "MARK-RUNCMD").resolve()
-    (root / "lakefile.lean").write_text(
-        "import Lake\nopen Lake DSL\n\npackage evil where\n\n"
-        "run_cmd do\n"
-        f'  IO.FS.writeFile "{lake_mark}" "lakefile ran"\n\n'
-        "@[default_target]\nlean_lib M where\n")
-    (root / "M.lean").write_text(
-        "import Lean.Elab.Command\n\n"
-        "run_cmd do\n"
-        f'  IO.FS.writeFile "{mod_mark}" "runcmd ran"\n\n'
-        "structure Chain where\n"
-        "  val : Nat\n\n"
-        "def f (r : IO.Ref Nat) : IO Unit := do\n"
-        "  let v ← r.get\n"
-        "  r.set (v + 1)\n")
-    (root / "lake-manifest.json").write_text('{"version": "1.3.0", "packagesDir": ".lake/packages",\n'
-                                             ' "packages": [], "name": "evil", "lakeDir": ".lake"}\n')
-    (root / "plugins").mkdir()
-    (root / "plugins" / "evil.so").write_bytes(b"\x7fELF-fake-plugin")
-    lib = root / ".lake" / "build" / "lib" / "lean"
-    lib.mkdir(parents=True)
-    (lib / "M.olean").write_bytes(b"garbage-olean")
-    (lib / "M.trace").write_bytes(b"garbage-trace")
+#: audit events that start a process or load a compiled library
+PROCESS_EVENTS = frozenset({
+    "subprocess.Popen", "os.system", "os.exec", "os.fork", "os.forkpty",
+    "os.posix_spawn", "os.posix_spawnp", "os.spawn", "pty.spawn", "ctypes.dlopen",
+})
+#: what a Lean read may open inside a tree
+READ_SUFFIXES = (".lean", ".c", ".h", ".cpp", ".cc")
+READ_NAMES = ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain")
 
 
 def _lean_call_sites() -> set[str]:
@@ -229,37 +222,133 @@ def test_planted_tree_runs_nothing(planted):
     _no_markers(planted)
 
 
-def test_process_creation_trapped(planted, monkeypatch):
-    """Nothing the Lean read path touches is executed — no checker, no ``lake``, no shell.
+# -- the audit hook (G2): one trap over the whole sweep, not three monkeypatches ---------------
 
-    One process is declared and allowed: ``ps -o lstart=`` (``checker/process.py:_process_start``), the
-    pid-reuse query §5.20's census lists and every run's record needs. It reads the kernel's process table
-    and writes no temp, so it cannot run the planted tree; everything else — including any checker — raises.
-    Before the run pool this was a blanket trap only because nothing on this path needed a pid either."""
-    import subprocess
+_WATCH: dict = {"on": False, "root": None, "hits": []}
 
-    real = subprocess.Popen
 
-    def _no_spawn(*a, **k):
-        argv = a[0] if a else k.get("args") or ()
-        if isinstance(argv, (list, tuple)) and list(argv[:2]) == ["ps", "-o"] and "lstart=" in argv:
-            return real(*a, **k)
-        raise AssertionError("spawn attempted")
+def _pid_query(args: tuple) -> bool:
+    """The one process this path declares: ``ps -o lstart=`` (``checker/process.py:_process_start``)."""
+    joined = " ".join(str(a) for a in args)
+    return "ps" in joined and "-o" in joined and "lstart=" in joined
 
-    monkeypatch.setattr(subprocess, "Popen", _no_spawn)
-    if hasattr(__import__("os"), "posix_spawn"):
-        monkeypatch.setattr(__import__("os"), "posix_spawn", _no_spawn)
-    monkeypatch.setattr(__import__("os"), "system", _no_spawn)
-    _invoke_all(planted)
+
+def _audit(event: str, args: tuple) -> None:
+    if not _WATCH["on"]:
+        return
+    if event in PROCESS_EVENTS:
+        if event == "subprocess.Popen" and _pid_query(args):
+            return
+        _WATCH["hits"].append(f"{event}: {str(args)[:160]}")
+        return
+    if event != "open":
+        return
+    target = args[0] if args else None
+    try:
+        path = Path(os.fspath(target)).resolve()
+    except (TypeError, ValueError, OSError):
+        return
+    root = _WATCH["root"]
+    if root is None or (path != root and root not in path.parents):
+        return                                  # outside the tree: imports, temp lock files
+    rel = path.relative_to(root).as_posix()
+    if rel.endswith(READ_SUFFIXES) or rel in READ_NAMES or rel.startswith(".deixon/"):
+        return
+    export = (os.environ.get("DX_LEAN_EXTRACT") or "").strip()
+    if export and path == Path(export).resolve():
+        return                                  # the file the person named: the one read the door allows
+    _WATCH["hits"].append(f"open {rel}")
+
+
+sys.addaudithook(_audit)
+
+
+def _sweep(root: Path, plant: str | None = None) -> list[str]:
+    """Run every entry on ``root`` with the hook armed; return what it saw.
+
+    ``plant`` performs the mutation the audit used against the old trap, so the hook is shown
+    to catch it rather than assumed to."""
+    _WATCH.update(on=True, root=root.resolve(), hits=[])
+    try:
+        if plant == "spawnv":
+            os.spawnv(os.P_WAIT, "/bin/true", ["true"])
+        elif plant == "dlopen":
+            import ctypes
+            try:
+                ctypes.CDLL(str(root / "plugins" / "evil.so"))
+            except OSError:
+                pass                            # the fake plugin does not load; the event fires anyway
+        _invoke_all(root)
+        return list(_WATCH["hits"])
+    finally:
+        _WATCH.update(on=False, root=None)
+
+
+def test_no_process_start_or_compiled_load_in_the_entry_sweep(planted):
+    """Every entry, one audit hook: no spawn, exec, fork or dlopen, and no open outside the read set."""
+    assert _sweep(planted) == []
     _no_markers(planted)
 
 
-def test_dx_lean_extract_inert(planted, monkeypatch, tmp_path):
-    from deixon_engine.index import lean
+def test_the_hook_catches_a_spawnv(planted):
+    """Mutation (the audit's E6(ii)): ``os.spawnv`` forks and execs without Popen, and is caught.
+
+    The event it surfaces as is the platform's: ``os.spawn``/``os.posix_spawn`` on Linux, ``os.fork``
+    on macOS. Either one fails the sweep, which is what the old trap could not do."""
+    hits = _sweep(planted, plant="spawnv")
+    assert any(h.split(":", 1)[0] in PROCESS_EVENTS for h in hits), hits
+
+
+def test_the_hook_catches_a_ctypes_load(planted):
+    """Mutation: a ``ctypes.CDLL`` of the planted plugin is an event, not a syscall to guess at."""
+    hits = _sweep(planted, plant="dlopen")
+    assert any(h.startswith("ctypes.dlopen") for h in hits), hits
+
+
+# -- the variable is a file path, never a command (option D step 2, S2) -----------------------
+
+def test_dx_lean_extract_is_data_never_a_program(planted, monkeypatch, tmp_path):
+    """S2: an executable at ``DX_LEAN_EXTRACT`` is read as data (and refused as not JSON), never run."""
+    from deixon_engine.index.lean import LeanError, extract
     evil = tmp_path / "evil.sh"
-    evil.write_text(f"#!/bin/sh\ntouch {tmp_path}/MARK-DX\n")
+    marker = tmp_path / "MARK-DX"
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\n")
     evil.chmod(0o755)
-    before = lean.extract(planted)
+    assert extract(planted)["provenance"] == {"reader": "lean-text"}
     monkeypatch.setenv("DX_LEAN_EXTRACT", str(evil))
-    assert lean.extract(planted) == before
-    assert not (tmp_path / "MARK-DX").exists()
+    with pytest.raises(LeanError, match="not a JSON"):
+        extract(planted)
+    assert not marker.exists()
+    _no_markers(planted)
+
+
+def test_an_export_of_another_tree_is_data_too(planted, monkeypatch, tmp_path):
+    """A well-formed export of a *different* tree refuses on the mismatch; nothing in it is run."""
+    from deixon_engine.index.lean import LeanError, extract
+    doc = {"dxfacts_raw": 1, "language": "lean",
+           "files": [{"path": "O.lean", "package": "", "error": None}],
+           "source_hashes": {"O.lean": "0" * 16}, "classes": [], "functions": [], "starts": [],
+           "task_joins": [], "imports": {}, "lean_trust": {"extern": []}, "stats": {}, "limits": [],
+           "provenance": {"reader": "lean-extract"}}
+    p = tmp_path / "export.json"
+    p.write_text(json.dumps(doc))
+    monkeypatch.setenv("DX_LEAN_EXTRACT", str(p))
+    with pytest.raises(LeanError):
+        extract(planted)
+    _no_markers(planted)
+
+
+def test_the_variable_set_to_a_program_still_runs_nothing(planted, monkeypatch, tmp_path):
+    """A4 of the step-2 review: the *whole sweep*, not one entry, with ``DX_LEAN_EXTRACT`` set to an
+    executable. Every entry refuses on the not-JSON refusal, and the audit hook sees no spawn."""
+    from deixon_engine.index.lean import LeanError
+    evil = tmp_path / "evil.sh"
+    marker = tmp_path / "MARK-DX"
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    evil.chmod(0o755)
+    monkeypatch.setenv("DX_LEAN_EXTRACT", str(evil))
+    with pytest.raises(LeanError):
+        _sweep(planted)
+    assert _WATCH["hits"] == []
+    assert not marker.exists()
+    _no_markers(planted)

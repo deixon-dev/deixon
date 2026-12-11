@@ -526,8 +526,15 @@
   "v0: private declarations, recursors and quotients are skipped and counted",
   "v0: native_decide is a line-based word scan (isolated parsing sees builtins only)",
   "v0: proof-term edges are included (runtime erasure is not modeled)",
-  "v0: join rows are unpaired (no happens-before edges); structure bases are empty; field types are empty"
+  "v0: join rows are unpaired (no happens-before edges); structure bases are empty",
+  "v0: field types are populated for structures (s-expressions); inductives other than structures are not"
  ],
+ "provenance": {
+  "reader": "lean-extract"
+ },
+ "source_hashes": {
+  "Span.lean": "a3bdd20ed4db4968"
+ },
  "starts": [],
  "stats": {
   "axiom_capped": false,

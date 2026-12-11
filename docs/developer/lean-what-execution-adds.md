@@ -1,7 +1,10 @@
 # What Lean execution adds
 
-deixon reads Lean as text today. This page is about the read it does not have yet — the one that sees the
-elaborated environment a Lean build produces — and about what that read would add. The trust table in
+deixon reads Lean as text by default. This page is about the read it does not take itself — the one that sees the
+elaborated environment a Lean build produces — and about what that read adds when a person's own build writes it
+out and `DX_LEAN_EXTRACT` points at the file (the manual's
+[Option D step 2](../user-manual/lean-audit.md#option-d-step-2-elaborated-facts-you-export) section gives the
+command). The trust table in
 [lean-audit.md](../user-manual/lean-audit.md) lists the gaps a Lean proof leaves. This page explains why several of
 those gaps cannot be closed by reading the sources, whatever the reader does with them.
 
@@ -75,9 +78,9 @@ is graded weak. Confirmation, drift, the extern seam check and Alloy generation 
 facts are not enough — no arity, no types, no bodies, no closed axiom sets. `lean-audit.md` states the refusals
 (§2–§4), and every refusal names the facts it wants.
 
-So the execution-level column above is **not reachable today**: nothing here describes a read that ships, and the
-elaborated door is still being built. The page is written to stay true when it lands, and the condition is one line:
-**elaborated facts ingested** — the facts file a person's own build writes out, read in place of the text.
+So the execution-level column above is reachable exactly as far as that ingestion reaches, and no further: the
+facts file is read in place of the text, and everything below it in this page still applies. The line that had to
+be crossed is **elaborated facts ingested**, and it is crossed by a file, not by deixon running anything.
 
 When that read exists, the aspects become answerable in the order of what they need: the seam asks only for arity and
 types, the holes for what the elaborated environment resolves and closes over, vacuity and weak types for bodies, and
@@ -163,5 +166,5 @@ from `balance`."
 
 The elaborated read widens what deixon can see, not what it is: it will still be a reader that proposes and reports,
 with the kernel's verdict taken as given. It cannot turn code with no theorem into verified code, it cannot make a
-true-but-vacuous theorem useful, and it cannot make a proof about a model a proof about the artifact. When the door
-lands, the claim on this page stays the same shape it has now — Lean proved this; here is what that does not cover.
+true-but-vacuous theorem useful, and it cannot make a proof about a model a proof about the artifact. The claim on this page keeps the
+same shape now that the door is open — Lean proved this; here is what that does not cover.

@@ -124,3 +124,18 @@ def test_weak_shaped_doc_refuses_as_weak():
                 {"lean_trust": {"extern_spotted": []}}):
         with pytest.raises(SeamRefused, match="weak grade"):
             check(bad, [])
+
+
+def test_a_declaration_with_no_return_type_is_counted_not_a_crash(tmp_path):
+    """A real header holds lines the single-line signature regex half-matches (a macro body, a prefix that
+    is only whitespace). Reaching the seam on a real tree is what made this reachable, so it is pinned."""
+    from deixon_engine.review.lean_seam import check, gate
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "s.h").write_text(
+        "lean_obj_res good(b_lean_obj_arg n) { return n; }\n"
+        # the shape that crashed on Lean's own include/lean/lean.h: a call, not a declaration
+        "    atomic_store_explicit((_Atomic(int)*)(&(o)->m_rc), rc, memory_order_seq_cst);\n")
+    rep = check(_doc(_ext("M.good", "good", 1, [NAT], NAT)), [tmp_path / "c"])
+    assert [r["decl"] for r in rep["ok"]] == ["M.good"]
+    assert any("no readable return type" in s for s in rep["suspicious"]), rep["suspicious"]
+    assert gate(rep) == []
