@@ -13,13 +13,33 @@ Nothing here is a heuristic score: each gate is binary and its refusal names wha
 ``security`` carries the profile's one sentence; any other result carries ``temporal-only`` and no CWE,
 however much evidence the other gates gathered. That is the design's rule, and this module is where it is
 applied rather than restated.
+
+Both independence checks — G5's reviewer and G6's owner — are checks on an identity, not on a string: a name is
+compared with its case, spacing and quoting set aside, the manifest's own actor table says who a role key names,
+and the role word the implementer is recorded under names the implementer. What that establishes, and the limit of
+it: both parties are named, and the two names are not one name. It does not establish that two different names are
+two different people — deixon reads what a manifest says, never who wrote it, so one person recorded under a second
+label passes this check, and a person holding the label the implementer's own name spells is refused. The check is
+as good as the manifest's honesty about its own labels, and no better. And a manifest that names no
+implementer is refused by both, never passed: with nobody on record there is nothing to be independent of.
+
+``implementer_problem`` (``security.manifest``) is the one reading of that field: a manifest that names nobody, and
+a manifest whose ``actors.implementer`` is not a string at all, are the same refusal at both gates and at the
+contract check. A malformed actor is refused closed — it is never coerced into a name, because a coerced name is
+truthy (so "an implementer is named" passes) and matches no session (so the independence check passes too, having
+nobody to compare against). That is how a dict ``implementer`` reached an admission and scored six of six.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 
+from .manifest import (GATE_NO_IMPLEMENTER, OWNER_GATE_NO_IMPLEMENTER, implementer_of,
+                       implementer_problem, owner_problem as owner_field_problem)
 from .profile import PROFILE_PEER_KEX_RACE, Profile
+
+ROLE_IMPLEMENTER = "implementer"   # the name the manifest records the implementer under, in either place
+GATE_NO_OWNER = "the manifest names no owner"   # G6's wording for a manifest with no usable owner at all
 
 GATE_NAMES = {
     "G1": "frozen vulnerable input and external fix match",
@@ -54,6 +74,46 @@ class Admission:
 
 def _hex(value, n: int) -> bool:
     return isinstance(value, str) and len(value) == n and all(c in "0123456789abcdef" for c in value)
+
+
+def _identity(value) -> str:
+    """A name as it is compared: a string, with its case, its surrounding space and its quotes taken away and its
+    inner runs of space collapsed. Two spellings of one name are one name, because a manifest is written by hand
+    and a check that reads a string comparison is a check on how somebody typed."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split()).strip("\"'`").casefold()
+
+
+def is_implementer(value, who: str) -> bool:
+    """Whether a name denotes the implementer ``who``: the same identity written any way, or the role word the
+    manifest records the implementer under. A role is the name of the implementer, not somebody beside it — so an
+    owner recorded as "implementer" is the implementer, whatever the implementer's own name is.
+
+    The identity half compares two labels as the manifest spells them, with case, spacing and quoting set aside,
+    and it attributes nothing beyond that: ``who`` is the name the manifest records, not a person deixon has met.
+    So a match refuses a second label for the implementer's name, and a mismatch is only ever as strong as the
+    manifest's own claim that the two labels are two parties — a limit no string comparison can close, stated here
+    so the gate is not read as an identity check on people.
+    """
+    if not value or not who:
+        return False
+    name = _identity(value)
+    return bool(name) and (name == _identity(who) or name == ROLE_IMPLEMENTER)
+
+
+def named_by_actors(value, m) -> str:
+    """The name the manifest's own actor table gives for ``value``, or ``value`` when it is not one of its keys.
+
+    The manifest is the vocabulary: a record whose actor is one of the table's keys means the session the table
+    names for it, so a check that reads the key as a person is a check on which word was written.
+    """
+    if not isinstance(value, str):
+        return ""
+    for key, holder in (m.data.get("actors") or {}).items():
+        if _identity(key) == _identity(value) and isinstance(holder, str) and holder.strip():
+            return holder
+    return value
 
 
 def gate_g1(m) -> Gate:
@@ -148,7 +208,11 @@ def gate_g4(m, profile: Profile) -> Gate:
 
 
 def gate_g5(m, profile: Profile) -> Gate:
-    implementer = m.data.get("implementer")
+    implementer = implementer_of(m.data)
+    problem = implementer_problem(m.data, missing=GATE_NO_IMPLEMENTER)
+    if problem:
+        return Gate("G5", GATE_NAMES["G5"], False,
+                    f"{problem}, so independence cannot be checked: no reading can be shown to be somebody else's")
     readings = m.of("reading")
     verdicts = m.of("verdict")
     if not readings:
@@ -157,8 +221,6 @@ def gate_g5(m, profile: Profile) -> Gate:
     if not verdicts:
         return Gate("G5", GATE_NAMES["G5"], False, "a reviewer's reading is recorded but no verdict follows it")
     problems = []
-    if not implementer:
-        problems.append("the manifest names no implementer, so independence cannot be checked")
     model = (m.data.get("model") or {}).get("spec_sha256")
     accepted = None
     for v in sorted(verdicts, key=lambda r: r["seq"]):
@@ -167,7 +229,7 @@ def gate_g5(m, profile: Profile) -> Gate:
         if reading is None:
             problems.append(f"{v.get('actor')}: a verdict with no reading written before it")
             continue
-        if v.get("actor") == implementer:
+        if is_implementer(named_by_actors(v.get("actor"), m), implementer):
             problems.append(f"{v.get('actor')}: the implementer reviewed its own change")
             continue
         if reading.get("model_sha256") != model or v.get("model_sha256") != model:
@@ -190,30 +252,53 @@ def gate_g5(m, profile: Profile) -> Gate:
     return Gate("G5", GATE_NAMES["G5"], False, "; ".join(dict.fromkeys(problems)))
 
 
+def owner_problem(m) -> str:
+    """What keeps the manifest's owner from being the one who may make the claim, or ``""`` when it may.
+
+    One rule, in one place: G6 refuses the claim on it, and the run that writes the statement asks it before
+    writing, so the wording gate and the writer cannot disagree about who the owner is.
+
+    The owner is read as a name before it is compared as one: a non-empty string, from the same
+    ``manifest.owner_problem`` that refuses it where the manifest is written. Truthiness was the whole check
+    once, and every non-string shape is truthy — a dict, a list, a number, ``True``, a run of spaces — so a
+    malformed owner reached this gate, compared as nobody, and passed it: nobody is somebody other than the
+    implementer. A shape that is not a name cannot be the somebody-else this gate exists to establish.
+    """
+    problem = owner_field_problem(m.data, missing=GATE_NO_OWNER)
+    if problem:
+        return problem
+    owner = m.data.get("owner")
+    who = implementer_of(m.data)
+    problem = implementer_problem(m.data, missing=OWNER_GATE_NO_IMPLEMENTER)
+    if problem:
+        return f"{problem}, so its owner cannot be shown to be somebody else"
+    if is_implementer(named_by_actors(owner, m), who):
+        return f"the manifest owner is the implementer ({owner!r})"
+    return ""
+
+
 def gate_g6(m, profile: Profile) -> Gate:
     tree, sink = m.data.get("tree") or {}, m.data.get("sink") or {}
+    problems = []
+    problem = owner_problem(m)
+    if problem:
+        problems.append(problem)
     stmt = m.of("statement")
     if not stmt:
-        return Gate("G6", GATE_NAMES["G6"], False,
-                    "no statement is recorded: the wording gate has nothing to check until a claim is made")
-    last = sorted(stmt, key=lambda r: r["seq"])[-1]
-    want = profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",
-                            sink=f"{sink.get('file')}:{sink.get('line')}")
-    problems = []
-    if last.get("text") != want:
-        problems.append(f"the statement is not the allowed sentence: {last.get('text')!r}")
-    limits = last.get("limits") or []
-    absent = [x for x in profile.limits if x not in limits]
-    if absent:
-        problems.append(f"limits not carried: {', '.join(absent)}")
-    owner = m.data.get("owner")
-    if not owner:
-        problems.append("the manifest names no owner")
-    elif owner == m.data.get("implementer"):
-        problems.append("the manifest owner is the implementer")
+        problems.append("no statement is recorded: the wording gate has nothing to check until a claim is made")
+    else:
+        last = sorted(stmt, key=lambda r: r["seq"])[-1]
+        want = profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",
+                                sink=f"{sink.get('file')}:{sink.get('line')}")
+        if last.get("text") != want:
+            problems.append(f"the statement is not the allowed sentence: {last.get('text')!r}")
+        limits = last.get("limits") or []
+        absent = [x for x in profile.limits if x not in limits]
+        if absent:
+            problems.append(f"limits not carried: {', '.join(absent)}")
     return Gate("G6", GATE_NAMES["G6"], not problems,
                 "; ".join(problems) if problems
-                else f"the exact allowed sentence, all {len(profile.limits)} limits, owner {owner!r} "
+                else f"the exact allowed sentence, all {len(profile.limits)} limits, owner {m.data.get('owner')!r} "
                      f"(not the implementer)")
 
 

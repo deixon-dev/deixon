@@ -48,6 +48,8 @@ MODULES = {
     "thread": "deixon_engine.integrations.thread",
     "record": "deixon_engine.integrations.record",
     "server": "deixon_engine.mcp.server",
+    "manifest": "deixon_engine.security.manifest",
+    "gates": "deixon_engine.security.gates",
 }
 
 _SERIAL = itertools.count()

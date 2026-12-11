@@ -8,13 +8,23 @@ state folder, so a verdict is read with the tree it is about and a copy of the t
 ``schema``      ``deixon-security-manifest/1``
 ``profile``     the profile name (``security.profile``); ``slice`` the manifest's own name
 ``owner``       who may change the pinned input: ``tree``, ``fix``, ``sink``, ``actors``, ``profile``,
-                ``owner``. Anyone may append evidence; only the owner may move the pins.
+                ``owner``. Anyone may append evidence; only the owner may move the pins. Like the actors it
+                is a **non-empty string**, refused by ``owner_problem`` where it is written and where it is
+                read, and never coerced into a name: a truthy owner of another type is the same defect as a
+                truthy implementer of another type, and the gate that asks whether the owner is somebody
+                else would read it as "nobody" and pass.
 ``tree``        ``repo``, ``sha`` (40 hex), ``source_sha256`` (the frozen snapshot's digest), ``snapshot``
                 (where the frozen bytes are), ``url``
 ``fix``         ``sha`` (40 hex), ``match`` (``exact`` | ``partial`` | ``none``), ``source``
 ``sink``        ``file``, ``line``, ``symbol`` — the fault site the confirmation must name
 ``actors``      the four functions the profile's obligations relate: ``entry``, ``publisher``, ``writer``,
-                ``sink`` (dotted, as the index names them)
+                ``sink`` (dotted, as the index names them), and ``implementer``: the session that wrote the
+                slice. The implementer is required, pinned by the owner with the other actors, and it is the
+                name the reviewer's reading is checked against. Every one of them is a **non-empty string**;
+                a value of any other type is a malformed manifest, refused where it is checked and never
+                coerced into a name. A coerced name is the worst of both: it is truthy, so a "the implementer
+                is named" check passes, and it names nobody, so the independence checks it feeds compare
+                against a string no session ever held.
 ``model``       ``module``, ``spec_sha256``, ``cfg``, ``property``
 ``obligations`` the fact results, appended one ``kind="obligation"`` record per obligation id
 ``confirmation`` ``id``, ``verdict``, ``at`` (file:line), ``abort`` (how the fault ends the session)
@@ -25,10 +35,17 @@ state folder, so a verdict is read with the tree it is about and a copy of the t
 ``statement``   the exact sentence printed, and ``limits`` the non-claims restated
 
 **Order and actors.** Records are appended with a strictly increasing ``seq``. The reviewer's reading
-must be appended by an actor **other than** ``actors.implementer``, and its ``verdict`` record must come
-after it (a lower ``seq``), name the same ``model_sha256`` the reading named, and be written by the same
-reviewer. That is how "the reading is fixed before the verdict is shown" is enforced rather than
-promised: a verdict that precedes its own reading, or reads a different model, is refused at admission.
+must be appended by an actor **other than** the implementer — ``actors.implementer``, or the top-level
+``implementer`` key an exported slice carries — and its ``verdict`` record must come after it (a lower
+``seq``), name the same ``model_sha256`` the reading named, and be written by the same reviewer. That is
+how "the reading is fixed before the verdict is shown" is enforced rather than promised: a verdict that
+precedes its own reading, or reads a different model, is refused at admission. Names are compared as
+identities: a spelling of the implementer's name is the implementer, and so is the role word.
+
+**The statement.** The sentence is written by ``security.admission.run`` once every gate but G6 has
+passed and the manifest's owner is not the implementer, and G6 then checks it — the wording, the limits
+and the owner — like any statement. It is not written at 6/6, because 6/6 needs G6: a gate that checks a
+record only the gate's own pass can produce can never pass.
 
 Nothing here is a security verdict on its own. The manifest records evidence; ``security.gates`` decides
 what the evidence admits.
@@ -44,6 +61,12 @@ from pathlib import Path
 SCHEMA = "deixon-security-manifest/1"
 FENCES = ("tree", "fix", "sink", "actors", "profile", "owner")
 KINDS = ("obligation", "control", "confirmation", "reading", "verdict", "statement", "pin")
+ACTOR_ROLES = ("entry", "publisher", "writer", "sink")
+NO_IMPLEMENTER = ("no implementer: a manifest that does not name who wrote the slice cannot show that its "
+                  "reviewer was somebody else, so actors.implementer is required")
+GATE_NO_IMPLEMENTER = "the manifest names no implementer (actors.implementer)"
+OWNER_GATE_NO_IMPLEMENTER = "the manifest names no implementer"
+OWNER_ABSENT = "no owner: a manifest nobody may change its pins is not admissible"
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -60,6 +83,93 @@ def path_for(root: str | Path, slice_name: str) -> Path:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _actor_problem(where: str, value, *, missing: str | None = None) -> str:
+    """Why ``value`` is not a usable actor name, or ``""`` when it is one.
+
+    An actor is a name, and a name is a non-empty string — no other type is read, and none is coerced into
+    one. Anything else (a dict, a list, a number, ``True``) is a malformed manifest: refused here, with the
+    type it actually was, so a caller reading the refusal knows the shape it must fix.
+    """
+    if value is None:
+        return missing or f"{where} is missing"
+    if isinstance(value, str) and not value.strip():
+        return f"{where} is an empty string: an actor must be a non-empty string"
+    if isinstance(value, str):
+        return ""
+    # A name is a string. Anything else reaches here and is refused with the type it actually was; the branch is
+    # the refusal itself, so a manifest carrying a dict cannot fall through to "an actor is named".
+    return (f"{where} is not a name but a {type(value).__name__} ({value!r}): an actor must be a non-empty string")
+
+
+def _implementer_slot(data: dict) -> tuple[str, object]:
+    """Where this manifest records the implementer, and the value as written: its actors table or the top level.
+
+    One place, so the accessor, the contract check and the gates cannot disagree about which field they read —
+    ``actors.implementer`` when the table carries that key, the top-level ``implementer`` an older exported
+    slice carries otherwise.
+    """
+    d = data or {}
+    actors = d.get("actors")
+    if isinstance(actors, dict) and "implementer" in actors:
+        return "actors.implementer", actors["implementer"]
+    return "implementer", d.get("implementer")
+
+
+def implementer_of(data: dict) -> str:
+    """Who implemented the slice, as the manifest records it, or ``""`` when it names nobody.
+
+    The contract puts it with the actors (``actors.implementer``): it is an input about who wrote the code, so it
+    is pinned by the owner beside the functions the obligations relate. A slice exported before that key existed
+    carries the same name at the top level. One accessor reads either, so the gate that refuses a reviewer who is
+    the implementer and the contract check that refuses a manifest naming nobody cannot disagree about where the
+    field lives — which is how a gate came to read a field no writer ever set.
+
+    **No coercion.** The value is returned only when it is a string, with its surrounding space set aside; a value
+    of any other type is ``""``, exactly as a missing one is. ``str()`` here turned a dict into a truthy bogus name
+    that satisfied "an implementer is named" and compared equal to nobody, so a malformed manifest reached an
+    admission and scored six of six. A shape that cannot be read as a name is not a name.
+    """
+    _where, value = _implementer_slot(data)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def implementer_problem(data: dict, *, missing: str = NO_IMPLEMENTER) -> str:
+    """Why this manifest names no usable implementer, or ``""`` when it names one.
+
+    One rule in one place: :meth:`Manifest.validate_pins` refuses the manifest on it, and both independence gates
+    (G5's reviewer, G6's owner) refuse on it, so a manifest that names nobody and a manifest that names a dict are
+    the same refusal at every site rather than three different readings of one field.
+    """
+    d = data or {}
+    actors = d.get("actors")
+    if actors is not None and not isinstance(actors, dict):
+        return f"actors is not an object but a {type(actors).__name__} ({actors!r}): no implementer can be read"
+    where, value = _implementer_slot(d)
+    return _actor_problem(where, value, missing=missing)
+
+
+def owner_problem(data: dict, *, missing: str = OWNER_ABSENT) -> str:
+    """Why this manifest names no usable owner, or ``""`` when it names one.
+
+    The owner is who may move the pins and who may make the claim, so it is a name like the actors and is read
+    like one: a non-empty string, and nothing else. The check used to be truthiness — ``if not owner`` — which
+    passes every non-string shape there is: a dict, a list, a number, ``True`` and a run of spaces are all
+    truthy, so a manifest whose ``owner`` was any of them passed the contract and then passed G6, because the
+    independence test read the coerced shape as nobody and nobody is trivially somebody other than the
+    implementer. The type is the check, and the refusal names the field and the type it actually was.
+
+    One rule in one place: :meth:`Manifest.validate_pins` refuses the manifest on it, and G6 refuses the claim
+    on it, so the contract check that writes a manifest and the gate that reads one cannot disagree about who
+    the owner is.
+    """
+    value = (data or {}).get("owner")
+    if value is None:
+        return missing
+    if isinstance(value, str):
+        return "" if value.strip() else missing
+    return (f"owner is not a name but a {type(value).__name__} ({value!r}): the owner must be a non-empty string")
 
 
 def sha256_file(path: str | Path) -> str:
@@ -153,8 +263,9 @@ class Manifest:
             problems.append(f"schema must be {SCHEMA!r}")
         if d.get("profile") not in ("peer-kex-race",):
             problems.append(f"unknown profile {d.get('profile')!r}")
-        if not d.get("owner"):
-            problems.append("no owner: a manifest nobody may change its pins is not admissible")
+        problem = owner_problem(d)
+        if problem:
+            problems.append(problem)
         for name, value, pat in (("tree.sha", tree.get("sha"), _HEX40), ("fix.sha", fix.get("sha"), _HEX40),
                                  ("tree.source_sha256", tree.get("source_sha256"), _HEX64),
                                  ("model.spec_sha256", model.get("spec_sha256"), _HEX64)):
@@ -164,8 +275,17 @@ class Manifest:
             problems.append(f"fix.match must be exact, partial or none: {fix.get('match')!r}")
         if not isinstance(sink.get("line"), int) or not sink.get("file"):
             problems.append("sink needs a file and an integer line")
-        for role in ("entry", "publisher", "writer", "sink"):
-            if not (d.get("actors") or {}).get(role):
-                problems.append(f"actors.{role} is missing")
+        actors = d.get("actors")
+        if not isinstance(actors, dict):
+            problems.append(f"actors must be an object naming entry, publisher, writer, sink and implementer: "
+                            f"{type(actors).__name__} ({actors!r})")
+            actors = {}
+        for role in ACTOR_ROLES:
+            problem = _actor_problem(f"actors.{role}", actors.get(role))
+            if problem:
+                problems.append(problem)
+        problem = implementer_problem(d, missing=NO_IMPLEMENTER)
+        if problem:
+            problems.append(problem)
         if problems:
             raise ManifestError("; ".join(problems))

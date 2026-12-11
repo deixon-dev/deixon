@@ -111,9 +111,8 @@ def _manifest(root: Path, line: int, *, module: str = "KexAssignWindow", spec: s
                         tree={"repo": REPO, "sha": SHA, "source_sha256": "a" * 64, "snapshot": "fixture.tar.gz"},
                         fix={"sha": "7" * 40, "match": "exact", "source": "upstream"},
                         sink={"file": sink_file, "line": line, "symbol": symbol},
-                        actors=SLICE.ACTORS,
+                        actors={**SLICE.ACTORS, "implementer": "implementer"},
                         model={"module": module, "spec_sha256": sha256_text(spec)})
-    m.data["implementer"] = "implementer"
     for o in (*PROFILE_PEER_KEX_RACE.obligations, PROFILE_PEER_KEX_RACE.abort):
         m.record("obligation", "agent", id=o.id, passed=True, evidence="read off the fixture tree")
     for c in PROFILE_PEER_KEX_RACE.controls:

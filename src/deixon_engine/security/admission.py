@@ -7,6 +7,12 @@ the record (the manifest), the six gates, and the refusal: no six, no category.
 
 The confirmation is looked up, never re-derived: a manifest names a confirmation id, and the gate re-reads
 it from the tree's log, so an id that was never confirmed cannot be pasted in.
+
+The statement — the one sentence a category claim may print — is written here, and only here: once every gate
+but the wording gate has passed and the manifest's owner is somebody other than the implementer. Written at 6/6
+instead it would be written only after G6 had passed, and G6 needs a statement: the gate a slice needs would be
+one the slice's own evidence can never produce. G6 still decides the category, on the sentence, the limits and
+the owner.
 """
 from __future__ import annotations
 
@@ -15,7 +21,7 @@ from pathlib import Path
 
 from . import controls as _controls
 from . import facts as _facts
-from .gates import Admission, admit
+from .gates import Admission, admit, owner_problem
 from .manifest import Manifest, ManifestError, path_for, sha256_file
 from .profile import PROFILE_PEER_KEX_RACE, Profile, get
 
@@ -81,6 +87,38 @@ def _abort_from(conf: dict) -> str:
     return ""
 
 
+def _sentence(m: Manifest, profile: Profile) -> str:
+    """The profile's one allowed sentence, with this manifest's tree pin and fault site filled in."""
+    tree, sink = m.data.get("tree") or {}, m.data.get("sink") or {}
+    return profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",
+                            sink=f"{sink.get('file')}:{sink.get('line')}")
+
+
+def _states_the_claim(m: Manifest, a: Admission) -> bool:
+    """Whether this run appends the claim's statement.
+
+    The statement is the sentence a category claim is allowed to print, and G6 is the gate that checks it. Written
+    only when the verdict is already ``security`` it would be written only after G6 had passed — and ``security``
+    needs G6, which needs a statement: a fixed point at five of six, where the gate a slice needs is the one the
+    slice's own evidence can never produce. So it is written here, before the six are read, on a condition that
+    does not mention G6 at all: every gate but G6 has passed, and the manifest's owner is somebody other than the
+    implementer. G6 then reads what was written, exactly as it reads a statement a person appended: the sentence,
+    the limits, the owner.
+
+    What that is not. It is not G6 grading its own output, because the wording is the profile's and the gate's
+    verdict still decides the category: a statement that is not that sentence, or that drops a limit, or an owner
+    who is the implementer, leaves the slice temporal-only with no claim. It is not the run relaxing the gate
+    either: the evidence gates (the facts, the controls, the confirmation, the reviewer's fixed reading) all have
+    to hold first, and a run whose evidence is short of that writes nothing at all. What the owner supplies by
+    being named is the authority to make the claim, and that is checked before a word is written.
+    """
+    if m.of("statement") or a.verdict == "security":
+        return False
+    if owner_problem(m):
+        return False
+    return all(g.passed for g in a.gates if g.id != "G6")
+
+
 def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor: str = "agent",
         profile: Profile = PROFILE_PEER_KEX_RACE, timeout: float = 300,
         confirmation_id: str | None = None) -> dict:
@@ -123,9 +161,10 @@ def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor
 
     m.save()
     admission = admit(m, profile, root=root, confirmation=conf)
-    if admission.verdict == "security":
-        m.record("statement", m.data.get("owner") or actor, text=admission.claim, limits=list(profile.limits))
+    if _states_the_claim(m, admission):
+        m.record("statement", actor, text=_sentence(m, profile), limits=list(profile.limits))
         m.save()
+        admission = admit(m, profile, root=root, confirmation=conf)
     return _as_dict(admission, m)
 
 
