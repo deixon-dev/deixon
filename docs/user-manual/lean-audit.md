@@ -23,6 +23,9 @@ text-read, weak: proposes, never confirms.
 | `@[extern]` C code | segfaults, ABI breakage | decl+symbol spotted; seam check refuses on text, needs exported facts |
 | Proved model vs shipped code | the proof holds of a model the artifact drifted from | slices propose from the shipped sources; confirmation needs exported facts |
 
+Why several of these rows cannot be closed by reading the text, and what an elaborated read would add:
+[what Lean execution adds](../developer/lean-what-execution-adds.md).
+
 ## Prerequisites
 
 None beyond the sources: point the run at the package root. No
