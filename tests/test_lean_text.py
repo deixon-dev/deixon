@@ -6,6 +6,7 @@ here may start a toolchain.
 
 from __future__ import annotations
 
+import os
 import shutil
 
 import pytest
@@ -432,7 +433,7 @@ def test_seam_refuses_weak_doc():
         check(doc, [])
 
 
-def test_seam_tool_refuses_weak_tree(tmp_path):
+def test_seam_tool_refuses_weak_tree(tmp_path, admitting_pool):
     from deixon_engine.mcp.server import build_server
     from deixon_engine.refine.begin import note_stateless
     (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")
@@ -466,21 +467,21 @@ def _tools():
     return build_server(prerequisite_problems=[])._tool_manager._tools
 
 
-def test_tlc_tool_refuses_weak_tree_first(tmp_path):
+def test_tlc_tool_refuses_weak_tree_first(tmp_path, admitting_pool):
     tools = _tools()
     out = tools["confirm_counterexample"].fn(root=_weak_lake_tree(tmp_path), bundle="b",
                                              module="nope", cfg="nope")
     assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
 
 
-def test_alloy_tool_refuses_weak_tree_before_model(tmp_path):
+def test_alloy_tool_refuses_weak_tree_before_model(tmp_path, admitting_pool):
     tools = _tools()
     out = tools["confirm_alloy_instance"].fn(root=_weak_lake_tree(tmp_path),
                                              model="nope.als", check="Z")
     assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
 
 
-def test_alloy_tool_refuses_lakefile_only_tree(tmp_path):
+def test_alloy_tool_refuses_lakefile_only_tree(tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")
     note_stateless(str(tmp_path), "confirm-entry tests run outside a run")
@@ -489,11 +490,41 @@ def test_alloy_tool_refuses_lakefile_only_tree(tmp_path):
     assert out["refused"] == "ConfirmRefused", out
 
 
-def test_composition_tool_refuses_weak_tree(tmp_path):
+def test_composition_tool_refuses_weak_tree(tmp_path, admitting_pool):
     tools = _tools()
     out = tools["confirm_composition_counterexample"].fn(root=_weak_lake_tree(tmp_path),
                                                          spec="nope", cfg="nope")
     assert out["refused"] == "ConfirmRefused" and "reads as text" in out["reason"], out
+
+
+def test_volume_too_full_refuses_before_the_seam(tmp_path, monkeypatch, default_pool_knobs):
+    """The other side of the fixture: the admission is still in front of the subject, and still refuses.
+
+    The tests above settle the admission so their own subject is reached. This one keeps the product's
+    knobs and puts the pool on a volume as full as the runner's, where the call is refused
+    ``VolumeTooFull`` before the seam is read at all. The numbers are the runner's own: 13,389 MiB free
+    against the default floor. Without both directions, a fixture that silenced the admission for good
+    would leave the suite green.
+    """
+    from conftest import ADMISSION_FLOOR_MB
+
+    from deixon_engine import rundir
+    from deixon_engine.mcp.server import build_server
+    from deixon_engine.refine.begin import note_stateless
+    monkeypatch.setenv("DX_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("DEIXON_RUN_POOL", str(tmp_path / "pool"))
+    monkeypatch.setenv("DX_POOL_WAIT", "0")
+    # the runner's root volume on the red run; os.statvfs_result's fifth field, f_bavail, is what is read
+    monkeypatch.setattr(
+        rundir, "_statvfs",
+        lambda path: os.statvfs_result((1 << 20, 1 << 20, 10**9, 13_389, 13_389, 0, 0, 0, 0, 255)))
+    (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")
+    (tmp_path / "M.lean").write_text('@[extern "s"]\ndef f (n : Nat) : Nat :=\n  n + 1\n')
+    note_stateless(str(tmp_path), "admission tests run outside a run")
+    tools = build_server(prerequisite_problems=[])._tool_manager._tools
+    out = tools["check_extern_seam"].fn(root=str(tmp_path))
+    assert out["refused"] == "VolumeTooFull", out
+    assert f"free 13389 MiB is below the {ADMISSION_FLOOR_MB} MiB" in out["reason"], out
 
 
 def test_refuse_if_weak_tree_marks_and_spares(tmp_path):
@@ -542,7 +573,7 @@ def test_census_surfaces_work_on_lean(textroot):
     assert [s for s in c.sites["worker"] if s["function"] == "Demo.race"]
 
 
-def test_census_report_names_weak_on_lean(tmp_path):
+def test_census_report_names_weak_on_lean(tmp_path, admitting_pool):
     from deixon_engine.mcp.server import build_server
     from deixon_engine.refine.begin import note_stateless
     (tmp_path / "lakefile.lean").write_text("import Lake\nopen Lake DSL\npackage t where\n")

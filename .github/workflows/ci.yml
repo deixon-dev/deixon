@@ -49,6 +49,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - name: Free disk space before the fast tier
+        # Every tool call opens a run first, and the admission reserves what the pool may still write:
+        # this run's charge 3,524 MiB + kept headroom 4,096 + host reserve 10,240 = 17,860 MiB at the
+        # defaults (src/deixon_engine/rundir.py: PoolConfig, charge_mb and Demand.total_mb). The runner's
+        # root volume read 13,389 MiB free on run 48830766979, so every admission-gated tool refused
+        # `VolumeTooFull` before its own subject and 10 tests failed on three pushes, none of them about
+        # the change under test. These are the image's toolchains this workflow does not use: Python,
+        # Java 17 and Go are installed by the steps below, and nothing here runs an Android, .NET or
+        # Haskell tool. The two `df` lines are the check on that, not a claim: what this actually freed
+        # is in the step's log.
+        #
+        # The knobs the admission reads (DX_RUN_TMP_MB, DX_TMP_RATE_MBPS, DX_KEPT_MB,
+        # DX_HOST_RESERVE_MB, DX_TMP_POOL_GB, DX_POOL_SLOTS — PoolConfig.from_env) are deliberately NOT
+        # lowered here: 17,860 MiB is the product's own floor, and this runner is below it. Whether that
+        # floor is right for a 14 GB host is a product question, not something a CI job should answer by
+        # shrinking a reserve; this step fixes the runner instead.
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"

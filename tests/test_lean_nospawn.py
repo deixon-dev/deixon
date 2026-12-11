@@ -210,7 +210,7 @@ def _no_markers(root: Path):
     assert list(root.glob("MARK-*")) == []
 
 
-def test_planted_tree_runs_nothing(planted):
+def test_planted_tree_runs_nothing(planted, admitting_pool):
     out = _invoke_all(planted)
     assert out["extract"] == 3
     assert out["lean_inputs"] == "lean" == out["LeanQueries"] == out["blanket"]
