@@ -15,16 +15,33 @@ blocking findings are F1 and F2 and which carries **A6** forward as an advisory.
 
 - The records "as a JSON schema and as code that agree … (the schema is checked against the
   validator by a test)" — there is no schema file and no such test.
-- `record_disposition`, which §8 places in the before-list because "the log is" — absent, and
-  `DispositionLog.append` has no caller outside tests.
-- `report_finding`'s parameters gaining the contract's fields and losing `title` — unchanged at
-  `src/deixon_engine/mcp/server.py`.
-- `review_diff`'s report rendered by this renderer — unwired.
-- "the sealed pre-run section itself: the seven numbers … dated and committed before the
-  first replay" — absent, while `probe-budget.yaml` is §9 item 4's recording and not the
-  sealed record.
+- The sealed pre-run section itself — the seven numbers, the populations, the denominators and the
+  pass lines, dated and committed before the first replay — is absent. What exists is
+  `probe-budget.yaml`: §9 item 4's recording of the probe budget, which the tools now read at the call
+  (`contract.sealed_probe_budget`) and refuse without. It is not that section.
 - The replay harness's "re-render a stored round's raw findings under the contract shape" — a
   stub (`run.Raw` + `first_sighting`, which is the *migration* half).
+
+### The three items this commit carries, and the one it carries only in part
+
+- **`record_disposition`** (absent before; §8 placed it in the before-list because "the log is") is
+  `src/deixon_engine/mcp/server.py`; `DispositionLog.append` now has a caller outside tests. It refuses a
+  fingerprint the store does not hold, which is one rule §2.5 does not state: the log's key is the finding's
+  identity, and a line naming no entry is a ruling no report can read.
+- **`report_finding`'s parameters** now carry the contract's fields (§2.1) and `title` no longer enters the
+  record (§2.6, §2.8): the record is minted by `contract.mint_record`, checked by `contract.validate`, and
+  written through `store.Store.write`, so a finding reported through the tool carries the contract's identity.
+  The 0.6.0 record is still written when no contract field is passed, and that record is **not** the
+  contract's: the two shapes coexist until the 0.6.0 log is retired, which is the compatible shape and not a
+  second contract.
+- **`review_diff`** carries the report: `findings` is §2.7's block over the contract's store, refused when a
+  round record exists without its handed-in count or when an equation does not close. The round it renders is
+  recorded with that count when no record holds it, because it is the next round's E2 denominator.
+- **What is still unwired:** `report_finding` does not run the drop probe, so a `sites` locator is resolved
+  and its span digest recomputed against the unit's source, but `probes` is the caller's number checked
+  against the sealed budget rather than a count the tool took. The producer that mints it is the
+  confirmation path, which is not on this surface.
+
 
 ### §8's "one planted fault per row of section 5" — met in five rows, not in two (A3, A8)
 
@@ -64,10 +81,16 @@ producer it drops the whole round — the failure mode the refusal discipline ex
 
 Its reach in this tree is narrow: the only producer that mints records is `Run.first_sighting`,
 which mints `schema: 1.0` / `basis: read` records and never reaches this tuple, and the MCP
-surface that would let a person file a `.rb` finding does not exist yet (A1). It is reachable
-today only by a caller handing `validate` or `produce_round` a code record over a path outside
+surface that would let a person file a `.rb` finding did not exist when this was written (A1). It is
+reachable today only by a caller handing `validate` or `produce_round` a code record over a path outside
 §6's seven rows. It is nonetheless a **typed-refusal defect** and not a deferral: the fix is one
 line — a cell for the unknown language, or an explicit `unknown-language` refusal.
+
+**Since then the surface exists, and it refuses.** `report_finding` is reachable with a `.rb` unit, so the
+`LookupError` is now a path a person can take. The tool closes it at its own boundary — `LookupError` out of
+`validate` becomes a `FindingContractRefused` naming the missing §6 row, tested by
+`test_a_language_with_no_matrix_row_is_refused_not_crashed` — and the defect inside `validate` is unchanged:
+a caller that reaches `validate` directly still gets the exception, which is where the one-line fix belongs.
 
 ## A7 — §2.8's renderer path is not this module's
 

@@ -62,6 +62,9 @@ STATE_KINDS = (
     (("interfaces",), "contract", "tree", "dir", "compose/interfaces.py"),
     (("interfaces", "*"), "contract", "tree", "dir", "compose/interfaces.py"),
     (("greenfield_pins.json",), "contract", "tree", "json", "refine/compose.py"),
+    # the finding contract: one entry per fingerprint with its shape history and sightings, the round
+    # records the next round's denominator is read from, and the append-only disposition log (§2.5).
+    (("findings",), "contract", "tree", "dir", "findings/store.py"),
     # repo.
     (("answers-frozen.json",), "repo", "tree", "json", "refine/frozen.py"),
     (("asked.jsonl",), "repo", "tree", "jsonl", "elicitations.py"),

@@ -232,6 +232,14 @@ class Store:
         earlier = [record for record in self.rounds() if _round_key(record.get("round")) < _round_key(label)]
         return earlier[-1] if earlier else None
 
+    def rounds_with_sightings(self) -> list[str]:
+        """Every round label some entry was sighted in, in the store's own round order (§2.7).
+
+        A caller that re-renders a stored round needs the label; a filing that no report has yet rendered has
+        a sighting and no round record, so the labels cannot be read off the round records alone.
+        """
+        return sorted({s.round for entry in self.entries().values() for s in entry.sightings}, key=_round_key)
+
     def previous_entries(self, label: str) -> dict[str, Entry]:
         """The previous round's handed-in findings — the population the comparison states are over.
 
@@ -609,6 +617,17 @@ def _entry_as_current(entry: Entry) -> Current:
     """A previous entry as the comparison needs it: its record, and the shape the last round computed."""
     return Current(record=entry.record, text_digest=entry.last.text_digest, locator=entry.last.locator,
                    shape=entry.shape)
+
+
+def current_of(entry: Entry) -> Current:
+    """One stored entry as this round's finding, for a caller that re-renders a stored round (§2.7).
+
+    The round's own facts are on the sighting (§2.0), not on the record: the record is written once and
+    never rewritten, so a renderer that read the shape off it would print the first round's shape forever.
+    """
+    if not entry.sightings:
+        raise Refused(f"an entry with no sighting has no round's shape to render: {entry.fingerprint}")
+    return _entry_as_current(entry)
 
 
 def _compare_shape(previous: Entry, current: Current) -> tuple[str, tuple[str, ...]]:

@@ -29,7 +29,8 @@ def test_a_gated_server_lists_the_record_only_tools_but_no_checking_tools():
                        "file_issue", "gate_change",
                        "gate_hook", "hunt_symptoms", "mine_history", "note_stateless", "open_questions",
                        "override_block", "override_regen", "prerequisites", "read_skill",
-                       "redact_issue_bundle", "report_finding", "review_issue_bundle", "withdraw_finding"]
+                       "record_disposition", "redact_issue_bundle", "report_finding", "review_issue_bundle",
+                       "withdraw_finding"]
     assert "tla_check" not in names and "confirm_counterexample" not in names
     assert "verify_issue_repro" not in names
 

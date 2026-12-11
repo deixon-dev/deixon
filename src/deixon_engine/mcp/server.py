@@ -48,6 +48,9 @@ from ..deploy.answers import (AnswersFileError, QuestionAnswers, answered_by, an
 from ..deploy.store import DeploymentStore, apply_answers_file, file_profile
 from ..elicitations import open_questions as _open_elicitations, record_asked, has_open_library_questions
 from ..errors import Refusal
+from ..findings import contract as FC
+from ..findings import report as FR
+from ..findings import store as FS
 from .. import progress
 from .. import rundir
 from ..progress import ProgressMiddleware
@@ -1534,9 +1537,255 @@ def _needs_run(param: str = "root"):
     return deco
 
 
+# -- the finding contract on the tool surface ---------------------------------------------------------------
+#
+# The engine enforces the contract (§2.1's record, §2.2's eight clauses, §2.3's matrix, §2.5's store and
+# disposition log, §2.7's report) in ``findings/``.  These helpers are the tool surface's one way in: they call
+# that module and re-implement none of it — no second fingerprint, no second refusal sentence, no second
+# locator vocabulary.  A finding a person files through ``report_finding`` therefore carries the contract's
+# identity, and the identity of a finding the store already holds is the one a ruling is keyed by.
+
+
+class FindingContractRefused(Refusal):
+    """A finding, a ruling or a report the contract refuses (§2.2, §2.7): the refusal is the mechanism."""
+
+
+def _findings_dir(root: str | Path) -> Path:
+    """§2.5's store, its round records and its disposition log, under the project's state folder."""
+    return state_dir(root) / "findings"
+
+
+def _contract_store(root: str | Path) -> FS.Store:
+    return FS.Store(_findings_dir(root))
+
+
+def _sealed_probe_budget() -> int:
+    """§2.3b's budget, read from the sealed pre-run record **at the call**.
+
+    An absent or unreadable record is a refusal, never a default: the budget refuses rather than truncates,
+    and a figure chosen here would be a number no record carries.
+    """
+    try:
+        value = int(FC.sealed_probe_budget()["value"])
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise FindingContractRefused(
+            "the sealed pre-run record that sets the probe budget is missing or unreadable "
+            f"(findings/probe-budget.yaml: {type(exc).__name__}: {exc}); §2.3b refuses rather than truncates, "
+            "so nothing is recorded")
+    if value <= 0:
+        raise FindingContractRefused(
+            f"the sealed pre-run record states no usable probe budget ({value}); the constant is the "
+            "recording's, and a budget of zero would refuse every unit")
+    return value
+
+
+def _contract_unit(root: str | Path, mode: str, unit: dict, predicate: str | None) -> tuple[dict, dict]:
+    """§2.1's unit and the text its ``text_digest`` is computed over, or the contract's refusal.
+
+    The digest is computed from the tree and never supplied (§2.3b), so a finding cannot carry an identity
+    its own source does not produce.  The second value is the encoding the record names — path → the text it
+    was read from — which is what makes §2.2 clause 3's resolution half a check rather than a sentence.
+    """
+    if mode == "code":
+        path = FC.normalise_path(str((unit or {}).get("path") or ""))
+        function = str((unit or {}).get("function") or "")
+        if not path or not function:
+            raise FindingContractRefused(
+                "a code unit is {path, function}: the claim is about one function of one file, and the unit "
+                "key (§2.4) is those two and nothing else")
+        try:
+            source = (Path(root) / path).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise FindingContractRefused(f"the unit's source cannot be read: {path} ({type(exc).__name__}: {exc})")
+        try:
+            digest = FC.text_digest(source, function)
+        except (KeyError, SyntaxError) as exc:
+            raise FindingContractRefused(
+                f"the unit is not in this tree's source: {path}::{function} ({type(exc).__name__}: {exc}); "
+                "the text digest is computed over the unit, never supplied")
+        return {"path": path, "function": function, "text_digest": digest}, {path: source}
+    req = str((unit or {}).get("req") or "")
+    if not req:
+        raise FindingContractRefused("a requirements unit is {req}: the @req identifier the claim is about")
+    if not str(predicate or "").strip():
+        raise FindingContractRefused(
+            f"the unit's text digest is the model predicate for {req}: pass predicate, the encoding the claim "
+            "is about (§2.3), so the digest is computed here and not supplied")
+    return {"req": req, "text_digest": FC.requirements_text_digest(str(predicate))}, {}
+
+
+def _require_contract_arguments(mode, unit, basis) -> None:
+    """mode, unit and basis are the record's identity: two of the three is not a record to complete here."""
+    if mode is None or unit is None or basis is None:
+        raise FindingContractRefused(
+            "a contract finding names mode, unit and basis together: the record's identity is (mode, kind, the "
+            "unit key, direction) and a component guessed here would move every fingerprint this tool minted")
+
+
+def _contract_record(root, *, mode: str, kind: str, unit: dict, basis: str, predicate: str | None,
+                     direction: str, witness, locator, confirm_ref) -> tuple[dict, dict]:
+    """Mint the record with the contract's own constructor, then put it through §2.2 and §2.3b.
+
+    ``mint_record`` is the only constructor of a finding record, so ``fingerprint`` and ``shape`` recompute by
+    construction rather than being trusted; ``validate`` is §2.2's one validator, so what a caller is refused
+    with is the contract's sentence and not this layer's paraphrase of it.
+    """
+    budget = _sealed_probe_budget()
+    if not str(kind or "").strip():
+        raise FindingContractRefused(
+            "a contract finding names its kind: pass kind (a requirements kind) or catalogue (a code-mode "
+            "pattern id); §2.1's enum is closed per mode and a default chosen here would be a guess")
+    unit_record, sources = _contract_unit(root, mode, unit, predicate)
+    if locator is None:
+        # §2.3: "A finding whose basis is read carries locator: none (read) — a person's reading has no
+        # structural address".  Every other cell that is not `none` needs the producer's locator, so a
+        # missing one is refused naming the cell instead of being filled in here.
+        if basis != "read":
+            try:
+                cell = FC.matrix_cell(2, mode, basis, kind, FC.language_of({"mode": mode, "unit": unit_record}))
+            except LookupError:
+                raise FindingContractRefused(
+                    f"no §6 language row for {unit_record.get('path') or unit_record.get('req')!r}: §2.3's "
+                    "matrix is a function of its five keys, and this tuple has no cell to read a locator rule from")
+            raise FindingContractRefused(
+                f"the locator is missing: §2.3's matrix puts a {basis} {mode} finding of this kind in the "
+                f"{cell!r} cell, and locator 'none' is legal only where the cell states a reason; pass the "
+                "locator the producer minted (a sites member, or no-single-site)")
+        locator = FC.no_locator("read")
+    record = FC.mint_record(mode=mode, kind=kind, unit=unit_record, basis=basis, direction=direction,
+                            witness="none" if witness is None else witness, locator=locator,
+                            confirm_ref=confirm_ref)
+    try:
+        refusals = list(FC.validate(record, source=FC.source_for(record, sources)))
+    except LookupError:
+        # §2.3's matrix is a function of its five keys; a path outside §6's language rows has no cell. That is
+        # a refusal and not a crash, and it is not a cell the validator may invent.
+        raise FindingContractRefused(
+            f"no §6 language row for {unit_record.get('path') or unit_record.get('req')!r}: §2.3's matrix is a "
+            f"function of its five keys and ({mode}, {basis}) has no cell for this path; §6 states the rows")
+    probes = record["locator"].get("probes")
+    if isinstance(probes, int):
+        # §2.3b: probes is a count whose denominator is the sealed budget, so it is refused against it
+        over_budget = FC.probe_budget_refusal(record, probes, budget)
+        if over_budget is not None:
+            refusals.append(over_budget)
+    if refusals:
+        raise FindingContractRefused("; ".join(r.line() for r in refusals))
+    return record, sources
+
+
+def _contract_sighting(record: dict, round_label: str) -> FS.Sighting:
+    """§2.0's sighting, with §2.7's relation computed against **no change**: filing a finding is not a report.
+
+    A subject that resolves is ``outside`` here — there is no diff under review, and ``outside`` says exactly
+    that ("no file of the subject is in the diff's changed set").  ``unknown`` is not used as a stand-in for
+    "nobody asked": it is a claim that the subject left the tree, and this layer may not make it.
+    """
+    key = FC.unit_key(record)
+    locator = record["locator"]
+    sites = {(key, tuple(locator["path"])): ()} if locator["kind"] == "sites" else {}
+    subject = FR.relation(record, FR.MappingHead(units={key: ()}, sites=sites), FR.Diff())
+    relation_value, _, address = subject.address.partition("|")
+    return FS.Sighting(round=round_label, shape=record["shape"],
+                       text_digest=record["unit"]["text_digest"], locator=locator,
+                       relation=relation_value, address=address or "unresolved",
+                       baseline="open", weight="advisory", state="new")
+
+
+def _contract_review_block(base_root: str, head_root: str) -> dict:
+    """§2.7's report over the change under review, from the contract's store: seven blocks, six equations.
+
+    E2's denominator is a round's **stored or counted** handed-in number, so a round record that exists and
+    carries no ``handed_in`` is a count without its denominator and the block is refused rather than closed
+    against a fallback.  A block whose equations do not close is refused too: a report that prints counts which
+    do not balance is a claim exceeding its evidence, which is what §2.7 exists to prevent.  The round the
+    block renders is recorded with its handed-in count if no round record holds it yet — that number is the
+    next round's E2 denominator, and a renderer that printed a denominator it never wrote would leave the next
+    round nothing to read.
+    """
+    if not (_findings_dir(head_root) / "entries").is_dir():
+        return {"stored": False,
+                "note": (f"no contract round is stored under {STATE}/findings: the tool's findings are empty, "
+                         "and an empty block is not a claim that the change is clean")}
+    store = _contract_store(head_root)
+    labels = store.rounds_with_sightings()
+    if not labels:
+        return {"stored": False, "note": f"{STATE}/findings holds no sighting yet"}
+    label = labels[-1]
+    stored_round = store.round_record(label)
+    if stored_round is not None and "handed_in" not in stored_round:
+        raise FindingContractRefused(
+            f"the stored round {label!r} carries no handed-in count: that number is E2's denominator, and a "
+            "count printed without its denominator is refused (§2.7)")
+    previous_label = labels[-2] if len(labels) > 1 else None
+    previous_round = store.round_record(previous_label) if previous_label is not None else None
+    if previous_round is not None and "handed_in" not in previous_round:
+        raise FindingContractRefused(
+            f"the stored round {previous_label!r} carries no handed-in count, so E2's denominator is unknown: "
+            "a count without its denominator is refused (§2.7)")
+    entries = store.entries()
+    currents = [FS.current_of(entry) for entry in sorted(entries.values(), key=lambda e: e.fingerprint)
+                if entry.sightings and entry.last.round == label]
+    previous = store.previous_entries(label)
+    comparison = FS.compare(previous, currents, dispositions=store.dispositions,
+                            suppressed=set(store.baseline.active(label)))
+    heads = FR.MappingHead(units={FC.unit_key(c.record): () for c in currents},
+                           sites={(FC.unit_key(c.record), tuple(c.locator["path"])): ()
+                                  for c in currents if c.locator["kind"] == "sites"})
+    report = FR.build(label, currents, comparison, diff=_tree_changes(base_root, head_root), head=heads,
+                      store=store)
+    failed = [equation.line() for equation in report.equations() if not equation.ok]
+    if failed:
+        raise FindingContractRefused(
+            "the report's counts do not close, so it is refused rather than printed: " + "; ".join(failed))
+    if stored_round is None:
+        store.record_round({"round": label, "handed_in": report.handed_in, "suppressed": report.suppressed,
+                            "suppressed_with_predecessor": report.suppressed_with_predecessor,
+                            "unknown": report.extent["unknown"],
+                            "records": sorted(current.fingerprint for current in currents)})
+    return {"stored": True, "round": label, "text": report.render(),
+            "equations": [{"name": e.name, "lhs": e.lhs, "rhs": e.rhs, "ok": e.ok} for e in report.equations()],
+            "previous_round": previous_label,
+            "previous_handed_in": report.previous_handed_in,
+            "denominator": (f"the round record for {label}" if stored_round is not None
+                            else f"counted from {label}'s own sightings and now recorded")}
+
+
+def _tree_changes(base_root: str, head_root: str) -> FR.Diff:
+    """The change as ``review_diff`` already computes it: the changed files, and each one's added lines.
+
+    The changed *set* is the review layer's own answer (``review.diff.changed_files``), not a second diff: §10
+    refuses a second computation of the same thing.  Only the added-line ranges are read here, and only for
+    the files that differ, because §2.7's ladder needs them to decide ``introduced``.
+    """
+    import difflib
+    from ..review.diff import changed_files
+    suffixes = (".py", ".java", ".go", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".lean", ".als", ".tla")
+    changed: list[str] = []
+    added: dict[str, set[int]] = {}
+    for rel in changed_files(Path(base_root), Path(head_root), suffixes):
+        try:
+            before = (Path(base_root) / rel).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            before = []
+        try:
+            after = (Path(head_root) / rel).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue                                  # the file left the head tree: nothing is added
+        lines: set[int] = set()
+        matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+        for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
+            if tag in ("insert", "replace"):
+                lines.update(range(j1 + 1, j2 + 1))   # 1-based, as a diff's added side is counted
+        changed.append(rel)
+        added[rel] = lines
+    return FR.Diff.of(changed, added)
+
+
 # tools that only read or write the finding/question records, never running a checker: they are
 # registered even when the prerequisites fail, so a finding can still be recorded without Java
-ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "withdraw_finding", "open_questions", "hunt_symptoms",
+ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "record_disposition", "withdraw_finding", "open_questions",
+                                    "hunt_symptoms",
                                            "gate_change", "mine_history", "gate_hook", "collect_issue_bundle",
                                            "redact_issue_bundle", "review_issue_bundle", "file_issue",
                                            "driver_envelope_info", "accept_intent_item",   # the gate's companion
@@ -1624,32 +1873,105 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def report_finding(root: str, title: str, status: str, subject: str, property: str, catalogue: str,
-                       reproduction_id: str | None = None, profile: str = "none",
-                       confirmation_id: str | None = None, supersedes: str | None = None) -> dict:
-        """Record a finding. ``status`` is 'bug' (a failing reproduction with a held control, or a
-        confirmed non-deterministic static confirmation), 'deterministic defect' (single-threaded
-        evidence), 'structural defect' (a confirmed Alloy instance checked against the code), or
-        'model-level finding'; the kind is recorded. ``catalogue`` must be a meta-pattern id or
-        alias (refused otherwise, with the list). A bug must reach the policy's required evidence
-        level, and every claim is checked against the cited record. ``supersedes`` names an earlier
-        finding in force to replace (refused when it names none, or when the new finding is weaker
-        than a bug, deterministic defect or confirmed one -- withdraw that first). To retract
-        without a replacement, use ``withdraw_finding``."""
-        log = FindingLog(root)
-        kwargs = dict(title=title, status=status, subject=subject, property=property, catalogue=catalogue,
-                      reproduction_id=reproduction_id, profile=profile, confirmation_id=confirmation_id)
-        if supersedes is not None and str(supersedes).strip():
-            kwargs["supersedes"] = supersedes
+    def report_finding(root: str, title: str = "", status: str = "", subject: str = "", property: str = "",
+                       catalogue: str = "", reproduction_id: str | None = None, profile: str = "none",
+                       confirmation_id: str | None = None, supersedes: str | None = None,
+                       mode: str | None = None, unit: dict | None = None, basis: str | None = None,
+                       direction: str = "none", witness: dict | None = None,
+                       locator: dict | None = None, confirm_ref: dict | None = None,
+                       predicate: str | None = None, kind: str | None = None, round: str = "r1") -> dict:
+        """Record a finding as the finding contract's record (0.7.0): ``mode`` (code|requirements), ``unit``
+        ({path, function} or {req}), ``basis`` (confirmed|proposed|read), and the fields the record carries —
+        ``direction``, ``witness``, ``locator``, ``confirm_ref``. The record is minted by the contract's own
+        constructor, so ``fingerprint`` (its identity: mode, kind, unit key, direction) and ``shape`` (that
+        plus the unit's text digest and the locator) are computed from the tree and never supplied; the reply
+        prints both, and a ruling is keyed by the fingerprint. ``kind`` defaults to ``catalogue`` (the
+        catalogue id is a code-mode kind); a requirements finding names ``kind`` and passes ``predicate``, the
+        model predicate its text digest is computed over. ``locator`` is the producer's — a sites member
+        ({kind, path: [ordinals], span_digest, probes}) or no-single-site ({kind, probes}) — and is required
+        wherever §2.3's matrix requires one; only ``basis`` read may omit it, and then it is none (read). A
+        locator whose ordinals do not resolve in the unit's source, whose span digest is another span's, or
+        whose probes exceed the sealed probe-budget record is refused with the contract's own reason, in one
+        line per refusal carrying mode, kind, unit key, direction and the field that failed. ``title`` is a
+        rendering input and never enters the record. Without ``mode``, ``unit`` and ``basis`` the 0.6.0 record
+        is written as before (`status`, `subject`, `property`, `catalogue`, `reproduction_id`,
+        `confirmation_id`/`supersedes`), and that record is not the contract's: pass the three to mint one."""
+        if mode is None and unit is None and basis is None:
+            log = FindingLog(root)
+            kwargs = dict(title=title, status=status, subject=subject, property=property, catalogue=catalogue,
+                          reproduction_id=reproduction_id, profile=profile, confirmation_id=confirmation_id)
+            if supersedes is not None and str(supersedes).strip():
+                kwargs["supersedes"] = supersedes
+            try:
+                return log.report(**kwargs)
+            except TypeError as exc:
+                if "supersedes" in kwargs and "supersedes" in str(exc):
+                    return {"refused": "Unsupported", "reason": "this engine's finding log cannot supersede a "
+                                                                "finding yet; record the new finding without "
+                                                                "supersedes"}
+                raise
+            except Refusal as exc:
+                return _refusal(exc)
         try:
-            return log.report(**kwargs)
-        except TypeError as exc:
-            if "supersedes" in kwargs and "supersedes" in str(exc):
-                return {"refused": "Unsupported", "reason": "this engine's finding log cannot supersede a finding "
-                                                            "yet; record the new finding without supersedes"}
-            raise
+            _require_contract_arguments(mode, unit, basis)
+            record, sources = _contract_record(root, mode=mode, kind=kind or catalogue, unit=unit, basis=basis,
+                                               predicate=predicate, direction=direction, witness=witness,
+                                               locator=locator, confirm_ref=confirm_ref)
+            sighting = _contract_sighting(record, round)
+            entry = _contract_store(root).write(record, sighting, sources=sources)
+        except FS.Refused as exc:                    # the store's own refusal, kept in its own words
+            return {"refused": "FindingContractRefused", "reason": str(exc)}
         except Refusal as exc:
             return _refusal(exc)
+        return {"contract": FC.SCHEMA, "record": record, "sighting": sighting.as_dict(),
+                "fingerprint": record["fingerprint"], "shape": record["shape"],
+                "store": f"{STATE}/findings", "round": round, "sightings": len(entry.sightings),
+                "first_seen": entry.sightings[0].round, "title": title}
+
+    @server.tool()
+    @_needs_run()
+    def record_disposition(root: str, fingerprint: str, disposition: str, who: str, round: str,
+                           reason: str, supersedes: str | None = None) -> dict:
+        """Write one disposition line — a person's ruling on a finding the contract's store holds — and nothing
+        else. ``disposition`` is one of ``fixed``, ``withdrawn-by-person`` or ``owner-ruled``; ``open`` is the
+        absence of a ruling, so it is not a value here. ``fingerprint`` is the identity ``report_finding``
+        printed, and the log refuses one the store does not hold: a ruling that names no finding would be a
+        line no report can ever read. ``who`` is the person's name and the log refuses a machine writer
+        (renderer, comparison, producer, engine), ``round`` is the round the ruling is made on (a label, never
+        a clock) and ``reason`` is required. The log is append-only: a second ruling for one finding needs
+        ``supersedes``, naming the id of the line it replaces (the id is printed by the ruling's reply and by
+        ``effective``), so changing one's mind is a new line and the history survives. A disappearance with a
+        ruling is ``gone-closed``, with its word and its person printed; with none it is
+        ``gone-unexplained``. ``withdraw_finding`` is the 0.6.0 log's tool; this one writes the contract's."""
+        directory = _findings_dir(root)
+        if not (directory / "dispositions.jsonl").parent.is_dir():
+            return {"refused": "DispositionRefused",
+                    "reason": (f"no finding contract store is here ({STATE}/findings): a ruling is about a "
+                               "record the store holds, so report the finding first")}
+        store = _contract_store(root)
+        key = str(fingerprint or "").strip()
+        if not key:
+            return {"refused": "DispositionRefused", "reason": "a ruling names the finding's fingerprint"}
+        try:
+            entry = store.read(key)
+        except (OSError, ValueError) as exc:
+            return {"refused": "DispositionRefused",
+                    "reason": f"the store's entry for {key} cannot be read ({type(exc).__name__}: {exc})"}
+        if entry is None:
+            return {"refused": "DispositionRefused",
+                    "reason": (f"no recorded finding has fingerprint {key}: a ruling is keyed by the finding's "
+                               f"identity, and the store under {STATE}/findings holds none of that key")}
+        line = {"schema": FC.SCHEMA, "fingerprint": key, "disposition": disposition, "who": who,
+                "round": round, "reason": reason}
+        if supersedes is not None and str(supersedes).strip():
+            line["supersedes"] = str(supersedes).strip()
+        try:
+            written = store.dispositions.append(line)
+        except FS.Refused as exc:
+            return {"refused": "DispositionRefused", "reason": str(exc)}
+        return {"status": "recorded", "line": written,
+                "log": f"{STATE}/findings/dispositions.jsonl",
+                "effective": store.dispositions.effective(key)}
 
     @server.tool()
     @_needs_run()
@@ -4923,6 +5245,14 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
         scenario, the code it runs through, a NOT EXECUTED test outline), the
         interface-stability stop rule, client re-checks, drift, unmodelled change, deployment changes.
+        ``findings`` is the tool's findings for this change, rendered by the finding contract's renderer:
+        the seven blocks (introduced, in-touched, outside, unknown, suppressed, gone) with every count, each
+        row's relation and address, and the six equations that must close — refused when the stored round
+        carries no handed-in count (E2's denominator) or when an equation does not balance, because a count
+        printed without its denominator is a claim exceeding its evidence. The round it renders is
+        recorded with its handed-in count when no round record holds it yet, because that number is the next
+        round's E2 denominator. With no stored sighting the block says so, and an empty block is not a claim
+        that the change is clean.
         The review is recorded under the base root; workflow_done refuses while no passing
         report covers it (check_review_report). Refused when the head specs change elements
         the diff does not justify."""
@@ -4930,6 +5260,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..review.report import record_review, review_id
         try:
             out = review(base_root, head_root, service=service, profile=profile)
+            out["findings"] = _contract_review_block(base_root, head_root)
         except Refusal as exc:
             return _refusal(exc)
         out["review_id"] = record_review(base_root, out)["id"]

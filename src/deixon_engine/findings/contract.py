@@ -683,6 +683,35 @@ LOCATOR_PROBE_BUDGET: int = int(PROBE_BUDGET_RECORD["value"])
 PROVISIONAL_PROBE_BUDGET: int = int(PROBE_BUDGET_RECORD["provisional"])
 
 
+def sealed_probe_budget(path: Path | None = None) -> dict:
+    """The sealed pre-run record that sets the budget, **read at the call** (§2.3b, §8, §9 item 4).
+
+    ``LOCATOR_PROBE_BUDGET`` is the value this module loaded at import; a caller that must refuse when
+    the record is absent asks here, so "the budget is a recorded constant" is a check at the call and
+    not only a fact about an import that has already succeeded.
+    """
+    return _load_budget(_BUDGET_FILE if path is None else path)
+
+
+def probe_cause(probes: int, budget: int) -> str:
+    """The one sentence an over-budget locator is refused with (§2.3b): the budget, and what it really is."""
+    return (f"probe budget: {probes} sites > {budget}; the budget is a ceiling on unit size, "
+            f"not a solver cost")
+
+
+def probe_budget_refusal(record: Mapping[str, Any], probes: int, budget: int | None = None) -> Refusal | None:
+    """§2.3b: over the budget the finding is **refused, never truncated**, and the cause is the budget's.
+
+    One implementation of the sentence, called by ``drop_probe`` and by every caller that checks a
+    locator it did not probe itself — a count (``probes``) is refused against the denominator that
+    bounds it instead of being printed beside it.
+    """
+    limit = LOCATOR_PROBE_BUDGET if budget is None else int(budget)
+    if int(probes) <= limit:
+        return None
+    return _refuse(record, "locator", probe_cause(int(probes), limit))
+
+
 # --- §2.1 the record writer: one shape, and the two digests minted by the one pair of functions ---------------
 
 
@@ -820,7 +849,9 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
     for name in REFUSED_FIELDS:
         if name in record:
             out.append(_refuse(record, name, "a field section 2.6 refuses; weight is the report's and severity is the person's"))
-    unknown = sorted(set(record) - set(FIELDS))
+    # a forbidden field is also outside the closed set; it is one refusal and one line, not two, because a
+    # field counted twice inflates E4's line count for one defect
+    unknown = sorted(set(record) - set(FIELDS) - set(REFUSED_FIELDS))
     for name in unknown:
         out.append(_refuse(record, name, "a field outside the closed set"))
     if out:
@@ -1005,10 +1036,8 @@ def drop_probe(enc: Encoding, still_reachable: Callable[[Sequence[int]], bool],
     limit = LOCATOR_PROBE_BUDGET if budget is None else budget
     ordinals = [s.ordinal for s in enc.sites]
     if len(ordinals) > limit:
-        cause = (f"probe budget: {len(ordinals)} sites > {limit}; the budget is a ceiling on unit size, "
-                 f"not a solver cost")
-        ref = None if record is None else _refuse(record, "locator", cause)
+        ref = None if record is None else probe_budget_refusal(record, len(ordinals), limit)
         return Probe(path=[], probes=len(ordinals), refused=ref or Refusal(
-            "unknown", "unknown", "unknown", "none", "locator", cause))
+            "unknown", "unknown", "unknown", "none", "locator", probe_cause(len(ordinals), limit)))
     path = [o for o in ordinals if not still_reachable([x for x in ordinals if x != o])]
     return Probe(path=path, probes=len(ordinals))

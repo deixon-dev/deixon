@@ -18,7 +18,7 @@ and lives under `~/.cache/deixon/tmp` (see
 |---|---|---|
 | `decision` | person-decided; reviews read it from the base | `answers.yaml`, `policy.yaml`, `deployment/`, `scenarios.jsonl` |
 | `repo` | belongs with the code | specs, `slices/`, `workflow/`, `findings.jsonl`, `judge.jsonl` (recorded judge calls) |
-| `contract` | shared across modules or teams | `interfaces/`, `greenfield_pins.json` |
+| `contract` | shared across modules or teams | `interfaces/`, `greenfield_pins.json`, `findings/` (the finding contract's store: one entry per fingerprint with its sightings, the round records, and the append-only disposition log) |
 | `cache` | rebuildable; safe to delete | `cache/` |
 | `scratch` | one call's working space; never committed, deleted when the call ends | the run pool, below |
 
@@ -42,7 +42,7 @@ key stays in its file outside any checkout: only the choice to use it is recorde
 ## Scratch: the run pool (not in your tree)
 
 The calls that take a run work in a run directory of their own under `~/.cache/deixon/tmp/run-<id>/` —
-101 of the 114 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
+101 of the 115 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
 `TMP`, `TEMP` and `GOTMPDIR` point there, so TLC metadata, JVM scratch, Apalache out-dirs and a Go
 build's work directory all land inside it instead of in the shared system temp. **Thirteen tools take no
 run**: `read_skill`, `note_stateless`, `prerequisites`, `driver_envelope_info`, `redact_issue_bundle`,
