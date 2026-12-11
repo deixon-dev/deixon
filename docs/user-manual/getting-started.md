@@ -17,7 +17,7 @@ assume a POSIX shell).
 ```bash
 mkdir my-project && cd my-project
 python3 -m venv .venv && source .venv/bin/activate
-gh release download v0.6.0 -R deixon-dev/deixon -p "*.whl"
+gh release download v0.7.0 -R deixon-dev/deixon -p "*.whl"
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
