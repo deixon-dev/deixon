@@ -9,6 +9,22 @@ One word about the title: the elaboration happens in a Lean build, not in deixon
 or `elan` on a tree it reads; the elaborated environment would reach it as facts a person's own build writes out. So
 "execution" here means the build that produces those facts, not a step deixon takes.
 
+## Why this is deixon's question, and not Lean's
+
+deixon's purpose is a **temporal and structural** guardrail, and both of those live below the surface of a file. A structural claim ("this property is bound to this definition", "this proof rests on this axiom",
+"this type is too weak for the property claimed") is a statement about resolved types, bodies and axiom sets. A temporal claim ("this timeout races this publication", "this state machine cannot commit
+twice") is a statement about a model, and the model is built from definitions and their bodies. **Reading sources supplies neither.** So for a tool whose subject is temporal and structural
+representation, the elaborated environment is not a nice-to-have: it is the only input from which that representation can be built.
+
+That makes the difference one of **kind, not degree**:
+
+| what deixon reads | what it can then do |
+|---|---|
+| the sources | **propose**. A candidate is stated and cannot be confirmed, because the term it would be confirmed against is not in hand. |
+| the elaborated environment | **decide**. The term, its axioms and its seams are in hand, so a finding can be confirmed or refused with a reason. |
+
+The second column is the whole reason the first is not enough, and it is also why today's Lean findings are proposals and are labelled as such.
+
 ## What the kernel establishes
 
 A proof term checks against a statement, relative to its definitions and axioms. That is the whole of what Lean's
