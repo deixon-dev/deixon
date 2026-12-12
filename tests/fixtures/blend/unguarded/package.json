@@ -1,0 +1,7 @@
+{
+  "name": "ledger-tools",
+  "version": "0.1.0",
+  "description": "A constructed fixture: one writer, one guard, one instruction boundary",
+  "main": "index.js",
+  "license": "MIT"
+}

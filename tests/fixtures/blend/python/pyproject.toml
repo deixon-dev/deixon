@@ -1,0 +1,6 @@
+[project]
+name = "journal-tools"
+version = "0.1.0"
+
+[project.scripts]
+journal-writer = "journal.writer:main"
