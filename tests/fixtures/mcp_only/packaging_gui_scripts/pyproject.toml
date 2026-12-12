@@ -1,0 +1,6 @@
+[project]
+name = "example-engine"
+version = "0.0.0"
+
+[project.gui-scripts]
+example-tool = "deixon_engine.tool:main"
