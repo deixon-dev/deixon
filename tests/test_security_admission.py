@@ -21,6 +21,22 @@ claim. ``test_a_malformed_owner_is_refused_at_create`` and ``test_a_malformed_ow
 the bites for that finding (one case per shape), ``test_a_malformed_owner_never_passes_g6`` shows the gate half,
 and ``MUTATIONS`` at the foot of the file replays each half of the repair so the claim that these tests bite is
 measured on every run rather than written down.
+
+Three more findings, one per section, each with its own bite. A confirmation's location was matched **as a
+substring** of the manifest's ``file:line`` sink, so a longer line number or a longer file name stood in for the
+sink; it is matched at its tail now. G6 read a statement ``admission.run`` appended itself, so its wording half
+was satisfied by construction and its pass counted nothing a second party had supplied; the run appends no
+statement, and G6 requires the manifest's owner to have appended it. And ``Admission.claim`` held the sentence
+alone, so a caller could print the category claim without the six limits the owner's rule requires beside it; the
+claim is the pair (``gates.ClaimWithLimits``), and the tool's ``claim`` field renders both.
+
+Three more, all of them this gate's, and each the distance between a rule G6's own words stated and the rule it
+read. The appender check resolved the record's actor through the manifest's actor table and the ``owner`` field
+as written, so a role-key owner was refused unconditionally; both sides are resolved now. The attribution rule
+was asked of the newest statement record alone, so a run's sentence could be appended and superseded and never
+looked at; it is asked of every statement record now, which is what ``manifest.py``'s "and by nobody else" and
+this gate's name said all along. And the limits check was a subset test while the pass said the exact set; it is
+symmetric now, the profile's set with nothing missing and nothing added.
 """
 from __future__ import annotations
 
@@ -159,6 +175,22 @@ ReceivePeerKexMessage(t) ==
     /\\ t = "decode"
     /\\ pc[t] = "receiving"
     /\\ kexState = "RUN"
+    \\* The message is the remote peer's: the guard is what the temporal-only control reads.
+    /\\ Peer = "remote"
+    /\\ (Readiness = "checked") => kex = "exchange"
+    /\\ sink' = IF kex = "exchange" THEN "ok" ELSE "null-next"
+    /\\ outcome' = IF kex = "exchange" THEN "kexProgressed" ELSE "abortedHandshake"
+    /\\ pc' = [pc EXCEPT ![t] = "done"]
+    /\\ UNCHANGED <<kex, kexState>>
+
+\\* A local caller drives the same path: no remote actor, the same window, the same null exchange. This is the
+\\* action the temporal-only control exercises at the other value, so overriding the constant selects an actor
+\\* rather than a constant no step reads.
+LocalKexCall(t) ==
+    /\\ t = "decode"
+    /\\ pc[t] = "receiving"
+    /\\ kexState = "RUN"
+    /\\ Peer = "local"
     /\\ (Readiness = "checked") => kex = "exchange"
     /\\ sink' = IF kex = "exchange" THEN "ok" ELSE "null-next"
     /\\ outcome' = IF kex = "exchange" THEN "kexProgressed" ELSE "abortedHandshake"
@@ -167,7 +199,8 @@ ReceivePeerKexMessage(t) ==
 
 Done == \\A t \\in Threads: pc[t] = "done" /\\ UNCHANGED <<kex, kexState, sink, outcome, pc>>
 
-Next == \\E t \\in Threads: StartKex(t) \\/ RunKexInitListener(t) \\/ ReceivePeerKexMessage(t) \\/ Done
+Next == \\E t \\in Threads: StartKex(t) \\/ RunKexInitListener(t) \\/ ReceivePeerKexMessage(t) \\/ LocalKexCall(t)
+                            \\/ Done
 
 \\* The remote peer cannot drive the session into the null exchange.
 SafeRemoteKex == (sink = "null-next") => (Peer = "local")
@@ -187,6 +220,14 @@ CONSTANT Listener = "racing"
 CONSTANT Readiness = "unchecked"
 CONSTANT Peer = "remote"
 """
+
+#: The model with both ``Peer`` guards deleted, which is the shipped control's shape before the guard: ``Peer``
+#: then occurs only as a CONSTANT and in ``SafeRemoteKex``, so no transition reads it, and a variant that
+#: overrides it runs the main model under another value. The temporal-only control "violated" on that model
+#: without proving anything about the actor, which is the defect G4 now refuses.
+VACUOUS_MODEL = MODEL.replace('    /\\ Peer = "remote"\n', "").replace('    /\\ Peer = "local"\n', "")
+assert VACUOUS_MODEL != MODEL and len(re.findall(r"\bPeer\b", VACUOUS_MODEL)) == 2, \
+    len(re.findall(r"\bPeer\b", VACUOUS_MODEL))
 
 
 @pytest.fixture(scope="module")
@@ -297,15 +338,136 @@ def test_a_control_that_stops_distinguishing_fails_g4(tmp_path):
     m = _manifest(tmp_path, reviewer="reviewer")
     for r in runs:                       # the reversed runs, recorded as they came out
         m.record("control", "agent", id=r.id, outcome=r.outcome, expected=r.expected, ok=r.ok,
-                 violated=r.violated, cfg=r.cfg)
+                 violated=r.violated, cfg=r.cfg, constant=r.constant, unread=r.unread)
     red = gate_mod.gate_g4(m, PROFILE_PEER_KEX_RACE)
     assert red.passed is False and "patched" in red.reason and "expected 'clean'" in red.reason
+
+
+# -- the control's constant must be read by a transition -------------------------------------------
+# The finding this section answers: the ``temporal-only`` control overrode ``Peer``, which occurred only as a
+# CONSTANT and in ``SafeRemoteKex``, and the variant's cfg renamed that invariant away to check
+# ``NoNullExchange`` instead. No step read ``Peer``, so the variant proved nothing about the actor — and G4
+# read only the outcome strings, so it could not see it. The check is the linter's own
+# (``TLA-PHANTOM-CAUSALITY``, the constant half), recorded by ``controls.write_variants`` and refused by G4.
+
+def _phantom(tmp_path: Path, text: str) -> str:
+    """``TLA-PHANTOM-CAUSALITY``'s reading of ``Peer`` in ``text``: "" when a transition reads it."""
+    from deixon_engine.lints.tla import phantom_constant
+    from deixon_engine.tla.cfg import load_cfg
+    from deixon_engine.tla.text import read_module
+    s, c = tmp_path / "Read.tla", tmp_path / "Read.cfg"
+    s.write_text(text)
+    c.write_text(CFG)
+    return phantom_constant(read_module(text, s), load_cfg(c), "Peer")
+
+
+def test_the_shipped_slice_reads_the_constant_its_temporal_control_overrides(tmp_path):
+    """The guard change, read where the run reads it: ``Peer`` guards both peer actions, so overriding it selects
+    an actor; the shipped shape before the guard — the constant in the invariant only — is what is refused."""
+    assert _phantom(tmp_path, MODEL) == ""
+    refused = _phantom(tmp_path, VACUOUS_MODEL)
+    assert "TLA-PHANTOM-CAUSALITY" in refused and "Peer is read by no transition" in refused, refused
+    assert "SafeRemoteKex" in refused, refused
+
+
+def test_a_variant_whose_constant_no_transition_reads_is_refused_by_g4(tmp_path):
+    """The bite for the held six-of-six admission.
+
+    The shipped model with its two ``Peer`` guards deleted still "violates" ``NoNullExchange`` under the
+    temporal-only variant — the outcome string G4 used to read is unchanged — and G4 refuses the variant anyway,
+    because no transition reads the constant it overrides."""
+    s, c = tmp_path / "KexAssignWindow.tla", tmp_path / "KexAssignWindow.cfg"
+    s.write_text(VACUOUS_MODEL)
+    c.write_text(CFG)
+    runs = control_mod.run(s, c, PROFILE_PEER_KEX_RACE)
+    temporal = next(r for r in runs if r.id == "temporal-only")
+    assert (temporal.outcome, temporal.ok) == ("violated", True), temporal        # the outcome string alone passes
+    assert "TLA-PHANTOM-CAUSALITY" in temporal.unread, temporal
+    assert [r.id for r in runs if r.unread] == ["temporal-only"], [(r.id, r.unread) for r in runs]
+
+    m = _manifest(tmp_path)
+    for r in runs:                              # recorded exactly as ``admission.run`` records them
+        m.record("control", "agent", id=r.id, outcome=r.outcome, expected=r.expected, ok=r.ok,
+                 violated=r.violated, cfg=r.cfg, constant=r.constant, unread=r.unread)
+    red = gate_mod.gate_g4(m, PROFILE_PEER_KEX_RACE)
+    assert red.passed is False and "temporal-only" in red.reason, red.reason
+    assert "TLA-PHANTOM-CAUSALITY" in red.reason and "read by no transition" in red.reason, red.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert a.verdict == "temporal-only" and "G4" in a.failed and a.claim is None
+
+
+def test_a_control_record_without_the_causality_reading_is_refused_by_g4(tmp_path):
+    """Closed where the manifest is read: a record that does not carry the reading is refused, so a hand-written
+    manifest cannot omit the one field that tells a control from an override nobody read."""
+    m = _manifest(tmp_path)
+    for r in m.of("control"):
+        r.pop("unread", None)
+    g4 = gate_mod.gate_g4(m, PROFILE_PEER_KEX_RACE)
+    assert g4.passed is False and "does not say whether the overridden constant Peer" in g4.reason, g4.reason
+    assert gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root).verdict == "temporal-only"
+
+
+# -- the confirmation must be at the sink line, not merely contain it -------------------------------
+# The finding this section answers: ``_sink_location`` compared with ``want in item``, a substring test on a
+# ``file:line`` string. Both halves of a location extend each other — file names share suffixes, line numbers share
+# prefixes — so a sink at ``AbstractSession.java:77`` matched a record at ``AbstractSession.java:771`` (another
+# line) and a sink at ``Session.java:771`` matched one inside ``AbstractSession.java:771`` (another file). A
+# confirmation is evidence about one line of one file; a record that is only a suffix of that location is not that
+# line, and G3 would have printed the confirmed fault site while pointing at another.
+
+def _log(root: Path, *locations: str, subject: str = "AbstractSession") -> None:
+    """A tree's confirmation log, in ``FindingLog``'s shape, with one record per ``file:line`` location."""
+    p = root / ".deixon" / "confirmations.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    out = []
+    for i, loc in enumerate(locations):
+        file, _colon, line = loc.rpartition(":")
+        out.append(json.dumps({"id": f"c{i}", "subject": subject, "verdict": "confirmed",
+                               "locations": {"step": {"file": file, "line": int(line)}}}))
+    p.write_text("\n".join(out) + "\n")
+
+
+SINK_AT = {"file": "AbstractSession.java", "line": 771}
+
+
+def test_a_location_that_is_a_suffix_of_another_is_not_the_sink(tmp_path):
+    """The bite: neither a longer line number nor a longer file name may stand in for the sink.
+
+    Both are the sink's own characters continued, which is exactly what a substring test cannot tell apart."""
+    root = tmp_path / "v0"
+    root.mkdir()
+    _log(root, "AbstractSession.java:7711")                       # the sink's digits, one longer
+    assert admission_mod.confirmation_for(root, "AbstractSession", SINK_AT) is None, \
+        "a line number the sink is a prefix of was accepted as the sink"
+    _log(root, "BigAbstractSession.java:771")                     # the sink's file name, one longer
+    assert admission_mod.confirmation_for(root, "AbstractSession", SINK_AT) is None, \
+        "a file name the sink is a suffix of was accepted as the sink"
+    _log(root, "Session.java:771")                                # the sink's file name, shortened
+    assert admission_mod.confirmation_for(root, "AbstractSession", SINK_AT) is None, \
+        "a suffix of the sink's file name was accepted as the sink"
+
+
+def test_the_shipped_location_still_admits_and_a_path_prefixed_tail_does_too(tmp_path):
+    """The other direction, so the refusal is not a refusal of everything: the exact ``file:line`` a manifest's
+    sink names is found, and so is the same tail behind a path — the boundary in front of it is a separator."""
+    root = tmp_path / "v0"
+    root.mkdir()
+    _log(root, "AbstractSession.java:771")
+    found = admission_mod.confirmation_for(root, "AbstractSession", SINK_AT)
+    assert found is not None and found["at"] == "AbstractSession.java:771", found
+    assert (found["id"], found["verdict"]) == ("c0", "confirmed")
+    _log(root, "src/main/java/org/apache/sshd/AbstractSession.java:771")
+    found = admission_mod.confirmation_for(root, "AbstractSession", SINK_AT)
+    assert found is not None and found["at"] == "AbstractSession.java:771", found
+    # a sink one digit shorter is still not a match for the longer line: the tail is matched whole
+    assert admission_mod.confirmation_for(root, "AbstractSession",
+                                          {"file": "AbstractSession.java", "line": 77}) is None
 
 
 # -- the six gates ---------------------------------------------------------------------------------
 def _manifest(tmp_path: Path, *, reviewer: str = "reviewer", reading_seq: int | None = None,
               reading_sha: str | None = None, owner: str = "owner", implementer: str = "implementer",
-              statement: bool = True) -> Manifest:
+              statement: bool = True, evidence: bool = True) -> Manifest:
     root = tmp_path / "v0"
     root.mkdir(parents=True, exist_ok=True)
     m = Manifest.create(root, "kex", profile="peer-kex-race", owner=owner,
@@ -321,7 +483,8 @@ def _manifest(tmp_path: Path, *, reviewer: str = "reviewer", reading_seq: int | 
     for c in PROFILE_PEER_KEX_RACE.controls:
         m.record("control", "agent", id=c.id, outcome=c.expect, expected=c.expect, ok=True,
                  violated=(None if c.expect == "clean" else
-                           ("NoNullExchange" if c.id == "temporal-only" else "SafeRemoteKex")))
+                           ("NoNullExchange" if c.id == "temporal-only" else "SafeRemoteKex")),
+                 constant=next(iter(control_mod.OVERRIDES.get(c.id, {})), ""), unread="")
     m.record("confirmation", "agent", id="c0ffee", verdict="confirmed",
              at="AbstractSession.java:771", abort="the NPE leaves messageReceived and exceptionCaught closes the "
                                                   "session")
@@ -330,7 +493,9 @@ def _manifest(tmp_path: Path, *, reviewer: str = "reviewer", reading_seq: int | 
     p.write_text(json.dumps({"id": "c0ffee", "subject": "KexAssignWindow", "verdict": "confirmed",
                              "locations": {"ReceivePeerKexMessage": {"file": "AbstractSession.java",
                                                                     "line": 771}}}) + "\n")
-    if reading_seq is None:
+    if not evidence:
+        pass                                             # a manifest with no review on record at all
+    elif reading_seq is None:
         m.record("reading", reviewer, model_sha256=reading_sha or sha256_text(MODEL),
                  text="the message passes the RUN guard and uses kex before the listener assigns it")
         m.record("verdict", reviewer, verdict="real", cwe="CWE-362", blind=True,
@@ -339,7 +504,7 @@ def _manifest(tmp_path: Path, *, reviewer: str = "reviewer", reading_seq: int | 
         m.record("verdict", reviewer, verdict="real", cwe="CWE-362", blind=True,
                  model_sha256=sha256_text(MODEL))
     if statement:
-        m.record("statement", "owner", text=PROFILE_PEER_KEX_RACE.sentence(
+        m.record("statement", owner, text=PROFILE_PEER_KEX_RACE.sentence(
             tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
             sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
     m.save()
@@ -351,10 +516,56 @@ def test_six_of_six_admits_the_one_sentence(tmp_path):
     a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
     assert [g.id for g in a.gates if not g.passed] == [], [(g.id, g.reason) for g in a.gates]
     assert a.verdict == "security" and a.passed == 6
-    assert a.claim == PROFILE_PEER_KEX_RACE.sentence(tree="apache/mina-sshd",
-                                                    sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
-                                                    sink="AbstractSession.java:771")
-    assert "CWE-362" in a.claim and "CVE not attributed" in a.statement
+    assert a.claim.sentence == PROFILE_PEER_KEX_RACE.sentence(tree="apache/mina-sshd",
+                                                             sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+                                                             sink="AbstractSession.java:771")
+    assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits
+    assert "CWE-362" in a.claim.sentence and "CVE not attributed" in a.statement
+
+
+# -- the claim is the sentence *and* its limits; there is no value a caller can print alone --------------
+# The owner's rule: the narrowness travels beside the claim at every restatement. ``Admission.claim`` used to be the
+# sentence as a plain string, so the only way to hold it was to hold it without the six limits — the restatement a
+# rule like this exists to prevent, available by accident from the value the gates hand back.
+
+def test_the_claim_is_the_sentence_and_its_six_limits_together(tmp_path):
+    """The bite: the claim is one value holding both halves, and printing it prints every limit."""
+    m = _manifest(tmp_path)
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    claim = a.claim
+    assert isinstance(claim, gate_mod.ClaimWithLimits), claim
+    assert claim.sentence == PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    assert claim.limits == PROFILE_PEER_KEX_RACE.limits and len(claim.limits) == 6, claim.limits
+    printed = str(claim)                                   # what a caller who prints the claim gets
+    assert printed.startswith(claim.sentence + " "), printed
+    assert all(limit in printed for limit in claim.limits), printed
+    assert "CVE not attributed" in printed and "no severity or CVSS" in printed, printed
+    assert printed == a.statement
+
+
+def test_there_is_no_claim_without_the_limits(tmp_path):
+    """The other half of the shape: a slice that is not 6/6 carries no claim at all, never a bare sentence."""
+    a = gate_mod.admit(_manifest(tmp_path, reviewer="implementer"), PROFILE_PEER_KEX_RACE, root=tmp_path / "v0")
+    assert (a.verdict, a.passed, a.claim) == ("temporal-only", 5, None)
+    assert PROFILE_PEER_KEX_RACE.cwe not in a.statement
+
+
+def test_the_tool_output_prints_the_claim_with_its_limits(tmp_path):
+    """And where a person reads it: ``admission._as_dict``'s ``claim`` field is the pair, not the sentence.
+
+    This is the field an agent restates; if it held the sentence alone, following the rule would depend on the
+    agent also reading ``statement`` and knowing to put the two together."""
+    m = _manifest(tmp_path)
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    out = admission_mod._as_dict(a, m)
+    assert out["claim"] == f"{a.claim.sentence} Not a general claim: " + \
+        "; ".join(PROFILE_PEER_KEX_RACE.limits) + ".", out["claim"]
+    assert all(limit in out["claim"] for limit in PROFILE_PEER_KEX_RACE.limits), out["claim"]
+    other = _manifest(tmp_path / "b", reviewer="implementer")
+    refused = admission_mod._as_dict(gate_mod.admit(other, PROFILE_PEER_KEX_RACE, root=other.root), other)
+    assert refused["claim"] is None
 
 
 def test_six_of_six_needs_a_reviewer_who_did_not_implement_it(tmp_path):
@@ -389,6 +600,49 @@ def test_a_reading_of_another_model_fails_g5(tmp_path):
     m = _manifest(tmp_path, reading_sha="b" * 64)
     g5 = gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE)
     assert g5.passed is False and "different model" in g5.reason
+
+
+# -- G5 keeps every problem it recorded, and says where its evidence comes from ---------------------
+# Two findings, one gate. ``gate_g5`` appended "the implementer reviewed its own change" to ``problems`` and then
+# returned the pass for the *other* verdict, dropping the list with it: a manifest carrying a recorded self-review
+# beside an independent one was accepted. And nothing in the product writes a ``reading`` or a ``verdict``, so the
+# record the gate reads exists only because somebody typed it into the manifest; the refusal now says so instead
+# of implying an independent reviewer was asked and did not answer.
+
+def test_a_self_review_beside_an_independent_verdict_is_refused_by_g5(tmp_path):
+    """The bite: the self-review is the only problem on record, and it is the refusal."""
+    m = _manifest(tmp_path)                    # the independent reading and verdict, by "reviewer"
+    assert gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE).passed is True          # the control
+    m.record("reading", "implementer", model_sha256=sha256_text(MODEL),
+             text="the message uses kex before the listener assigns it")
+    m.record("verdict", "implementer", verdict="real", cwe="CWE-362", blind=True,
+             model_sha256=sha256_text(MODEL))
+    g5 = gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is False, g5.reason
+    assert "implementer: the implementer reviewed its own change" in g5.reason, g5.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.passed, a.failed, a.claim) == ("temporal-only", 5, ("G5",), None), \
+        [(g.id, g.passed, g.reason) for g in a.gates]
+
+
+def test_g5_says_its_review_record_has_no_writer(tmp_path):
+    """The provenance, said where there is no evidence: no tool appends a reading or a verdict, so the record is
+    hand-written into the manifest — both branches of "no evidence" carry the sentence."""
+    writer = "no writer exists for this record: no tool in deixon appends a reviewer's reading"
+    assert writer in gate_mod.NO_EVIDENCE_WRITER, gate_mod.NO_EVIDENCE_WRITER
+
+    m = _manifest(tmp_path, evidence=False)                 # no reading and no verdict at all
+    g5 = gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is False and "no reviewer's reading is recorded" in g5.reason, g5.reason
+    assert writer in g5.reason, g5.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert a.verdict == "temporal-only" and "G5" in a.failed and a.claim is None
+
+    m = _manifest(tmp_path / "b")                           # the reading on record, no verdict after it
+    m.data["records"] = [r for r in m.data["records"] if r["kind"] != "verdict"]
+    g5 = gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is False and "no verdict follows it" in g5.reason, g5.reason
+    assert writer in g5.reason, g5.reason
 
 
 def test_the_pins_belong_to_the_owner(tmp_path):
@@ -490,6 +744,7 @@ def test_g6_passes_an_owner_who_is_somebody_else(tmp_path):
     m = _manifest(tmp_path, owner="release-owner", implementer="security-slice-seat")
     g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
     assert g6.passed is True and "not the implementer" in g6.reason
+    assert "appended by the manifest's owner 'release-owner'" in g6.reason, g6.reason
 
 
 def test_g6_refuses_an_owner_that_is_the_role_another_manifest_key_names(tmp_path):
@@ -500,7 +755,50 @@ def test_g6_refuses_an_owner_that_is_the_role_another_manifest_key_names(tmp_pat
     assert g6.passed is False and "owner is the implementer" in g6.reason
 
 
-# -- the statement is written by the run, and G6 is not the gate it waits on -----------------------
+def test_g6_resolves_a_role_key_owner_and_its_statement_by_the_same_rule(tmp_path):
+    """A role-key owner is not refused unconditionally: both sides of the appender check use one rule.
+
+    ``owner: "seat"`` is a name the manifest's own actor table gives a holder for, and ``gates.owner_problem``
+    already read the owner through that table when it asked whether the owner is the implementer. The appender
+    check resolved the *record's* actor through the table and compared the result against the owner as it was
+    written, so the two sides could never meet: the owner's own statement resolved to ``release-owner`` while the
+    owner stayed ``seat``, and the manifest was refused whatever it carried. Both sides go through
+    ``named_by_actors`` now, so one name's two spellings are one name — and the statement is the owner's either
+    way, because the table says the key and the name are the same holder."""
+    m = _manifest(tmp_path, owner="seat", implementer="implementer")
+    m.pin("seat", actors={**ACTORS, "implementer": "implementer", "seat": "release-owner"})
+    g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is True, g6.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.passed) == ("security", 6), [(g.id, g.reason) for g in a.gates if not g.passed]
+
+    # and the person the key names may append the sentence too: the check resolves a name, not a spelling
+    other = _manifest(tmp_path / "b", owner="seat", implementer="implementer", statement=False)
+    other.pin("seat", actors={**ACTORS, "implementer": "implementer", "seat": "release-owner"})
+    other.record("statement", "release-owner", text=PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+    g6 = gate_mod.gate_g6(other, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is True, g6.reason
+
+    # the refusal is not gone, only made: an appender the table does not name the owner for is still refused
+    stranger = _manifest(tmp_path / "c", owner="seat", implementer="implementer", statement=False)
+    stranger.pin("seat", actors={**ACTORS, "implementer": "implementer", "seat": "release-owner"})
+    stranger.record("statement", "agent", text=PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+    refused = gate_mod.gate_g6(stranger, PROFILE_PEER_KEX_RACE)
+    assert refused.passed is False, refused.reason
+    assert "appended by 'agent', not by the manifest's owner ('seat')" in refused.reason, refused.reason
+
+
+# -- the run writes evidence and never the sentence; G6 reads the owner's statement -------------------
+# The finding this section answers: ``admission.run`` appended the statement itself, once every gate but G6 had
+# passed and the owner was not the implementer, and G6 then checked it. So the wording half of the gate was
+# satisfied by construction on the product's own path — the run wrote the only record the gate read, and wrote it
+# on a condition that had already found the other five green — and its pass counted nothing a second party had
+# supplied. The run now appends evidence only, and G6 requires the manifest's **owner** to have appended the
+# sentence: a run's own sentence is not evidence that somebody may make the claim.
 def _runnable(tmp_path, monkeypatch, **kw) -> tuple[Manifest, Path, Path]:
     """A manifest whose evidence is complete, the model it pinned on disk, and the facts and controls stubbed:
     the run is then only the record and the admission."""
@@ -513,26 +811,131 @@ def _runnable(tmp_path, monkeypatch, **kw) -> tuple[Manifest, Path, Path]:
     return m, spec, cfg
 
 
-def test_run_writes_the_statement_so_the_wording_gate_can_pass(tmp_path, monkeypatch):
-    """The statement is written once the five evidence gates hold, and then checked like any other statement.
-    Written only at 6/6 it would be written only after G6 had passed, which needs the statement."""
+def test_the_run_writes_no_statement_and_the_slice_stays_five_of_six(tmp_path, monkeypatch):
+    """``admission.run`` appends its evidence and nothing else: no statement, so G6 refuses and the slice is 5/6.
+
+    The old shape wrote the sentence here and then admitted 6/6 on it. Now the run's own pass stops at the wording
+    gate, and the only way past it is a statement the manifest's owner appended — which the second half of this
+    test does by hand, exactly as a person would."""
     m, spec, cfg = _runnable(tmp_path, monkeypatch)
+    out = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
+    assert out["verdict"] == "temporal-only" and out["passed"] == 5 and out["failed"] == ["G6"], \
+        [(g["id"], g["reason"]) for g in out["gates"] if not g["passed"]]
+    assert out["claim"] is None
+    assert Manifest.load(m.root, "kex").of("statement") == [], "the run wrote a statement"
+
+    # the owner appends the sentence: the same evidence now admits the category, with the limits beside it
+    after = Manifest.load(m.root, "kex")
+    after.record("statement", "owner", text=PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+    after.save()
     out = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
     assert out["verdict"] == "security" and out["passed"] == 6, \
         [(g["id"], g["reason"]) for g in out["gates"] if not g["passed"]]
-    assert out["claim"] == PROFILE_PEER_KEX_RACE.sentence(
+    assert out["claim"] == out["statement"]
+    assert all(x in out["claim"] for x in PROFILE_PEER_KEX_RACE.limits)
+    assert len(Manifest.load(m.root, "kex").of("statement")) == 1
+
+
+def test_g6_refuses_a_statement_the_run_itself_appended(tmp_path):
+    """The bite: the exact record the old run wrote, under the exact actor the run records its evidence as.
+
+    ``"agent"`` is ``admission.run``'s own default actor, and it is what used to append the statement. G6 refuses
+    it: the sentence is the manifest's owner's to append, and a gate that accepted the run's own output counted a
+    gate the product could never fail."""
+    m = _manifest(tmp_path, statement=False)
+    m.record("statement", "agent", text=PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+    g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "appended by 'agent', not by the manifest's owner ('owner')" in g6.reason, g6.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.passed, a.failed, a.claim) == ("temporal-only", 5, ("G6",), None), \
+        [(g.id, g.passed, g.reason) for g in a.gates]
+
+
+def test_a_statement_appended_by_another_actor_that_is_not_the_owner_is_refused(tmp_path):
+    """Nor by any other label: the implementer, the reviewer, or a name the manifest does not own.
+
+    A statement is a claim, and exactly one party is named with authority to make it."""
+    for actor in ("implementer", "reviewer", "security-slice-seat"):
+        m = _manifest(tmp_path / actor, statement=False, implementer="security-slice-seat")
+        m.record("statement", actor, text=PROFILE_PEER_KEX_RACE.sentence(
+            tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+            sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+        g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+        assert g6.passed is False, (actor, g6.reason)
+        assert f"appended by {actor!r}, not by the manifest's owner" in g6.reason, (actor, g6.reason)
+
+
+def test_g6_asks_who_appended_every_statement_record_not_only_the_newest(tmp_path):
+    """A run's sentence appended and then superseded is still a statement nobody else may have appended.
+
+    The gate read the newest record alone, so the contract's "appended by the manifest's owner, and by nobody
+    else" covered exactly one record: a run could append the sentence and the owner append it again above it, and
+    G6 saw only the owner's — the run's own sentence stood in the manifest, unexamined, while the prose and the
+    gate's own name described a rule over every record. It is asked of every statement record now. The wording and
+    the limits stay the newest record's, because that is the sentence and the narrowness the claim is made in."""
+    sentence = PROFILE_PEER_KEX_RACE.sentence(
         tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
         sink="AbstractSession.java:771")
-    stmts = Manifest.load(m.root, "kex").of("statement")
-    assert len(stmts) == 1, stmts
-    assert stmts[0]["text"] == out["claim"] and stmts[0]["limits"] == list(PROFILE_PEER_KEX_RACE.limits)
-    again = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
-    assert again["verdict"] == "security" and len(Manifest.load(m.root, "kex").of("statement")) == 1
+    m = _manifest(tmp_path, statement=False)
+    m.record("statement", "agent", text=sentence, limits=list(PROFILE_PEER_KEX_RACE.limits))
+    m.record("statement", "owner", text=sentence, limits=list(PROFILE_PEER_KEX_RACE.limits))
+    g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "appended by 'agent', not by the manifest's owner ('owner')" in g6.reason, g6.reason
+    assert "not the allowed sentence" not in g6.reason, g6.reason   # the newest is the owner's, and it is right
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.passed, a.failed, a.claim) == ("temporal-only", 5, ("G6",), None), \
+        [(g.id, g.passed, g.reason) for g in a.gates]
+
+
+def test_g6_refuses_a_statement_carrying_a_limit_the_profile_does_not(tmp_path):
+    """The limits check is symmetric: the profile's set, with nothing added as well as nothing missing.
+
+    It read the profile's six into the record's list — a subset test — so a statement carrying all six *and* a
+    hedge of its own passed, while the pass reason said the exact set: a record could narrow the claim further
+    than the profile allows and be admitted. ``sorted(limits) == sorted(profile.limits)`` refuses the extra, and
+    the order the limits are written in still does not matter."""
+    text = PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    m = _manifest(tmp_path, statement=False)
+    m.record("statement", "owner", text=text,
+             limits=[*PROFILE_PEER_KEX_RACE.limits, "and no other slice was examined"])
+    g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "limits not in the profile: and no other slice was examined" in g6.reason, g6.reason
+    assert "limits not carried" not in g6.reason, g6.reason        # the six are carried; the extra is the refusal
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.passed, a.failed, a.claim) == ("temporal-only", 5, ("G6",), None), \
+        [(g.id, g.passed, g.reason) for g in a.gates]
+
+    # the control: the profile's own six are the set, whatever order they are written in
+    exact = _manifest(tmp_path / "b", statement=False)
+    exact.record("statement", "owner", text=text, limits=list(reversed(PROFILE_PEER_KEX_RACE.limits)))
+    g6 = gate_mod.gate_g6(exact, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is True, g6.reason
+    assert "appended by the manifest's owner 'owner'" in g6.reason, g6.reason
+
+
+def test_a_missing_statement_says_the_record_has_no_writer(tmp_path):
+    """G6's provenance, said where there is no statement: nothing in deixon appends one any more, so the record
+    the gate reads is hand-written into the manifest by its owner."""
+    writer = "no tool in deixon appends a statement"
+    assert writer in gate_mod.NO_STATEMENT_WRITER, gate_mod.NO_STATEMENT_WRITER
+    m = _manifest(tmp_path, statement=False)
+    g6 = gate_mod.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False and "no statement is recorded" in g6.reason, g6.reason
+    assert writer in g6.reason, g6.reason
 
 
 def test_run_writes_no_statement_while_the_reviewer_is_refused(tmp_path, monkeypatch):
-    """The other direction: with G5 red the run writes no statement, so the wording is not produced to get past
-    the gate that checks it."""
+    """The other direction: with G5 red the run appends no statement either — and never did, now that it appends
+    none on any path."""
     m, spec, cfg = _runnable(tmp_path, monkeypatch, reviewer="implementer")
     out = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
     assert "G5" in out["failed"] and out["verdict"] == "temporal-only" and out["claim"] is None
@@ -540,8 +943,7 @@ def test_run_writes_no_statement_while_the_reviewer_is_refused(tmp_path, monkeyp
 
 
 def test_run_writes_no_statement_when_the_owner_is_the_implementer(tmp_path, monkeypatch):
-    """And with the owner's independence refused: the claim is not the implementer's to make, so the run writes
-    no statement for it."""
+    """And with the owner's independence refused: the claim is not the implementer's to make."""
     m, spec, cfg = _runnable(tmp_path, monkeypatch, owner="implementer", implementer="security-slice-seat")
     out = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
     assert "G6" in out["failed"] and out["verdict"] == "temporal-only" and out["claim"] is None
@@ -784,19 +1186,20 @@ def test_a_malformed_owner_in_the_file_stops_the_run(tmp_path, monkeypatch, owne
 def test_a_well_formed_owner_still_admits_six_of_six(tmp_path, owner):
     """The control the finding must not move: a name is still a name, and the well-formed path is byte-identical.
 
-    Six of six, the one sentence, and G6's own pass reason unchanged — the check reads the type, so spacing and
-    case reach the gate exactly as they did before."""
+    Six of six, the one sentence, and G6's own pass reason names the owner who appended it — the check reads the
+    type, so spacing and case reach the gate exactly as they did before."""
     m = _manifest(tmp_path, owner=owner)
     m.validate_pins()
     a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
     assert [g.id for g in a.gates if not g.passed] == [], [(g.id, g.reason) for g in a.gates if not g.passed]
     assert (a.verdict, a.passed) == ("security", 6) and a.claim is not None
-    assert a.claim == PROFILE_PEER_KEX_RACE.sentence(tree="apache/mina-sshd",
-                                                    sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
-                                                    sink="AbstractSession.java:771")
+    assert a.claim.sentence == PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits
     g6 = next(g for g in a.gates if g.id == "G6")
-    assert g6.reason == (f"the exact allowed sentence, all {len(PROFILE_PEER_KEX_RACE.limits)} limits, "
-                         f"owner {owner!r} (not the implementer)")
+    assert g6.reason == (f"the exact allowed sentence, exactly the {len(PROFILE_PEER_KEX_RACE.limits)} limits, "
+                         f"appended by the manifest's owner {owner!r} (not the implementer)")
 
 
 def test_a_well_formed_owner_still_admits_five_of_six_when_the_implementer_reviewed_it(tmp_path):
@@ -916,16 +1319,29 @@ def _probe_the_contract_refuses_a_malformed_owner(module, context, shapes) -> No
             raise AssertionError(f"validate_pins accepted owner={shape!r}")
 
 
-def _probe_g6_refuses_a_malformed_owner(module, context, shapes) -> None:
-    """The gate's half, against ``security.gates``: G6 red, and no six of six, for each shape."""
+def _probe_g6_refuses_a_malformed_owner(module, context, cases) -> None:
+    """The gate's half, against ``security.gates``: G6 red, and no six of six, for each shape — with the wording
+    the row's own check produces.
+
+    ``cases`` is ``(value, regex)`` pairs, and the wording is the point. With the owner's type check deleted G6
+    still refuses this fixture, because the statement is then "appended by 'owner', not by the manifest's owner
+    ({...})": a probe that read only "G6 is red" would score a deleted check as one it could not observe, which is
+    the shape of row ``roles/README.md`` rule 12 calls worse than no gate."""
     m = context.fixtures["manifest"](context.root)
-    for shape in shapes:
+    for shape, wording in cases:
         m.data["owner"] = shape
         g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
         assert g6.passed is False, (shape, g6.passed, g6.reason)
-        assert "owner" in g6.reason, (shape, g6.reason)
+        assert re.search(wording, g6.reason), (shape, g6.reason)
         a = module.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
         assert a.passed < 6 and a.claim is None, (shape, a.passed, a.verdict, a.claim)
+
+
+#: The malformed shapes with the wording G6's own check gives each one: the type check's four, and the absence
+#: branch's three (``""`` and ``"   "`` read as absent, not as malformed).
+NON_STRING_OWNER_CASES = tuple((case[0], case[3]) for case in MALFORMED_OWNERS
+                               if isinstance(case[0], (dict, list, int, bool)))
+BLANK_OWNER_CASES = ((None, GATE_NO_OWNER), ("   ", GATE_NO_OWNER), ("", GATE_NO_OWNER))
 
 
 OWNER_TYPE_CHECK_REMOVED = Mutation(
@@ -962,7 +1378,7 @@ G6_OWNER_TYPE_CHECK_REMOVED = Mutation(
     old="    problem = owner_field_problem(m.data, missing=GATE_NO_OWNER)\n",
     new='    problem = "" if m.data.get("owner") else GATE_NO_OWNER\n',
     test="test_a_malformed_owner_never_passes_g6",
-    probe=functools.partial(_probe_g6_refuses_a_malformed_owner, shapes=NON_STRING_OWNER_VALUES),
+    probe=functools.partial(_probe_g6_refuses_a_malformed_owner, cases=NON_STRING_OWNER_CASES),
 )
 
 G6_OWNER_FIELD_CHECK_REMOVED = Mutation(
@@ -971,12 +1387,281 @@ G6_OWNER_FIELD_CHECK_REMOVED = Mutation(
     old="    problem = owner_field_problem(m.data, missing=GATE_NO_OWNER)\n",
     new='    problem = ""\n',
     test="test_a_malformed_owner_never_passes_g6",
-    probe=functools.partial(_probe_g6_refuses_a_malformed_owner, shapes=(None, "   ")),
+    probe=functools.partial(_probe_g6_refuses_a_malformed_owner, cases=BLANK_OWNER_CASES),
 )
 
 OWNER_MUTATIONS = [OWNER_TYPE_CHECK_REMOVED, OWNER_BLANK_CHECK_REMOVED, OWNER_ABSENCE_CHECK_REMOVED,
                    G6_OWNER_TYPE_CHECK_REMOVED, G6_OWNER_FIELD_CHECK_REMOVED]
-MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS]
+
+
+# -- the third family: the causality refusal and G5's two repairs, replayed the same way ------------
+# Each row patches one half of these repairs and runs the named test's own assertions against the mutant, so
+# "G4 refuses a variant no transition reads" and "G5 keeps the self-review it recorded" are measurements.
+
+def _probe_g4_refuses_a_vacuous_variant(module, context) -> None:
+    """The named test's own assertion, against ``security.gates``: the vacuous variant is refused with the reason.
+
+    The controls are the product's, not the mutant's — the mutation is in the gate — and the records are written
+    exactly as ``admission.run`` writes them, so the row measures the gate's reading rather than a hand-made dict.
+    """
+    model, cfg = VACUOUS_MODEL, CFG
+    s, c = context.root / "KexAssignWindow.tla", context.root / "KexAssignWindow.cfg"
+    s.write_text(model)
+    c.write_text(cfg)
+    runs = control_mod.run(s, c, PROFILE_PEER_KEX_RACE)
+    m = context.fixtures["manifest"](context.root)
+    for r in runs:
+        m.record("control", "agent", id=r.id, outcome=r.outcome, expected=r.expected, ok=r.ok,
+                 violated=r.violated, cfg=r.cfg, constant=r.constant, unread=r.unread)
+    g4 = module.gate_g4(m, PROFILE_PEER_KEX_RACE)
+    assert g4.passed is False, g4.reason
+    assert "TLA-PHANTOM-CAUSALITY" in g4.reason and "read by no transition" in g4.reason, g4.reason
+
+
+def _probe_g5_refuses_a_recorded_self_review(module, context) -> None:
+    """The named test's own assertion, against ``security.gates``: the self-review is the refusal."""
+    m = context.fixtures["manifest"](context.root)
+    m.record("reading", "implementer", model_sha256=sha256_text(MODEL),
+             text="the message uses kex before the listener assigns it")
+    m.record("verdict", "implementer", verdict="real", cwe="CWE-362", blind=True,
+             model_sha256=sha256_text(MODEL))
+    g5 = module.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is False, g5.reason
+    assert "implementer: the implementer reviewed its own change" in g5.reason, g5.reason
+
+
+def _probe_g5_says_its_record_has_no_writer(module, context) -> None:
+    """The named test's own assertion, against ``security.gates``: the provenance sentence is in the refusal."""
+    m = context.fixtures["manifest"](context.root, evidence=False)
+    g5 = module.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is False, g5.reason
+    assert "no tool in deixon appends a reviewer's reading" in g5.reason, g5.reason
+
+
+G4_CAUSALITY_DROPPED = Mutation(
+    name="G4's causality check deleted (a variant no transition reads passes on its outcome string)",
+    target="gates",
+    old=("        if c.id in OVERRIDES:\n"
+         "            unread = _causality_problem(c, r)\n"
+         "            if unread:\n"
+         "                problems.append(unread)\n"),
+    new="",
+    test="test_a_variant_whose_constant_no_transition_reads_is_refused_by_g4",
+    probe=_probe_g4_refuses_a_vacuous_variant,
+)
+
+G5_PROBLEMS_DROPPED = Mutation(
+    name="G5 returns the pass and drops its problems (the recorded self-review discarded)",
+    target="gates",
+    old="    if accepted is not None and not problems:\n",
+    new="    if accepted is not None:\n",
+    test="test_a_self_review_beside_an_independent_verdict_is_refused_by_g5",
+    probe=_probe_g5_refuses_a_recorded_self_review,
+)
+
+G5_NO_WRITER_SENTENCE_REMOVED = Mutation(
+    name="G5's provenance sentence blanked (the refusal implies a reviewer was asked)",
+    target="gates",
+    old=('NO_EVIDENCE_WRITER = ("no writer exists for this record: no tool in deixon appends a reviewer\'s reading or a "\n'
+         '                      "reviewer\'s verdict, so the record G5 reads is written by hand into the manifest")\n'),
+    new='NO_EVIDENCE_WRITER = ""\n',
+    test="test_g5_says_its_review_record_has_no_writer",
+    probe=_probe_g5_says_its_record_has_no_writer,
+)
+
+# -- the fourth family: the sink's location, G6's appender, and the claim's limits, replayed the same way --
+# Three findings, three rows. ``_sink_location`` matched a ``file:line`` by substring; ``admission.run`` wrote the
+# statement G6 read; ``Admission.claim`` held the sentence without the limits. Each row patches one half and runs
+# the named test's own assertion against the mutant, so "restoring the substring match fails the test" is measured.
+
+def _probe_the_sink_location_is_matched_at_its_tail(module, context) -> None:
+    """The named test's own assertion against ``security.admission``: a longer location is not the sink."""
+    _log(context.root, "AbstractSession.java:7711")
+    assert module.confirmation_for(context.root, "AbstractSession", SINK_AT) is None, \
+        "a line number the sink is a prefix of was accepted as the sink"
+    _log(context.root, "AbstractSession.java:771")
+    found = module.confirmation_for(context.root, "AbstractSession", SINK_AT)
+    assert found is not None and found["at"] == "AbstractSession.java:771", found
+
+
+def _probe_the_run_writes_no_statement(module, context) -> None:
+    """The named test's own assertion against ``security.admission``: the run appends evidence and no sentence.
+
+    The facts and the controls are replaced with stubs on the module under test, as the named test stubs them on
+    the real module: the row measures the run's own record, not the checker's verdict."""
+    class Stub:
+        read = staticmethod(lambda *a, **k: [])
+        run = staticmethod(lambda *a, **k: [])
+
+    m = context.fixtures["manifest"](context.root, statement=False)
+    spec, cfg = m.root / "KexAssignWindow.tla", m.root / "KexAssignWindow.cfg"
+    spec.write_text(MODEL)
+    cfg.write_text(CFG)
+    module._facts, module._controls = Stub(), Stub()
+    out = module.run(m.root, "kex", spec=spec, cfg=cfg)
+    assert out["passed"] == 5 and out["failed"] == ["G6"], \
+        [(g["id"], g["reason"]) for g in out["gates"] if not g["passed"]]
+    stored = Manifest.load(m.root, "kex").of("statement")
+    assert stored == [], f"the run wrote a statement: {stored}"
+
+
+def _probe_g6_refuses_the_runs_own_statement(module, context) -> None:
+    """The named test's own assertion against ``security.gates``: G6 refuses the run's own statement record."""
+    m = context.fixtures["manifest"](context.root, statement=False)
+    m.record("statement", "agent", text=PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771"), limits=list(PROFILE_PEER_KEX_RACE.limits))
+    g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "not by the manifest's owner ('owner')" in g6.reason, g6.reason
+
+
+def _probe_the_claim_carries_its_limits(module, context) -> None:
+    """The named test's own assertion against ``security.gates``: the claim holds the profile's six limits."""
+    m = context.fixtures["manifest"](context.root)
+    a = module.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert a.claim is not None, a.verdict
+    assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits, a.claim.limits
+    printed = str(a.claim)
+    assert all(limit in printed for limit in PROFILE_PEER_KEX_RACE.limits), printed
+
+
+def _probe_the_output_renders_the_limits(module, context) -> None:
+    """The named test's own assertion against ``security.admission``: the tool's ``claim`` field is the pair."""
+    m = context.fixtures["manifest"](context.root)
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    out = module._as_dict(a, m)
+    assert all(limit in out["claim"] for limit in PROFILE_PEER_KEX_RACE.limits), out["claim"]
+
+
+SINK_LOCATION_BY_SUBSTRING = Mutation(
+    name="the sink location matched as a substring again (a longer line number or file name is accepted)",
+    target="admission",
+    old="        if _is_the_location(item, want):\n",
+    new="        if want in item:\n",
+    test="test_a_location_that_is_a_suffix_of_another_is_not_the_sink",
+    probe=_probe_the_sink_location_is_matched_at_its_tail,
+)
+
+THE_RUN_WRITES_THE_STATEMENT = Mutation(
+    name="the run appends the statement again (the writer G6 used to be satisfied by)",
+    target="admission",
+    old=("    m.save()\n"
+         "    return _as_dict(admit(m, profile, root=root, confirmation=conf), m)\n"),
+    new=("    m.save()\n"
+         "    if not m.of(\"statement\"):\n"
+         "        tree = m.data.get(\"tree\") or {}\n"
+         "        m.record(\"statement\", actor, text=profile.sentence(\n"
+         "            tree=tree.get(\"repo\") or \"repository\", sha=tree.get(\"sha\") or \"\",\n"
+         "            sink=f\"{sink.get('file')}:{sink.get('line')}\"), limits=list(profile.limits))\n"
+         "        m.save()\n"
+         "    return _as_dict(admit(m, profile, root=root, confirmation=conf), m)\n"),
+    test="test_the_run_writes_no_statement_and_the_slice_stays_five_of_six",
+    probe=_probe_the_run_writes_no_statement,
+)
+
+G6_ACCEPTS_THE_RUNS_OWN_STATEMENT = Mutation(
+    name="G6's appender check deleted (a statement the run wrote counts toward 6/6 again)",
+    target="gates",
+    old="        problems += [p for p in (_appender_problem(r, owner, owner_name, m) for r in ordered) if p]\n",
+    new="",
+    test="test_g6_refuses_a_statement_the_run_itself_appended",
+    probe=_probe_g6_refuses_the_runs_own_statement,
+)
+
+# -- the fifth family: G6's three narrowings, replayed the same way ---------------------------------
+# One row per finding, each undoing exactly one half of the repair and running the named test's own assertion
+# against the mutant: the owner side of the appender comparison left unresolved, the attribution rule asked of the
+# newest record alone, and the limits check back to a subset test.
+
+def _probe_g6_resolves_both_sides_of_the_appender_check(module, context) -> None:
+    """The named test's own assertion against ``security.gates``: a role-key owner's statement is not refused."""
+    m = context.fixtures["manifest"](context.root, owner="seat", implementer="implementer")
+    m.pin("seat", actors={**ACTORS, "implementer": "implementer", "seat": "release-owner"})
+    g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is True, g6.reason
+
+
+def _probe_g6_asks_who_appended_every_statement(module, context) -> None:
+    """The named test's own assertion against ``security.gates``: a superseded run statement is still refused."""
+    sentence = PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    m = context.fixtures["manifest"](context.root, statement=False)
+    m.record("statement", "agent", text=sentence, limits=list(PROFILE_PEER_KEX_RACE.limits))
+    m.record("statement", "owner", text=sentence, limits=list(PROFILE_PEER_KEX_RACE.limits))
+    g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "appended by 'agent', not by the manifest's owner ('owner')" in g6.reason, g6.reason
+
+
+def _probe_g6_refuses_a_limit_the_profile_does_not(module, context) -> None:
+    """The named test's own assertion against ``security.gates``: an added non-claim is refused."""
+    text = PROFILE_PEER_KEX_RACE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    m = context.fixtures["manifest"](context.root, statement=False)
+    m.record("statement", "owner", text=text,
+             limits=[*PROFILE_PEER_KEX_RACE.limits, "and no other slice was examined"])
+    g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
+    assert g6.passed is False, g6.reason
+    assert "limits not in the profile: and no other slice was examined" in g6.reason, g6.reason
+
+
+G6_RESOLVES_ONE_SIDE_OF_THE_APPENDER = Mutation(
+    name="the appender comparison resolves the record's actor and leaves the owner unresolved again",
+    target="gates",
+    old="    if _identity(named_by_actors(appended_by, m)) != owner_name:\n",
+    new="    if _identity(named_by_actors(appended_by, m)) != _identity(owner):\n",
+    test="test_g6_resolves_a_role_key_owner_and_its_statement_by_the_same_rule",
+    probe=_probe_g6_resolves_both_sides_of_the_appender_check,
+)
+
+G6_ATTRIBUTES_ONLY_THE_NEWEST_STATEMENT = Mutation(
+    name="who appended the statement asked of the newest record alone",
+    target="gates",
+    old="        problems += [p for p in (_appender_problem(r, owner, owner_name, m) for r in ordered) if p]\n",
+    new="        problems += [p for p in (_appender_problem(ordered[-1], owner, owner_name, m),) if p]\n",
+    test="test_g6_asks_who_appended_every_statement_record_not_only_the_newest",
+    probe=_probe_g6_asks_who_appended_every_statement,
+)
+
+G6_LIMITS_A_SUBSET_TEST = Mutation(
+    name="the limits check a subset test again (an added non-claim passes)",
+    target="gates",
+    old="    if sorted(limits) == sorted(profile.limits):\n        return []\n",
+    new="    if not [x for x in profile.limits if x not in limits]:\n        return []\n",
+    test="test_g6_refuses_a_statement_carrying_a_limit_the_profile_does_not",
+    probe=_probe_g6_refuses_a_limit_the_profile_does_not,
+)
+
+G6_MUTATIONS = [G6_RESOLVES_ONE_SIDE_OF_THE_APPENDER, G6_ATTRIBUTES_ONLY_THE_NEWEST_STATEMENT,
+                G6_LIMITS_A_SUBSET_TEST]
+
+CLAIM_DROPS_THE_LIMITS = Mutation(
+    name="the claim's limits dropped (a caller is handed the sentence alone)",
+    target="gates",
+    old="        claim = ClaimWithLimits(sentence, tuple(profile.limits))\n",
+    new="        claim = ClaimWithLimits(sentence, ())\n",
+    test="test_the_claim_is_the_sentence_and_its_six_limits_together",
+    probe=_probe_the_claim_carries_its_limits,
+)
+
+THE_TOOL_PRINTS_THE_SENTENCE_ALONE = Mutation(
+    name="the tool's claim field reduced to the sentence (the limits left in another field)",
+    target="admission",
+    old='        "claim": None if a.claim is None else str(a.claim),\n',
+    new='        "claim": None if a.claim is None else a.claim.sentence,\n',
+    test="test_the_tool_output_prints_the_claim_with_its_limits",
+    probe=_probe_the_output_renders_the_limits,
+)
+
+STATEMENT_MUTATIONS = [SINK_LOCATION_BY_SUBSTRING, THE_RUN_WRITES_THE_STATEMENT,
+                       G6_ACCEPTS_THE_RUNS_OWN_STATEMENT, CLAIM_DROPS_THE_LIMITS,
+                       THE_TOOL_PRINTS_THE_SENTENCE_ALONE]
+
+GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED]
+MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS]
 
 
 @pytest.mark.parametrize("row", MUTATIONS, ids=[row.name for row in MUTATIONS])

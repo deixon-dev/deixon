@@ -33,6 +33,7 @@ import pytest
 from deixon_engine.confirm import Confirmation
 from deixon_engine.mcp import server as srv
 from deixon_engine.refine.begin import note_stateless
+from deixon_engine.security.controls import OVERRIDES
 from deixon_engine.security.manifest import Manifest, sha256_text
 from deixon_engine.security.profile import PROFILE_PEER_KEX_RACE
 from deixon_engine.verdict import Verdict
@@ -60,8 +61,10 @@ MODEL = (SLICE.MODEL
          .replace("RunKexInitListener(t) ==",
                   "\\* @code fx.KexSession.performKexNegotiation\nRunKexInitListener(t) ==")
          .replace("ReceivePeerKexMessage(t) ==",
-                  "\\* @code fx.KexSession.handleKexMessage\nReceivePeerKexMessage(t) =="))
-assert MODEL != SLICE.MODEL and MODEL.count("@code") == 3
+                  "\\* @code fx.KexSession.handleKexMessage\nReceivePeerKexMessage(t) ==")
+         .replace("LocalKexCall(t) ==",
+                  "\\* @code fx.KexSession.handleKexMessage\nLocalKexCall(t) =="))
+assert MODEL != SLICE.MODEL and MODEL.count("@code") == 4
 
 
 def _confirmation() -> Confirmation:
@@ -118,7 +121,8 @@ def _manifest(root: Path, line: int, *, module: str = "KexAssignWindow", spec: s
     for c in PROFILE_PEER_KEX_RACE.controls:
         m.record("control", "agent", id=c.id, outcome=c.expect, expected=c.expect, ok=True,
                  violated=(None if c.expect == "clean" else
-                           ("NoNullExchange" if c.id == "temporal-only" else "SafeRemoteKex")))
+                           ("NoNullExchange" if c.id == "temporal-only" else "SafeRemoteKex")),
+                 constant=next(iter(OVERRIDES.get(c.id, {})), ""), unread="")
     m.record("confirmation", "agent", id="c0ffee", verdict="confirmed", at=f"{sink_file}:{line}",
              abort="the NPE leaves messageReceived and exceptionCaught closes the session")
     (root / ".deixon" / "confirmations.jsonl").write_text(json.dumps(
@@ -167,7 +171,11 @@ def test_a_manifest_naming_the_slice_puts_the_admission_beside_the_temporal_verd
     assert [g["id"] for g in a["gates"]] == ["G1", "G2", "G3", "G4", "G5", "G6"], a["gates"]
     assert (a["verdict"], a["passed"], a["of"], a["failed"]) == ("security", 6, 6, []), \
         [(g["id"], g["reason"]) for g in a["gates"] if not g["passed"]]
-    assert a["claim"] == PROFILE_PEER_KEX_RACE.sentence(tree=REPO, sha=SHA, sink=f"KexSession.java:{line}")
+    sentence = PROFILE_PEER_KEX_RACE.sentence(tree=REPO, sha=SHA, sink=f"KexSession.java:{line}")
+    # the claim is the sentence *and* its six limits in one field: there is no field a caller can print that
+    # carries the sentence alone (``gates.ClaimWithLimits``, and ``admission._as_dict`` renders both halves).
+    assert a["claim"] == f"{sentence} Not a general claim: " + "; ".join(PROFILE_PEER_KEX_RACE.limits) + "."
+    assert "CWE-362" in a["claim"] and all(x in a["claim"] for x in PROFILE_PEER_KEX_RACE.limits)
     assert "CWE-362" in a["claim"] and all(x in a["statement"] for x in PROFILE_PEER_KEX_RACE.limits)
     assert a["manifest"].endswith("kex.json") and "Six of six" in a["next_step"]
     assert sorted(out) == ["admission", "branch_conditions", "confirmation", "evidence", "verdict"]

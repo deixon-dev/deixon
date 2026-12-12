@@ -10,7 +10,8 @@ some is reported temporal-only.
 The claim a 6/6 admission allows is one exact sentence, with the tree pin and the fault site filled in.
 It is deliberately narrow: it names the repository tree, the pipeline, the weakness chain and the
 evidence level, and it says "CVE not attributed" rather than "no CVE exists". Everything the sentence
-does not say is in ``limits`` and must survive into any public restatement.
+does not say is in ``limits`` and must survive into any public restatement, so the admission hands the two
+out as one value (``gates.ClaimWithLimits``) rather than as a sentence a caller could print alone.
 """
 from __future__ import annotations
 

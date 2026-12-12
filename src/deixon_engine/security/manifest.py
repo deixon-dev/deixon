@@ -32,7 +32,11 @@ state folder, so a verdict is read with the tree it is about and a copy of the t
 ``reviewers``   the review: one ``kind="reading"`` record (what the reviewer says the model does,
                 written before any verdict) and one ``kind="verdict"`` record (``verdict``: ``real`` |
                 ``not-real``, ``cwe``, ``blind``)
-``statement``   the exact sentence printed, and ``limits`` the non-claims restated
+``statement``   the exact sentence printed, and ``limits`` the non-claims restated — exactly the profile's set,
+                nothing missing and nothing added — appended by the manifest's **owner**. G6 asks who appended it
+                of every statement record the manifest holds, not of the newest alone, so a record any other
+                actor appended is refused even when a later one is the owner's: a run's own sentence cannot be
+                the evidence its own gate reads
 
 **Order and actors.** Records are appended with a strictly increasing ``seq``. The reviewer's reading
 must be appended by an actor **other than** the implementer — ``actors.implementer``, or the top-level
@@ -42,10 +46,14 @@ how "the reading is fixed before the verdict is shown" is enforced rather than p
 precedes its own reading, or reads a different model, is refused at admission. Names are compared as
 identities: a spelling of the implementer's name is the implementer, and so is the role word.
 
-**The statement.** The sentence is written by ``security.admission.run`` once every gate but G6 has
-passed and the manifest's owner is not the implementer, and G6 then checks it — the wording, the limits
-and the owner — like any statement. It is not written at 6/6, because 6/6 needs G6: a gate that checks a
-record only the gate's own pass can produce can never pass.
+**The statement.** The sentence is appended by the manifest's **owner**, and by nobody else: G6 checks the
+wording and the limits of the newest statement, and checks who appended it on **every** statement record the
+manifest holds — the rule the words above state is the rule the gate applies, so a record a run appended and a
+later, owner-appended one superseded is refused rather than overlooked. ``security.admission.run`` appends
+evidence only — it used to write this record on a condition that had already found the other five gates green, so
+the gate that read it was checking the run's own output and could not fail on the product's path. Nothing in
+deixon appends a statement, so a slice's statement is a hand-written record like its reviewer's reading, and G6's
+refusal for a missing one says so.
 
 Nothing here is a security verdict on its own. The manifest records evidence; ``security.gates`` decides
 what the evidence admits.
@@ -218,7 +226,8 @@ class Manifest:
 
         Owner-only, and recorded: a pin nobody else may move is the point of naming an owner, and the record
         is how a reader sees who moved it. Evidence (obligations, controls, confirmations, readings,
-        verdicts, statements) may be appended by anyone."""
+        verdicts) may be appended by anyone; a ``statement`` is the one record G6 attributes, so it is
+        appended by the owner."""
         bad = sorted(set(fields) - set(FENCES))
         if bad:
             raise ManifestError(f"{', '.join(bad)} is not a pin; pins are {', '.join(FENCES)}")

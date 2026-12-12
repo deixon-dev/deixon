@@ -264,9 +264,20 @@ the code alone.
     uncertain. Its `variables` section says what was checked for each variable.
 - **A security slice.** When `<root>/.deixon/security/<slice>.json` names this spec (`security/manifest.py`
   states the contract), the confirmation's reply also carries `admission`: the six gates, each one's verdict,
-  and — only at 6/6 — the one sentence a security category may be stated in. Anything less comes back
-  `temporal-only` and names no CWE. Never write a CWE, a severity or an exploit into a finding because the race
-  looks hostile: the gates decide the category, and G5 needs a reviewer who did not implement the change.
+  and — only at 6/6 — the one sentence a security category may be stated in, with every limit beside it in the
+  same field. Anything less comes back `temporal-only` and names no CWE. Never write a CWE, a severity or an
+  exploit into a finding because the race looks hostile: the gates decide the category, and G5 needs a reviewer
+  who did not implement the change.
+  - G5's record has no writer in the product: no tool appends a reviewer's reading or verdict, so the manifest's
+    review is written by hand, and G5's refusal says so. Never present that record as a tool's output.
+  - G6's statement is the same kind of record: the manifest's owner appends the sentence by hand, and G6 refuses
+    a statement appended by anybody else — on every statement record the manifest holds, not only the newest, so
+    appending a run's sentence and then the owner's does not launder it. The limits are exactly the profile's six:
+    nothing missing, and no hedge of your own added. The run writes evidence, never the sentence, so a slice whose
+    evidence is complete still comes back 5/6 until the owner has appended it.
+  - G4 refuses a control whose variant overrides a constant no transition reads (`TLA-PHANTOM-CAUSALITY`: the
+    proof would be vacuous). Guard the action the control moves — e.g. the peer action reads the actor constant —
+    so the override selects a behaviour rather than renaming a value nothing executes.
   - Its verdict is one of `confirmed`, `refuted`, `mismatch` (a step's writes or location do not
     match the code: fix the spec's tags or abstraction, or say why not) or `uncertain`. It does
     not check `Init`: an initial state the counterexample rests on is a premise you check by

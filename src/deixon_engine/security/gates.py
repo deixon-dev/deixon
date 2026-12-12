@@ -7,12 +7,30 @@
 | G3 | a confirmed null/unready fault at the sink, with its abort semantics, from the tree's own confirmation log |
 | G4 | every control holds with its expected polarity, and the negative conditions are distinguished |
 | G5 | an independent reviewer accepted the category, its reading fixed before its verdict was shown |
-| G6 | exactly the allowed wording and limits, under an owner other than the implementer |
+| G6 | exactly the allowed wording and limits, on every statement record, each appended by an owner other than the implementer |
 
 Nothing here is a heuristic score: each gate is binary and its refusal names what is missing. A verdict of
 ``security`` carries the profile's one sentence; any other result carries ``temporal-only`` and no CWE,
 however much evidence the other gates gathered. That is the design's rule, and this module is where it is
 applied rather than restated.
+
+**Every gate's evidence comes from somebody other than the run that grades it.** G6 used to read a statement
+``security.admission.run`` appended itself, on a condition that had already found five of six gates green: the
+wording half of the gate was therefore satisfied by construction on the product's own path, its pass counted
+nothing a second party had supplied, and "six of six" counted a gate that could not fail there. The run no
+longer writes a statement; G6 reads the one the manifest's owner appended, and refuses a sentence appended by
+anybody else — a run's own sentence is not evidence that somebody may make the claim. The claim a 6/6 returns is
+composed here from the profile, so the wording cannot drift from it.
+
+Three narrowings of G6, each one the difference between what the gate said and what it read. Its appender check
+resolved the record's actor through the manifest's actor table and compared the result against the ``owner`` field
+as it was written, so an owner recorded as a role key (``owner: "seat"``, the table naming ``seat``) was refused
+whatever statement the manifest carried: both sides go through the same rule now, which is the rule
+``owner_problem`` already read the owner by. Its attribution rule is asked of **every** statement record, not only
+the newest, so ``manifest.py``'s "appended by the manifest's owner, and by nobody else" and this gate's own name
+describe the check rather than a rule one record wide. And its limits check is symmetric — the profile's set, with
+nothing missing and nothing added — where it was a subset test that passed a statement carrying the six non-claims
+and a hedge of its own.
 
 Both independence checks — G5's reviewer and G6's owner — are checks on an identity, not on a string: a name is
 compared with its case, spacing and quoting set aside, the manifest's own actor table says who a role key names,
@@ -28,12 +46,23 @@ a manifest whose ``actors.implementer`` is not a string at all, are the same ref
 contract check. A malformed actor is refused closed — it is never coerced into a name, because a coerced name is
 truthy (so "an implementer is named" passes) and matches no session (so the independence check passes too, having
 nobody to compare against). That is how a dict ``implementer`` reached an admission and scored six of six.
+
+**Two gates refuse evidence that only looked like evidence.** G4 reads the outcome of a variant and, for the
+four controls that override a constant, whether a transition reads that constant (``controls.write_variants``
+records it over the linter's ``TLA-PHANTOM-CAUSALITY`` check): an override nothing executes changes no step, so
+its outcome is the main model's and the control establishes nothing — the ``temporal-only`` control passed that
+way while its constant occurred only in the invariant it renamed. And G5 says where its own record comes from:
+nothing in deixon appends a reviewer's reading or verdict, so the record is hand-written into the manifest, and
+the refusal for a manifest with no review on record says so rather than implying a reviewer was asked and did
+not answer. G5 also keeps every problem it recorded: a pass is returned only when the list is empty, never for
+one accepted verdict beside a recorded self-review.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 
+from .controls import OVERRIDES
 from .manifest import (GATE_NO_IMPLEMENTER, OWNER_GATE_NO_IMPLEMENTER, implementer_of,
                        implementer_problem, owner_problem as owner_field_problem)
 from .profile import PROFILE_PEER_KEX_RACE, Profile
@@ -41,13 +70,27 @@ from .profile import PROFILE_PEER_KEX_RACE, Profile
 ROLE_IMPLEMENTER = "implementer"   # the name the manifest records the implementer under, in either place
 GATE_NO_OWNER = "the manifest names no owner"   # G6's wording for a manifest with no usable owner at all
 
+#: G5's provenance, said where the gate finds no review on record. Nothing in deixon appends a ``reading`` or a
+#: ``verdict``: the gates read them, the manifest accepts them from any actor, and only this suite's fixtures write
+#: them. So a slice's review record is a hand-edited file, and a gate that did not say so let a 6/6 stand on evidence
+#: whose only producer was the suite. Say it plainly rather than build the writer here.
+NO_EVIDENCE_WRITER = ("no writer exists for this record: no tool in deixon appends a reviewer's reading or a "
+                      "reviewer's verdict, so the record G5 reads is written by hand into the manifest")
+
+#: G6's provenance, said where the gate finds no statement. The run used to append the sentence itself, and G6
+#: then read it — a gate grading a record the run it was grading had just produced, so its wording half could
+#: never fail on the product's own path and its pass counted nothing a second party supplied. The run appends
+#: evidence only now; the sentence is appended by the manifest's owner, and nothing in deixon writes one.
+NO_STATEMENT_WRITER = ("no writer exists for this record either: no tool in deixon appends a statement, so the "
+                       "sentence G6 reads is written by hand into the manifest, by the manifest's owner")
+
 GATE_NAMES = {
     "G1": "frozen vulnerable input and external fix match",
     "G2": "non-vacuous actual peer reachability",
     "G3": "confirmed null/unready fault and abort semantics",
     "G4": "controls and patched fix hold, negative conditions distinguished",
     "G5": "independent blind impact/CWE verdict",
-    "G6": "exact wording, limits and manifest owner",
+    "G6": "exact wording and limits, appended by a manifest owner who is not the implementer",
 }
 
 
@@ -60,11 +103,28 @@ class Gate:
 
 
 @dataclass(frozen=True)
+class ClaimWithLimits:
+    """The one sentence a category claim may print, with the limits that must print beside it — one value.
+
+    The owner's rule is that the narrowness travels with the claim at every restatement, so the claim is not a
+    string: there is no way to hold the sentence alone and print it. ``str()`` renders the sentence and every
+    limit, which is what a caller printing a claim gets, and the tool's own output renders the same pair in its
+    ``claim`` field. Only 6/6 produces one, and it is composed here from the profile rather than read from any
+    record, so the wording cannot drift from the profile's.
+    """
+    sentence: str
+    limits: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return f"{self.sentence} Not a general claim: " + "; ".join(self.limits) + "."
+
+
+@dataclass(frozen=True)
 class Admission:
     verdict: str                  # "security" | "temporal-only"
     gates: tuple[Gate, ...]
     failed: tuple[str, ...]
-    claim: str | None             # the sentence, only when 6/6
+    claim: ClaimWithLimits | None  # the sentence and its limits together, only when 6/6
     statement: str
 
     @property
@@ -183,6 +243,27 @@ def gate_g3(m, profile: Profile, *, root: str | Path | None, confirmation: dict 
                 else f"confirmation {conf.get('id')} is confirmed at {want}; {abort}")
 
 
+def _causality_problem(c, record: dict) -> str:
+    """Why this variant's record does not show that the proof is causal, or ``""`` when it does.
+
+    G4 used to read only ``outcome``/``violated``, and an outcome is a string: the ``temporal-only`` variant
+    overrode a constant that occurred only as a ``CONSTANT`` and in the invariant that mentions it, so no step
+    read it, the invariant turned to a tautology at the other value, and the variant "violated" the same property
+    as a model it had not changed. The reading is recorded with the run (``controls.write_variants``, over the
+    linter's own ``TLA-PHANTOM-CAUSALITY`` check) and the gate refuses on it: an override no transition reads is
+    not a control, however clean its outcome string.
+
+    A record that does not carry the reading at all is refused rather than passed: a hand-written manifest could
+    otherwise omit the one field that tells a control from an override nobody read, which is where this gate was.
+    """
+    constant = next(iter(OVERRIDES[c.id]))
+    unread = record.get("unread")
+    if unread is None:
+        return (f"{c.id}: the record does not say whether the overridden constant {constant} is read by a "
+                f"transition, so the variant's outcome cannot be told from the main model's")
+    return f"{c.id}: {unread}" if unread else ""
+
+
 def gate_g4(m, profile: Profile) -> Gate:
     latest: dict[str, dict] = {}
     for r in m.of("control"):
@@ -193,6 +274,10 @@ def gate_g4(m, profile: Profile) -> Gate:
         if r is None:
             problems.append(f"{c.id}: no result recorded")
             continue
+        if c.id in OVERRIDES:
+            unread = _causality_problem(c, r)
+            if unread:
+                problems.append(unread)
         if r.get("outcome") != c.expect:
             problems.append(f"{c.id}: outcome {r.get('outcome')!r}, expected {c.expect!r}")
         if c.expect == "clean" and r.get("violated"):
@@ -217,9 +302,11 @@ def gate_g5(m, profile: Profile) -> Gate:
     verdicts = m.of("verdict")
     if not readings:
         return Gate("G5", GATE_NAMES["G5"], False,
-                    "no reviewer's reading is recorded: the reading must be fixed before the verdict is shown")
+                    "no reviewer's reading is recorded: the reading must be fixed before the verdict is shown. "
+                    + NO_EVIDENCE_WRITER)
     if not verdicts:
-        return Gate("G5", GATE_NAMES["G5"], False, "a reviewer's reading is recorded but no verdict follows it")
+        return Gate("G5", GATE_NAMES["G5"], False,
+                    "a reviewer's reading is recorded but no verdict follows it. " + NO_EVIDENCE_WRITER)
     problems = []
     model = (m.data.get("model") or {}).get("spec_sha256")
     accepted = None
@@ -245,11 +332,15 @@ def gate_g5(m, profile: Profile) -> Gate:
             problems.append(f"{v.get('actor')}: accepted {v.get('cwe')!r}, not {profile.cwe}")
             continue
         accepted = v
-    if accepted is not None:
+    if accepted is not None and not problems:
         return Gate("G5", GATE_NAMES["G5"], True,
                     f"{accepted.get('actor')} (not the implementer) recorded its reading of model {model[:12]} "
                     f"before its verdict, blind, and accepted {profile.cwe}")
-    return Gate("G5", GATE_NAMES["G5"], False, "; ".join(dict.fromkeys(problems)))
+    # Every problem the manifest earned is the refusal, whether or not one verdict got through: an accepted
+    # verdict beside a recorded self-review is not an independent review, and returning the pass here dropped the
+    # list — the self-review was appended to ``problems`` and then thrown away with it.
+    return Gate("G5", GATE_NAMES["G5"], False,
+                "; ".join(dict.fromkeys(problems)) or "no reviewer's verdict accepted the category")
 
 
 def owner_problem(m) -> str:
@@ -277,6 +368,64 @@ def owner_problem(m) -> str:
     return ""
 
 
+def _owner_identity(m) -> str:
+    """The manifest's owner as this gate compares it: resolved through the manifest's own actor table.
+
+    One side of a comparison is no comparison. The appender check below resolved the record's actor through
+    ``named_by_actors`` and left the ``owner`` field as it was written, so a manifest whose owner is a role key —
+    ``owner: "seat"``, the table naming ``seat`` → ``release-owner`` — compared the appender's resolved name
+    against the key and refused every statement the manifest could carry, including the one the owner appended.
+    Both sides go through the same rule now, which is also the rule ``owner_problem`` already read the owner by.
+    """
+    return _identity(named_by_actors(m.data.get("owner"), m))
+
+
+def _appender_problem(record: dict, owner, owner_name: str, m) -> str:
+    """Why this statement record was not appended by the manifest's owner, or ``""`` when it was.
+
+    The rule is the owner's, applied to **every** statement record and not only the newest: the contract says the
+    sentence is appended by the manifest's owner and by nobody else, so a record any other actor appended is a
+    problem whether or not a later, properly appended one stands above it. The check read the newest record alone,
+    which left the prose — ``manifest.py``'s "and by nobody else", this gate's own name — describing a rule one
+    record wide: a run's sentence appended and then superseded was never looked at, and nothing said so.
+
+    Both sides are resolved through the manifest's actor table (:func:`_owner_identity`), never one of them.
+    """
+    appended_by = record.get("actor")
+    if _identity(named_by_actors(appended_by, m)) != owner_name:
+        return (f"the statement at seq {record.get('seq')} was appended by {appended_by!r}, not by the manifest's "
+                f"owner ({owner!r}): a sentence a run wrote to itself is not evidence that somebody else may make "
+                f"the claim")
+    return ""
+
+
+def _limits_problems(record: dict, profile: Profile) -> list[str]:
+    """Why this statement's limits are not exactly the profile's, or ``[]`` when they are.
+
+    The check is symmetric — ``sorted(record['limits']) == sorted(profile.limits)`` — and was a subset test:
+    every one of the profile's six non-claims had to be present and nothing looked at what else was. A statement
+    carrying the six and a hedge of its own passed a gate whose pass said "all 6 limits", so the record could
+    narrow the claim further than the profile allows and still be admitted. Now the set is the profile's: nothing
+    missing, nothing added, nothing repeated.
+    """
+    limits = record.get("limits")
+    if not isinstance(limits, list) or not all(isinstance(x, str) for x in limits):
+        return [f"the statement's limits are not a list of the profile's non-claims: {limits!r}"]
+    if sorted(limits) == sorted(profile.limits):
+        return []
+    absent = [x for x in profile.limits if x not in limits]
+    extra = [x for x in limits if x not in profile.limits]
+    problems = []
+    if absent:
+        problems.append(f"limits not carried: {', '.join(absent)}")
+    if extra:
+        problems.append(f"limits not in the profile: {', '.join(extra)}")
+    if not problems:
+        problems.append(f"the limits are not the profile's set: {len(limits)} entries for "
+                        f"{len(profile.limits)} non-claims, with a repeat")
+    return problems
+
+
 def gate_g6(m, profile: Profile) -> Gate:
     tree, sink = m.data.get("tree") or {}, m.data.get("sink") or {}
     problems = []
@@ -285,21 +434,23 @@ def gate_g6(m, profile: Profile) -> Gate:
         problems.append(problem)
     stmt = m.of("statement")
     if not stmt:
-        problems.append("no statement is recorded: the wording gate has nothing to check until a claim is made")
+        problems.append("no statement is recorded: the wording gate has nothing to check until a claim is made. "
+                        + NO_STATEMENT_WRITER)
     else:
-        last = sorted(stmt, key=lambda r: r["seq"])[-1]
+        owner, owner_name = m.data.get("owner"), _owner_identity(m)
+        ordered = sorted(stmt, key=lambda r: r["seq"])
+        # Who appended it is asked of every statement record, not of the newest alone: see _appender_problem.
+        problems += [p for p in (_appender_problem(r, owner, owner_name, m) for r in ordered) if p]
+        last = ordered[-1]
         want = profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",
                                 sink=f"{sink.get('file')}:{sink.get('line')}")
         if last.get("text") != want:
             problems.append(f"the statement is not the allowed sentence: {last.get('text')!r}")
-        limits = last.get("limits") or []
-        absent = [x for x in profile.limits if x not in limits]
-        if absent:
-            problems.append(f"limits not carried: {', '.join(absent)}")
+        problems.extend(_limits_problems(last, profile))
     return Gate("G6", GATE_NAMES["G6"], not problems,
                 "; ".join(problems) if problems
-                else f"the exact allowed sentence, all {len(profile.limits)} limits, owner {m.data.get('owner')!r} "
-                     f"(not the implementer)")
+                else f"the exact allowed sentence, exactly the {len(profile.limits)} limits, appended by the "
+                     f"manifest's owner {m.data.get('owner')!r} (not the implementer)")
 
 
 def admit(m, profile: Profile = PROFILE_PEER_KEX_RACE, *, root: str | Path | None = None,
@@ -313,8 +464,8 @@ def admit(m, profile: Profile = PROFILE_PEER_KEX_RACE, *, root: str | Path | Non
                                     sha=(m.data.get("tree") or {}).get("sha") or "",
                                     sink=f"{(m.data.get('sink') or {}).get('file')}:"
                                          f"{(m.data.get('sink') or {}).get('line')}")
-        return Admission("security", gates, (), sentence,
-                         f"{sentence} Not a general claim: " + "; ".join(profile.limits) + ".")
+        claim = ClaimWithLimits(sentence, tuple(profile.limits))
+        return Admission("security", gates, (), claim, str(claim))
     names = ", ".join(f"{g.id} ({g.name})" for g in gates if not g.passed)
     return Admission("temporal-only", gates, failed, None,
                      f"Temporal-only: the slice's temporal defect stands on its own evidence, and no security "

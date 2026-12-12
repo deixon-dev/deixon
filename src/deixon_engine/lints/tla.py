@@ -885,6 +885,30 @@ def lint_phantom_causality(mod: TlaModule, cfg: TlcConfig, *, code_root=None) ->
     return found
 
 
+def phantom_constant(mod: TlaModule, cfg: TlcConfig, name: str) -> str:
+    """Why overriding constant ``name`` proves nothing, or ``""`` when a transition reads it.
+
+    The constant half of ``TLA-PHANTOM-CAUSALITY`` (``lint_phantom_causality`` above): that check refuses an action
+    whose proof rests on something nothing executes; this one refuses a *variant* whose proof rests on a constant
+    nothing executes. Both are one question — does the run read the thing the claim is about — answered here over
+    ``next_relation_text``, the one place that says what the next-state relation can execute, so the two cannot
+    drift into two scanners with two opinions about what a transition reads.
+
+    A constant read only in an INVARIANT or a PROPERTY is read by no transition. Those definitions are what the run
+    *checks*, not what a step executes, so overriding such a constant changes no step and the variant reports the
+    main model's outcome under another name: an invariant that turns the security predicate into a tautology at the
+    other value is exactly the shape this refuses.
+    """
+    if name in identifiers(next_relation_text(mod, cfg)):
+        return ""
+    readers = sorted(n for n, d in mod.definitions.items() if n != name and name in identifiers(d.body))
+    where = (f"it appears only in {', '.join(readers)}, which no step executes," if readers
+             else "it appears in no definition at all,")
+    return (f"TLA-PHANTOM-CAUSALITY: constant {name} is read by no transition: {where} so overriding it changes no "
+            f"step and whatever the variant reports is the main model's outcome under another name — the variant "
+            f"is not a control")
+
+
 _INPUT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 _INITIATION_VERBS = frozenset({"start", "starts", "request", "requests", "choose", "chooses",

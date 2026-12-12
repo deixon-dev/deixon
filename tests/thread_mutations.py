@@ -50,6 +50,7 @@ MODULES = {
     "server": "deixon_engine.mcp.server",
     "manifest": "deixon_engine.security.manifest",
     "gates": "deixon_engine.security.gates",
+    "admission": "deixon_engine.security.admission",
 }
 
 _SERIAL = itertools.count()

@@ -8,11 +8,14 @@ the record (the manifest), the six gates, and the refusal: no six, no category.
 The confirmation is looked up, never re-derived: a manifest names a confirmation id, and the gate re-reads
 it from the tree's log, so an id that was never confirmed cannot be pasted in.
 
-The statement — the one sentence a category claim may print — is written here, and only here: once every gate
-but the wording gate has passed and the manifest's owner is somebody other than the implementer. Written at 6/6
-instead it would be written only after G6 had passed, and G6 needs a statement: the gate a slice needs would be
-one the slice's own evidence can never produce. G6 still decides the category, on the sentence, the limits and
-the owner.
+The statement — the one sentence a category claim may print — is *not* written here. This module used to append
+it once every gate but the wording gate had passed, and G6 then read it: the gate checked a record the run it
+was grading had itself just produced, so its wording half was satisfied by construction and its pass counted
+nothing a second party had supplied. The run now appends evidence only; the statement is appended by the
+manifest's owner, and G6 refuses a statement the run (or anybody else) appended in the owner's place. Nothing in
+deixon writes one, so a slice's statement is a hand-written record, exactly as its reviewer's reading is, and
+G6's refusal for a missing statement says so. The claim a caller is handed is the one ``gates.admit`` composes
+from the profile — the sentence and its limits together — so the wording cannot drift from the profile's.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from pathlib import Path
 
 from . import controls as _controls
 from . import facts as _facts
-from .gates import Admission, admit, owner_problem
+from .gates import Admission, admit
 from .manifest import Manifest, ManifestError, path_for, sha256_file
 from .profile import PROFILE_PEER_KEX_RACE, Profile, get
 
@@ -42,6 +45,23 @@ def _confirmations(root: Path) -> list[dict]:
     return out
 
 
+def _is_the_location(item: str, want: str) -> bool:
+    """Whether ``item`` names exactly the location ``want``: the tail of one location, never a substring.
+
+    The comparison used to be ``want in item``, and both halves of a location are digits or name characters
+    that extend each other: a sink at ``AbstractSession.java:77`` matched a record at ``AbstractSession.java:771``
+    (another line) and a sink at ``Session.java:771`` matched one at ``AbstractSession.java:771`` (another file).
+    A confirmation is looked up for one line of one file, so the record's location must *end* at that location,
+    and only a path separator may sit in front of it: a longer file name's own characters, or a longer line
+    number's digits, are not a boundary.
+    """
+    if item == want:
+        return True
+    if not item.endswith(want) or len(item) <= len(want):
+        return False
+    return item[-len(want) - 1] in "/\\"
+
+
 def _sink_location(conf: dict, sink: dict) -> str | None:
     """The confirmation's location at the manifest's sink line, if it has one."""
     want = f"{sink.get('file')}:{sink.get('line')}"
@@ -57,7 +77,7 @@ def _sink_location(conf: dict, sink: dict) -> str | None:
         elif isinstance(v, (list, tuple)):
             flat += [str(x) for x in v]
     for item in flat:
-        if want in item:
+        if _is_the_location(item, want):
             return want
     return None
 
@@ -87,38 +107,6 @@ def _abort_from(conf: dict) -> str:
     return ""
 
 
-def _sentence(m: Manifest, profile: Profile) -> str:
-    """The profile's one allowed sentence, with this manifest's tree pin and fault site filled in."""
-    tree, sink = m.data.get("tree") or {}, m.data.get("sink") or {}
-    return profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",
-                            sink=f"{sink.get('file')}:{sink.get('line')}")
-
-
-def _states_the_claim(m: Manifest, a: Admission) -> bool:
-    """Whether this run appends the claim's statement.
-
-    The statement is the sentence a category claim is allowed to print, and G6 is the gate that checks it. Written
-    only when the verdict is already ``security`` it would be written only after G6 had passed — and ``security``
-    needs G6, which needs a statement: a fixed point at five of six, where the gate a slice needs is the one the
-    slice's own evidence can never produce. So it is written here, before the six are read, on a condition that
-    does not mention G6 at all: every gate but G6 has passed, and the manifest's owner is somebody other than the
-    implementer. G6 then reads what was written, exactly as it reads a statement a person appended: the sentence,
-    the limits, the owner.
-
-    What that is not. It is not G6 grading its own output, because the wording is the profile's and the gate's
-    verdict still decides the category: a statement that is not that sentence, or that drops a limit, or an owner
-    who is the implementer, leaves the slice temporal-only with no claim. It is not the run relaxing the gate
-    either: the evidence gates (the facts, the controls, the confirmation, the reviewer's fixed reading) all have
-    to hold first, and a run whose evidence is short of that writes nothing at all. What the owner supplies by
-    being named is the authority to make the claim, and that is checked before a word is written.
-    """
-    if m.of("statement") or a.verdict == "security":
-        return False
-    if owner_problem(m):
-        return False
-    return all(g.passed for g in a.gates if g.id != "G6")
-
-
 def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor: str = "agent",
         profile: Profile = PROFILE_PEER_KEX_RACE, timeout: float = 300,
         confirmation_id: str | None = None) -> dict:
@@ -142,7 +130,7 @@ def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor
     runs = _controls.run(spec, cfg, profile, timeout=timeout)
     for r in runs:
         m.record("control", actor, id=r.id, outcome=r.outcome, expected=r.expected, ok=r.ok,
-                 violated=r.violated, cfg=r.cfg, detail=r.detail)
+                 violated=r.violated, cfg=r.cfg, detail=r.detail, constant=r.constant, unread=r.unread)
 
     conf = None
     if confirmation_id:
@@ -160,12 +148,7 @@ def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor
         m.record("confirmation", actor, **{**conf, "abort": conf.get("abort") or abort or ""})
 
     m.save()
-    admission = admit(m, profile, root=root, confirmation=conf)
-    if _states_the_claim(m, admission):
-        m.record("statement", actor, text=_sentence(m, profile), limits=list(profile.limits))
-        m.save()
-        admission = admit(m, profile, root=root, confirmation=conf)
-    return _as_dict(admission, m)
+    return _as_dict(admit(m, profile, root=root, confirmation=conf), m)
 
 
 def _as_dict(a: Admission, m: Manifest) -> dict:
@@ -175,7 +158,10 @@ def _as_dict(a: Admission, m: Manifest) -> dict:
         "of": len(a.gates),
         "failed": list(a.failed),
         "gates": [{"id": g.id, "name": g.name, "passed": g.passed, "reason": g.reason} for g in a.gates],
-        "claim": a.claim,
+        # The sentence with its limits, never the sentence alone: an admission's claim is a pair
+        # (``gates.ClaimWithLimits``), and this renders both halves so a caller reading one field cannot print
+        # the category claim without the narrowness the owner's rule requires beside it.
+        "claim": None if a.claim is None else str(a.claim),
         "statement": a.statement,
         "manifest": str(path_for(m.root, m.name)),
         "next_step": ("Six of six. The sentence above is the only category claim allowed, with every limit beside it."
