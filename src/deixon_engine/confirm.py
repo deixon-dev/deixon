@@ -2872,6 +2872,24 @@ CLASSIFY = ("classify it on its VARIABLES declaration (deixon_engine/skills/mode
             "state a property")
 
 
+def _excuse(mod, v: str) -> str:
+    """The reason a variable's ``@unclassifiable`` tag gives, in the author's words (never the tag's own name)."""
+    tags = mod.declaration_tags.get(v, (0, None))[1]
+    why = " ".join(w.strip() for w in (getattr(tags, "unclassifiable", None) or []) if w.strip())
+    return why or "no reason given"
+
+
+def _unclassifiable_line(mod, kind_of: dict[str, str]) -> str | None:
+    """The report line for variables the author marked ``@unclassifiable``: it says what cannot be checked and who
+    said so. It is an uncertainty, never a pass (an excused variable is still never compared to the code)."""
+    excused = sorted(v for v, k in kind_of.items() if k == "unclassifiable")
+    if not excused:
+        return None
+    return ("unclassifiable variable(s) " + "; ".join(f"{v} ({_excuse(mod, v)})" for v in excused)
+            + ": the author states no tag form reaches their state, so their writes are not compared to the "
+              "code and the verdict stays uncertain")
+
+
 @dataclass
 class _Ext:
     name: str                 # as tagged
@@ -8814,9 +8832,14 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
             continue
         for v in st.changed:
             k = kind_of.get(v, "unclassified")
-            if k in ("unclassified", "conflict"):
-                why = (f"variable {v} carries no @code, @external or @ghost tag (it is unclassified)" if k == "unclassified"
-                       else f"variable {v} carries two kinds ({' and '.join(kinds[v])}), which the lint refuses")
+            if k in ("unclassified", "conflict", "unclassifiable"):
+                if k == "unclassified":
+                    why = f"variable {v} carries no @code, @external or @ghost tag (it is unclassified)"
+                elif k == "unclassifiable":
+                    why = (f"variable {v} is marked @unclassifiable ({_excuse(mod, v)}): the author says no tag form "
+                           "reaches it")
+                else:
+                    why = f"variable {v} carries two kinds ({' and '.join(kinds[v])}), which the lint refuses"
                 effects.append(Check("effects", "uncertain", f"step {st.k} ({st.thread} {st.step}): {why}, so its "
                                      "writes cannot be matched to the code", {"step": st.k, "variable": v}))
                 continue
@@ -9070,10 +9093,13 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
     if uncl:
         uncertain.append(f"unclassified variable(s) {', '.join(uncl)}: their writes cannot be compared to the code; "
                          + CLASSIFY)
+    excused = _unclassifiable_line(mod, kind_of)
+    if excused:
+        uncertain.append(excused)
     clash = sorted(v for v, k in kind_of.items() if k == "conflict")
     if clash:
-        uncertain.append(f"variable(s) {', '.join(clash)} carry two kinds (@code, @external, @ghost); a variable is "
-                         "exactly one")
+        uncertain.append(f"variable(s) {', '.join(clash)} carry two kinds (@code, @external, @ghost, "
+                         "@unclassifiable); a variable is exactly one")
     variables: list[dict] = []
     if pc_var in mod.variables:
         variables.append({"name": pc_var, "kind": "program-counter", "tags": [],
@@ -9098,6 +9124,11 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
         elif k == "ghost":
             entry["tags"] = []
             entry["note"] = "checker-only bookkeeping: not compared to the code"
+        elif k == "unclassifiable":
+            entry["tags"] = []
+            entry["reason"] = _excuse(mod, v)
+            entry["note"] = (f"marked @unclassifiable: {_excuse(mod, v)}; the author says no tag form reaches it, so "
+                             "its writes are not compared to the code (never a pass)")
         else:
             entry["tags"] = []
             entry["note"] = ("carries two kinds (" + " and ".join(kinds[v]) + "), which the lint refuses; "

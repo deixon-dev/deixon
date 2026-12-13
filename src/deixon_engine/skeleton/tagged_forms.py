@@ -225,6 +225,7 @@ def ended_kind(index, base: str, depth: int = 0) -> tuple[str, str] | None:
 
 
 MONITOR = "monitor:"          # a Java monitor, as the facts name its lock
+MUTEX = "mutex:"              # a Go mutex, as the facts name its lock: by its holder
 
 
 def resolves(index, ref: str) -> bool:
@@ -236,11 +237,18 @@ def resolves(index, ref: str) -> bool:
     - ``<library.Class.method>``: ``library_method``;
     - ``monitor:<Class>`` (``synchronized`` instance methods and ``synchronized (this)``), ``monitor:<Class>.class``
       (static ones) or ``monitor:<field>`` (``synchronized (lockField)``): the Java facts' lock id for a monitor, when
-      the class or field resolves."""
+      the class or field resolves;
+    - ``mutex:<holder>`` in a Go tree: the facts' lock id for a mutex, named by the struct field or package variable
+      that holds it (``Ledger.guard``, ``gate``), when that holder resolves to an attribute or a global."""
     if ref.startswith(MONITOR):
         x = ref[len(MONITOR):]
         sym = index.resolve(x[:-len(".class")] if x.endswith(".class") else x)
         return sym is not None and sym.kind in ("class", "attribute")
+    if ref.startswith(MUTEX):
+        if getattr(index, "language", "python") != "go":
+            return False
+        sym = index.resolve(ref[len(MUTEX):])
+        return sym is not None and sym.kind in ("attribute", "global")
     base, view = split_view(ref)
     if view == "ended":
         return ended_kind(index, base) is not None

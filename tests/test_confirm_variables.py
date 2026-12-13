@@ -1,7 +1,8 @@
 """Every spec variable is classified and checked by its kind (src/deixon_engine/confirm.py, effects).
 
-The three kinds (deixon_engine/skills/model-slice.md, "Classifying variables"): Python state (``@code``), external
-state (``@external <call> ...``) and checker-only bookkeeping (``@ghost``); anything else is unclassified.
+The four kinds (deixon_engine/skills/model-slice.md, "Classifying variables"): Python state (``@code``), external
+state (``@external <call> ...``), checker-only bookkeeping (``@ghost``) and the author's own kind
+(``@unclassifiable: <why>``, which leaves the verdict uncertain and never passes); anything else is unclassified.
 Every confirmation here runs real TLC on a spec over tests/fixtures/confirm/extapp, whose code is never
 imported or run. The spec's ``node`` is a value held in another system (a ZooKeeper node); its Write step
 writes it, and its Read step only reads it (``node' = node`` is no write), so Read is not checked against it.
