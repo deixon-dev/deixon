@@ -538,7 +538,11 @@ change review (subprocess, 600 s cap) in the background and exits at once. A com
 waits for the guard and never fails because of it.
 - **Reports** go to `.git/deixon-guard/<sha12>.txt`: the commit, its parent, the time
   taken, the ranked report, and `stats`. `latest.txt` holds the report for the current
-  `HEAD`. The full review JSON lands beside the report as `<sha12>-review.json`.
+  `HEAD`. The full review JSON lands beside the report as `<sha12>-review.json`. The one
+  report under another name is a run the budget stopped while it was still queued for
+  another run's lock: it writes `<sha12>.queued.txt`, says it never read the parent, and
+  leaves `latest.txt` alone, so a commit's own report cannot lose its verdict to a run that
+  never looked at the commit.
 - **Bounded:** the background run carries a wall-clock budget — `--budget`, 1800 s unless you
   set one. A run that passes it is stopped, the processes it started with it, and its report
   says so: `budget:  stopped after 1800.02s in phase 'E3 review' (the run's budget is 1800s);

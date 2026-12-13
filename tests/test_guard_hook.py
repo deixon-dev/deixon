@@ -127,7 +127,11 @@ def test_run_reports_a_first_commit_a_missing_store_and_a_guard_error(tmp_path, 
     repo = _repo(tmp_path, FIXED)
     first = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True,
                            text=True).stdout.strip()
-    assert "has no parent: nothing to compare" in hook.run(str(repo), "pkg", "golden.json", first).read_text()
+    first_report = hook.run(str(repo), "pkg", "golden.json", first).read_text()
+    assert "has no parent: nothing to compare" in first_report
+    # the dash means exactly one thing: this commit is a root commit. A run stopped in the queue never read
+    # the parent at all, and says so (tests/test_guard_hook_budget.py), so the two cannot be confused.
+    assert "parent:  -\n" in first_report, first_report
     _, sha, _ = _commit_file(repo, "README.md", "docs\n")
     assert "no golden store at" in hook.run(str(repo), "pkg", "golden.json", sha).read_text()
     _store(repo)
