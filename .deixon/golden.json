@@ -1,6 +1,6 @@
 {
  "version": 1,
- "ref": "b705cb0",
+ "ref": "f470d51",
  "limits": {},
  "slices": {
   "rundir.RunDir.entry": {
@@ -204,7 +204,7 @@
    "verdict": null
   },
   "tla.cfg.TlcConfig.constants": {
-   "code_hash": "443aef08c5c888eb",
+   "code_hash": "bfb9780ba60ce4c4",
    "approved": true,
    "verdict": null
   },
@@ -1133,8 +1133,8 @@
    "approved": true,
    "verdict": null
   },
-  "trace.tags.Tags.unclassifiable": {
-   "code_hash": "969c0fd8416e32b7",
+  "trace.tags.Tags.actor": {
+   "code_hash": "0e7af9dd057f3964",
    "approved": true,
    "verdict": null
   },
@@ -1628,11 +1628,6 @@
    "approved": true,
    "verdict": null
   },
-  "trace.tags.Tags.actor": {
-   "code_hash": "0e7af9dd057f3964",
-   "approved": true,
-   "verdict": null
-  },
   "trace.tags.Tags.ghost": {
    "code_hash": "650dafb54c521019",
    "approved": true,
@@ -1650,6 +1645,11 @@
   },
   "datamodel.schema.Column.check_in": {
    "code_hash": "7bb21447957f961b",
+   "approved": true,
+   "verdict": null
+  },
+  "trace.tags.Tags.unclassifiable": {
+   "code_hash": "f1304e64c3c1d1c0",
    "approved": true,
    "verdict": null
   },
@@ -2224,7 +2224,7 @@
    "verdict": null
   },
   "confirm.Check.detail": {
-   "code_hash": "e04a55fdbfbf4fc4",
+   "code_hash": "623dbd11092a9611",
    "approved": true,
    "verdict": null
   },
