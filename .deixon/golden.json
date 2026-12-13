@@ -1,6 +1,6 @@
 {
  "version": 1,
- "ref": "f470d51",
+ "ref": "1ae80df",
  "limits": {},
  "slices": {
   "rundir.RunDir.entry": {
@@ -204,7 +204,7 @@
    "verdict": null
   },
   "tla.cfg.TlcConfig.constants": {
-   "code_hash": "bfb9780ba60ce4c4",
+   "code_hash": "c3661e8ac8931761",
    "approved": true,
    "verdict": null
   },
@@ -2224,7 +2224,7 @@
    "verdict": null
   },
   "confirm.Check.detail": {
-   "code_hash": "623dbd11092a9611",
+   "code_hash": "341c9d2ff22399fb",
    "approved": true,
    "verdict": null
   },
