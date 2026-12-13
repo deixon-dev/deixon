@@ -189,8 +189,7 @@ records (`607b03a`).
 **The fix** (`c5b3ef7`): `reserve` and `holderOf` become `synchronized`.
 
 **Review.** `review_diff(base, head, "tix", profile="library")`, where base and head are the trees before and after
-the fix (the call also takes `store`, the golden store to judge the change against; without one it reads the
-repository's registered pointer, and its `golden` block says what it claims), reports:
+the fix, reports:
 - **touched:** `SeatMap.reserve`, `SeatMap.holderOf`;
 - **drift:** "com.example.tix.SeatMap.reserve changed, but .deixon/SeatMapHolder.tla did not". The spec still
   models the old code, so its re-check at head is still `violated`;

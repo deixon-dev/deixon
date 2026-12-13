@@ -1,6 +1,0 @@
-[project]
-name = "example-engine"
-version = "0.0.0"
-
-[tool.setuptools]
-script-files = ["bin/example-tool"]

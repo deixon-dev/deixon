@@ -119,16 +119,14 @@ class TlaModule:
 
     def variable_kinds(self) -> dict[str, list[str]]:
         """Each declared variable's kinds (deixon_engine/skills/model-slice.md, "Classifying variables"):
-        ``python-state`` (``@code``), ``external`` (``@external``), ``ghost`` (``@ghost``) and ``unclassifiable``
-        (``@unclassifiable: why``, a reason the author gives for state no tag form reaches: still not compared to the
-        code, and never a pass). Empty: unclassified; more than one: a conflict the lint refuses."""
+        ``python-state`` (``@code``), ``external`` (``@external``), ``ghost`` (``@ghost``). Empty: unclassified;
+        more than one: a conflict the lint refuses."""
         ghosts = self.ghosts()
         out: dict[str, list[str]] = {}
         for v in self.variables:
             t = self.declaration_tags.get(v, (0, Tags()))[1]
-            excused = any(why.strip() for why in t.unclassifiable)     # a blank excuse classifies nothing
             out[v] = [k for k, on in (("python-state", bool(t.code)), ("external", bool(t.external)),
-                                      ("ghost", v in ghosts), ("unclassifiable", excused)) if on]
+                                      ("ghost", v in ghosts)) if on]
         return out
 
 
@@ -181,7 +179,8 @@ def _declaration_tags(code: str, comments) -> tuple[dict[str, tuple[int, Tags]],
                 used.add(c[0])
                 at, name = next(((s, n) for s, n in names if s >= c[1]), names[-1])
                 tags = tla_tags(c[2])
-                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare or tags.actor:
+                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare or tags.unclassifiable \
+                        or tags.actor:
                     if name in out:           # several comment lines on one declaration: all their tags
                         out[name] = (out[name][0], out[name][1].merged(tags))
                     else:

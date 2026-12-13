@@ -41,7 +41,7 @@ def _ctx(answer="yes", action="accept"):
 
 def _finding(**kw):
     row = {"status": "bug", "title": "race in vault.transfer", "subject": "vault.transfer",
-           "property": "NoLostUpdate", "catalogue": "race-write-write", "confirmation": "c1"}
+           "property": "NoLostUpdate", "catalogue": "race-write-write", "confirmation_id": "c1"}
     row.update(kw)
     return row
 
@@ -105,7 +105,7 @@ def test_recover_persists_stable_ids_and_dispositions(tmp_path):
     accept_recovered(run, "R1", "transfers keep the books", YES)
     with open(run / ".deixon" / "findings.jsonl", "a") as f:
         f.write(json.dumps(_finding(title="race in vault.withdraw", property="NoOverdraft",
-                                    confirmation="c2")) + "\n")
+                                    confirmation_id="c2")) + "\n")
     out = recover_requirements(run)
     assert [s["id"] for s in out["stubs"]] == ["R1", "R2"]
     assert out["stubs"][0]["status"] == "accepted"
@@ -206,10 +206,10 @@ def test_e0_gate_prelink_reproduction_and_tamper(tmp_path):
     accept_recovered(run, "R1", "no lost updates", YES)
     with pytest.raises(ValueError, match="predates spec linkage"):
         carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")])
-    run2, pkg2 = _gate_tree(tmp_path / "r2", [_finding(confirmation=None, reproduction="p1")], [])
+    run2, pkg2 = _gate_tree(tmp_path / "r2", [_finding(confirmation_id=None, reproduction_id="p1")], [])
     recover_requirements(run2)
     accept_recovered(run2, "R1", "no lost updates", YES)
-    with pytest.raises(ValueError, match="linked to a reproduction"):
+    with pytest.raises(ValueError, match="reproduction"):
         carry_gate(pkg2, run2, [])
     (run / ".deixon" / "findings.jsonl").write_text(
         json.dumps(_finding(title="edited later")) + "\n")
@@ -233,46 +233,3 @@ def test_stub_tools_elicitation_only(tmp_path):
     assert out["refused"] == "StubRefused"
     out = asyncio.run(tools["drop_recovered"].fn(root=str(run), stub="R1", reason="dup", ctx=_ctx("yes")))
     assert out["status"] == "dropped"
-
-
-def _confirmation(root, cid="c1"):
-    from deixon_engine.repro import FindingLog
-    FindingLog(root)._append("confirmations.jsonl", {
-        "id": cid, "subject": "ledger.transfer", "violated": "NoLostUpdate",
-        "outcome": "violated", "verdict": "confirmed", "kind": "race",
-        "kind_reason": "two threads", "schedule": [["t1", "a"], ["t2", "b"]],
-        "spec": "/x/Slice.tla", "cfg": "/x/Slice.cfg"})
-
-
-def test_t26_report_finding_row_guards_the_stub(tmp_path):
-    """T26 (design §2.6): a finding reported through ``report_finding`` with a recorded
-    confirmation gets a stub whose gate proof reads the product's ``confirmation`` key."""
-    from deixon_engine.refine.begin import note_stateless
-    run, pkg = _gate_tree(tmp_path, [], [])
-    note_stateless(str(run), "E0 T26 runs outside a run")
-    _confirmation(run)
-    report = srv.build_server()._tool_manager._tools["report_finding"].fn
-    rec = report(root=str(run), title="race in ledger.transfer", status="bug",
-                 subject="ledger.transfer", property="NoLostUpdate",
-                 catalogue="data-consistency", confirmation_id="c1")
-    assert rec["evidence"] == "statically confirmed"
-    recover_requirements(run)
-    accept_recovered(run, "R1", "no lost updates", YES)
-    assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
-    with pytest.raises(ValueError, match="not guarded"):
-        carry_gate(pkg, run, [("Other.tla", "Other.cfg", "tla")])
-
-
-def test_stub_proof_reads_a_hand_written_legacy_row(tmp_path):
-    """Hand-written rows keep the ``_id`` keys; the fallback still proves them."""
-    run, pkg = _gate_tree(tmp_path, [_finding(confirmation=None, confirmation_id="c1")],
-                          [{"id": "c1", "spec": "/x/Slice.tla", "cfg": "/x/Slice.cfg"}])
-    recover_requirements(run)
-    accept_recovered(run, "R1", "no lost updates", YES)
-    assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
-    run2, pkg2 = _gate_tree(tmp_path / "legacy-repro",
-                            [_finding(confirmation=None, reproduction_id="p1")], [])
-    recover_requirements(run2)
-    accept_recovered(run2, "R1", "no lost updates", YES)
-    with pytest.raises(ValueError, match="linked to a reproduction"):
-        carry_gate(pkg2, run2, [])

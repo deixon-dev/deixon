@@ -11,15 +11,9 @@ each commit, through the local post-commit hook (`python3 -m deixon_engine.guard
 It writes its reports to `.git/deixon-guard/latest.txt` and never blocks. A default
 install also reviews the commit in the same report, advisory and time-boxed;
 `--no-review` opts out, `DEIXON_REVIEW=0` skips once. One run carries a wall-clock budget
-(`--budget`, 1800 s by default) that covers the wait behind another run's lock as well, and its
-report says which phase a stopped run was cut in and what had finished. The queue is inside the
-budget because time queued is time spent, and that has a price: a cold run of a large repository is
-about 1140 s, so at the shipped 1800 s the third of three queued cold runs waits behind about 2280 s
-of the two ahead and is stopped still waiting, with no verdict, where before it got a late one; the
-second gets about 660 s of work and is cut short too. A queue-stopped run writes
-`<sha12>.queued.txt`, not the commit's `<sha12>.txt`, and leaves `latest.txt` where it was: a report
-that read nothing of the commit stays out of the commit's own report. Otherwise nothing runs the guard
-unless you or the person run it, so say which applies when you report.
+(`--budget`, 1800 s by default), and its report says which phase a stopped run was cut in and
+what had finished. Otherwise nothing runs the guard unless you or the person run it, so say which
+applies when you report.
 
 ## The three tools
 
@@ -52,22 +46,6 @@ store guards curated properties across the system.
    property you pass that was not accepted through `golden_review`, and writes nothing.
 
 ## Guarding a change
-
-A review refuses on its own. `review_diff`, `review_commits` and `check_review_report` consult the
-repository's registered golden store — `<pkg>/.deixon/golden.json`, the file
-`guard.hook install --store S --pkg P` writes — and every review result carries a `golden` block
-saying what the approval claims about this change, on exactly which store bytes, and the items that
-warn. A curated property that held at approval and now confirms a defect refuses the review, quoting
-the claim and the counterexample; so does one whose file is gone with no logged drop. Both of those
-assert that this change did it, so a store whose approval cannot be placed in the change — no git
-history, or a ref that is not a sha — reports them FYI and withholds its claim instead. A store
-approved for another package is the refusal ancestry cannot explain away: it refuses either way. That
-refusal is the review's verdict, not a filed finding, and not a merge gate. `store=` is for a store
-the person names other than the registered one.
-
-`golden_run` is the guard's own run beside the review, and it is no longer how a person learns of a
-break in a change they are reviewing: the review says so first, in the same report, so read its
-`golden` block before the guard's `report` and report the two together.
 
 1. Call `golden_run` with `base` set to the change's merge base and `head` to its tip.
    Use `gate: true` only when the person asks for the gate.

@@ -94,12 +94,9 @@ class Tags:
     seeded_for: list[str] = field(default_factory=list)          # asserts a @seeded-for check seeds (Alloy part B)
 
     def empty(self) -> bool:
-        """No tag that says what the annotated element is. ``@unclassifiable`` counts: it says the element's kind is
-        deliberately undecided. ``@origin``, ``@ghost`` and ``@actor`` are read beside this question by the
-        declaration path (``tla/text.py``)."""
         return not (self.req or self.code or self.bound or self.saturation or self.not_checked or self.question
                     or self.at or self.external or self.input or self.unknown
-                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable)
+                    or self.inputs or self.local or self.carried_from or self.seeded_for)
 
     def external_calls(self) -> list[str]:
         return [c for tag in self.external for c in tag]

@@ -17,22 +17,12 @@ here is a must-do. The review tool refuses what it can check.
 
 ## Call the tool
 
-Use `review_diff(base_root, head_root, service, profile, store)`, or `review_commits(repo,
-base_ref, head_ref, ..., store)` for git refs. Use the production-like profile unless the user
-names another. `store` names the golden store to judge the change against (a file path); without
-it the review reads the repository's registered pointer, `<pkg>/.deixon/golden.json`, and both tool
-and skill say so in the result's `golden` block.
+Use `review_diff(base_root, head_root, service, profile)`, or `review_commits(repo,
+base_ref, head_ref, ...)` for git refs. Use the production-like profile unless the user
+names another.
 
 ## Report, in this order
 
-0. **The golden's judgement** (`golden`), before anything else. The review consulted the golden
-   store and says what it claims, on which bytes, and which items refuse or warn. A refusal is the
-   review's verdict and ends the report there, in the person's words: say what the approved claim
-   was and what the change does to it, rather than calling the change itself clean. Each item names
-   one sentence in the report's `golden` list, quoting the approved `claim` where it has one
-   (**checked**: `check_review_report` refuses a missing item, an extra one, or a sentence that
-   does not quote the claim). A `golden.claim` of "none" is reported as "no golden claim", not as a
-   clean change: the block's note says why.
 1. **Properties the change restores or breaks**, with each verdict's profile line, led by what each one
    means (`implications`). Each entry carries the property's `claim`, the `counterexample` from the side
    that fails (`head` for a break: what the change allows; `base` for a restore: what the change stops) as

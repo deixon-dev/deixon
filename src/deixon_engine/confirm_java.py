@@ -40,8 +40,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .confirm import (TERMINAL_PCS, VERDICTS, Check, Confirmation, ConfirmRefused, Preemption, _excuse, _pcs,
-                      _unclassifiable_line, schedule_of)
+from .confirm import TERMINAL_PCS, VERDICTS, Check, Confirmation, ConfirmRefused, Preemption, _pcs, schedule_of
 from .branches import (branch_checks, branch_notes, flow_checks, g1_checks, g1_select_checks, g1_window_checks,
                        g1b_checks,
                              g2_checks)
@@ -183,28 +182,9 @@ def _segments(q, here, nloc) -> list[tuple[str, int, int]] | None:
     return segs
 
 
-def _ambiguous_lock(q: CodeQueries, refs) -> str | None:
-    """The first ``@code`` lock reference the facts answer with more than one lock id: a holder two structs share
-    (``mutex:guard`` when both ``mutex:Left.guard`` and ``mutex:Right.guard`` exist). The name then does not say
-    which lock the step means, so neither a pass nor a mismatch is the honest answer."""
-    candidates = getattr(q, "lock_candidates", None)
-    if not callable(candidates):
-        return None
-    for ref in refs:
-        found = candidates(ref)
-        if len(found) > 1:
-            return f"{ref} ({', '.join(sorted(found))})"
-    return None
-
-
 def _effect(q: CodeQueries, fns: list[str], v: str, kind: list[str], tags, label: str, segs=None) -> Check:
     if kind == ["ghost"]:
         return Check("effects", "pass", f"{label} writes {v}, a ghost: not compared to the code")
-    if kind == ["unclassifiable"]:
-        why = " ".join(w.strip() for w in (getattr(tags, "unclassifiable", None) or []) if w.strip())
-        return Check("effects", "uncertain", f"{label} writes {v}, which the spec marks @unclassifiable "
-                                             f"({why or 'no reason given'}): the author says no tag form reaches it, so "
-                                             f"its writes are not compared to the code")
     if kind == ["python-state"] and segs is not None:
         win = q.window(segs)
         where = ", ".join(f"{f} lines {lo}-{hi - 1}" for f, lo, hi in segs)
@@ -263,11 +243,6 @@ def _effect(q: CodeQueries, fns: list[str], v: str, kind: list[str], tags, label
         return Check("effects", "uncertain", f"{label} writes {what}, and its region cannot corroborate or deny "
                                              f"the attributed external: chained, apply-form and nested calls hide "
                                              f"from the facts, so absence here is not evidence of absence")
-    amb = _ambiguous_lock(q, tags.code)
-    if amb:
-        return Check("effects", "uncertain", f"{label} writes {v}: {amb} names more than one lock the facts know, so "
-                                             f"which lock the step takes cannot be decided from its name "
-                                             f"(a mismatch would claim the code never does it)")
     return Check("effects", "mismatch", f"abstraction mismatch: {label} writes {what}, but the code of "
                                         f"{', '.join(fns)} (and what it calls) never does")
 
@@ -433,19 +408,12 @@ def confirm_through_queries(q: CodeQueries, run, spec: str | Path, cfg: str | Pa
     checks = [c for p in pres for c in p.checks] + effects + dead + branch
     refuted = [c.reason for c in checks if c.status == "refuted"]
     mismatched = [c.reason for c in checks if c.status == "mismatch"]
+    unsure = uncertain + [c.reason for c in checks if c.status == "uncertain"]
     depends = [c.reason for c in checks if c.status == "depends"] + \
         [c.detail["depends"] for c in checks if c.status == "pass" and c.detail.get("depends")]
     assumptions += [c.detail["assumption"] for c in checks if c.detail.get("assumption")]
     if any(kinds.get(v) == ["ghost"] for v in mod.variables):
         assumptions.append("ghost variables not compared to the code")
-    excused = _unclassifiable_line(mod, {v: (k[0] if len(k) == 1 else "conflict" if k else "unclassified")
-                                         for v, k in kinds.items()})
-    if excused:
-        uncertain.append(excused)
-    # after the append, as ``confirm.py`` does: the line is an uncertainty the verdict must rest on, and a variable
-    # the author excused never yields ``confirmed`` (a step writing it is uncertain, one nothing writes is the
-    # line's own reason).
-    unsure = uncertain + [c.reason for c in checks if c.status == "uncertain"]
     if refuted:
         v = "refuted"
     elif mismatched:
@@ -463,8 +431,7 @@ def confirm_through_queries(q: CodeQueries, run, spec: str | Path, cfg: str | Pa
                    "source": (p.source if p else "@code (whole function)") if fns.get(a) else "environment",
                    **({"file": p.file, "line": p.line, "function": q.function_at(p.file, p.line)} if p else {})}
     variables = [{"name": n, "kind": (kinds.get(n) or ["program-counter" if n == pc_var else "unclassified"])[0],
-                  "tags": list(decl[n][1].code) if n in decl else [],
-                  **({"reason": _excuse(mod, n)} if kinds.get(n) == ["unclassifiable"] else {})}
+                  "tags": list(decl[n][1].code) if n in decl else []}
                  for n in mod.variables]
     reasons = refuted if v == "refuted" else (unsure if v in ("uncertain", "mismatch") else [])
     texts = [hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in (spec, cfg)]

@@ -15,41 +15,36 @@ the report as ``<sha12>-review.json``. The reviewed service defaults to the
 repository directory's name (``--service`` overrides).
 
 ``install`` writes ``<hooks dir>/post-commit`` (``core.hooksPath`` honoured), marked as this
-module's. It refuses to replace a post-commit hook it did not write. The hook starts ``run``
-detached, with no terminal (``</dev/null``), and exits 0 at once, so a commit never waits for the
-guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for one commit.
+module's. It refuses to replace a post-commit hook it did not write, and in a hook it did write it
+keeps the blocks it did not write: only the guard block is taken out and put back, at the end where
+it still runs, so a block somebody maintains by hand beside it -- a review reminder, say -- survives
+a re-install byte for byte, whole and in order. ``uninstall`` is the same surgery. The block is
+recognised by the lines it writes, never by the marker text: a file that merely *begins* a line the
+same way is not this installer's, so a comment of somebody else's that opens with the marker is
+kept. A hook whose own line above the block's place ends the shell is refused, since a block under
+it would be installed and never run; so is a hook file that cannot be read or written, untouched and
+said so. What the installer does not write it does not re-encode either: a CRLF hook keeps its line
+endings. A byte that is not valid UTF-8 is the one thing it does not keep (``_read_hook``), and the
+user manual says so.
+The hook starts ``run`` detached, with no terminal (``</dev/null``), and exits 0 at once, so a
+commit never waits for the guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for
+one commit.
 
 ``run`` guards ``<commit>^1..<commit>`` advisory-only (no gate) and writes the report to
 ``<git dir>/deixon-guard/<sha12>.txt``, and to ``latest.txt`` when that commit is still ``HEAD``. Runs
 queue on a lock. Whatever happens (a first commit, no store, a guard error), ``run`` writes a
 report saying so and returns normally. It never re-approves: making a change the new golden is
-the person's step (deixon_engine/skills/change-guard.md). The one exception to the name: a run the
-budget stopped while it was still queued writes ``<sha12>.queued.txt`` and leaves ``latest.txt``
-alone, because its "no verdict" must never replace the verdict a complete report holds for that
-commit, nor stand in ``latest.txt`` as that commit's report.
+the person's step (deixon_engine/skills/change-guard.md).
 
 One run carries a wall-clock budget (``--budget``, default 1800 s), armed here with
 ``signal.setitimer``: ``SIGALRM`` interleaves between bytecodes, so it reaches the pure-Python index
-and survey work that a socket or subprocess timeout cannot. It is armed *before* the run queues for
-the lock, so the wait is inside the budget as well: three hooks can queue, and the one at the back
-waits the two in front of it at 0% CPU, which is time the run spent and its own clock must count. A
-run that passes its budget is ended, its children are ended with it, and it still writes its report
--- saying which phase it was cut in and what had finished, ``waiting for the guard lock`` and
-``finished: nothing`` when it never got the lock at all -- and exits 0, because the guard's value is
-the verdict and a report that says it was stopped is worth more than silence. The default is 1800 s,
-not 900: a cold run of this repository has been measured at about 19 minutes, so 900 s would truncate
-an honest run.
-
-What that costs, at those two numbers: this repository's cold run is about 1140 s and the shipped
-budget is 1800 s, so a queue of three cold runs no longer ends with three verdicts. The first holds
-the lock for ~1140 s; the second reaches the lock with ~660 s of its budget left and is cut short of
-its own ~1140 s; the third waits behind ~2280 s of the two ahead -- longer than its whole budget --
-so it is stopped in the queue and ends with no verdict at all, where before this change it waited
-the queue out at 0% CPU and had its verdict at about 3420 s, late. Each is the price of the clock
-counting the queue; a run that does not wait for the lock is unaffected.
-
-``run`` also makes itself its own process group, so a deadline outside it (a wrapper's
-``timeout``) can end the review server with it: ``kill -- -PGID``, never just the wrapper.
+and survey work that a socket or subprocess timeout cannot. A run that passes its budget is ended,
+its children are ended with it, and it still writes its report -- saying which phase it was cut in
+and what had finished -- and exits 0, because the guard's value is the verdict and a report that
+says it was stopped is worth more than silence. The default is 1800 s, not 900: a cold run of this
+repository has been measured at about 19 minutes, so 900 s would truncate an honest run. ``run`` also
+makes itself its own process group, so a deadline outside it (a wrapper's ``timeout``) can end the
+review server with it: ``kill -- -PGID``, never just the wrapper.
 
 The report also names the slice proposals the commit touches
 (``review/touched.py``, in every track, unscreened first), when ``<pkg>`` changed; a flag is not a finding.
@@ -68,6 +63,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -78,7 +74,6 @@ import traceback
 from pathlib import Path
 
 from ..errors import Refusal
-from .pointer import PointerRefused, register_store
 
 MARKER = "# deixon advisory guard"   # a substring of older hooks' marker too, so they stay recognised
 
@@ -93,7 +88,9 @@ CHILD_GRACE = 1.0                    # seconds a child gets to leave on TERM bef
 
 
 class HookRefused(Refusal):
-    """The hook installer would replace or remove a post-commit hook it did not write."""
+    """The hook installer would replace or remove a post-commit hook it did not write, a guard block whose end it
+    cannot see, a hook file it cannot read or write, or a hook under whose own `exit` the block would never run: it
+    refuses rather than guess at what is somebody else's."""
 
 
 class OverBudget(BaseException):
@@ -240,23 +237,6 @@ def _git(repo: str, *args: str) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def _git_bytes(repo: str, *args: str) -> bytes | None:
-    """One git read as the bytes git holds, with no text round-trip: no newline translation, nothing stripped.
-
-    A store's digest is taken over exactly the bytes it is made of, so the copy staged from the parent's commit has to
-    be the blob itself -- ``sha256`` of this equals ``sha256(git show <ref>:<store>)`` -- and not a text read, which
-    loses the trailing newline approval writes and turns a CRLF checkout's endings into LF: the digest would then name
-    a file the commit never held."""
-    r = subprocess.run(["git", "-C", repo, *args], capture_output=True)
-    return r.stdout if r.returncode == 0 else None
-
-
-def _store_text(data: bytes | None) -> str | None:
-    """A git read of a store as text, for the store's own JSON rules (``store_changes``). The bytes are staged as they
-    are; only this reading of them is text."""
-    return None if data is None else data.decode("utf-8", "replace")
-
-
 def hook_path(repo: str) -> Path:
     hooks = _git(repo, "rev-parse", "--git-path", "hooks")
     if hooks is None:
@@ -269,9 +249,16 @@ def report_dir(repo: str) -> Path:
     return Path(_git(repo, "rev-parse", "--absolute-git-dir") or Path(repo) / ".git") / "deixon-guard"
 
 
-def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
-              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
-              budget: int = DEFAULT_BUDGET) -> str:
+SHEBANG = "#!/bin/sh\n"              # what every hook file starts with, and what a fresh one is given
+
+
+def guard_block(repo: str, pkg: str, store: str, python: str, review: bool = True,
+                service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+                budget: int = DEFAULT_BUDGET) -> str:
+    """The block this installer writes: its marker and the lines under it, with no shebang.
+
+    One text, one place: `install` writes exactly this whether the hook was empty or carried somebody else's blocks,
+    so what a re-install puts back cannot drift from what a first install wrote."""
     q = shlex.quote
     src = str(Path(__file__).resolve().parents[2])
     flags = f" --budget {int(budget)}"
@@ -281,8 +268,7 @@ def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
         flags += f" --service {q(service)}"
     if review_timeout != REVIEW_TIMEOUT:
         flags += f" --review-timeout {int(review_timeout)}"
-    return f"""#!/bin/sh
-{MARKER}: never blocks; reports in .git/deixon-guard/
+    return f"""{MARKER}: never blocks; reports in .git/deixon-guard/
 [ "$DEIXON_GUARD" = "0" ] && exit 0
 commit=$(git rev-parse HEAD) || exit 0
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -292,34 +278,220 @@ exit 0
 """
 
 
+def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
+              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+              budget: int = DEFAULT_BUDGET) -> str:
+    """A hook file that carries nothing but the guard: the shebang, then the block."""
+    return SHEBANG + guard_block(repo, pkg, store, python, review, service, review_timeout, budget)
+
+
+# ------------------------------------------------ the block this installer wrote, and what merely looks like it
+# The marker text is not the installer's identity. A line that begins with it belongs to whoever wrote it, and the
+# same substring used to decide both where the block ended (cut to the next bare ``exit 0``, whichever block that
+# ``exit 0`` belonged to) and whether the file was the installer's at all (``MARKER not in text``), so a comment of
+# somebody else's that only begins with the marker was cut, and its block with it. The block is recognised by its
+# whole shape instead: the lines ``guard_block`` writes, in order, with the values its arguments fill left free, so
+# a re-install with different arguments (``--budget 45`` over a ``--budget 1800`` block) still finds the block an
+# earlier install wrote, and a marker-prefixed line that is not that block is never taken for it.
+
+# the marker line, as this installer writes it and as the installer before it did (``MARKER`` is a substring of
+# that one's marker too, so an owned hook stays owned across the upgrade; the parenthesised part is its suffix)
+_MARKER_LINE = re.escape(MARKER) + r"(?: \([^)]*\))?: never blocks; reports in \.git/deixon-guard/"
+
+# the lines under the marker, in the order ``guard_block`` writes them, each matched whole against a stripped line:
+# every literal is the installer's, every ``.+`` is a value one of its arguments fills. The flags of the spawn line
+# are optional one by one, in the order the installer has ever written them, so a block an older install wrote is
+# still this installer's block (one wrote no ``--budget`` before the budget existed, and none wrote ``</dev/null``).
+_BLOCK_SHAPE: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p in (
+    _MARKER_LINE + r"$",
+    r'\[ "\$DEIXON_GUARD" = "0" \] && exit 0$',
+    r"commit=\$\(git rev-parse HEAD\) \|\| exit 0$",
+    r"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE$",
+    r"PYTHONPATH=.+?\$\{PYTHONPATH:\+:\$PYTHONPATH\} nohup .+ -m deixon_engine\.guard\.hook run \\$",
+    r'--repo .+ --pkg .+ --store .+ --commit "\$commit"(?: --budget \d+)?(?: --no-review)?'
+    r'(?: --service .+)?(?: --review-timeout \d+)?(?: </dev/null)? >/dev/null 2>&1 &$',
+    r"exit 0$",
+))
+
+
+def is_own_marker_line(line: str) -> bool:
+    """Whether this line is the marker line this installer writes -- this being the block's first line, and nothing
+    else: a line that merely *begins* with the marker text is not it. It is the marker line, not the marker text, that
+    says a file is one this installer may touch at all; which lines under it are its block is
+    :func:`own_block_at`'s question, and a block that does not add up is refused there."""
+    return _BLOCK_SHAPE[0].match(line.strip()) is not None
+
+
+def own_block_at(lines: list[str], i: int) -> int | None:
+    """Where the block this installer wrote, whose marker line is ``lines[i]``, ends: the index of its own closing
+    ``exit 0``, or None when what sits under that marker is not that block.
+
+    Every line must be the one ``guard_block`` writes in that position, in order, with its argument slots left free.
+    The block is the identity, never the marker: a marker-prefixed line whose lines under it are somebody else's text
+    is somebody else's."""
+    end = i + len(_BLOCK_SHAPE) - 1
+    if end >= len(lines):
+        return None
+    return end if all(_BLOCK_SHAPE[n].match(lines[i + n].strip()) for n in range(len(_BLOCK_SHAPE))) else None
+
+
+def has_own_marker(text: str) -> bool:
+    """Whether ``text`` carries the marker line this installer writes: the question ownership turns on.
+
+    Neither the marker *text* nor a complete block answers it. Not the text: a file holding only a comment that opens
+    with the marker was written by somebody else, and the installer may not rewrite it. Not a complete block alone:
+    the installer's marker line with its block cut short is still a file it wrote, and it must be refused where the
+    refusal says what is wrong with the block (:func:`strip_guard`), not merely disowned."""
+    return any(is_own_marker_line(line) for line in text.splitlines())
+
+
+def strip_guard(text: str, where: str = "the hook file") -> str:
+    """``text`` with every block this installer wrote taken out: the seven lines ``guard_block`` writes, from the
+    marker to the ``exit 0`` that ends them. Every other byte is left where it was -- that is the whole point of this
+    function: the installer used to write the file from scratch, and so took with it whatever it had not written.
+
+    A line that only *begins* with the marker text is not the installer's block and is kept, whatever follows it:
+    cutting from such a line to the next ``exit 0`` would delete somebody else's block, which ``exit 0`` belonged to.
+    The one marker line that *is* the installer's, without its block under it, is refused rather than guessed at: the
+    block's end is the only thing that says where somebody else's text starts, and an installer that cut to the wrong
+    place would be doing the same damage by a narrower route."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if not lines[i].lstrip().startswith(MARKER):
+            out.append(lines[i])
+            i += 1
+            continue
+        end = own_block_at(lines, i)              # the block this installer wrote, by its whole shape
+        if end is None:
+            if not is_own_marker_line(lines[i]):
+                out.append(lines[i])               # somebody else's line that begins with the marker text: kept
+                i += 1
+                continue
+            raise HookRefused(f"{where}: the guard block's marker has no closing `exit 0` under it, so what "
+                              f"this installer wrote cannot be told from what it did not; leaving the file alone")
+        i = end + 1
+    return "".join(out)
+
+
+ENDS_THE_HOOK = re.compile(r"^(exit|exec)(\s|$)")
+
+
+def _before_the_end(text: str) -> tuple[str, str]:
+    """(what the block goes above, what stays under it): the whole file, or the terminator a hook ends in.
+
+    The block ends in ``exit 0``, so it goes last: a line under it would never run, and a block that is in the file
+    and never runs is a guard reported installed that guards nothing. A hook whose own last command is ``exit`` or
+    ``exec`` strands the block the same way, so the block goes above that line -- ``exit`` ends the shell and
+    ``exec`` replaces it. Nothing is moved: the block is inserted, so every other byte keeps its place and its order,
+    and what is returned above the block always ends a line, so a last line with no newline of its own is not glued
+    to it.
+    """
+    lines = text.splitlines(keepends=True)
+    floor = 1 if lines and lines[0].startswith("#!") else 0   # the shebang is not a comment under a command
+    i = len(lines)
+    while i > floor and not lines[i - 1].strip():                    # blank lines at the end are not the end
+        i -= 1
+    while i > floor and lines[i - 1].lstrip().startswith("#"):       # nor are the comments under the last command
+        i -= 1
+    if i > floor and ENDS_THE_HOOK.match(lines[i - 1].strip()):
+        i -= 1
+    above, below = "".join(lines[:i]), "".join(lines[i:])
+    return (above if not above or above.endswith("\n") else above + "\n"), below
+
+
+def _stranded(text: str) -> str | None:
+    """The first line that ends the shell above the block: the first of ``text`` that matches ``ENDS_THE_HOOK``.
+
+    ``_before_the_end`` keeps the block off the *last* terminator a hook ends in. An earlier one strands it just the
+    same -- nothing under ``exit`` runs and nothing after ``exec`` does -- and there is no safe place to put the block
+    below that line, so the install is refused instead of writing a guard that is installed and never runs."""
+    for line in text.splitlines():
+        if ENDS_THE_HOOK.match(line.strip()):
+            return line.strip()
+    return None
+
+
+def _read_hook(path: Path) -> str:
+    """The hook file's text as it sits on disk, with no newline translation: a CRLF hook keeps its CRLF line endings
+    through a re-install, because the bytes this installer did not write are not its to normalise.
+
+    Not every byte survives that trip, and ``errors="replace"`` is why. The file is decoded to text and written back
+    as text, so a byte that is not valid UTF-8 -- a Latin-1 ``é`` in a hook from an older editor -- has no character
+    to be read as and comes back as ``U+FFFD``. A hook is shell script and need not be UTF-8 at all, so that byte is
+    the one a re-install does not keep; the user manual says which and why, rather than promising bytes it cannot.
+
+    A file it cannot read is refused rather than raised out of ``main``: a ``PermissionError`` names no file, says
+    nothing of what was left alone, and reads as a crash of the installer instead of a refusal to touch the file."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
+            return f.read()
+    except OSError as e:
+        raise HookRefused(f"{path}: cannot be read ({type(e).__name__}: {e.strerror or e}); "
+                          f"leaving the file alone") from None
+
+
+def _write_hook(path: Path, text: str) -> None:
+    """Write the hook back with the line endings the text already carries (``newline=""``, no translation), and
+    refuse -- not raise -- when it cannot be written: the same refusal `_read_hook` makes, for the same reason."""
+    try:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    except OSError as e:
+        raise HookRefused(f"{path}: cannot be written ({type(e).__name__}: {e.strerror or e})") from None
+
+
 def install(repo: str, pkg: str, store: str, python: str | None = None, review: bool = True,
             service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
             budget: int = DEFAULT_BUDGET) -> Path:
+    """Write the guard block into the post-commit hook git runs, and keep everything there it did not write.
+
+    A hook this installer did not write is refused, untouched -- and "did not write" is decided by a block of its own
+    being there, not by the marker text appearing somewhere in the file. One it did write may also carry blocks
+    somebody maintains by hand, and those are preserved byte for byte: the guard block is taken out and the same
+    block put back at the end, where it still runs -- every other byte keeps its place, its order and its line
+    endings around it. The block is `guard_block` for these arguments and nothing else, so a second install with the
+    same arguments leaves the file unchanged.
+
+    Two shapes are refused rather than written: a hook with a line above the block's place that ends the shell (the
+    block would be installed and never run), and a hook file that cannot be read or written (untouched, said so)."""
     path = hook_path(repo)
-    if path.exists() and MARKER not in path.read_text(errors="replace"):
+    existing = _read_hook(path) if path.exists() else None
+    if existing is not None and not has_own_marker(existing):
         raise HookRefused(f"{path} exists and was not written by this installer; "
                           "merge the guard into it by hand or move it aside first")
-    # the install is the registration: every consumer (the review's golden block, the pre-push gate, the golden_*
-    # tools) reads this one pointer instead of carrying its own copy of the path. It is written before the hook, so
-    # a registration that refuses (a store already at the pointer's path) leaves nothing half-installed.
-    try:
-        register_store(repo, pkg, store)
-    except PointerRefused as exc:
-        raise HookRefused(str(exc)) from exc
+    block = guard_block(str(Path(repo).resolve()), pkg, store, python or sys.executable,
+                        review, service, review_timeout, budget)
+    above, below = _before_the_end(strip_guard(existing, str(path))) if existing is not None else (SHEBANG, "")
+    stranded = _stranded(above)
+    if stranded is not None:
+        raise HookRefused(f"{path}: {stranded!r} ends the shell above where the guard block goes, so the block would "
+                          f"be installed and never run; move that line, or merge the guard in by hand")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(hook_text(str(Path(repo).resolve()), pkg, store, python or sys.executable,
-                              review, service, review_timeout, budget))
+    _write_hook(path, above + block + below)
     path.chmod(0o755)
     return path
 
 
 def uninstall(repo: str) -> bool:
+    """Take the guard block out of the post-commit hook, and the file itself only when nothing else is left in it.
+
+    A hook this installer did not write is refused, untouched -- again by the block, not by the marker text. This is
+    the same deletion `install` carried one function down -- it unlinked the whole file, and so removed blocks other
+    people maintain by hand with it. What stays behind is a hook this installer did not write, so a later `install`
+    refuses it until it is moved aside: the same refusal it makes for any hook it did not write."""
     path = hook_path(repo)
     if not path.exists():
         return False
-    if MARKER not in path.read_text(errors="replace"):
+    text = _read_hook(path)
+    if not has_own_marker(text):
         raise HookRefused(f"{path} was not written by this installer; leaving it")
-    path.unlink()
+    rest = strip_guard(text, str(path))
+    if rest.strip() in ("", SHEBANG.strip()):
+        path.unlink()                # nothing but the shebang: the file was this installer's to take
+    else:
+        _write_hook(path, rest)      # what the file carried besides the guard stays
     return True
 
 
@@ -327,37 +499,19 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
         service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
         budget_seconds: float = DEFAULT_BUDGET) -> Path:
     """One run for one commit, inside its wall-clock budget. A run the budget ends still writes its
-    report -- the deadline's line names the phase it cut and what finished -- and returns normally.
-
-    The budget covers the wait for the lock as well as the work. The deadline is armed *before*
-    ``flock``, so a run that queues behind another one is ended by its own clock instead of waiting out
-    the holder's hold: time spent queued is the run's time, whether or not it has a core to burn. A run
-    the budget ends while it is still queued writes one report saying it stopped in phase ``waiting for
-    the guard lock`` with ``finished: nothing``, runs none of its phases, and never touches the lock the
-    holder still owns. That report is ``<sha12>.queued.txt``, not the commit's own ``<sha12>.txt``, and
-    ``latest.txt`` is left as it was: a run that never looked at the commit has no verdict to put where a
-    complete report's verdict for the same commit already sits. Its ``parent:`` line says the parent was
-    not read, not ``-``, which is what a root commit prints."""
+    report -- the deadline's line names the phase it cut and what finished -- and returns normally."""
     out = report_dir(repo)
     out.mkdir(parents=True, exist_ok=True)
-    started = time.strftime("%Y-%m-%d %H:%M:%S")
-    parent = stats = body = flags = examined = seconds = t1 = t2 = again = None
-    t0 = None
-    locked = False                                # whether this run ever got the lock, so it looked at the commit
-    deadline = Deadline(budget_seconds)
     with open(out / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)          # overlapping commits queue here
+        started, t0 = time.strftime("%Y-%m-%d %H:%M:%S"), time.time()
+        parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
+        store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
+        stats = body = flags = examined = seconds = t1 = t2 = again = None
+        deadline = Deadline(budget_seconds)
         try:
-            # the exit stack keeps the parent's staged store alive across both halves: the guard judges it, and the
-            # review must judge those same bytes, so it is closed only when the run is done with them
-            with deadline, contextlib.ExitStack() as stores:   # the box covers the queue and every phase, index work included
-                deadline.at("waiting for the guard lock")
-                fcntl.flock(lock, fcntl.LOCK_EX)  # overlapping commits queue here, inside the budget
-                locked = True
+            with deadline:                        # the box covers every phase, index work included
                 deadline.at("guard")
-                t0 = time.time()
-                parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
-                store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
-                judged = None                        # the store bytes the guard judges; the review judges the same
                 if parent is None:
                     body = f"{commit[:12]} has no parent: nothing to compare."
                 elif not store_path.exists():
@@ -366,10 +520,9 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                 else:
                     try:
                         from .jit import run as guard
-                        # the parent's committed store, kept open for the review half (:E3 review below)
-                        judged, notes = stores.enter_context(parent_store(repo, store_path, parent, commit))
-                        # registry=False: judge the commit's tree file, never the registry's LATEST
-                        _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
+                        with parent_store(repo, store_path, parent, commit) as (judged, notes):   # the parent's store
+                            # registry=False: judge the commit's tree file, never the registry's LATEST
+                            _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
                         if notes:
                             body = "\n".join(notes) + "\n\n" + body
                     except Exception:                    # advisory: an error is reported, never raised
@@ -383,11 +536,8 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                 deadline.done("touched proposals")
                 t2 = time.time()
                 deadline.at("E3 review")
-                # the guard's bytes, not the working copy's: a commit that changes the tracked store would otherwise
-                # have the two halves of this one report answer the same question differently (the store the guard
-                # judged says BLOCKING, the working copy's says "nothing here can refuse this change")
-                examined = (review_section(repo, parent, commit, out, service, review_timeout, store=judged)
-                            if review else "  off (installed with --no-review)")
+                examined = (review_section(repo, parent, commit, out, service, review_timeout) if review
+                            else "  off (installed with --no-review)")
                 deadline.done("E3 review")
                 deadline.at("proposals cache")
                 own = fill_cache(repo, pkg, commit)  # after the report's sections, for the next commit
@@ -402,9 +552,8 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
             end_children()                        # the review server goes with the run, not after it
         if again is not None:
             flags += "\n  updated with the commit's own proposals:\n" + again
-        queued = not locked                       # stopped in the queue: it never read the commit, so no verdict
         text = "\n".join([
-            f"commit:  {commit}", f"parent:  {_parent_line(parent, queued)}", f"package: {pkg}",
+            f"commit:  {commit}", f"parent:  {parent or '-'}", f"package: {pkg}",
             f"started: {started}", f"seconds: {_seconds(seconds)}", ""]
             + ([deadline.stopped, ""] if deadline.cut else [])
             + [_body(body, deadline), "",
@@ -413,26 +562,14 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                f"touched seconds: {_seconds(None if t1 is None else time.time() - t1)}", "",
                "E3 review:", examined or _cut_section(deadline, "E3 review"),
                f"review seconds: {_seconds(None if t2 is None else time.time() - t2)}", ""])
-        path = out / f"{commit[:12]}.{'queued.txt' if queued else 'txt'}"
-        path.write_text(text)
-        # a run for an older commit leaves latest alone; so does a queue-stopped one: it would put a
-        # "no verdict" where a complete report for this commit already stands
-        if not queued and _git(repo, "rev-parse", "HEAD") == commit:
+        (out / f"{commit[:12]}.txt").write_text(text)
+        if _git(repo, "rev-parse", "HEAD") == commit:   # a run for an older commit leaves latest alone
             (out / "latest.txt").write_text(text)
-    return path
+    return out / f"{commit[:12]}.txt"
 
 
 def _seconds(value: float | None) -> str:
     return "-" if value is None else f"{value:.2f}"
-
-
-def _parent_line(parent: str | None, queued: bool) -> str:
-    """The report's ``parent:`` value. ``-`` means the commit has no parent (a root commit); a run the
-    budget stopped in the queue never read the parent at all, and says so, because the same token there
-    would read as a first commit."""
-    if parent is not None:
-        return parent
-    return "not read (the run stopped waiting for the lock)" if queued else "-"
 
 
 def _body(body: str | None, deadline: Deadline) -> str:
@@ -479,18 +616,14 @@ def store_changes(old_text: str | None, new_text: str | None) -> list[str]:
 @contextlib.contextmanager
 def parent_store(repo: str, store_path: Path, parent: str, commit: str):
     """The store to judge ``commit`` against -- the one its parent committed -- and the notes for the report.
-
-    The copy staged here is the parent's blob byte for byte: it comes from git as bytes, with no text round-trip, so
-    the digest the review records over it equals ``sha256(git show <parent>:<store>)`` and a person re-checking the
-    review later hashes the same bytes it was made with. A store git does not track is read from the working copy (as
-    before), and the note says so."""
+    A store git does not track is read from the working copy (as before), and the note says so."""
     import tempfile
     try:
         rel = store_path.resolve().relative_to(Path(repo).resolve()).as_posix()
     except ValueError:
         rel = None
-    old = _git_bytes(repo, "show", f"{parent}:{rel}") if rel else None
-    new = _git_bytes(repo, "show", f"{commit}:{rel}") if rel else None
+    old = _git(repo, "show", f"{parent}:{rel}") if rel else None
+    new = _git(repo, "show", f"{commit}:{rel}") if rel else None
     if old is None:
         note = ("golden store new in this commit: judged against it as committed" if new is not None else
                 "golden store not tracked by git: read from the working copy (the parent's cannot be read)")
@@ -498,8 +631,8 @@ def parent_store(repo: str, store_path: Path, parent: str, commit: str):
         return
     with tempfile.TemporaryDirectory(prefix="dxe-golden-") as tmp:
         p = Path(tmp) / store_path.name
-        p.write_bytes(old)                        # the blob's own bytes: what the digest names
-        yield p, store_changes(_store_text(old), _store_text(new))
+        p.write_text(old)
+        yield p, store_changes(old, new)
 
 
 TOUCHED_SHOWN = 10
@@ -624,8 +757,6 @@ def _review_lines(res: dict, name: str) -> list[str]:
     restores = res.get("restores") or []
     lines = [f"  {len(mods)} module(s) re-checked under profile {res.get('profile', 'none')}, "
              f"{len(breaks)} broken, {len(restores)} restored (advisory: nothing gated)"]
-    from ..review.golden import render as render_golden
-    lines += [f"  {ln}" for ln in render_golden(res.get("golden") or {})]
     for label, items in (("broken", breaks), ("restored", restores)):
         for p in items[:REVIEW_SHOWN]:
             lines.append(f"  - {label}: {p}")
@@ -669,40 +800,11 @@ def drift_line(repo: str, res: dict, ref: str | None = None) -> str | None:
         return f"  skeleton drift queue unavailable: {type(e).__name__}: {e}"
 
 
-def stage_store(repo: str, out: Path, store: str | Path | None = None) -> Path | None:
-    """A byte-identical copy of the golden store the guard judged, under ``<git dir>/deixon-guard/golden.json``.
-
-    Two reasons, both binding: a review reads only the repository it reviews, and a recorded review can be re-checked
-    later with the exact bytes it was made with — the review's ``golden.digest`` is the sha256 of these bytes, and on
-    the hook's path the bytes handed in are the parent's committed blob as git holds it (``parent_store``), so
-    ``sha256(git show <parent>:<store>)`` is that same digest. Nothing verifies or reads the digest back today: it
-    names the bytes for a person, and no tool takes it as an input. None when there is no store to stage. The bytes
-    staged are the ones handed in, never a lookup of its own: staging the registered pointer where the guard judged the
-    parent's committed store is how the two halves of one report came to disagree (``review_section``).
-    """
-    src = Path(store) if store else None
-    try:
-        if src is None or not src.is_file():
-            return None
-        dest = Path(out) / "golden.json"
-        dest.write_bytes(src.read_bytes())
-        return dest
-    except OSError:
-        return None
-
-
 def review_section(repo: str, parent: str | None, commit: str, out: Path,
-                   service: str | None = None, timeout: int = REVIEW_TIMEOUT,
-                   store: str | Path | None = None) -> str:
+                   service: str | None = None, timeout: int = REVIEW_TIMEOUT) -> str:
     """E3: the report's change-review section for ``parent..commit``. Never raises:
     the review runs ``review_commits`` in a subprocess with a timeout, and the full
-    JSON lands beside the report. ``DEIXON_REVIEW=0`` skips it for one run. ``store`` is the golden store
-    the guard half judged — the parent's committed bytes, never the working copy's — and the review gets a
-    byte-identical staged copy of *that*, so the two halves of this one report cannot answer the same
-    question differently. ``None`` means the guard half judged no store, and the review is told exactly that
-    (``review.golden.NO_STORE``): it reads no registered pointer and makes no golden claim. ``None`` is never
-    handed to the review itself, where it would mean "resolve the pointer" and let the review half claim a
-    baseline the guard half never saw."""
+    JSON lands beside the report. ``DEIXON_REVIEW=0`` skips it for one run."""
     import os
     if os.environ.get("DEIXON_REVIEW") == "0":
         return "  off (DEIXON_REVIEW=0)"
@@ -719,12 +821,7 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         note_stateless(root, "post-commit hook one-shot review")
     try:
         from ..mcp.headless import HeadlessError, HeadlessTimeout, call_tool
-        from ..review.golden import NO_STORE
         args = {"repo": root, "base_ref": parent, "head_ref": commit, "service": svc}
-        staged = stage_store(root, out, store)
-        # never left open: the review judges the guard half's own bytes, or is told outright that no store was judged.
-        # A review resolving the pointer for itself is the second claim this one report must not carry.
-        args["store"] = str(staged) if staged is not None else NO_STORE
         try:
             res = call_tool("review_commits", args, timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
         except HeadlessTimeout:

@@ -21,13 +21,8 @@
    confirms it.
 
 Reported alongside: the spec diff in plain words, mapping drift (code changed under a
-spec element that did not change) and unmodelled change (code no spec cites), the slice proposals the change
-touches, in every track, unscreened first (``review/touched.py``), and the **golden** block
-(``review/golden.py``): what the approved golden claims about this change, exactly which store bytes it was made
-with, and the items that warn — or refuse it. With no store the block says so first; with a store holding no curated
-property it says nothing in the review can refuse the change; and a curated property that held at approval and
-confirms a defect at head, the base being clean, refuses the review (``ReviewRefused``). The review never writes the
-store.
+spec element that did not change) and unmodelled change (code no spec cites), and the slice proposals the change
+touches, in every track, unscreened first (``review/touched.py``).
 """
 
 from __future__ import annotations
@@ -52,9 +47,12 @@ from ..survey.coverage import module_specs, spec_code_refs
 from ..tla.cfg import read_cfg
 from ..tla.text import TlaModule, read_module, top_level_conjuncts
 from ..layout import STATE, tree_interface_dir
-from . import ReviewRefused
 
 DEPLOY_SUFFIXES = (".yaml", ".yml")
+
+
+class ReviewRefused(Refusal):
+    pass
 
 
 def _norm(text: str) -> str:
@@ -407,7 +405,7 @@ def stale_cites(model: Path, index) -> list[str]:
 
 
 def _review_als(mr, k: str, head: Path, base: Path | None, implications: list | None = None,
-                head_index=None, base_index=None, checks: dict | None = None) -> None:
+                head_index=None, base_index=None) -> None:
     """One Alloy model of a reviewed bundle: its diff, its check at head and base, and what it restores or
     breaks (the TLA+ rule). Each restore or break also gets its implications entry."""
     mr.specs[k] = als_diff(base.read_text(errors="replace") if base else None, head.read_text(errors="replace"))
@@ -417,12 +415,8 @@ def _review_als(mr, k: str, head: Path, base: Path | None, implications: list | 
     if stale and isinstance(mr.checks[k], dict):
         mr.checks[k]["stale_cites"] = stale
     if base is None:
-        if checks is not None:
-            checks[k] = {"head": mr.checks[k], "head_commands": hk.get("commands")}
         return
     mr.base_checks[k] = _check_als(base, bk)
-    if checks is not None:
-        checks[k] = {"head": mr.checks[k], "base": mr.base_checks[k], "head_commands": hk.get("commands")}
     bo, ho = mr.base_checks[k], mr.checks[k]
     if bo.get("outcome") == "violated" and ho.get("outcome") == "clean":
         mr.restores.append(bo.get("violated"))
@@ -503,22 +497,15 @@ def _relpath(root: Path, p: Path) -> str:
     return p.relative_to(root).as_posix()
 
 
-def review(base_root: str | Path, head_root: str | Path, *, service: str, profile: str | None = None,
-           store: str | Path | None = None, git_root: str | Path | None = None,
-           head_ref: str | None = None) -> dict:
+def review(base_root: str | Path, head_root: str | Path, *, service: str, profile: str | None = None) -> dict:
     """The review (module docstring). The head's code is reviewed against the base's person-decided state
     (``layout.decisions_from``), and the head's edits to that state are listed as ``decision_changes``. Results
-    carry ``origin`` and the review counts them in ``origins``.
-
-    ``store``: the golden store to judge the change against (a file path). Absent, the repository's registered pointer
-    is read (``guard.golden_of``). ``git_root``/``head_ref`` name the repository and commit the two trees came from,
-    when they came from git: an export carries no history, and the golden's ancestry cannot be read from one."""
+    carry ``origin`` and the review counts them in ``origins``."""
     from ..layout import decisions_from
     from .decisions import decision_changes
     base_root, head_root = Path(base_root).resolve(), Path(head_root).resolve()
     with decisions_from(head_root, base_root):
-        out = _review(base_root, head_root, service=service, profile=profile, store=store,
-                      git_root=git_root, head_ref=head_ref)
+        out = _review(base_root, head_root, service=service, profile=profile)
     out["decision_changes"] = decision_changes(base_root, head_root)
     out["origins"] = _origins(out)
     return out
@@ -538,11 +525,8 @@ def _origins(out: dict) -> dict:
     return {"counts": counts, "summary": line}
 
 
-def _review(base_root: Path, head_root: Path, *, service: str, profile: str | None = None,
-            store: str | Path | None = None, git_root: str | Path | None = None,
-            head_ref: str | None = None) -> dict:
+def _review(base_root: Path, head_root: Path, *, service: str, profile: str | None = None) -> dict:
     base, head = tree_index(base_root), tree_index(head_root)        # a Java tree's own index
-    checks: dict[str, dict] = {}          # reviewed spec relpath -> its checks and runs, reused by the golden block
     touched = touched_symbols(base, head)
     tset = set(touched)
     touched_modules = sorted({(head.symbols.get(s) or base.symbols.get(s)).module for s in touched})
@@ -608,7 +592,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         for k in sorted(hs):
             bpath = bs[k] if k in bs else (bs[renames[b][k]] if k in renames[b] else None)
             if k.endswith(".als"):                        # Alloy models are diffed and re-checked too
-                _review_als(mr, k, hs[k], bpath, implications, head_index=head, base_index=base, checks=checks)
+                _review_als(mr, k, hs[k], bpath, implications, head_index=head, base_index=base)
                 continue
             if not k.endswith(".tla"):
                 continue
@@ -621,10 +605,8 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                 continue
             hk, bk = {}, {}
             mr.checks[k] = _check(head, b, hs[k], model, keep=hk)
-            checks[k] = {"head": mr.checks[k], "head_run": hk.get("run")}
             if bpath is not None and cfg_b and cfg_b.exists():
                 mr.base_checks[k] = _check(base, b, bpath, base_model, keep=bk)
-                checks[k]["base"], checks[k]["base_run"] = mr.base_checks[k], bk.get("run")
                 bo, ho = mr.base_checks[k], mr.checks[k]
                 failed = ("violated", "deadlock")     # a deadlock is the failure of deadlock-freedom
 
@@ -793,21 +775,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "touched_proposals": tp,
         "precondition_calls": precondition_calls(base_root, head_root, base, head, touched, head=head_facts),
         "stale_models": _stale(by_spec, head_facts, touched),
-        "golden": _golden(base_root, head_root, store=store, git_root=git_root, head_ref=head_ref,
-                          hprops=hprops, checks=checks, head_index=head),
     }
-
-
-def _golden(base_root: Path, head_root: Path, *, store, git_root, head_ref, hprops, checks, head_index) -> dict:
-    """The review's golden block (``review/golden.py``): what the store claims about this change, on which bytes, and
-    the items that warn — or refuse it. One resolver, and the review never writes the store."""
-    from . import golden
-    path, source, pkg = golden.resolve(head_root, store)
-    keys = None if hprops is None else {"|".join(sorted(p["state"])) for p in hprops if p.get("state")}
-    return golden.assess(
-        base_root, head_root, path, source=source, pkg=pkg, git_root=git_root or head_root,
-        head_sha=head_ref, head_keys=keys, checks=checks, head_index=head_index,
-        proposals_note=None if hprops is not None else "the head tree's proposals could not be made")
 
 
 def _stale(by_spec: dict[str, set], head_facts, touched) -> dict:
@@ -824,16 +792,13 @@ def _stale(by_spec: dict[str, set], head_facts, touched) -> dict:
 
 
 def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, profile: str | None = None,
-               subdir: str = "", store: str | Path | None = None) -> dict:
+               subdir: str = "") -> dict:
     """Review two commits of a git repository. Each is exported with ``git archive`` into a
-    temporary directory (no worktree), then reviewed as two trees. ``store`` is judged against the repository,
-    whose history is what places the approval in this change (an export carries none)."""
+    temporary directory (no worktree), then reviewed as two trees."""
     import subprocess
     import tempfile
     from ..gitexport import extract_tree
     repo = Path(repo).resolve()
-    head_sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{head_ref}^{{commit}}"],
-                              capture_output=True, text=True).stdout.strip() or None
     with tempfile.TemporaryDirectory(prefix="dxe-review-") as d:
         roots = []
         for name, ref in (("base", base_ref), ("head", head_ref)):
@@ -844,7 +809,6 @@ def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, 
             dest = Path(d) / name
             extract_tree(r.stdout, dest)
             roots.append(dest / subdir if subdir else dest)
-        out = review(roots[0], roots[1], service=service, profile=profile, store=store,
-                     git_root=repo, head_ref=head_sha)
+        out = review(roots[0], roots[1], service=service, profile=profile)
         out["base"], out["head"] = f"{repo}@{base_ref}", f"{repo}@{head_ref}"
         return out

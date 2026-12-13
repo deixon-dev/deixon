@@ -69,7 +69,7 @@ def _sections(conf: dict) -> dict[str, Any]:
     for v in conf.get("variables") or []:
         if not isinstance(v, dict) or v.get("kind") in ("program-counter", "ghost", "model-only"):
             continue
-        tags = ", ".join(v.get("tags") or []) or v.get("reason") or "untagged"
+        tags = ", ".join(v.get("tags") or []) or "untagged"
         asserts.append(f"{v.get('name', '?')} ({v.get('kind', '?')}: {tags})")
     caveats = []
     for key in ("assumptions", "not_checked", "uncertain", "depends_on"):

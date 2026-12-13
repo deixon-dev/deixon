@@ -1,8 +1,7 @@
 """Every spec variable is classified and checked by its kind (src/deixon_engine/confirm.py, effects).
 
-The four kinds (deixon_engine/skills/model-slice.md, "Classifying variables"): Python state (``@code``), external
-state (``@external <call> ...``), checker-only bookkeeping (``@ghost``) and the author's own kind
-(``@unclassifiable: <why>``, which leaves the verdict uncertain and never passes); anything else is unclassified.
+The three kinds (deixon_engine/skills/model-slice.md, "Classifying variables"): Python state (``@code``), external
+state (``@external <call> ...``) and checker-only bookkeeping (``@ghost``); anything else is unclassified.
 Every confirmation here runs real TLC on a spec over tests/fixtures/confirm/extapp, whose code is never
 imported or run. The spec's ``node`` is a value held in another system (a ZooKeeper node); its Write step
 writes it, and its Read step only reads it (``node' = node`` is no write), so Read is not checked against it.
@@ -318,9 +317,7 @@ def test_the_skeleton_marks_a_variable_it_cannot_tag_for_classification(tmp_path
     [v] = [v for v in mod.variables if v != "pc"]
     assert mod.variable_kinds()[v] == []
     block = text[text.index("VARIABLES"):text.index(f"    {v}")]
-    assert block.rstrip().endswith('classify this variable as Python state, external state, ghost or unclassifiable: '
-                                   'a variable the code does not write is unclassifiable, with a reason (its verdict '
-                                   'is then uncertain), and never ghost, which is bookkeeping the spec itself keeps '
+    assert block.rstrip().endswith('classify this variable as Python state, external state or ghost '
                                    '(deixon_engine/skills/model-slice.md, "Classifying variables")')
 
 
@@ -330,7 +327,7 @@ def test_the_skeleton_marks_a_variable_it_cannot_tag_for_classification(tmp_path
 TODO_SPEC = """---- MODULE Todo ----
 EXTENDS Naturals
 VARIABLES
-    \\* TODO(agent): classify this variable as Python state, external state, ghost or unclassifiable: a variable the code does not write is unclassifiable, with a reason (its verdict is then uncertain), and never ghost, which is bookkeeping the spec itself keeps (deixon_engine/skills/model-slice.md, "Classifying variables")
+    \\* TODO(agent): classify this variable as Python state, external state or ghost
     x
 Init == x = 0
 Next == x' = x + 1
@@ -363,7 +360,7 @@ def test_confirm_refuses_empty_excuse_and_ignores_handwritten(tmp_path):
     empty = TODO_SPEC.replace("    x\n", "    \\* @unclassifiable:\n    x\n")
     with pytest.raises(ClassificationRefused, match="\\bx\\b"):
         require_classified(_spec(tmp_path, empty))
-    handwritten = TODO_SPEC.replace("    \\* TODO(agent): classify this variable as Python state, external state, ghost or unclassifiable: a variable the code does not write is unclassifiable, with a reason (its verdict is then uncertain), and never ghost, which is bookkeeping the spec itself keeps (deixon_engine/skills/model-slice.md, \"Classifying variables\")\n", "")
+    handwritten = TODO_SPEC.replace("    \\* TODO(agent): classify this variable as Python state, external state or ghost\n", "")
     require_classified(_spec(tmp_path, handwritten))   # no TODO: grandfathered
 
 

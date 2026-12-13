@@ -677,13 +677,12 @@ Wait == /\ pc[Waiter] = "wait" /\ flag
 
 ## Classifying variables
 
-Every variable in a TLA+ spec's `VARIABLES` block MUST be classified as exactly one of four
+Every variable in a TLA+ spec's `VARIABLES` block MUST be classified as exactly one of three
 kinds (**checked**: confirmation refuses TODO-marked unclassified variables). You classify a variable with one tag in a comment line directly above its name in the
 `VARIABLES` block. The tag tells the checker what in the real program the variable stands for.
 A variable with no kind is "unclassified". A variable that is genuinely unclassifiable
 (a value no tag form reaches) carries `@unclassifiable: <why>` instead, with a real reason:
-confirmation accepts it, and the verdict then reads `uncertain` — on the Python, Java and Go
-paths alike, including when no step writes the variable at all.
+confirmation accepts it and the verdict stays honestly labeled.
 
 ```
 VARIABLES
@@ -733,11 +732,8 @@ Rules:
 - **Never mark real state `@ghost`.** That includes Python state and external state, even
   when you cannot find its attribute or its client call. A ghost escapes the comparison with
   the code, so the check would pass without checking anything. If you cannot find where the
-  state is kept or which call changes it, mark the variable `@unclassifiable: <why>` instead:
-  an `uncertain` result is then the honest one. A variable the code does not write is that,
-  and never a ghost, which is bookkeeping the spec itself keeps. A ghost whose name the code
-  keeps an item under is named in the confirmation as an assumption, because a ghost is
-  dropped from every step's `changed`/`mentions` and would otherwise pass unchecked.
+  state is kept or which call changes it, leave the variable unclassified and say why. An
+  `uncertain` result is then the honest one.
 - When the program keeps the same fact both in memory and in another system, ask which
   copy the spec's steps change. If they follow the in-memory field, the variable is Python
   state; if they follow the remote copy, it is external state.
@@ -760,7 +756,6 @@ Rules:
   | an attribute of a parameter or local (`q._put` patched in `prepare(q)`), or of a module the code patches (`threading.get_ident`) | `@code mod.function.q._put` (the function, then the expression as written there) | stores, deletes (`del`, `delattr`), `setattr`s, mutates, or enters `with` on it |
   | who holds a lock or Condition kept in a local or parameter | `@code mod.function.lock` | enters or leaves `with` on it, or calls `acquire`/`release`/`wait`/`notify` on it |
   | who holds a Java monitor | `@code monitor:pkg.Class` (`synchronized` instance methods, `synchronized (this)`), `@code monitor:pkg.Class.class` (static ones), `@code monitor:pkg.Class.lockField` (`synchronized (lockField)`) | enters or leaves the `synchronized` method or block: place the taking step's `@at` on the method's signature line or the block's line, and the releasing step's at the method's last statement |
-  | who holds a Go mutex kept in a struct field or a package variable | `@code mutex:Struct.field` (`Ledger.guard`), `@code mutex:pkg.Var` (`store.gate`) | calls `Lock` or `Unlock` on it (`defer mu.Unlock()` included), or runs the `select` arm that does: a lock is named by its holder, never by an attribute write |
   | state inside a library object: a Thread/Timer/Process/Future's life, a `queue.Queue`'s items | `@code threading.Timer.start threading.Timer.cancel` (the library methods that change it) | calls one of them (matched as `@external` calls are) |
   | a thread or process ending with no call: its target returns or raises, the process is killed | `@code multiprocessing.Process:ended` (also `threading.Thread:ended`, `threading.Timer:ended`, or a project subclass of one), beside the lifecycle methods: `@code multiprocessing.Process.start multiprocessing.Process:ended` | runs such an object's target (a `target=` the static facts resolve, or a `Thread` subclass's `run`) to its end, or reads `is_alive()` (and, for a process, `exitcode`) on one: where the code observes the end |
   | a length snapshot, and what a `range` over it has left (`n = len(self.x)`, `for _ in range(len(self.x), n)`) | `@code mod.Class.x:len` | calls `len()` on it, or runs the `for` header of such a range, or leaves its body through the loop's end (the next iteration, or the loop ending) |
@@ -771,9 +766,6 @@ Rules:
   end that no call makes is `:ended`: anchor the step that writes it where the target's code runs to its end (its
   `return`, or the line the thread leaves its loop from), not inside the loop. `:iter` is not a length snapshot:
   `range(len(self._processes), n)` iterates a range, not `_processes`, so tag what it has left `:len`.
-  A holder variable for a Go mutex cites the mutex, not the field guarded by it: tag the state that says who
-  holds it `@code mutex:Ledger.guard`, and the field the critical section writes (`Ledger.total`) as the
-  Python state it is.
 - **A value derived from state is not code state**: a variable tagged to a form the code never
   runs over that state (`:iter`, `:tmp`, `:len`) is bookkeeping, classified `@ghost` — its writes
   cannot be matched.

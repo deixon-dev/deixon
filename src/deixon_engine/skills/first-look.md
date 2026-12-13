@@ -21,11 +21,11 @@ is one nothing checks, so it is yours to get right.
      A `confirmed` result is "statically confirmed" evidence; a `refuted` one is
      ruled out by the code, with the reason given. A counterexample that is never
      confirmed stays model-level.
-   - Every VARIABLE of every spec MUST be classified as exactly one of four kinds — Python
-     state, external state, ghost or unclassifiable — as `model-slice.md` ("Classifying variables")
-     says (**No check**: triage reports unclassified; confirmation refuses TODO-marked ones).
-     Never mark real Python or external state as a ghost: it would escape the check. A
-     confirmation over an unclassified variable stays `uncertain`.
+   - Every VARIABLE of every spec MUST be classified as Python state, external state or
+     ghost, as `model-slice.md` ("Classifying variables") says (**No check**: triage
+     reports unclassified; confirmation refuses TODO-marked ones). Never mark real Python or
+     external state as a ghost: it would escape the check. A confirmation over an
+     unclassified variable stays `uncertain`.
    - Every finding states the evidence it reached: model-level or statically confirmed.
      Quote it with the finding.
 1. **Deployment first.** Call `propose_deployment_model(root, service)`. It reads

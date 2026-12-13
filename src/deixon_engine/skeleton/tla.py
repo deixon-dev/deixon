@@ -1574,11 +1574,7 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
 
     _lang = getattr(index, "language", "python")
     lang = {"java": "Java", "go": "Go"}.get(_lang, "Python")
-    # the four forms, ungilded: a VARIABLE's declaration comment is parsed for tags, and a second tag on the line
-    # would classify the variable it was only meant to ask about (confirm.py's CLASSIFY carries the sigils)
-    classify = (f'TODO(agent): classify this variable as {lang} state, external state, ghost or unclassifiable: '
-                'a variable the code does not write is unclassifiable, with a reason (its verdict is then '
-                'uncertain), and never ghost, which is bookkeeping the spec itself keeps '
+    classify = (f'TODO(agent): classify this variable as {lang} state, external state or ghost '
                 '(deixon_engine/skills/model-slice.md, "Classifying variables")')
 
     def var_note(note: str, ref: str) -> str:

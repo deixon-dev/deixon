@@ -68,7 +68,7 @@ Pick your track:
 | Slice modeling | Mechanical TLA+/Alloy skeletons per slice, checked with TLC (Apalache on escalation for data-heavy slices) and the Alloy Analyzer |
 | Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
-| Change guard | Golden store of accepted properties; advisory post-commit hook, and a review that refuses when an approved property newly confirms |
+| Change guard | Golden store of accepted properties; advisory post-commit hook |
 | Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |

@@ -429,8 +429,6 @@ change (working tree, commit range, or PR): the agent exports its two trees
 and reviews the diff against the golden copy. **Automatic**, the
 post-commit hook reviews every commit (see below) — on by default once
 installed, advisory, time-boxed. Both shapes end in an updated golden copy.
-Each review also carries the golden's own judgement: it is the review, not the
-hook, that refuses when an approved property newly confirms a defect.
 
 **You have:** a pull request — a bug fix or a feature — ready for review.
 **You do:** nothing extra once a CI job runs the guard on the PR. **There is
@@ -439,8 +437,7 @@ a local post-commit hook runs it advisory-only after each commit. See
 "Running it today" below.
 **You get:** one report block on the PR naming, per affected slice, what
 changed in temporal/structural semantics, and — only over properties a
-human has curated and approved — a refusal of the review, not a merge gate:
-nothing here blocks a push or a landing by itself.
+human has curated and approved — a merge block.
 
 ### Walkthrough
 
@@ -526,9 +523,7 @@ How long a run takes depends on what changed:
   with the same inputs reuses it in milliseconds (tens of seconds → milliseconds on
   a typical property). Timeouts and refusals are never cached.
 
-The local hook below runs the guard as an advisory check, not a merge gate. The review it runs beside the
-guard refuses on its own when an approved property newly confirms a defect — the review, not the hook, is
-where a curated property answers for a change, and that refusal blocks neither a push nor a landing.
+The local hook below runs the guard as an advisory check, not a merge gate.
 
 ### The local post-commit hook
 
@@ -543,11 +538,7 @@ change review (subprocess, 600 s cap) in the background and exits at once. A com
 waits for the guard and never fails because of it.
 - **Reports** go to `.git/deixon-guard/<sha12>.txt`: the commit, its parent, the time
   taken, the ranked report, and `stats`. `latest.txt` holds the report for the current
-  `HEAD`. The full review JSON lands beside the report as `<sha12>-review.json`. The one
-  report under another name is a run the budget stopped while it was still queued for
-  another run's lock: it writes `<sha12>.queued.txt`, says it never read the parent, and
-  leaves `latest.txt` alone, so a commit's own report cannot lose its verdict to a run that
-  never looked at the commit.
+  `HEAD`. The full review JSON lands beside the report as `<sha12>-review.json`.
 - **Bounded:** the background run carries a wall-clock budget — `--budget`, 1800 s unless you
   set one. A run that passes it is stopped, the processes it started with it, and its report
   says so: `budget:  stopped after 1800.02s in phase 'E3 review' (the run's budget is 1800s);
@@ -558,13 +549,21 @@ waits for the guard and never fails because of it.
 - **To skip it for one commit:** set `DEIXON_GUARD=0`. To skip the review once:
   `DEIXON_REVIEW=0`; to install without it: `hook install --no-review`.
 - **To remove it:** `hook uninstall`. The installer refuses to replace or remove a
-  `post-commit` hook it did not write.
-- **Where the registration goes, and what it refuses:** `install` also writes the repository's
-  pointer, `<pkg>/.deixon/golden.json`, so every later review finds the same store. That path is
-  also where you may keep the store itself, so `install` refuses — naming the path and leaving
-  everything untouched — when the pointer's path already holds a store, and refuses to register a
-  store path that is the pointer's own. Pass `--pkg` for the package the store covers, or move the
-  store and install again with its new path.
+  `post-commit` hook it did not write, and in a hook it wrote itself it keeps the blocks it did
+  not write: a hand-maintained reminder beside the guard survives a re-install byte for byte, and
+  `uninstall` takes out the guard block alone. The block is identified by the lines it writes, not
+  by its first line's text: a hand-written comment that happens to open the same way is kept, with
+  everything under it. Two shapes are refused, file untouched, rather than half-done: a hook whose
+  own earlier `exit` would leave the guard where it never runs, and a hook file that cannot be read
+  or written (the message names the file). A hook whose lines end CRLF keeps them where they are
+  not the guard's own: the file is read and written with no newline translation, so the lines the
+  installer did not write survive a re-install and an `uninstall` byte for byte, CRLF and all —
+  while the hook is valid UTF-8. A byte that is not valid UTF-8, a Latin-1 `é` in a hook from an
+  older editor say, has no character to be read as: it comes back as `U+FFFD`, the three bytes
+  `EF BF BD`, so that one byte does not survive a re-install. Its own block it writes with LF
+  endings, every time and whatever the rest of the file uses — so a hook whose lines all end CRLF
+  comes out mixed after an install, its own lines CRLF and the block LF, and nothing unifies the
+  two.
 
 This repository runs it over `src/deixon_engine`, against the committed store
 `.deixon/golden.json`. The store sits outside the package, so re-approving it does not
