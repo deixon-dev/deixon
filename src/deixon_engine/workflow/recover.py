@@ -227,7 +227,7 @@ def stub_proof(root: str | Path, stub: dict) -> tuple[tuple[str, str] | None, st
     row = rows[src["file_index"]]
     if _stub_key(row) != src.get("key"):
         return None, "the finding log changed under this stub (its row differs)"
-    cid = row.get("confirmation_id")
+    cid = row.get("confirmation") or row.get("confirmation_id")
     if cid:
         confs = _file_rows(root / src["state"] / "confirmations.jsonl")
         conf = next((c for c in reversed(confs) if c.get("id") == cid), None)
@@ -237,7 +237,7 @@ def stub_proof(root: str | Path, stub: dict) -> tuple[tuple[str, str] | None, st
             return None, (f"confirmation {cid} predates spec linkage: re-confirm its spec:cfg "
                           f"statically, supersede the finding, and dispose the new stub — or drop this one")
         return (Path(str(conf["spec"])).name, Path(str(conf["cfg"])).name), ""
-    if row.get("reproduction_id"):
+    if row.get("reproduction") or row.get("reproduction_id"):
         return None, ("the finding is linked to a reproduction, not a static confirmation "
                       "(pre-static scope): re-confirm statically and supersede, or drop")
     return None, "the finding cites neither a confirmation nor a reproduction"

@@ -1,7 +1,7 @@
-"""The CI workflow's safety properties: pinned actions, a read-only token outside the publishing jobs, and a release
-path that publishes nothing untested.
+"""The CI workflow's safety properties: pinned actions, a read-only token outside the publishing jobs, a release
+path that publishes nothing untested, and a tier that actually runs the guards on the published tree.
 
-Three things it holds:
+Six things it holds:
   * `release` runs only for a v* tag, after `full`, through PyPI trusted publishing, with no stored secret.
   * `full` has the time and the runner-sized workers to finish on a small runner, so a tag's run is not cancelled
     at its own timeout and skipped past `release`.
@@ -9,19 +9,106 @@ Three things it holds:
     explicit dispatch input, it repeats the release gate (check out that tag, build the wheel, smoke it in a fresh
     venv, hold the tag against the package version) before it publishes anything, and it is the only thing a
     publish dispatch runs.
+  * `fast` is the one tier a change is caught in: it runs for every push to `main`, every `v*` tag and every pull
+    request (`ci.yml`: `on.push.branches: [main]`, `on.push.tags: ["v*"]`, and `on.pull_request` with no filter),
+    while `full` is weekly, tagged or by hand and its weekly run is skipped while the repository is private. So the
+    guard over the published tree's prose is named there, and every file `fast` names exists.
+  * those triggers are read and not assumed about: `trigger_filter_problems` reads `on:` and reports a deleted
+    `push` or `pull_request`, a `push` whose branches do not cover `main`, a `push` whose `tags` do not cover every
+    `v*` tag (a branch filter drops tag pushes, so the two are one claim; and the filter is measured against a
+    family of tags rather than one sample, because `v1.*` matches the one tag a single sample would have used and
+    drops every v2 tag), a `push` narrowed by `paths` or written as a value where a set of filters belongs, and a
+    `pull_request` carrying any filter at all. The job's `if` is downstream of these: a filter under `on:` drops
+    the run before the condition is read, so a `fast` whose `if` names both events still runs in no gate. The two
+    shorthands GitHub takes for the events themselves, `on: push` and `on: [push, pull_request]`, are read as the
+    mapping the filters hang off rather than raising.
+  * the name is held to being a gate. Being on the step is not running in it: a tail after `||` or `;` on the
+    guard's own command that does not exit nonzero -- `|| true`, `|| :`, `|| /bin/true`, `|| echo ...` and
+    `|| sleep 0` are one class, not five spellings wanting five rules -- succeeds whatever it ran, while `|| exit 1`
+    keeps the failure and is not a fault; a `;` before the guard's command (`cd .; python -m pytest ...`) is a
+    command that runs first, not a tail on the guard, and replaces nothing; and a `||` or `&&` inside the guard's own
+    command (`test -f .cache/warm || python -m pytest ... tests/test_no_private_paths_in_prose.py`) makes the guard
+    one branch of a condition, so the step can finish without running it -- the two are told apart by where the
+    guard's own command begins, at the last `;` before its path. A step that pipes into another command loses the
+    status the same way, a `-k` expression with `not <word>` drops the file, and an `--ignore` of the file or of
+    the directory above it makes pytest collect nothing from it -- each leaves the job's list unchanged and the
+    step green. The trigger is parsed, not searched, so an `if` that names both events and admits neither
+    is reported rather than read as "it runs on both"; so is one this cannot parse (`github.event_name ==`, an
+    unclosed parenthesis, a token past the end of the expression), which is reported rather than admitted.
 
 Each check is a function over the parsed workflow; the planted-fault tests show each one fires (Rule 2).
+Rule 12: `MUTATIONS` replays the tier's rules over planted workflows -- the break tail and three further spellings
+of it, the piped status, the conditional guard under both operators, the `-k` exclusion, the `--ignore` of the
+file and of its directory, the inverted, the truncated and the trailing-token trigger, the tag family, and every
+report of the `on:` and `if` family -- each row disabling one line and showing the report it carries goes away,
+so the lines those reports rest on are executable rather than prose and each replay drives the same helper the
+planted faults do. That is the whole claim: it is not one row per planted shape, and what the table does not
+drive is held by its plant alone -- `fast` running no pytest, a named file that is gone, no step naming the
+guard, no `fast` job at all, the `|| :` spelling and the unclosed parenthesis among them. `ALLOWANCES` is the
+other direction: the shapes the pin must not report (`|| exit 1`, a `cd` before the guard's command, a `||`
+inside that command, an `--ignore` of another tree, `on:` shorthand), with the line that decides each.
 """
+import fnmatch
 import re
+import shlex
+import types
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 _PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+_TEST_FILE = re.compile(r"tests/[\w./-]+\.py")
 # The only jobs allowed a writable token: they create the GitHub release and request the PyPI identity token.
 PUBLISHING_JOBS = ("release", "publish")
 PUBLISH_ACTION = "pypa/gh-action-pypi-publish@"
+# The guard that no prose the published tree carries cites a private path. It sits in `fast` and nowhere else:
+# a guard in `full` runs weekly, on a tag or by hand, its weekly run skipped while the repository is private,
+# while `fast` runs for every push to main, every v* tag and every pull request.
+FAST_TIER_GUARD = "tests/test_no_private_paths_in_prose.py"
+#: The events `fast` must admit. A push reaches it through `on.push` (the branches and tags ci.yml names) and every
+#: pull request through an unfiltered `on.pull_request`; a tier that admits neither is the tier a change is caught
+#: in nowhere.
+TRIGGERS = ("push", "pull_request")
+#: The problem a `fast` job that is not shown to admit both events is reported as: a condition admitting neither,
+#: and one this cannot read, are both a tier nobody showed a change reaches.
+TRIGGER_PROBLEM = "fast is not shown to run for both a push and a pull request"
+#: The problems `on:` is reported as. These are upstream of the job's `if`: GitHub decides which events reach the
+#: workflow before any job condition is read, so a filter here drops the run and the `if` never gets a say.
+NO_PUSH = "ci.yml has no push trigger"
+NO_PULL_REQUEST = "ci.yml has no pull_request trigger"
+PULL_REQUEST_FILTERED = "ci.yml's pull_request carries a filter, so a pull request can miss the tier"
+PUSH_BRANCH = "ci.yml's push names no branch covering main"
+PUSH_BRANCH_IGNORED = "ci.yml's push excludes main"
+PUSH_NO_V_TAG = "ci.yml's push names no tag filter covering every v* tag"
+PUSH_NO_BRANCH = "ci.yml's push names tags and no branch, so a push to main does not reach the tier"
+PUSH_PATHS = "ci.yml's push filters by path, so a change it does not name reaches no tier"
+PUSH_NOT_FILTERS = "ci.yml's push is a value where a set of filters belongs, so what it admits is not read"
+#: The branch and the tags every claim about `fast`'s triggers is about, spelled once and matched as git would.
+MAIN = "main"
+#: The tags a `tags` filter must admit for "every `v*` tag" to be true, matched as git matches a glob: the current
+#: major, the first, a two-digit major, a pre-release and a tag that is no version at all. One sample is not a
+#: measurement of the family -- `v1.*` matches the one tag a single sample would have used and drops every v2 tag,
+#: which is the same claim false one major later.
+V_TAGS = ("v1.2.3", "v0.1.0", "v2.0.0", "v10.4.5", "v1.2.3-rc.1", "vnext")
+#: The shell tail that makes a step succeed whatever it ran, after `||` or `;`: the guard's own failure would
+#: arrive as exit status 0, and nothing in the job's list would say so. Read inside the guard's own command, from
+#: the guard's path to the end of its line: a `run:` step is `bash -e`, so a failing command on a later line still
+#: fails the step and only a tail on this command, or a pipe in it, replaces the status.
+_TAIL = re.compile(r"(?:\|\||;)\s*([^\n]*)$", re.MULTILINE)
+#: The one tail that keeps a failing guard failing: one that exits nonzero. `|| exit 1`, `|| false` and
+#: `|| { echo ...; exit 1; }` are the same allowance; `|| exit 0` is the fault `|| true` is. Read as a search,
+#: so a tail that re-raises inside a group still counts.
+_RE_RAISES = re.compile(r"\b(?:false|exit)\b(?!\s+0\b)")
+#: The pipeline that hides the same status: on Linux a `run:` step is `bash -e`, without `pipefail`, so a pipe's
+#: status is the last command's and the guard's failure is swallowed exactly as a `|| true` swallows it.
+_PIPED = re.compile(r"(?<!\|)\|(?!\|)[^\n|]+")
+#: A `-k` expression's negation, the one spelling pytest offers: `not <word>`.
+_NEGATED = re.compile(r"not\s+([^\s()]+)")
+#: One token of a job's `if`: parentheses, the operators GitHub expressions use, a quoted string, an identifier,
+#: or any one other character.
+_IF_TOKEN = re.compile(r"\(|\)|&&|\|\||!=|==|!|'(?:[^']*)'|\"[^\"]*\"|[A-Za-z_][\w.-]*|\S")
 
 
 def _load() -> dict:
@@ -29,8 +116,98 @@ def _load() -> dict:
 
 
 def _triggers(wf: dict) -> dict:
-    # YAML 1.1 reads the bare key `on` as the boolean True.
-    return wf.get("on") or wf.get(True) or {}
+    """The workflow's `on:` as a mapping, in every form GitHub takes for it.
+
+    YAML 1.1 reads the bare key `on` as the boolean True. `on: push` names one event and
+    `on: [push, pull_request]` a list of them; neither is a mapping of filters, and reading one as the mapping
+    raises rather than answering about the tree, so both arrive here as the mapping they abbreviate.
+    """
+    events = wf["on"] if "on" in wf else wf.get(True)
+    if isinstance(events, str):
+        return {events: None}
+    if isinstance(events, (list, tuple)):
+        return {str(event): None for event in events}
+    return events or {}
+
+
+def _as_list(value) -> list:
+    """One filter's value as a list: GitHub takes a name, a list of names or a `!`-prefixed exclusion alike."""
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _covers(patterns, ref: str) -> bool:
+    """Whether a filter's patterns match one ref: globs as GitHub matches them, with `!` excluding again.
+
+    Order is the verdict, as it is for GitHub: a pattern replaces what the ones before it decided, so
+    `['**', '!main']` covers every branch but `main`.
+    """
+    covered = False
+    for pattern in _as_list(patterns):
+        pattern = str(pattern)
+        if pattern.startswith("!"):
+            if fnmatch.fnmatchcase(ref, pattern[1:]):
+                covered = False
+        elif fnmatch.fnmatchcase(ref, pattern):
+            covered = True
+    return covered
+
+
+def _push_problems(push) -> list[str]:
+    """Why a `push` trigger does not admit what the docstring says: a push to `main` and every `v*` tag.
+
+    A trigger with no filters admits every branch and every tag. Otherwise each claim is a filter and its
+    neighbour: `branches` must match `main` and must not be joined by a `branches-ignore` that names it, a branch
+    filter is matched against tag names too and so drops tag pushes unless `tags` names them as well, a `tags`
+    filter must admit every tag in `V_TAGS` and not one sample of it, a `tags` filter on its own drops every branch
+    push, and a `paths` filter narrows both to the files it names. A `push` written as a value rather than a
+    mapping of filters (`push: main`) is not one of these shapes and is reported, since nothing about what it
+    admits can be read.
+    """
+    if push is None or push == {}:
+        return []                       # `push:` with no filters: every branch and every tag
+    if not isinstance(push, dict):
+        return [PUSH_NOT_FILTERS]
+    problems = []
+    if "paths" in push or "paths-ignore" in push:
+        problems.append(PUSH_PATHS)
+    branches, ignored = push.get("branches"), push.get("branches-ignore")
+    tags = push.get("tags")
+    if branches is not None:
+        if not _covers(branches, MAIN):
+            problems.append(PUSH_BRANCH)
+    elif ignored is not None and _covers(ignored, MAIN):
+        problems.append(PUSH_BRANCH_IGNORED)
+    branch_filter = branches is not None or ignored is not None
+    tags_cover = tags is not None and all(_covers(tags, tag) for tag in V_TAGS)
+    if (tags is None and branch_filter) or (tags is not None and not tags_cover):
+        problems.append(PUSH_NO_V_TAG)
+    elif tags_cover and not branch_filter:
+        problems.append(PUSH_NO_BRANCH)
+    return problems
+
+
+def trigger_filter_problems(wf: dict) -> list[str]:
+    """The `on:` facts the tier's docstring states: a push to `main`, every `v*` tag, and every pull request.
+
+    The job's `if` is not the whole of "fast runs": which events reach the workflow at all is decided here, one
+    step earlier, so a filter that excludes the change or the event is reported whether or not the `if` would
+    have admitted it. `on.pull_request` must be present and carry no filter at all -- a `branches`, `types` or
+    `paths` key there excludes pull requests the docstring counts -- and `on.push` must be present and keep both
+    of its claims, which `_push_problems` reads.
+    """
+    events = _triggers(wf)
+    problems = []
+    if "push" not in events:
+        problems.append(NO_PUSH)
+    else:
+        problems += _push_problems(events["push"])
+    if "pull_request" not in events:
+        problems.append(NO_PULL_REQUEST)
+    elif events["pull_request"] not in (None, {}):
+        problems.append(PULL_REQUEST_FILTERED)
+    return problems
 
 
 def unpinned_actions(wf: dict) -> list[str]:
@@ -87,6 +264,280 @@ def full_budget_problems(wf: dict) -> list[str]:
         problems.append("full does not size its workers to the runner")
     if not any("--durations" in s for s in suites):
         problems.append("full no longer reports durations")
+    return problems
+
+
+class _Unreadable(Exception):
+    """An `if` this does not parse, or one that ends before its expression does: reported, not waved through."""
+
+
+def _and(left: bool | None, right: bool | None) -> bool | None:
+    """Three-valued and: a False settles it, an unknown does not."""
+    if left is False or right is False:
+        return False
+    return True if (left is True and right is True) else None
+
+
+def _or(left: bool | None, right: bool | None) -> bool | None:
+    """Three-valued or: a True settles it, an unknown does not."""
+    if left is True or right is True:
+        return True
+    return False if (left is False and right is False) else None
+
+
+def admits(condition: str, event_name: str) -> bool | None:
+    """Whether a job's `if` runs for one trigger event: True, False, or None when the condition is not read.
+
+    Parsed and not searched, because an `if` that names both events can still admit neither:
+    ``github.event_name != 'push' && github.event_name != 'pull_request'`` is true for no event at all, and
+    ``!(github.event_name == 'push' || ...)`` for none either, so a test that looked for the two words would pass
+    a tier that runs in no gate. Three-valued, because only ``github.event_name`` is modelled here: another
+    context (a repository's visibility, a dispatch input) reads as unknown, which settles a condition when the
+    other side already does and otherwise is reported as unread rather than assumed either way. A call this does
+    not model (``startsWith(github.ref, 'refs/tags/v')``) is skipped whole, its arguments included, so a clause
+    added beside the two comparisons does not stop the rest from being read.
+    """
+    tokens = [m.group(0) for m in _IF_TOKEN.finditer(condition)]
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def value():
+        nonlocal pos
+        word = peek()
+        if word is None:
+            raise _Unreadable("the condition ends where a value belongs")
+        pos += 1
+        if word == "(":
+            inner = disjunction()
+            if peek() != ")":
+                raise _Unreadable("unbalanced parentheses")
+            pos += 1
+            return inner
+        if word == "!":
+            inner = value()
+            return None if inner is None else not inner
+        if word[0] in "'\"":
+            return word[1:-1]
+        if word == "github.event_name":
+            return event_name
+        if peek() == "(":               # a call this does not model: skipped whole, so the rest still parses
+            depth = 1
+            while depth and pos < len(tokens):
+                depth += {"(": 1, ")": -1}.get(tokens[pos], 0)
+                pos += 1
+        return None                     # a context this does not model: unknown, never a crash
+
+    def comparison():
+        nonlocal pos
+        left = value()
+        operator = peek()
+        if operator not in ("==", "!="):
+            return left
+        pos += 1
+        right = value()
+        if left is None or right is None or not isinstance(left, str) or not isinstance(right, str):
+            return None
+        return (left == right) if operator == "==" else (left != right)
+
+    def conjunction():
+        nonlocal pos
+        result = comparison()
+        while peek() == "&&":
+            pos += 1
+            result = _and(result, comparison())
+        return result
+
+    def disjunction():
+        nonlocal pos
+        result = conjunction()
+        while peek() == "||":
+            pos += 1
+            result = _or(result, conjunction())
+        return result
+
+    try:
+        result = disjunction()
+    except _Unreadable:
+        return None
+    return result if pos == len(tokens) and isinstance(result, bool) else None
+
+
+def _words(run: str) -> list[str]:
+    """One step's command as a shell would split it, so a quoted `-k 'not x'` arrives as the one word pytest sees."""
+    try:
+        return shlex.split(run)
+    except ValueError:                  # an unbalanced quote: split plainly rather than fail on the tree
+        return run.split()
+
+
+def _keyword_expressions(words: list[str]) -> list[str]:
+    """Every `-k` expression one pytest command carries, in the `-k X`, `-kX` and `--keyword=X` spellings."""
+    found = []
+    for i, word in enumerate(words):
+        if word in ("-k", "--keyword") and i + 1 < len(words):
+            found.append(words[i + 1])
+        elif word.startswith("--keyword="):
+            found.append(word.partition("=")[2])
+        elif word.startswith("-k") and len(word) > 2:
+            found.append(word[2:])
+    return found
+
+
+def _ignore_patterns(words: list[str]) -> list[str]:
+    """Every `--ignore`/`--ignore-glob` value one pytest command carries."""
+    found = []
+    for i, word in enumerate(words):
+        for name in ("--ignore", "--ignore-glob"):
+            if word == name and i + 1 < len(words):
+                found.append(words[i + 1])
+            elif word.startswith(name + "="):
+                found.append(word.partition("=")[2])
+    return found
+
+
+def _ignored(patterns: list[str], target: str) -> bool:
+    """Whether an `--ignore` names the guard or a directory above it, which collects no file below either.
+
+    Compared as given: `--ignore=tests` and `--ignore=tests/` are the guard's directory, the guard's own path is
+    the file, and a glob is matched against that path. An `--ignore` of a tree the guard is not in
+    (`--ignore=build`) leaves it collected, and is not a fault.
+    """
+    for pattern in patterns:
+        path = pattern.strip().rstrip("/")
+        if path.startswith("./"):
+            path = path[2:]
+        if path in ("", ".") or target == path or target.startswith(path + "/") \
+                or fnmatch.fnmatch(target, path):
+            return True
+    return False
+
+
+def _keyword_deselects(expressions: list[str], target: str) -> bool:
+    """Whether a `-k` expression drops the guard: a `not <word>` whose word names the file.
+
+    `-k 'not no_private_paths'` is the shape; the word is compared with the file's path, so
+    `-k 'not test_no_private_paths_in_prose.py'` and `-k 'not *_private_paths_*'` are the same exclusion.
+    Parentheses are flattened first, so `-k 'not (no_private_paths or other)'` is read as one too.
+    """
+    for expression in expressions:
+        for word in _NEGATED.findall(expression.replace("(", " ").replace(")", " ")):
+            cleaned = re.sub(r"[*?\[\]'\"]", "", word)
+            if len(cleaned) > 3 and cleaned in target:
+                return True
+    return False
+
+
+def _guard_step(wf: dict) -> dict:
+    """The one `fast` step that names the guard."""
+    return next(s for s in wf["jobs"]["fast"]["steps"] if FAST_TIER_GUARD in str(s.get("run", "")))
+
+
+def _guard_commands(run: str) -> list[str]:
+    """The commands of one `run:` script that name the guard, one per line.
+
+    A `run:` step is `bash -e`: a failing command on any line fails the step, so the guard's status is replaced
+    only by a tail on the guard's own command, or by a pipe in it -- not by a command on a later line.
+    """
+    return [line for line in run.splitlines() if FAST_TIER_GUARD in line]
+
+
+#: A `||` or `&&` inside the guard's own command and before the guard's path: the guard is the right-hand side of
+#: a condition, so another command decides whether it runs. `test -f .cache/warm || python -m pytest ...
+#: tests/test_no_private_paths_in_prose.py` is the shape -- the cache is warm, the guard never runs, the step is
+#: green -- and `test -f .cache/warm && python -m pytest ...` is the same claim with the other operator: the guard
+#: runs only when the condition says so, and a condition that fails is not a command `bash -e` stops the step on
+#: (errexit is ignored for every command of an AND-OR list but the last), so a later line can leave it green too.
+_CONDITION = re.compile(r"(?<!\|)\|\|(?!\|)|&&")
+
+
+def _own_command(line: str) -> str:
+    """The guard's own command: the line from the last `;` before the guard's path onward.
+
+    The rule, exactly: the command that runs the guard begins after the last `;` before its path, or at the start
+    of the line when there is none. A command that runs first is not a tail on the guard and replaces nothing --
+    `cd .; python -m pytest ...` is how a step sets its directory -- while a `||` or `&&` inside the guard's own
+    command makes the guard its right-hand side, which is a fault: cut at the guard's path alone,
+    `test -f .cache/warm || python -m pytest ... tests/test_no_private_paths_in_prose.py` reads as an ordinary
+    command, so the step was green whether or not the guard ran.
+    """
+    path = line.index(FAST_TIER_GUARD)
+    return line[line.rfind(";", 0, path) + 1:]
+
+
+def _condition_before(before: str) -> str | None:
+    """The condition the guard's own command is the right-hand side of, spelled `<left> <operator>`, or None.
+
+    The last operator in `before`, since that is the one the guard's path follows: in
+    `a || b && python -m pytest ... tests/test_no_private_paths_in_prose.py` the guard is behind `b &&`.
+    """
+    operators = list(_CONDITION.finditer(before))
+    if not operators:
+        return None
+    last = operators[-1]
+    return f"{before[:last.start()].strip()} {last.group(0)}"
+
+
+def _guard_step_problems(suites: list[str]) -> list[str]:
+    """Why the `fast` steps that name the guard would not run it: one problem per step that names it and drops it.
+
+    The file on the step is not the gate. A step whose guard command ends in a `||` or `;` tail that does not
+    exit nonzero succeeds whatever it ran, and so does one piped into another command, since the shell GitHub
+    runs a `run:` step in has no `pipefail`; a `-k` expression with `not <word>` drops the file; an `--ignore` of
+    the file or of the directory above it collects nothing from it. Each leaves the job's list unchanged, so none
+    of them is visible in the names the list holds. The tail is read on the guard's own command and not on what
+    runs before it: `cd .; python -m pytest ...` sets a directory first and hides nothing. Nor is a command that
+    runs first the same thing as a condition around the guard: a `||` or `&&` inside the guard's own command
+    (`test -f .cache/warm || python -m pytest ...`) leaves the step able to finish without running the guard at
+    all, and is reported.
+    """
+    naming = [run for run in suites if FAST_TIER_GUARD in _words(run)]
+    if not naming:
+        return [f"fast does not run {FAST_TIER_GUARD}"]
+    problems = []
+    for run in naming:
+        for line in _guard_commands(run):
+            words = _words(line)
+            before, _, after = _own_command(line).partition(FAST_TIER_GUARD)
+            condition = _condition_before(before)
+            tail = _TAIL.search(after)
+            pipe = _PIPED.search(line)
+            if condition:
+                problems.append(f"fast's guard step makes the guard conditional (`{condition}`), so the step can "
+                                f"finish without running it")
+            elif tail and not _RE_RAISES.search(tail.group(1)):
+                problems.append(f"fast's guard step ends in `{tail.group(0).strip()}`, so it passes whatever it ran")
+            elif pipe:
+                problems.append(f"fast's guard step pipes the guard's status away (`{pipe.group(0).strip()}`)")
+            elif _keyword_deselects(_keyword_expressions(words), FAST_TIER_GUARD):
+                problems.append(f"fast's `-k` expression drops {FAST_TIER_GUARD}")
+            elif _ignored(_ignore_patterns(words), FAST_TIER_GUARD):
+                problems.append(f"fast's `--ignore` names {FAST_TIER_GUARD} or its directory")
+    return problems
+
+
+def fast_tier_problems(wf: dict) -> list[str]:
+    """`fast` is the only tier a push to main, a v* tag or a pull request reaches, so a guard placed anywhere else
+    runs in no gate: the weekly `full` run is skipped while the repository is private. Running in that tier is
+    two questions and both are read here -- the workflow's `on:` must admit the events (a filter there drops the
+    run before any job condition is read) and the job's `if` must admit them too. The list it runs is also a
+    claim about the tree -- a named file that is gone would pass in silence -- and a step that names the guard
+    has to be one whose failure the job sees."""
+    job = wf["jobs"].get("fast")
+    if job is None:
+        return ["no fast job"]
+    problems = trigger_filter_problems(wf)
+    trigger = str(job.get("if", ""))
+    if not all(admits(trigger, event) is True for event in TRIGGERS):
+        problems.append(TRIGGER_PROBLEM)
+    suites = [str(s.get("run", "")) for s in job.get("steps", []) if "pytest" in str(s.get("run", ""))]
+    if not suites:
+        return problems + ["fast runs no pytest"]
+    named = " ".join(suites)
+    problems += [f"fast names {f}, which does not exist"
+                 for f in sorted(set(_TEST_FILE.findall(named))) if not (WORKFLOW.parents[2] / f).is_file()]
+    problems += _guard_step_problems(suites)
     return problems
 
 
@@ -155,6 +606,22 @@ def test_publish_is_token_free_and_limited_to_a_named_tag():
     assert publish_path_problems(_load()) == []
 
 
+def test_the_public_tree_guard_runs_in_the_tier_every_push_runs():
+    """The blocking case: a guard named in no tier runs in no gate."""
+    assert fast_tier_problems(_load()) == []
+
+
+def test_the_workflow_admits_every_event_the_tier_claims():
+    """The second blocking case: `fast`'s `if` is downstream of `on:`, and nothing read `on:`.
+
+    The docstring above says `fast` runs for every push to `main`, every `v*` tag and every pull request, citing
+    `on.push.branches`, `on.push.tags` and an unfiltered `on.pull_request`. Those are three claims about a part of
+    the workflow no check read, so deleting or filtering any of them left this pin green while the guard ran in
+    no pull request, or in no push.
+    """
+    assert trigger_filter_problems(_load()) == []
+
+
 def test_the_checks_fire_on_planted_faults():
     wf = _load()
     wf["jobs"]["fast"]["steps"].append({"uses": "actions/checkout@v7"})
@@ -207,6 +674,212 @@ def test_the_full_budget_checks_fire_on_planted_faults():
     wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
                                    if "pytest" not in str(s.get("run", ""))]
     assert full_budget_problems(wf) == ["full runs no pytest"]
+
+
+def _veiled(tail: str) -> dict:
+    """The shipped workflow with `tail` appended to the guard's own command: what a future edit looks like.
+
+    The step's `run:` is YAML's folded scalar and arrives with a trailing newline, so the tail is appended after
+    `rstrip`: it belongs on the command that runs the guard, which is the only place a tail can replace its
+    status.
+    """
+    wf = _load()
+    step = _guard_step(wf)
+    step["run"] = f"{step['run'].rstrip()} {tail}"
+    return wf
+
+
+def _guarded_by(condition: str) -> dict:
+    """The shipped workflow with a different `if` on `fast`: the same list of tests, a tier that runs elsewhere."""
+    wf = _load()
+    wf["jobs"]["fast"]["if"] = condition
+    return wf
+
+
+def _on_edited(edit) -> dict:
+    """The shipped workflow with `edit` applied to its parsed `on:` mapping."""
+    wf = _load()
+    edit(_triggers(wf))
+    return wf
+
+
+def _event_deleted(event: str) -> dict:
+    """The shipped workflow with one event removed from `on:`: the job's `if` is never reached for it."""
+    def edit(events: dict) -> None:
+        events.pop(event)
+    return _on_edited(edit)
+
+
+def _push_edited(filters: dict) -> dict:
+    """The shipped workflow with `on.push` replaced by `filters`: what a narrowed push trigger looks like."""
+    def edit(events: dict) -> None:
+        events["push"] = filters
+    return _on_edited(edit)
+
+
+def _pull_request_edited(filters: dict) -> dict:
+    """The shipped workflow with a filter on `on.pull_request`: the unfiltered trigger, narrowed."""
+    def edit(events: dict) -> None:
+        events["pull_request"] = filters
+    return _on_edited(edit)
+
+
+def _prefixed(prefix: str) -> dict:
+    """The shipped workflow with `prefix` put before the guard's own command: a command that runs first.
+
+    The step's `run:` is YAML's folded scalar, so this is one line: `cd .; python -m pytest ...` is the shape a
+    step uses to set its directory, and the `cd` runs before the guard rather than after it.
+    """
+    wf = _load()
+    step = _guard_step(wf)
+    step["run"] = f"{prefix}{step['run'].lstrip()}"
+    return wf
+
+
+def _conditioned(operator: str) -> dict:
+    """The shipped workflow with the guard made one branch of a condition: `cond <operator> <guard>`.
+
+    The condition is a plain command that can succeed (`test -f .cache/warm`), which is what makes the `||` shape
+    green without the guard: the left side runs, nothing fails, and the guard never runs.
+    """
+    return _prefixed(f"{PLANT_CONDITION} {operator} ")
+
+
+def _on_shorthand(events) -> dict:
+    """The shipped workflow with `on:` written as GitHub's shorthand: one event named, or a list of them.
+
+    YAML reads the `on` key as the boolean True, so the mapping is replaced under that key: the same triggers a
+    file may spell as `on: push` or `on: [push, pull_request]` instead of as a mapping with filters.
+    """
+    wf = _load()
+    wf[True] = events
+    return wf
+
+
+#: One spelling per planted shape, written once. The planted family and `REPLAY` build their cases from these,
+#: so a plant and the row that replays it cannot drift into covering two different faults while both pass.
+PLANT_TAILS = ("|| true", "|| :", "|| echo guard-ran", "|| /bin/true", "|| sleep 0")
+PLANT_PIPE = "| tee fast-tests.log"
+PLANT_KEYWORD = "-k 'not no_private_paths'"
+PLANT_IGNORES = (FAST_TIER_GUARD, FAST_TIER_GUARD.split("/")[0], FAST_TIER_GUARD.split("/")[0] + "/")
+PLANT_INVERTED = "github.event_name != 'push' && github.event_name != 'pull_request'"
+PLANT_INVERTED_NOT = "!(github.event_name == 'push' || github.event_name == 'pull_request')"
+#: A tag filter that names `v*` as a family without covering it: `v1.*` matches the one tag a single sample would
+#: have used, and drops every v2 tag -- the claim true of one sample and false of the family a year later.
+PLANT_TAG_FILTER = "v1.*"
+#: A `push` written as a value where a set of filters belongs: nothing about what it admits can be read.
+PLANT_PUSH_VALUE = "main"
+#: A command that runs before the guard's: not a tail on the guard, so it hides nothing and is not a fault.
+PLANT_LEADING = "cd .; "
+#: The condition the guard is put behind, and the two operators a shell puts it behind: `test -f .cache/warm ||`
+#: leaves the step green whenever the cache is warm and the guard never ran, and `test -f .cache/warm &&` is the
+#: same claim from the other side -- the guard runs only when the condition decides it does. Both are reported,
+#: because neither makes the guard the command the step runs: a failed condition is not a failure `bash -e` stops
+#: the step on when the line is not the step's last, and the pin cannot see whether it is.
+PLANT_CONDITION = "test -f .cache/warm"
+PLANT_OPERATORS = ("||", "&&")
+#: Three `if`s this cannot parse, which must be reported rather than admitted: one that ends where a value
+#: belongs, one that never closes its parenthesis, and one that carries text past the end of its expression (a
+#: comment folded into a block scalar, whose words are tokens to this and a syntax error to GitHub).
+PLANT_TRUNCATED = "github.event_name =="
+PLANT_UNCLOSED = "(github.event_name == 'push' || github.event_name == 'pull_request'"
+PLANT_TRAILING = "github.event_name == 'push' || github.event_name == 'pull_request' # every push"
+
+
+def _planted_fast_tier_faults():
+    """One workflow per fault: the guard in no tier at all, a tier that is not the one a push reaches, a list that
+    names a file the tree no longer holds, a tier that runs no tests, and the shapes in which a green step hides a
+    guard it does not run -- a step that succeeds whatever it ran, by a tail or by a pipe, a guard behind a
+    condition (`||` or `&&`), a `-k` that drops the file, an `--ignore` of the file or of its directory, an `if`
+    that names both events and admits neither, an `if` this cannot parse, and an `on:` that does not admit the
+    events at all."""
+    wf = _load()
+    del wf["jobs"]["fast"]
+    yield wf, "no fast job"
+
+    # The blocking case as it stood: the file in the tree and named in no job's test list.
+    wf = _load()
+    for step in wf["jobs"]["fast"]["steps"]:
+        if "pytest" in str(step.get("run", "")):
+            step["run"] = str(step["run"]).replace(FAST_TIER_GUARD, "tests/test_rules.py")
+    yield wf, f"fast does not run {FAST_TIER_GUARD}"
+
+    # Weekly only: the guard is in a tier a push never reaches.
+    yield _guarded_by("github.event_name == 'schedule'"), TRIGGER_PROBLEM
+
+    # A file renamed without the list: the tier would still be green with the guard gone.
+    wf = _load()
+    for step in wf["jobs"]["fast"]["steps"]:
+        if "pytest" in str(step.get("run", "")):
+            step["run"] = str(step["run"]) + " tests/test_no_private_paths.py"
+    yield wf, "fast names tests/test_no_private_paths.py, which does not exist"
+
+    wf = _load()
+    wf["jobs"]["fast"]["steps"] = [s for s in wf["jobs"]["fast"]["steps"]
+                                   if "pytest" not in str(s.get("run", ""))]
+    yield wf, "fast runs no pytest"
+
+    # The guard's step passing whatever it ran: the file named, the job green, the gate gone. One class -- a tail
+    # that does not exit nonzero -- so the five spellings are five plants of one rule, not five rules.
+    for tail in PLANT_TAILS:
+        yield _veiled(tail), f"fast's guard step ends in `{tail}`, so it passes whatever it ran"
+    yield _veiled(PLANT_PIPE), f"fast's guard step pipes the guard's status away (`{PLANT_PIPE}`)"
+
+    # The guard on the right-hand side of a condition: what the step's status is, then, is the condition's, so the
+    # step can finish without running the guard at all. One rule for both operators -- the guard is not the command
+    # the step runs -- so the two spellings are two plants of it, not two rules.
+    for operator in PLANT_OPERATORS:
+        yield _conditioned(operator), (f"fast's guard step makes the guard conditional "
+                                       f"(`{PLANT_CONDITION} {operator}`), so the step can finish without running it")
+
+    # pytest's own two ways of collecting nothing from a named file: a keyword expression that negates it, and an
+    # `--ignore` naming it or the directory above it.
+    yield _veiled(PLANT_KEYWORD), f"fast's `-k` expression drops {FAST_TIER_GUARD}"
+    for pattern in PLANT_IGNORES:
+        yield _veiled(f"--ignore={pattern}"), f"fast's `--ignore` names {FAST_TIER_GUARD} or its directory"
+
+    # Both events named and neither admitted: what a test that looked for the words would read as "both".
+    for condition in (PLANT_INVERTED, PLANT_INVERTED_NOT):
+        yield _guarded_by(condition), TRIGGER_PROBLEM
+
+    # An `if` this cannot parse. Reported, because the alternative is admitting a trigger nobody read: with the
+    # unparseable branch returning True instead, `github.event_name ==` was read as "runs on both".
+    for condition in (PLANT_TRUNCATED, PLANT_UNCLOSED, PLANT_TRAILING):
+        yield _guarded_by(condition), TRIGGER_PROBLEM
+
+    # The workflow's `on:` is upstream of the job's `if`: a filter there drops the run before any condition is
+    # read, so a `fast` whose `if` admits both events can still run in no pull request and in no push.
+    yield _event_deleted("push"), NO_PUSH
+    yield _event_deleted("pull_request"), NO_PULL_REQUEST
+    yield _pull_request_edited({"branches": [MAIN]}), PULL_REQUEST_FILTERED
+    yield _pull_request_edited({"types": ["opened"]}), PULL_REQUEST_FILTERED
+    yield _push_edited({"branches": ["release"], "tags": ["v*"]}), PUSH_BRANCH
+    yield _push_edited({"branches": ["**", f"!{MAIN}"], "tags": ["v*"]}), PUSH_BRANCH
+    yield _push_edited({"branches-ignore": [MAIN], "tags": ["v*"]}), PUSH_BRANCH_IGNORED
+    yield _push_edited({"branches": [MAIN]}), PUSH_NO_V_TAG
+    yield _push_edited({"branches": [MAIN], "tags": [PLANT_TAG_FILTER]}), PUSH_NO_V_TAG
+    yield _push_edited({"tags": ["v*"]}), PUSH_NO_BRANCH
+    yield _push_edited({"branches": [MAIN], "tags": ["v*"], "paths": ["src/**"]}), PUSH_PATHS
+    yield _push_edited(PLANT_PUSH_VALUE), PUSH_NOT_FILTERS
+    # The same events in GitHub's shorthand: `on: push` names one event and drops every pull request, and
+    # `on: pull_request` drops every push. Neither is a mapping, and both are read rather than raised on.
+    yield _on_shorthand("push"), NO_PULL_REQUEST
+    yield _on_shorthand(["pull_request"]), NO_PUSH
+
+
+def test_a_tail_that_re_raises_is_not_a_fault():
+    """`|| exit 1` keeps a failing guard failing, in each spelling a `run:` step uses for it.
+
+    The whole tails class is "a tail that does not exit nonzero": these are the same shape with the failure
+    re-raised, so a pin that reported them would be a false alarm on a gate that holds.
+    """
+    for tail in ("|| exit 1", "|| false", "|| { echo the guard failed; exit 1; }"):
+        assert fast_tier_problems(_veiled(tail)) == [], f"`{tail}` keeps the status and must not be reported"
+
+
+def test_the_fast_tier_checks_fire_on_planted_faults():
+    for wf, expected in _planted_fast_tier_faults():
+        assert fast_tier_problems(wf) == [expected]
 
 
 def _planted_publish_faults():
@@ -288,3 +961,258 @@ def _planted_publish_faults():
 def test_the_publish_path_checks_fire_on_planted_faults():
     for wf, expected in _planted_publish_faults():
         assert publish_path_problems(wf) == [expected]
+
+
+# ---------------------------------------------------------------------------------------- the replay (Rule 12)
+
+def _trap(*parts: str) -> str:
+    """A line of this file, spelled from parts.
+
+    Written out in full the needle would appear twice -- once in the line it disables and once in ``MUTATIONS``
+    below -- and the replay would then replace the table entry instead of the line, proving nothing about the pin.
+    """
+    return "".join(parts)
+
+
+#: The planted workflows the replay drives. Each is built from the shipped workflow by the same helper, from the
+#: same literals, that the planted-fault family uses, so a row cannot drift from the case it claims to cover.
+REPLAY = {
+    "veiled-with-true": lambda: _veiled(PLANT_TAILS[0]),
+    "veiled-with-echo": lambda: _veiled(PLANT_TAILS[2]),
+    "veiled-with-absolute-true": lambda: _veiled(PLANT_TAILS[3]),
+    "veiled-with-sleep": lambda: _veiled(PLANT_TAILS[4]),
+    "piped-through-tee": lambda: _veiled(PLANT_PIPE),
+    "guarded-by-or": lambda: _conditioned(PLANT_OPERATORS[0]),
+    "guarded-by-and": lambda: _conditioned(PLANT_OPERATORS[1]),
+    "keyworded-out": lambda: _veiled(PLANT_KEYWORD),
+    "ignored-file": lambda: _veiled(f"--ignore={PLANT_IGNORES[0]}"),
+    "ignored-directory": lambda: _veiled(f"--ignore={PLANT_IGNORES[1]}"),
+    "inverted-trigger": lambda: _guarded_by(PLANT_INVERTED),
+    "truncated-trigger": lambda: _guarded_by(PLANT_TRUNCATED),
+    "trailing-token-trigger": lambda: _guarded_by(PLANT_TRAILING),
+    "push-deleted": lambda: _event_deleted("push"),
+    "pull-request-deleted": lambda: _event_deleted("pull_request"),
+    "pull-request-filtered": lambda: _pull_request_edited({"branches": [MAIN]}),
+    "push-drops-main": lambda: _push_edited({"branches": ["release"], "tags": ["v*"]}),
+    "push-main-ignored": lambda: _push_edited({"branches-ignore": [MAIN], "tags": ["v*"]}),
+    "push-tags-dropped": lambda: _push_edited({"branches": [MAIN]}),
+    "push-v1-tags-only": lambda: _push_edited({"branches": [MAIN], "tags": [PLANT_TAG_FILTER]}),
+    "push-tags-only": lambda: _push_edited({"tags": ["v*"]}),
+    "push-paths": lambda: _push_edited({"branches": [MAIN], "tags": ["v*"], "paths": ["src/**"]}),
+    "push-not-filters": lambda: _push_edited(PLANT_PUSH_VALUE),
+}
+
+#: Rule 12's replay: (the line that reports the fault, the same line with the report dropped, the planted workflow
+#: it is reported on). Each row proves both halves -- that the shipped pin reports the shape, and that this one
+#: line is what reports it, so the list of shapes cannot rot into prose.
+MUTATIONS = {
+    # a step ending in `|| true` succeeds whatever it ran: not read as one, the shape passes.
+    "exit-status-tail": (
+        _trap("tail = _TAIL", ".search(after)"),
+        "tail = None",
+        "veiled-with-true",
+    ),
+    # the same class, three spellings of it that the old rule did not hold: `|| echo ...` exits 0, `|| /bin/true`
+    # is a path to the same builtin, and `|| sleep 0` ran a command whose status is 0.
+    "echo-status-tail": (
+        _trap("tail = _TAIL", ".search(after)"),
+        "tail = None",
+        "veiled-with-echo",
+    ),
+    "absolute-true-status-tail": (
+        _trap("tail = _TAIL", ".search(after)"),
+        "tail = None",
+        "veiled-with-absolute-true",
+    ),
+    "sleep-status-tail": (
+        _trap("tail = _TAIL", ".search(after)"),
+        "tail = None",
+        "veiled-with-sleep",
+    ),
+    # the same swallowed status in a pipeline: not read as one, `| tee` keeps a failing guard green.
+    "piped-status": (
+        _trap("pipe = _PIPED", ".search(line)"),
+        "pipe = None",
+        "piped-through-tee",
+    ),
+    # the guard on the right-hand side of a condition: read from the guard's path alone, the condition in front of
+    # it is not seen, and a step that passes whenever the condition holds runs no guard at all.
+    "guard-behind-or-not-read": (
+        _trap("condition = _condition_before(", "before)"),
+        "condition = None",
+        "guarded-by-or",
+    ),
+    # the same line under `&&`: the guard runs only when the condition decides it does, so a step can finish
+    # without it and nothing else in the pin says so.
+    "guard-behind-and-not-read": (
+        _trap("condition = _condition_before(", "before)"),
+        "condition = None",
+        "guarded-by-and",
+    ),
+    # a `-k 'not <word>'` that drops the guard: accepted as an ordinary keyword expression, the shape passes.
+    "keyword-deselects-the-guard": (
+        _trap("_keyword_deselects(_keyword_expressions(words), ", "FAST_TIER_GUARD)"),
+        "False",
+        "keyworded-out",
+    ),
+    # an `--ignore` naming the guard: accepted as an ordinary pytest option, the shape passes.
+    "ignore-names-the-guard": (
+        _trap("_ignored(_ignore_patterns(words), ", "FAST_TIER_GUARD)"),
+        "False",
+        "ignored-file",
+    ),
+    # the directory branch of the same check: `--ignore=tests` is the guard's directory, not a tree beside it.
+    "ignore-names-a-directory": (
+        _trap("target.startswith(", 'path + "/")'),
+        "False",
+        "ignored-directory",
+    ),
+    # the rule this replaces: with the two words searched for instead of the `if` parsed, a condition that admits
+    # neither event passes as one that admits both.
+    "trigger-not-parsed": (
+        _trap("admits(trigger, event) is True ", "for event in TRIGGERS"),
+        "event in trigger for event in TRIGGERS",
+        "inverted-trigger",
+    ),
+    # an `if` this cannot parse: with the unreadable branch answering True instead of None, `github.event_name ==`
+    # is admitted -- read as a tier that runs on both events -- where the shipped pin reports it.
+    "unreadable-condition-admitted": (
+        _trap("except _Unreadable:", "\n        return None"),
+        "except _Unreadable:\n        return True",
+        "truncated-trigger",
+    ),
+    # text past the end of the expression: without the end-of-input check, the prefix before the comment parses
+    # and is admitted for every event, so a condition nobody can read passes as one that runs on both.
+    "expression-end-not-checked": (
+        _trap("return result if pos == len(tokens)", " and isinstance(result, bool) else None"),
+        "return result if isinstance(result, bool) else None",
+        "trailing-token-trigger",
+    ),
+    # `on:` is read and not assumed: one row per report line of this family, since with it dropped the event it
+    # names reaches `fast` unchecked. A pull request deleted or filtered, and a push deleted, narrowed by branch,
+    # by tag or by path, or written as a value, are the same hole. The job's own `if`, read after them, is the
+    # last report of the family.
+    "trigger-problem-not-read": (
+        _trap("problems.append(", "TRIGGER_PROBLEM)"), "pass", "inverted-trigger"),
+    "push-trigger-not-read": (_trap("problems.append(", "NO_PUSH)"), "pass", "push-deleted"),
+    "pull-request-trigger-not-read": (
+        _trap("problems.append(", "NO_PULL_REQUEST)"), "pass", "pull-request-deleted"),
+    "pull-request-filter-not-read": (
+        _trap("problems.append(", "PULL_REQUEST_FILTERED)"), "pass", "pull-request-filtered"),
+    "push-branch-not-read": (_trap("problems.append(", "PUSH_BRANCH)"), "pass", "push-drops-main"),
+    # the `branches-ignore` branch of the same claim: `branches-ignore: [main]` excludes the branch the docstring
+    # names, and no `branches` is there to match it, so the line above does not answer for it.
+    "push-ignored-branch-not-read": (
+        _trap("problems.append(", "PUSH_BRANCH_IGNORED)"), "pass", "push-main-ignored"),
+    "push-v-tag-not-read": (_trap("problems.append(", "PUSH_NO_V_TAG)"), "pass", "push-tags-dropped"),
+    # the tag filter measured on one tag instead of the family: `v1.*` matches it and drops every v2 tag, so the
+    # claim is true of the one sample and false of the tags the docstring says reach the tier.
+    "tag-family-not-measured": (
+        _trap("all(_covers(tags, tag) ", "for tag in V_TAGS)"),
+        "_covers(tags, V_TAGS[0])",
+        "push-v1-tags-only",
+    ),
+    # a `tags`-only push admits no branch: with its report dropped, a push to `main` reaches no tier.
+    "push-no-branch-not-read": (
+        _trap("problems.append(", "PUSH_NO_BRANCH)"), "pass", "push-tags-only"),
+    "push-paths-not-read": (_trap("problems.append(", "PUSH_PATHS)"), "pass", "push-paths"),
+    # a `push` written as a value: with it admitted as "no filters", nothing about what it admits is read.
+    "push-value-not-read": (
+        _trap("return [PUSH_NOT", "_FILTERS]"), "return []", "push-not-filters"),
+}
+
+#: The other direction: the shapes the pin must not report, and the line that decides each. A pin that reported
+#: these would be a false alarm on a gate that holds, so the allowance is as load-bearing as the report.
+ALLOWANCES = {
+    # `|| exit 1` re-raises the guard's failure: the tail does not hide the status, and must not be reported.
+    "tail-that-re-raises": (
+        _trap("_RE_RAISES.search(tail", ".group(1))"),
+        "False",
+        lambda: _veiled("|| exit 1"),
+    ),
+    # an `--ignore` of a tree the guard is not in (`build`) leaves it collected: not a fault either.
+    "ignore-of-another-tree": (
+        _trap("or fnmatch.fnmatch(", "target, path)"),
+        "or True",
+        lambda: _veiled("--ignore=build"),
+    ),
+    # a `cd X;` before the guard's command is a command that runs first, not a tail on the guard: it cannot
+    # replace the guard's status, so reporting it would be a false alarm on the shape a step sets its directory
+    # with. The guard's own command begins at the last `;` before its path, and that is where the tail is read
+    # from; read from the start of the line instead, a leading `cd` is reported as a tail. A condition in front of
+    # the guard is not this shape and is not an allowance: `cd X && python -m pytest ...` puts the guard behind a
+    # condition like `||` does, so it is reported as one, and `;` is the spelling this holds.
+    "leading-command-before-the-guard": (
+        _trap("_TAIL.search(", "after)"),
+        "_TAIL.search(line)",
+        lambda: _prefixed(PLANT_LEADING),
+    ),
+    # a `||` inside the command that runs first is that command's condition, not the guard's: a step may run a
+    # setup command that is allowed to fail and then the guard, whose status is then the step's. Read from the
+    # start of the line instead of from the last `;`, the `||` before the guard's path would be read as the
+    # guard's own condition, and a step that holds the gate would be reported.
+    "condition-in-the-command-that-runs-first": (
+        _trap('return line[line.rfind(";", 0, path)', " + 1:]"),
+        "return line",
+        lambda: _prefixed(f"{PLANT_CONDITION} || true; "),
+    ),
+    # `on: [push, pull_request]` is a valid spelling of the shipped triggers, not a mapping of filters: read as
+    # the mapping it abbreviates, so the pin holds it instead of raising on it.
+    "on-shorthand": (
+        _trap("return {str(event): None ", "for event in events}"),
+        "return {}",
+        lambda: _on_shorthand(["push", "pull_request"]),
+    ),
+}
+
+
+def _mutant(needle: str, replacement: str) -> types.ModuleType:
+    """This pin with one line disabled, importable enough to run its checks."""
+    source = Path(__file__).read_text()
+    assert source.count(needle) == 1, f"the mutation's line is gone or ambiguous: {needle!r}"
+    module = types.ModuleType("ci_workflow_mutant")
+    module.__file__ = str(Path(__file__).resolve())
+    exec(compile(source.replace(needle, replacement, 1), module.__file__, "exec"), module.__dict__)
+    return module
+
+
+@pytest.mark.parametrize("name", sorted(MUTATIONS))
+def test_each_mutation_flips_the_verdict_it_names(name):
+    """The line is load-bearing: the shipped pin reports the planted workflow, and with that line gone it passes."""
+    needle, replacement, fixture = MUTATIONS[name]
+    wf = REPLAY[fixture]()
+    assert fast_tier_problems(wf) != [], f"{fixture} is not reported as the fault it is"
+    mutant = _mutant(needle, replacement)
+    assert mutant.fast_tier_problems(wf) == [], \
+        f"{name}: with {needle!r} disabled, {fixture} passes, so the mutation is not the trap"
+
+
+@pytest.mark.parametrize("name", sorted(ALLOWANCES))
+def test_each_allowance_flips_the_verdict_it_names(name):
+    """An allowance is a gate too: the shipped pin passes the shape, and with the line gone it reports it."""
+    needle, replacement, fixture = ALLOWANCES[name]
+    wf = fixture()
+    assert fast_tier_problems(wf) == [], f"{name}: the shipped pin reports a shape it must pass"
+    mutant = _mutant(needle, replacement)
+    assert mutant.fast_tier_problems(wf) != [], \
+        f"{name}: with {needle!r} disabled the shape still passes, so nothing holds the allowance"
+
+
+def test_every_replayed_shape_has_one_mutation_row():
+    """`REPLAY` and `MUTATIONS` are kept in step -- and that is the whole claim.
+
+    A fixture no row drives is a shape nobody watched fail, and a row naming a fixture `REPLAY` does not hold
+    would fail in the row test with a `KeyError` instead of saying so here. What this does not claim is that
+    every *planted* shape has a row: the family carries more shapes than the table drives -- an unclosed
+    parenthesis, the `|| :` spelling, a `pull_request` filtered by `types`, a `push` narrowed by `branches: ['**',
+    '!main']` and `fast` running no pytest among them -- so those are held by their plant, and by nothing that
+    shows the line load-bearing. The last assert keeps that sentence true as either side grows.
+    """
+    driven = [row[2] for row in MUTATIONS.values()]
+    unnamed = sorted(set(driven) - set(REPLAY))
+    assert unnamed == [], f"rows driving no shape in REPLAY: {unnamed}"
+    undriven = sorted(set(REPLAY) - set(driven))
+    assert undriven == [], f"shapes with no replay row: {undriven}"
+    planted = sum(1 for _ in _planted_fast_tier_faults())
+    assert len(MUTATIONS) < planted, "the family holds more shapes than the table drives, or it does not"
+
