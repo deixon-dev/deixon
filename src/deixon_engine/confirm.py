@@ -167,7 +167,11 @@ label enables (otherwise a label such as "register" could confirm a race on the 
      facts resolve to it (or to the same symbol of the same library called directly); a call of its name the
      facts do not resolve is taken for it as an assumption, uncertain, never a pass.
    - **Ghost** (``@ghost``): checker-only bookkeeping, never compared to the code; listed as an
-     assumption "ghost variables not compared to the code".
+     assumption "ghost variables not compared to the code". A ghost is dropped from every step's
+     ``changed``/``mentions``, so one that stands for real state would pass with no word: when the code
+     keeps an item under a ghost's name, a second assumption names it, the item, and the forms to use
+     instead (``@code`` for that item, ``@unclassifiable: <why>`` if no form reaches the state). It
+     reports; it decides nothing.
    - **Unclassified** (none of these, or two of them, which the lint refuses): uncertain, whether
      or not a step writes it, and the result says how to classify it.
 
@@ -2869,7 +2873,9 @@ def _form_effect(code: _Code, st, v: str, m: "_Map", segs, nxt, unresolved: int,
 CLASSIFY = ("classify it on its VARIABLES declaration (deixon_engine/skills/model-slice.md, \"Classifying variables\"): "
             "@code <module.Class.attr> if it models a Python attribute or local; @external <call> ... (the "
             "client calls that change it) if the state lives in another system; @ghost if it exists only to "
-            "state a property")
+            "state a property; @unclassifiable: <why> if no tag form reaches its state. A variable the code does "
+            "not write is @unclassifiable: <why>, whose verdict is uncertain, and never @ghost: @ghost is for "
+            "bookkeeping the spec itself keeps")
 
 
 def _excuse(mod, v: str) -> str:
@@ -2888,6 +2894,45 @@ def _unclassifiable_line(mod, kind_of: dict[str, str]) -> str | None:
     return ("unclassifiable variable(s) " + "; ".join(f"{v} ({_excuse(mod, v)})" for v in excused)
             + ": the author states no tag form reaches their state, so their writes are not compared to the "
               "code and the verdict stays uncertain")
+
+
+def _ghost_held_by_the_code(code, mod, ghosts: list[str], steps) -> str | None:
+    """The warning for a ``@ghost`` whose name the code keeps an item under: a ghost is never compared to the code
+    and is dropped from every step's ``changed``/``mentions``, so one that stands for real state passes silently
+    instead of leaving the verdict ``uncertain`` as ``@unclassifiable: <why>`` would. The tag carries no reference,
+    so which code item the steps follow is the author's to say and only the name is checkable: the one thing the
+    static facts can say against the claim "neither the program nor any other system stores it" is that the code
+    does store something under that name, and this line says it. An assumption, never a verdict: nothing here
+    decides whether the tag is wrong, it refuses to keep quiet about it."""
+    if not ghosts:
+        return None
+    try:
+        members = code.index.members()          # attributes, locals and module globals (``@code``'s own source)
+    except Exception:  # noqa: BLE001 - a report, never a verdict: a fault here must not cost the confirmation
+        return None
+
+    def plain(name: str) -> str:
+        """A variable's name and a code item's compared the way the skeleton writes them (``camel``, ``_attr``)."""
+        return re.sub(r"[^a-z0-9]", "", name.lower())
+
+    held: dict[str, list[str]] = {}
+    for ref in members:
+        held.setdefault(plain(ref.rsplit(".", 1)[-1]), []).append(ref)
+    named = []
+    for v in ghosts:
+        refs = sorted(held.get(plain(v), []))
+        if not refs:
+            continue
+        writing = [str(st.k) for st in steps if st.action in mod.definitions
+                   and v in primed_variables(mod.definitions[st.action].body)]
+        named.append(f"{v} (the code keeps {', '.join(refs[:3])}"
+                     + (f", and step(s) {', '.join(writing)} write it" if writing else "") + ")")
+    if not named:
+        return None
+    return ("@ghost variable(s) " + "; ".join(named) + ": a ghost is never compared to the code and is dropped "
+            "from every step's changed/mentions, so a step that changes one of these passes unchecked; if the "
+            "steps follow the code's item, mark that item @code, and if no tag form reaches their state, mark it "
+            "@unclassifiable: <why> -- never @ghost, which is for bookkeeping the spec itself keeps")
 
 
 @dataclass
@@ -9089,6 +9134,9 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
     ghosts_ = sorted(v for v, k in kind_of.items() if k == "ghost")
     if ghosts_:
         assumptions.append(f"ghost variables not compared to the code: {', '.join(ghosts_)}")
+        held = _ghost_held_by_the_code(code, mod, ghosts_, steps)
+        if held:
+            assumptions.append(held)
     uncl = sorted(v for v, k in kind_of.items() if k == "unclassified")
     if uncl:
         uncertain.append(f"unclassified variable(s) {', '.join(uncl)}: their writes cannot be compared to the code; "

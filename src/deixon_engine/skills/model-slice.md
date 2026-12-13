@@ -733,8 +733,11 @@ Rules:
 - **Never mark real state `@ghost`.** That includes Python state and external state, even
   when you cannot find its attribute or its client call. A ghost escapes the comparison with
   the code, so the check would pass without checking anything. If you cannot find where the
-  state is kept or which call changes it, leave the variable unclassified and say why. An
-  `uncertain` result is then the honest one.
+  state is kept or which call changes it, mark the variable `@unclassifiable: <why>` instead:
+  an `uncertain` result is then the honest one. A variable the code does not write is that,
+  and never a ghost, which is bookkeeping the spec itself keeps. A ghost whose name the code
+  keeps an item under is named in the confirmation as an assumption, because a ghost is
+  dropped from every step's `changed`/`mentions` and would otherwise pass unchecked.
 - When the program keeps the same fact both in memory and in another system, ask which
   copy the spec's steps change. If they follow the in-memory field, the variable is Python
   state; if they follow the remote copy, it is external state.

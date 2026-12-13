@@ -309,6 +309,33 @@ def test_a_ghost_confirms_as_the_control(tagmark):
     assert "ghost variables not compared to the code: tmp, total" in c.assumptions
 
 
+def test_a_ghost_the_code_keeps_is_named_and_never_a_silent_pass(tagmark):
+    """**A ``@ghost`` is not a way to make a variable unobservable.** An agent with no form for "the code does not
+    write it" answers the classification question with a ghost, and a ghost is dropped from every step's
+    ``changed``/``mentions``: a variable that stands for real state then passes with no word anywhere, where
+    ``@unclassifiable: <why>`` leaves the verdict ``uncertain``. The confirmation names it, with the item the code
+    keeps under that name and the tag to use instead -- and decides nothing (the verdict is still the tag's)."""
+    c = confirm_tagged(tagmark, GHOST, "GhostHeld")
+    line = next((a for a in c.assumptions if a.startswith("@ghost variable(s) total (")), "")
+    assert line, c.assumptions
+    assert "tagmark.ledger.Ledger.total" in line                     # the item the code keeps under that name
+    assert ", and step(s) 0, 1, 2, 3 write it" in line              # this spec's steps do write it
+    assert "@code" in line and "@unclassifiable" in line, line
+    assert "passes unchecked" in line and "never @ghost" in line, line
+    assert "tmp (" not in line, line        # the spec's own bookkeeping: the code keeps nothing under that name
+    assert c.verdict == "confirmed", c.reasons      # a warning in the report, never a verdict
+
+
+def test_the_classification_offer_names_all_four_kinds(tagmark):
+    """The other half of the same defect: a variable with no tag at all was offered three forms, and the fourth
+    (``@unclassifiable: <why>``, the honest answer when no tag form reaches the state) was not among them."""
+    c = confirm_tagged(tagmark, UNTAGGED, "UntaggedForms")
+    line = next(u for u in c.uncertain if u.startswith("unclassified variable(s) total"))
+    for form in ("@code", "@external", "@ghost", "@unclassifiable"):
+        assert form in line, (form, line)
+    assert "never @ghost" in line and "bookkeeping the spec itself keeps" in line, line
+
+
 def test_an_untagged_variable_keeps_the_classify_instruction(tagmark):
     """The other control: no tag at all still gets the CLASSIFY instruction, so the excuse is not a way to silence
     the question."""
@@ -802,6 +829,34 @@ def probe_an_ambiguous_holder_is_uncertain(mods, fixtures):
     assert c.verdict == "uncertain", (c.verdict, c.reasons)
 
 
+def probe_a_ghost_the_code_keeps_is_named(mods, fixtures):
+    """test_a_ghost_the_code_keeps_is_named_and_never_a_silent_pass: the report names the ghost and the item."""
+    c = confirm_tagged(fixtures["tagmark"], GHOST, "GhostHeld",
+                       confirm_fn=mods["confirm"].confirm_counterexample)
+    line = next((a for a in c.assumptions if a.startswith("@ghost variable(s) total (")), "")
+    assert "tagmark.ledger.Ledger.total" in line and "never @ghost" in line, c.assumptions
+
+
+def probe_the_offer_names_all_four_kinds(mods, fixtures):
+    """test_the_classification_offer_names_all_four_kinds: the unclassified variable's offer carries the fourth."""
+    c = confirm_tagged(fixtures["tagmark"], UNTAGGED, "UntaggedForms",
+                       confirm_fn=mods["confirm"].confirm_counterexample)
+    line = next((u for u in c.uncertain if u.startswith("unclassified variable(s) total")), "")
+    assert "@unclassifiable" in line, (line, c.uncertain)
+
+
+#: ``confirm.py``'s offer, as the fix writes it: the three forms plus the excused kind and the ghost rule.
+CLASSIFY_FOUR = ('            "state a property; @unclassifiable: <why> if no tag form reaches its state. A variable the code does "\n'
+                 '            "not write is @unclassifiable: <why>, whose verdict is uncertain, and never @ghost: @ghost is for "\n'
+                 '            "bookkeeping the spec itself keeps")\n')
+#: what it said before: three forms, so the answer for a variable no form reaches was not among them.
+CLASSIFY_THREE = '            "state a property")\n'
+#: the `@ghost` warning's call site in the report.
+GHOST_HELD_CALL = ("        held = _ghost_held_by_the_code(code, mod, ghosts_, steps)\n"
+                   "        if held:\n"
+                   "            assumptions.append(held)\n")
+
+
 TAGS_EMPTY = "                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable)\n"
 KINDS_ROW = '                                      ("ghost", v in ghosts), ("unclassifiable", excused)) if on]\n'
 BLANK_EXCUSE = "            excused = any(why.strip() for why in t.unclassifiable)     # a blank excuse classifies nothing\n"
@@ -957,6 +1012,22 @@ MUTATIONS: list[Mutation] = [
         probe=probe_an_ambiguous_holder_is_uncertain,
         needs=("tagmark", "taghold"),
         note="a holder two structs share then reads as the code never taking the lock, which the facts do not show",
+    ),
+    Mutation(
+        name="a-ghost-the-code-keeps-is-silent",
+        patches={"confirm": (GHOST_HELD_CALL, "")},
+        test="test_a_ghost_the_code_keeps_is_named_and_never_a_silent_pass",
+        probe=probe_a_ghost_the_code_keeps_is_named,
+        note="the ghost is dropped from every step's changed/mentions and the report says nothing about the item "
+             "the code keeps under its name, so a step that changes real state passes unchecked with no word",
+    ),
+    Mutation(
+        name="the-offer-names-three-kinds",
+        patches={"confirm": (CLASSIFY_FOUR, CLASSIFY_THREE)},
+        test="test_the_classification_offer_names_all_four_kinds",
+        probe=probe_the_offer_names_all_four_kinds,
+        note="an unclassified variable is offered three forms again, so the honest answer for a variable no tag "
+             "form reaches (the excused kind) is not among the forms it is handed",
     ),
 ]
 
