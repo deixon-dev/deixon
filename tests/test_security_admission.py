@@ -115,6 +115,16 @@ ACTORS = {"entry": "fx.KexSession.messageReceived", "publisher": "fx.KexSession.
           "writer": "fx.KexSession.performKexNegotiation", "sink": "fx.KexSession.handleKexMessage"}
 SINK_FRAGMENT = "kex.hashCode();"
 
+# The two limits whose wording is approved word for word, spelled out here as literals rather than read from the
+# profile: a pin that took them from ``PROFILE_PEER_KEX_RACE.limits`` would agree with whatever the profile said,
+# which is the shape G6 refuses a statement for. Editing either limit in ``security/profile.py`` fails these.
+LIMIT_NO_ADMISSION_AUTHORITY = (
+    "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "
+    "admission gate tests for either")
+LIMIT_CVE_NOT_ATTRIBUTED = (
+    "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so this "
+    "says nothing about whether a CVE exists now or is issued later for the same defect")
+
 
 def tree(tmp_path: Path, source: str = SESSION, name: str = "KexSession.java") -> Path:
     root = tmp_path / "v0"
@@ -520,7 +530,7 @@ def test_six_of_six_admits_the_one_sentence(tmp_path):
                                                              sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
                                                              sink="AbstractSession.java:771")
     assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits
-    assert "CWE-362" in a.claim.sentence and "CVE not attributed" in a.statement
+    assert "CWE-362" in a.claim.sentence and LIMIT_CVE_NOT_ATTRIBUTED in a.statement
 
 
 # -- the claim is the sentence *and* its limits; there is no value a caller can print alone --------------
@@ -541,8 +551,25 @@ def test_the_claim_is_the_sentence_and_its_six_limits_together(tmp_path):
     printed = str(claim)                                   # what a caller who prints the claim gets
     assert printed.startswith(claim.sentence + " "), printed
     assert all(limit in printed for limit in claim.limits), printed
-    assert "CVE not attributed" in printed and "no severity or CVSS" in printed, printed
+    assert LIMIT_CVE_NOT_ATTRIBUTED in printed and "no severity or CVSS" in printed, printed
     assert printed == a.statement
+
+
+def test_the_two_reworded_limits_are_the_approved_words(tmp_path):
+    """The wording the owner approved is the profile's, word for word, and prints unchanged.
+
+    Both limits used to be unpinnable: limit 4 was asserted by the substring "CVE not attributed", which the old
+    sentence and the re-worded one both begin with, so no assertion could tell them apart, and limit 2 had no
+    assertion at all. Both are pinned whole here."""
+    m = _manifest(tmp_path)
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    printed = str(a.claim)
+    assert LIMIT_NO_ADMISSION_AUTHORITY in PROFILE_PEER_KEX_RACE.limits, PROFILE_PEER_KEX_RACE.limits
+    assert LIMIT_CVE_NOT_ATTRIBUTED in PROFILE_PEER_KEX_RACE.limits, PROFILE_PEER_KEX_RACE.limits
+    assert LIMIT_NO_ADMISSION_AUTHORITY in printed, printed
+    assert printed.count(LIMIT_CVE_NOT_ATTRIBUTED) == 1, printed
+    # the words each replaced are gone, so a revert of the wording fails here rather than passing quietly
+    assert "not authentication bypass, and not secret or key exposure" not in printed, printed
 
 
 def test_there_is_no_claim_without_the_limits(tmp_path):
@@ -1661,7 +1688,48 @@ STATEMENT_MUTATIONS = [SINK_LOCATION_BY_SUBSTRING, THE_RUN_WRITES_THE_STATEMENT,
                        THE_TOOL_PRINTS_THE_SENTENCE_ALONE]
 
 GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED]
-MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS]
+
+# The two limits whose wording changed, one row each: the row puts the replaced words back in ``security/profile.py``
+# and runs the pin's own assertion against the mutant profile. A pin that cannot be moved back is a pin that cannot
+# be observed, which is the state the two assertions were in before — the substring "CVE not attributed" is carried
+# by the old sentence and the re-worded one alike, and limit 2 had no assertion at all.
+
+def _probe_limit_two_is_the_approved_words(module, context) -> None:
+    """The named test's own assertion against ``security.profile``: the two-direction non-claim is in the set."""
+    assert LIMIT_NO_ADMISSION_AUTHORITY in module.PROFILE_PEER_KEX_RACE.limits, \
+        module.PROFILE_PEER_KEX_RACE.limits
+
+
+def _probe_limit_four_is_the_approved_words(module, context) -> None:
+    """The named test's own assertion against ``security.profile``: the CVE limit is in the set, whole."""
+    assert LIMIT_CVE_NOT_ATTRIBUTED in module.PROFILE_PEER_KEX_RACE.limits, \
+        module.PROFILE_PEER_KEX_RACE.limits
+
+
+LIMIT_TWO_REVERTED = Mutation(
+    name='limit 2 back to the words it replaced ("not authentication bypass, and not secret or key exposure")',
+    target="profile",
+    old='        "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "\n'
+        '        "admission gate tests for either",\n',
+    new='        "not authentication bypass, and not secret or key exposure",\n',
+    test="test_the_two_reworded_limits_are_the_approved_words",
+    probe=_probe_limit_two_is_the_approved_words,
+)
+
+LIMIT_FOUR_REVERTED = Mutation(
+    name='limit 4 back to the words it replaced ("CVE not attributed")',
+    target="profile",
+    old='        "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so "\n'
+        '        "this says nothing about whether a CVE exists now or is issued later for the same defect",\n',
+    new='        "CVE not attributed",\n',
+    test="test_the_two_reworded_limits_are_the_approved_words",
+    probe=_probe_limit_four_is_the_approved_words,
+)
+
+WORDING_MUTATIONS = [LIMIT_TWO_REVERTED, LIMIT_FOUR_REVERTED]
+
+MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS,
+             *WORDING_MUTATIONS]
 
 
 @pytest.mark.parametrize("row", MUTATIONS, ids=[row.name for row in MUTATIONS])

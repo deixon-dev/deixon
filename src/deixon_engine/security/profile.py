@@ -129,9 +129,11 @@ PROFILE_PEER_KEX_RACE = Profile(
            "statically at {sink}."),
     limits=(
         "not a general CWE-362 detector: one tree, one slice, one property",
-        "not authentication bypass, and not secret or key exposure",
+        "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "
+        "admission gate tests for either",
         "not a verification of the SSH protocol's security; key-exchange scheduling is not cryptographic proof",
-        "CVE not attributed",
+        "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so "
+        "this says nothing about whether a CVE exists now or is issued later for the same defect",
         "no severity or CVSS is implied, and no exploit was run",
         "no coverage claim: the tree's other modules were not examined for this category",
     ),
