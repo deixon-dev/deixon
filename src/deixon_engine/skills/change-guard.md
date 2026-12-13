@@ -53,6 +53,22 @@ store guards curated properties across the system.
 
 ## Guarding a change
 
+A review refuses on its own. `review_diff`, `review_commits` and `check_review_report` consult the
+repository's registered golden store — `<pkg>/.deixon/golden.json`, the file
+`guard.hook install --store S --pkg P` writes — and every review result carries a `golden` block
+saying what the approval claims about this change, on exactly which store bytes, and the items that
+warn. A curated property that held at approval and now confirms a defect refuses the review, quoting
+the claim and the counterexample; so does one whose file is gone with no logged drop. Both of those
+assert that this change did it, so a store whose approval cannot be placed in the change — no git
+history, or a ref that is not a sha — reports them FYI and withholds its claim instead. A store
+approved for another package is the refusal ancestry cannot explain away: it refuses either way. That
+refusal is the review's verdict, not a filed finding, and not a merge gate. `store=` is for a store
+the person names other than the registered one.
+
+`golden_run` is the guard's own run beside the review, and it is no longer how a person learns of a
+break in a change they are reviewing: the review says so first, in the same report, so read its
+`golden` block before the guard's `report` and report the two together.
+
 1. Call `golden_run` with `base` set to the change's merge base and `head` to its tip.
    Use `gate: true` only when the person asks for the gate.
 2. Report the `report` text exactly as returned, in its order:

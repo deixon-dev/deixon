@@ -247,6 +247,51 @@ or `unavailable`. Nothing is stored — proposal ids are content-stable, so base
 regenerate on demand, and only flagged proposals cost anything. Structural proposals
 are skipped.
 
+### The golden store in the review
+
+`review/golden.py` judges the change against the approved golden, so the review's evidence
+can carry the fact a reviewer wants first instead of leaving it to the post-commit hook beside it.
+`review_diff`, `review_commits` and `check_review_report` take `store` (a file path); without it
+the review reads the repository's registered pointer, `<pkg>/.deixon/golden.json`, written by
+`guard.hook install --store`. `install` refuses to register over a file that already holds a store,
+because that path is also the store's documented home (`docs/user-manual/use-cases.md`): a
+whole-tree registration (`--pkg ""`) would otherwise overwrite the baseline it names and leave a
+pointer that resolves to itself. The post-commit hook's review half is the one caller that never
+leaves that choice open: it is handed the store its guard half judged, and when the guard half judged
+none it is told so outright (`review.golden.NO_STORE`) rather than left to resolve a pointer the guard
+never read — one report cannot carry the guard's "no golden store at `<path>`" beside the review's
+claim about the registered one.
+
+Every result carries a top-level `golden` block: `state` (`absent`,
+`slices-only`, `current`, `behind`, `unrelated`, `unverified`), the sha256 `digest` of the store's
+bytes and the `ref` it was approved at, `source`, `pkg`, the `claim` it may make (`"none"` unless
+the approval is current or behind with a digest and a ref), `properties_checked`,
+`properties_reused`, and one item per curated property, per slice, for the package tree and for
+each logged drop. The `digest` names the bytes the review actually read, so the post-commit hook's
+path stages the parent's committed store as the blob git holds it — `parent_store` reads it as bytes,
+not text, so no trailing newline is lost and no CRLF becomes LF — and there the digest equals
+`sha256(git show <ref>:<store>)`: a recorded review can be re-checked with the bytes it was made with.
+Nothing consumes the digest today: no tool takes one as an input and none is compared, so it is a
+name a person hashes rather than a check the engine runs.
+
+Three states refuse the review: a curated property that held at approval and confirms a defect at
+head with a clean base (the guard's BLOCKING narrowed to a clean base — the same rule, not a second
+one, so the two halves of one post-commit report cannot disagree about what a broken approved
+property is; the guard describes a break wherever it finds it, the review refuses only one it can
+place in the change), a curated property whose file is gone at head and whose drop the store does
+not log, and a store approved for another package. The first two assert that *this change* did it,
+so a store whose approval cannot be placed in the change — no git history, or a ref that is not a
+sha — reports them FYI and withholds its claim; a package mismatch is decidable without ancestry and
+refuses either way. A store that does not parse, or holds neither `slices` nor `properties`, is
+refused rather than reported as a baseline that never existed, and a stale or absent one withholds
+the claim (`golden.claim == "none"`) instead of letting a clean-looking review be read as "clean
+against the golden".
+
+Slices are checked for presence and identity, never re-derived: a store key is a proposal's state
+key, so presence is free, and identity is one git fact (`git rev-parse <ref>:<pkg>`). The canonical
+derivation stays `golden_run`'s. The review writes no store and re-approves nothing — that is the
+person's step — and a refusal is the review's verdict, not a filed finding.
+
 ### Static-only confirmation
 
 The `reproduce_*` tools and `choose_evidence_policy` are retired: confirmation reads the

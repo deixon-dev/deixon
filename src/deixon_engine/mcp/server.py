@@ -2552,7 +2552,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         Unchanged work is skipped: when nothing under ``pkg`` changed, no slice is re-derived
         (``stats.rederived`` false); a property whose inputs are those it was approved on reuses
         its approval verdict (``stats.properties_reused``). A TLA property's inputs include every
-        Python file in the repository, because its confirmation indexes the whole tree."""
+        Python file in the repository, because its confirmation indexes the whole tree.
+        This run is the guard, and the guard is advisory: BLOCKING is the guard's word. The review's
+        refusal (``review_diff``/``review_commits``) is that same rule narrowed to a clean base — an
+        approved property that held and now confirms a defect, the base being clean — so a person reading a
+        break in a change they are reviewing reads it in the review, not here. The narrowing is what says
+        *this change* did it: the guard marks a break it finds, the review refuses only one it can place in
+        the change, and reports a break already in the base as a warning."""
         from ..guard.jit import run as _run
         from ..driver.decisions import require_golden_backed
         try:
@@ -5240,11 +5246,20 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run("base_root")
-    def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None) -> dict:
+    def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None,
+                    store: str | None = None) -> dict:
         """Review a change between two trees: spec diff in plain words, re-checks under the profile, the
         implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
         scenario, the code it runs through, a NOT EXECUTED test outline), the
         interface-stability stop rule, client re-checks, drift, unmodelled change, deployment changes.
+        ``golden`` is what the approved golden store claims about this change, and it is the first block to read:
+        its ``state`` (absent, slices-only, current, behind, unrelated, unverified), the sha256 ``digest`` of the
+        store bytes and the ``ref`` it was approved at, ``claim`` ("none" when the review makes no golden claim), and
+        every ``items`` entry with its tier. ``store`` names the store file; absent, the repository's registered
+        pointer is read. No store at all is said first and refuses nothing; a store that does not parse, or holds
+        neither slices nor properties, is refused; a store holding slices but no curated property says nothing in this
+        review can refuse the change; and a curated property that held at approval and confirms a defect at head, the
+        base being clean, refuses the review. The review never writes the store.
         ``findings`` is the tool's findings for this change, rendered by the finding contract's renderer:
         the seven blocks (introduced, in-touched, outside, unknown, suppressed, gone) with every count, each
         row's relation and address, and the six equations that must close — refused when the stored round
@@ -5259,7 +5274,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..review.diff import review
         from ..review.report import record_review, review_id
         try:
-            out = review(base_root, head_root, service=service, profile=profile)
+            out = review(base_root, head_root, service=service, profile=profile, store=store)
             out["findings"] = _contract_review_block(base_root, head_root)
         except Refusal as exc:
             return _refusal(exc)
@@ -5269,25 +5284,31 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run("base_root")
     def check_review_report(base_root: str, head_root: str, service: str, report: dict,
-                            profile: str | None = None) -> dict:
+                            profile: str | None = None, store: str | None = None) -> dict:
         """Gate the review's plain-words report: re-runs the review from the roots and checks that every
         property it breaks or restores has exactly one sentence citing its scenario, quoting its claim
-        (or saying no claim was written), and that every out-of-clone client is named with a sentence.
-        A passing report is recorded against the review. Refused when the review itself is refused."""
+        (or saying no claim was written), that every out-of-clone client is named with a sentence, and that every
+        golden item is named with a sentence quoting the approved claim where there is one.
+        A passing report is recorded against the review. ``store`` names the golden store the recorded review was
+        made with: the re-run judges with the same bytes, or the record and the re-run disagree.
+        Refused when the review itself is refused."""
         from ..review.report import check_review_report
         try:
-            return check_review_report(base_root, head_root, service, report, profile=profile)
+            return check_review_report(base_root, head_root, service, report, profile=profile, store=store)
         except Refusal as exc:
             return _refusal(exc)
 
     @server.tool()
     @_needs_run("repo")
     def review_commits(repo: str, base_ref: str, head_ref: str, service: str, profile: str | None = None,
-                       subdir: str = "") -> dict:
-        """review_diff for two commits of a git repository (exported with git archive, no worktree)."""
+                       subdir: str = "", store: str | None = None) -> dict:
+        """review_diff for two commits of a git repository (exported with git archive, no worktree). ``store``
+        names the golden store; absent, the repository's registered pointer is read. The golden's ancestry is read in
+        the repository, whose history places the approval — an export carries none."""
         from ..review.diff import review_git
         try:
-            return review_git(repo, base_ref, head_ref, service=service, profile=profile, subdir=subdir)
+            return review_git(repo, base_ref, head_ref, service=service, profile=profile, subdir=subdir,
+                              store=store)
         except Refusal as exc:
             return _refusal(exc)
 

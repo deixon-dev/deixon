@@ -70,6 +70,9 @@ STATE_KINDS = (
     (("asked.jsonl",), "repo", "tree", "jsonl", "elicitations.py"),
     (("judge.jsonl",), "repo", "tree", "jsonl", "judge/__init__.py"),
     (("stateless.json",), "repo", "tree", "json", "refine/begin.py"),
+    # where this repository's golden store lives ({"store", "pkg"}). Repository state, never a decision: a machine
+    # path must not be copied into an approval snapshot or the registry's decision state.
+    (("golden.json",), "repo", "tree", "json", "guard/hook.py"),
     (("entry.json",), "repo", "tree", "json", "refine/begin.py"),
     (("skeleton",), "repo", "tree", "dir", "skeleton/regen.py"),
     (("skeleton", "*"), "repo", "tree", "text", "skeleton/regen.py"),

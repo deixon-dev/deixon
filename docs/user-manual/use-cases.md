@@ -429,6 +429,8 @@ change (working tree, commit range, or PR): the agent exports its two trees
 and reviews the diff against the golden copy. **Automatic**, the
 post-commit hook reviews every commit (see below) — on by default once
 installed, advisory, time-boxed. Both shapes end in an updated golden copy.
+Each review also carries the golden's own judgement: it is the review, not the
+hook, that refuses when an approved property newly confirms a defect.
 
 **You have:** a pull request — a bug fix or a feature — ready for review.
 **You do:** nothing extra once a CI job runs the guard on the PR. **There is
@@ -437,7 +439,8 @@ a local post-commit hook runs it advisory-only after each commit. See
 "Running it today" below.
 **You get:** one report block on the PR naming, per affected slice, what
 changed in temporal/structural semantics, and — only over properties a
-human has curated and approved — a merge block.
+human has curated and approved — a refusal of the review, not a merge gate:
+nothing here blocks a push or a landing by itself.
 
 ### Walkthrough
 
@@ -523,7 +526,9 @@ How long a run takes depends on what changed:
   with the same inputs reuses it in milliseconds (tens of seconds → milliseconds on
   a typical property). Timeouts and refusals are never cached.
 
-The local hook below runs the guard as an advisory check, not a merge gate.
+The local hook below runs the guard as an advisory check, not a merge gate. The review it runs beside the
+guard refuses on its own when an approved property newly confirms a defect — the review, not the hook, is
+where a curated property answers for a change, and that refusal blocks neither a push nor a landing.
 
 ### The local post-commit hook
 
@@ -554,6 +559,12 @@ waits for the guard and never fails because of it.
   `DEIXON_REVIEW=0`; to install without it: `hook install --no-review`.
 - **To remove it:** `hook uninstall`. The installer refuses to replace or remove a
   `post-commit` hook it did not write.
+- **Where the registration goes, and what it refuses:** `install` also writes the repository's
+  pointer, `<pkg>/.deixon/golden.json`, so every later review finds the same store. That path is
+  also where you may keep the store itself, so `install` refuses — naming the path and leaving
+  everything untouched — when the pointer's path already holds a store, and refuses to register a
+  store path that is the pointer's own. Pass `--pkg` for the package the store covers, or move the
+  store and install again with its new path.
 
 This repository runs it over `src/deixon_engine`, against the committed store
 `.deixon/golden.json`. The store sits outside the package, so re-approving it does not

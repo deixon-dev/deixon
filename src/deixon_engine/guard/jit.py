@@ -274,7 +274,9 @@ def property_inputs(blobs: list[tuple[str, str]] | None, pkg: str, lang: str) ->
     depth (nested modules each hold their own)."""
     if blobs is None:
         return None
-    sv = (f"{pkg.rstrip('/')}/{STATE}/",)
+    # a store approved for the whole tree names its package "" or ".": its state folder is the tree's own
+    pre = f"{pkg.strip('/')}/" if pkg.strip("/") not in ("", ".") else ""
+    sv = (f"{pre}{STATE}/",)
     picked = sorted(f"{path}\0{blob}" for path, blob in blobs
                     if (path.startswith(sv) and (lang == "tla" or path.endswith(".als")))
                     or (lang == "tla" and (path.endswith((".py", ".pyi", ".java", ".go"))
@@ -308,10 +310,21 @@ def property_verdict(root: Path, pkg: str, spec_name: str, cfg_name: str) -> str
     when TLC finds no counterexample, else confirm's own verdict
     (uncertain/mismatch/refused...). The spec lives in the repo at
     <pkg>/.deixon/, as goldens land as files."""
+    return verdict_from_run(root, pkg, spec_name, cfg_name, property_run(root, pkg, spec_name, cfg_name))
+
+
+def property_run(root: Path, pkg: str, spec_name: str, cfg_name: str):
+    """The checker's run of one curated TLA+ property at ``root``: the review reads it for the counterexample, and
+    ``verdict_from_run`` turns it into the verdict, so a spec is checked once by whoever asks first."""
     from deixon_engine.checker.tlc import run_tlc
+    sd = state_dir(root / pkg)
+    return run_tlc(sd / spec_name, sd / cfg_name)
+
+
+def verdict_from_run(root: Path, pkg: str, spec_name: str, cfg_name: str, run) -> str:
+    """``property_verdict``'s rule, for a run already made: one rule for the guard and the review, never two."""
     from deixon_engine.confirm import ConfirmRefused
     sd = state_dir(root / pkg)
-    run = run_tlc(sd / spec_name, sd / cfg_name)
     if run.outcome == "clean":
         return "holds"
     if run.outcome not in ("invariant", "property", "deadlock"):
@@ -413,6 +426,22 @@ def review_property(root: Path, pkg: str, spec_name: str, cfg_name: str,
         f"{c.verdict} (kind {c.kind}); trace {len(run.trace)} states; "
         f"{len(c.assumptions)} recorded assumptions, {len(c.diagnostics)} diagnostics")
     return out
+
+
+def claim_at(root: Path, pkg: str, spec_name: str, cfg_name: str, lang: str = "tla") -> str:
+    """The English claim a curated property carries at ``root``, recorded in the store at approval so a review can
+    quote what the person approved even after the spec's text moves.
+
+    A store entry is one spec:cfg pair, so a TLA+ entry's claim is every claim its cfg declares (``TypeOK`` is not
+    one: it is the encoding, not the promise); an Alloy entry names one assertion, whose claim is the one above it.
+    Empty when the author wrote none."""
+    sd = state_dir(root / pkg)
+    try:
+        pairs = alloy_claims(sd / spec_name, cfg_name) if lang == "alloy" \
+            else property_claims(sd / spec_name, sd / cfg_name)
+    except OSError:
+        return ""
+    return " ".join(c["claim"] for c in pairs if c["claim"] and c["name"] != "TypeOK")
 
 
 def missing_claims(records: list[dict]) -> list[str]:
@@ -613,6 +642,7 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
         props = [{"id": f"{s}", "spec": s, "cfg": c, "lang": lang,
                   "verdict_at_approve": (property_verdict(root, pkg, s, c) if lang == "tla"
                                          else alloy_property_verdict(root, pkg, s, c)),
+                  "claim": claim_at(root, pkg, s, c, lang),
                   "inputs": property_inputs(blobs, pkg, lang)}
                  for s, c, lang in kept]
     if cache:                                     # what approval checked, later runs need not
@@ -627,7 +657,7 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
     check_limits({"properties": [], "limits": limits}, props)
     dropped = list(old.get("dropped") or []) + [
         {"spec": s, "cfg": c, "lang": lang, "at_ref": ref, "decided_by": drop_decided_by} for s, c, lang in drop]
-    data = {"version": 1, "ref": ref, "limits": limits,
+    data = {"version": 1, "ref": ref, "pkg": pkg, "tree": _pkg_tree(repo, ref, pkg), "limits": limits,
             "slices": {"|".join(k): {"code_hash": code_hash(v), "approved": True,
                                      "verdict": None}
                        for k, v in canon.items()},
