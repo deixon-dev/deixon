@@ -9,7 +9,7 @@ fact that failed instead of a headline:
   not wait for;
 - ``publish-before-assign``: the state the reader's guard validates is written before that registration;
 - ``null-sink``: the use at the fault line is unguarded — no null test of the field between the sink's
-  entry and the use.
+  entry and the use, and the answer names that use as ``file:line`` so a reader can go to it.
 
 Java is the only language with this reader today: the obligations are about a listener registration and a
 field use, and the Java facts are the only ones that model a lambda target as a function. A tree of
@@ -190,12 +190,16 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         field = (focal.get("state") or "").rsplit(".", 1)[-1]
         start = sink_fn.get("line") or 1
         end = focal.get("line") or start
+        # The use site as ``file:line``, the shape every other location in a manifest is written in (the sink pin,
+        # the confirmation's ``at``): a line number alone cannot be checked against a tree, and this answer is the
+        # one that says where the unguarded read is.
+        site = f"{sink_fn.get('file') or '?'}:{end}"
         text = "\n".join(_lines(root, sink_fn.get("file") or "")[start - 1:end])
         tests = [t for t in (f"{field} == null", f"{field} != null", f"requireNonNull({field}",
                              f"Objects.requireNonNull({field}", f"{field} == null ?")
                  if t in text]
         add("null-sink", not tests,
-            f"{_short(sink)} reads {field} at line {end} with no null test of it between line {start} and the use"
+            f"{_short(sink)} reads {field} at {site} with no null test of it between line {start} and the use"
             if not tests else
             f"{_short(sink)} tests {field} before the use ({', '.join(tests)}): the use is guarded",
             "" if not tests else "a null test precedes the use, so the fault is not the unguarded read")

@@ -37,6 +37,16 @@ was asked of the newest statement record alone, so a run's sentence could be app
 looked at; it is asked of every statement record now, which is what ``manifest.py``'s "and by nobody else" and
 this gate's name said all along. And the limits check was a subset test while the pass said the exact set; it is
 symmetric now, the profile's set with nothing missing and nothing added.
+
+One more, and it is a difference in what a gate *says* rather than in what it reads: G2's pass was one fixed sentence
+— the four reachability facts, and nothing from the records that answered them — so it read the same for a slice whose
+peer path ran over three calls at one set of lines and for one whose path ran over two at another, and a reader could
+check no clause of it. The pass now quotes each fact in the record's own words, the unguarded use at ``file:line`` among
+them, and a record that passes while quoting nothing is refused with the fact it silences.
+``test_g2_quotes_the_facts_that_made_it_pass`` and ``test_g2_refuses_a_pass_that_quotes_no_evidence`` are the bites,
+and both halves are replayed in ``MUTATIONS`` at the foot of the file. The pass's pairing is pinned there as well: each
+fact is asserted *next to its own clause*, not merely somewhere in the reason, so a reason that printed one record's
+evidence under another record's clause fails — a permutation of the four facts left every earlier assertion green.
 """
 from __future__ import annotations
 
@@ -129,6 +139,14 @@ def sink_line(root: Path, fragment: str = SINK_FRAGMENT) -> int:
         if fragment in line:
             return i
     raise AssertionError(f"{fragment!r} is not in the fixture")
+
+
+#: The same session with one blank line added and its private hop renamed: every line below the declaration moves down
+#: one and the callee chain names another function, so the facts differ at the source — another chain, other lines, the
+#: use at another ``file:line`` — rather than in a record somebody wrote to look different.
+SHIFTED_SESSION = (SESSION.replace("public class KexSession {\n", "public class KexSession {\n\n")
+                   .replace("decode", "decodeBuffer"))
+assert SHIFTED_SESSION != SESSION and "decodeBuffer" in SHIFTED_SESSION and SHIFTED_SESSION.count("decode") == 2
 
 
 # -- the model: the same spec shape the round checked on the real tree --------------------------------
@@ -521,6 +539,150 @@ def test_six_of_six_admits_the_one_sentence(tmp_path):
                                                              sink="AbstractSession.java:771")
     assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits
     assert "CWE-362" in a.claim.sentence and "CVE not attributed" in a.statement
+
+
+# -- G2's pass says what it read, clause by clause -------------------------------------------------
+# The gate's reason used to be one fixed sentence: the four reachability facts and nothing from the records that
+# answered them. Two slices whose facts differed — a peer path over other callees, a listener at another line, a
+# guard's state written elsewhere, a use at another file and line — got the same words, so the pass could not be
+# checked against the record and could not change when the record did. The tests here are the two directions that
+# makes a check: a reason that quotes each fact it read (with the site a reader can go to), and a refusal for a
+# record that passes while quoting nothing, since that was the one shape the fixed sentence covered up.
+
+#: The reason G2 returned for every all-pass, whichever facts made it pass. Kept here as the sentence the reason must
+#: no longer be, so the tests below are checks on a difference rather than on a wording.
+FACTS_G2_CONSTANT = ("the peer reaches the fault site over resolved calls; the writer runs on a completion listener "
+                     "the publisher does not wait for; the guard's state is published first; the use is unguarded")
+
+#: One slice's four facts, in the words ``security.facts`` answers them with — the shape ``admission.run`` records.
+FACTS = {
+    "peer-origin": "messageReceived (inbound entry) reaches handleKexMessage over resolved calls: "
+                   "messageReceived:10 -> decode:11 -> handleKexMessage:15",
+    "async-transport": "doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                       "('kexFuture.addListener(f -> { performKexNegotiation(); })') and returns without waiting",
+    "publish-before-assign": "kexState is written in doKexNegotiation at line 31, before doKexNegotiation registers "
+                             "the listener at line 32, and handleKexMessage's region reads it",
+    "null-sink": "handleKexMessage reads kex at src/main/java/fx/KexSession.java:20 with no null test of it between "
+                 "line 18 and the use",
+}
+
+#: A second slice, of the same shape and none of the same facts: other callees, another registration line, another
+#: state, another use, in another file. Constructed, so that "the facts differ" is a difference a reader can see.
+FACTS_ELSEWHERE = {
+    "peer-origin": "accept (inbound entry) reaches useKey over resolved calls: accept:7 -> dispatch:9 -> useKey:14",
+    "async-transport": "start registers assignKey as a callback at line 21 ('keys.onComplete(assignKey)') and "
+                       "returns without waiting",
+    "publish-before-assign": "phase is written in start at line 19, before start registers the listener at line 21, "
+                             "and useKey's region reads it",
+    "null-sink": "useKey reads key at src/main/java/fx/OtherSession.java:57 with no null test of it between line 51 "
+                 "and the use",
+}
+
+#: The site each fixture's unguarded use is at: what a reader is given, and what a line number alone cannot be.
+SITE, SITE_ELSEWHERE = "src/main/java/fx/KexSession.java:20", "src/main/java/fx/OtherSession.java:57"
+
+
+def _say(m, facts: dict) -> None:
+    """Supersede the manifest's obligation records with ``facts``, as a second run over the same slice would.
+
+    G2 reads the newest record per obligation id, so appending is how the suite writes facts it means: nothing in
+    the manifest is edited in place, and the gate's reading is measured on records the product would also accept."""
+    for oid, text in facts.items():
+        m.record("obligation", "agent", id=oid, passed=True, evidence=text)
+
+
+def test_g2_quotes_the_facts_that_made_it_pass(tmp_path):
+    """The bite: two slices whose facts differ get two reasons, each quoting its own facts and its own site.
+
+    The old sentence could not do this — it was a constant, so both slices read identically and neither reader could
+    check a clause. The assertions are therefore that every recorded fact appears in the reason verbatim (the gate
+    quotes the record, it does not paraphrase it), that each fact sits beside the clause naming it (adjacency, not
+    presence: a reason pairing one record's words with another's clause carried every fact and said nothing), and that
+    each reason names the file and line its use is at and not the other slice's."""
+    first, second = _manifest(tmp_path / "a"), _manifest(tmp_path / "b")
+    _say(first, FACTS)
+    _say(second, FACTS_ELSEWHERE)
+
+    one, two = (gate_mod.gate_g2(m, PROFILE_PEER_KEX_RACE) for m in (first, second))
+    assert one.passed is True, one.reason
+    assert two.passed is True, two.reason
+    assert one.reason != two.reason, "two slices with different facts printed one reason"
+    for fact in FACTS.values():
+        assert fact in one.reason, (fact, one.reason)
+    for fact in FACTS_ELSEWHERE.values():
+        assert fact in two.reason, (fact, two.reason)
+    # the facts a reader needs by name: the callee chain with the line each call is on, the listener the writer runs
+    # on and the absence of a wait after it, the guard's state, and the unguarded use at file:line
+    assert "over resolved calls: messageReceived:10 -> decode:11 -> handleKexMessage:15" in one.reason, one.reason
+    assert "'kexFuture.addListener" in one.reason and "returns without waiting" in one.reason, one.reason
+    assert "kexState is written in doKexNegotiation at line 31" in one.reason, one.reason
+    assert SITE in one.reason and SITE not in two.reason, (SITE, one.reason, two.reason)
+    assert SITE_ELSEWHERE in two.reason and SITE_ELSEWHERE not in one.reason, (SITE_ELSEWHERE, one.reason, two.reason)
+    # and each fact sits beside the clause that names it, in the gate's own shape: clause, ": ", the record's words.
+    # Presence above is not the claim — a reason printing kexState's line under "the use is unguarded" carries all
+    # four facts and checks none of them, and that mutation left every assertion before this one green.
+    for o in PROFILE_PEER_KEX_RACE.obligations:
+        assert f"{gate_mod.G2_FACT_CLAUSES[o.id]}: {FACTS[o.id]}" in one.reason, (o.id, one.reason)
+        assert f"{gate_mod.G2_FACT_CLAUSES[o.id]}: {FACTS_ELSEWHERE[o.id]}" in two.reason, (o.id, two.reason)
+    # and the fixed sentence it replaced is not what either reason says
+    assert FACTS_G2_CONSTANT not in one.reason and FACTS_G2_CONSTANT not in two.reason, one.reason
+
+
+def test_g2_refuses_a_pass_that_quotes_no_evidence(tmp_path):
+    """The other direction: a record that passes and quotes nothing is refused, naming the fact it silences.
+
+    This is the shape the fixed sentence could not see — the gate said the fact held and had nothing to show for it.
+    The slice is otherwise 6/6's own, so the refusal is this record and not a broken manifest beside it."""
+    m = _manifest(tmp_path)
+    _say(m, FACTS)
+    m.record("obligation", "agent", id="async-transport", passed=True, evidence="   ")   # a pass with nothing behind it
+
+    g2 = gate_mod.gate_g2(m, PROFILE_PEER_KEX_RACE)
+    assert g2.passed is False, g2.reason
+    assert "the writer runs on a completion listener the publisher does not wait for" in g2.reason, g2.reason
+    assert "passes and quotes no evidence" in g2.reason, g2.reason
+    a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert (a.verdict, a.failed) == ("temporal-only", ("G2",)), (a.verdict, a.failed)
+    assert a.claim is None
+
+
+def test_g2_quotes_the_site_the_extractor_read_from_the_tree(tmp_path):
+    """The product's path end to end: what ``facts.from_inputs`` answers is what G2 prints, site and all.
+
+    Not skipped for a missing JDK, deliberately, as the hook's test is not: Java 17+ is the suite's prerequisite, and
+    this is the one test that says the site a reader is given came off the tree rather than out of a record somebody
+    wrote — a claim that must not be able to turn itself off.
+
+    The two trees are the fixture and the same fixture with one blank line and one renamed callee, so the facts
+    genuinely differ at the source rather than in a hand-written record: different chain, different lines, different
+    file-and-line for the use. A reason quoting a line number the extractor did not read, or one site for both
+    trees, fails here."""
+    plain, shifted = tree(tmp_path / "a"), tree(tmp_path / "b", SHIFTED_SESSION)
+    facts = {}
+    for label, root in (("plain", plain), ("shifted", shifted)):
+        got = facts_mod.read(root, ACTORS, sink_line=sink_line(root))
+        m = _manifest(tmp_path / label)
+        for o in got:
+            m.record("obligation", "agent", id=o.id, passed=o.passed, evidence=o.evidence, missing=o.missing)
+        facts[label] = (root, got, gate_mod.gate_g2(m, PROFILE_PEER_KEX_RACE))
+
+    (root_a, got_a, g2_a), (root_b, got_b, g2_b) = facts["plain"], facts["shifted"]
+    assert g2_a.passed is True, g2_a.reason
+    assert g2_b.passed is True, g2_b.reason
+    site_a = f"src/main/java/fx/KexSession.java:{sink_line(root_a)}"
+    site_b = f"src/main/java/fx/KexSession.java:{sink_line(root_b)}"
+    assert site_a != site_b, (site_a, site_b)
+    null_a = next(o for o in got_a if o.id == "null-sink")
+    assert site_a in null_a.evidence, null_a.evidence            # the fact itself carries the location
+    assert site_a in g2_a.reason and site_b in g2_b.reason, (g2_a.reason, g2_b.reason)
+    assert site_b not in g2_a.reason and site_a not in g2_b.reason, (g2_a.reason, g2_b.reason)
+    assert g2_a.reason != g2_b.reason
+    assert "decodeBuffer" in g2_b.reason and "decodeBuffer" not in g2_a.reason, (g2_a.reason, g2_b.reason)
+    for o in got_a:
+        if o.id in FACTS:                                    # the four facts G2 reads; the abort path is G3's
+            # beside its own clause, on the product's path too: the words come from the extractor here, and a reason
+            # that carried them under another record's clause would still contain every one of them
+            assert f"{gate_mod.G2_FACT_CLAUSES[o.id]}: {o.evidence}" in g2_a.reason, (o.id, o.evidence, g2_a.reason)
 
 
 # -- the claim is the sentence *and* its limits; there is no value a caller can print alone --------------
@@ -1661,7 +1823,88 @@ STATEMENT_MUTATIONS = [SINK_LOCATION_BY_SUBSTRING, THE_RUN_WRITES_THE_STATEMENT,
                        THE_TOOL_PRINTS_THE_SENTENCE_ALONE]
 
 GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED]
-MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS]
+
+# -- the seventh family: G2's reason, replayed the same way ------------------------------------------
+# Three rows, one per half of the repair plus the pairing: the fixed sentence restored in place of the quoted facts,
+# the refusal for a record that passes while quoting nothing deleted, and the facts permuted so each is printed under
+# another record's clause. Each runs the named test's own assertions against the mutant, so "restoring the constant
+# fails the test that names it" is measured rather than written down — and so is "a mis-pairing fails it", which the
+# first two rows and the presence assertions did not reach.
+
+def _probe_g2_quotes_the_facts(module, context) -> None:
+    """The named test's own assertions, against ``security.gates``: two slices, two reasons, each quoting its facts."""
+    first = context.fixtures["manifest"](context.root / "a")
+    second = context.fixtures["manifest"](context.root / "b")
+    _say(first, FACTS)
+    _say(second, FACTS_ELSEWHERE)
+    one, two = (module.gate_g2(m, PROFILE_PEER_KEX_RACE) for m in (first, second))
+    assert one.passed is True and two.passed is True, (one.reason, two.reason)
+    for fact in FACTS.values():
+        assert fact in one.reason, (fact, one.reason)
+    for fact in FACTS_ELSEWHERE.values():
+        assert fact in two.reason, (fact, two.reason)
+    assert one.reason != two.reason, "two slices with different facts printed one reason"
+    assert SITE in one.reason and SITE not in two.reason, (SITE, one.reason, two.reason)
+    for o in PROFILE_PEER_KEX_RACE.obligations:
+        assert f"{module.G2_FACT_CLAUSES[o.id]}: {FACTS[o.id]}" in one.reason, (o.id, one.reason)
+        assert f"{module.G2_FACT_CLAUSES[o.id]}: {FACTS_ELSEWHERE[o.id]}" in two.reason, (o.id, two.reason)
+    assert FACTS_G2_CONSTANT not in one.reason and FACTS_G2_CONSTANT not in two.reason, one.reason
+
+
+def _probe_g2_refuses_a_pass_that_quotes_no_evidence(module, context) -> None:
+    """The named test's own assertion, against ``security.gates``: a pass with nothing behind it is refused."""
+    m = context.fixtures["manifest"](context.root)
+    _say(m, FACTS)
+    m.record("obligation", "agent", id="async-transport", passed=True, evidence="   ")
+    g2 = module.gate_g2(m, PROFILE_PEER_KEX_RACE)
+    assert g2.passed is False, g2.reason
+    assert "the writer runs on a completion listener the publisher does not wait for" in g2.reason, g2.reason
+    assert "passes and quotes no evidence" in g2.reason, g2.reason
+
+
+G2_SAYS_THE_CONSTANT_AGAIN = Mutation(
+    name="G2's pass the fixed sentence again (it cannot change when the records do)",
+    target="gates",
+    old=("    return Gate(\"G2\", GATE_NAMES[\"G2\"], True,\n"
+         "                \"; \".join(f\"{_g2_clause(o.id)}: {quoted[o.id]}\" for o in profile.obligations))\n"),
+    new=("    return Gate(\"G2\", GATE_NAMES[\"G2\"], True,\n"
+         "                \"the peer reaches the fault site over resolved calls; the writer runs on a completion \"\n"
+         "                \"listener the publisher does not wait for; the guard's state is published first; the use \"\n"
+         "                \"is unguarded\")\n"),
+    test="test_g2_quotes_the_facts_that_made_it_pass",
+    probe=_probe_g2_quotes_the_facts,
+)
+
+G2_ACCEPTS_A_PASS_THAT_QUOTES_NOTHING = Mutation(
+    name="G2's empty-evidence refusal deleted (a record that passes and quotes nothing passes)",
+    target="gates",
+    old=("    silent = [o.id for o in profile.obligations\n"
+         "              if o.id in latest and latest[o.id].get(\"passed\") and not quoted[o.id]]\n"
+         "    if missing or failed or silent:\n"),
+    new=("    silent = []\n"
+         "    if missing or failed or silent:\n"),
+    test="test_g2_refuses_a_pass_that_quotes_no_evidence",
+    probe=_probe_g2_refuses_a_pass_that_quotes_no_evidence,
+)
+
+G2_PAIRS_A_FACT_WITH_ANOTHER_CLAUSE = Mutation(
+    name="G2's facts permuted across clauses (each record's words printed under another record's clause)",
+    target="gates",
+    old=("    return Gate(\"G2\", GATE_NAMES[\"G2\"], True,\n"
+         "                \"; \".join(f\"{_g2_clause(o.id)}: {quoted[o.id]}\" for o in profile.obligations))\n"),
+    new=("    order = [o.id for o in profile.obligations]\n"
+         "    return Gate(\"G2\", GATE_NAMES[\"G2\"], True,\n"
+         "                \"; \".join(f\"{_g2_clause(order[i])}: {quoted[order[i - 1]]}\"\n"
+         "                          for i in range(len(order))))\n"),
+    test="test_g2_quotes_the_facts_that_made_it_pass",
+    probe=_probe_g2_quotes_the_facts,
+)
+
+G2_MUTATIONS = [G2_SAYS_THE_CONSTANT_AGAIN, G2_ACCEPTS_A_PASS_THAT_QUOTES_NOTHING,
+                G2_PAIRS_A_FACT_WITH_ANOTHER_CLAUSE]
+
+MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS,
+             *G2_MUTATIONS]
 
 
 @pytest.mark.parametrize("row", MUTATIONS, ids=[row.name for row in MUTATIONS])
