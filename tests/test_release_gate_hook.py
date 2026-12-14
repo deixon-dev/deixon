@@ -695,7 +695,7 @@ def test_a_tag_without_a_receipt_is_refused(tmp_path):
 def test_the_block_bakes_in_no_private_path():
     """The block is public text: the receipt's path and the command come from the install, never from a default."""
     block = hook.pre_push_text(python=sys.executable, receipt="/r/RELEASE-OK.json", verifier="/r/verify_receipt.py")
-    assert "deixon-evals" not in block and "~/projects" not in block
+    assert "deixon-evals" not in block and "~/" + "projects" not in block
     assert "decisions" + "/" not in block and "governance " + "main" not in block
     assert "/r/RELEASE-OK.json" in block and "/r/verify_receipt.py" in block
 

@@ -284,7 +284,7 @@ def test_the_release_job_builds_what_it_publishes():
 def test_the_workflow_names_no_private_record():
     """The workflow is public text: no decision path, no private record, no absolute home directory."""
     text = WORKFLOW.read_text()
-    for private in ("decisions/", "governance", "deixon-evals", "~/projects"):
+    for private in ("decisions/", "governance", "deixon-evals", "~/" + "projects"):
         assert private not in text
 
 
@@ -1489,7 +1489,7 @@ def _no_private_record_problems(text: str) -> list[str]:
     release, and the release document is read by people who are not in it.
     """
     problems = [f"the workflow names a private path: {private!r}"
-                for private in ("decisions/", "governance", "deixon-evals", "~/projects") if private in text]
+                for private in ("decisions/", "governance", "deixon-evals", "~/" + "projects") if private in text]
     for word in INTERNAL_WORDS:
         if re.search(rf"\b{re.escape(word)}\b", text):
             problems.append(f"the workflow uses the internal word {word!r}, which says nothing to a reader outside "
