@@ -227,7 +227,8 @@ is one nothing checks, so it is yours to get right.
    - **A full scan**: before one, whether the person or
      deixon started it, ask in chat (elicitation forms do not show in every client):
      - whether to read every proposal, or keep the screen at its depth;
-     - the share of screen survivors to model (10, 15, 20 or 25%);
+     - the share of screen survivors to model (a share in (0, 1]; the release policy uses 10, 15, 20 or
+       25%);
      - a cap on that;
      - whether one modelled case goes to the most severe survivor whatever its rank (recommended:
        yes). Say what it is and what it costs, in these words or your own: one of the modelled

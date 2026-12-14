@@ -2508,6 +2508,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 sheet0, records0 = _review(repo, ref, pkg, Path(store), props, None, alloy)
             except ValueError as e:
                 return {"refused": "ReviewRefused", "reason": str(e)}
+            except Refusal as exc:             # a repository that is not one: the refusal, not a crash
+                return _refusal(exc)
             missing = missing_claims(records0)
             if missing:
                 return {"refused": "ReviewRefused",
@@ -2542,6 +2544,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                                      accept_decided_by=decided)
         except ValueError as e:
             return {"refused": "ReviewRefused", "reason": str(e)}
+        except Refusal as exc:                 # a repository that is not one: the refusal, not a crash
+            return _refusal(exc)
         return {"sheet": sheet, "records": records}
 
     @server.tool()
@@ -2647,7 +2651,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             require_golden_backed(repo, store)
         except Refusal as exc:
             return {"refused": "DriverRefused", "reason": str(exc)}
-        code, report, stats = _run(repo, base, head, pkg, Path(store), gate=gate)
+        try:
+            code, report, stats = _run(repo, base, head, pkg, Path(store), gate=gate)
+        except Refusal as exc:                 # a repository or revision git cannot export: the refusal
+            return _refusal(exc)
         return {"exit": code, "report": report, "stats": stats}
 
     @server.tool()
@@ -4120,7 +4127,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         (evidence/fix/eval); ranks are kept and the choose bar reads ``rank``. Sharing answers
         settle questions in place (``answered``) and move fully-settled proposals to
         ``closed_by_answers``; the ranking itself is unchanged."""
-        _check_view(view)
+        try:                          # a view outside the three is a refusal the caller reads, not an error
+            _check_view(view)
+        except Refusal as exc:
+            return _refusal(exc)
         from ..sharing import SharingAnswers
         from ..survey.slices import partition_closed
         from ..survey.slices import propose_slices as _propose, write_proposals
@@ -4188,7 +4198,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         next scans use, including the commit guard and review_diff, which never ask. Ask the person in chat first:
         whether to read every proposal (``screen_slices`` "all", or a number per track; default 50 scales to top
         10% per track, floor 50), the share of
-        screen survivors to model (``depth_fraction``: 0.10, 0.15, 0.20 or 0.25), a cap (``depth_max``), and whether
+        screen survivors to model (``depth_fraction``: a share in (0, 1]; the release policy uses 0.10–0.25),
+        a cap (``depth_max``), and whether
         one modelled case goes to the most severe survivor whatever its rank (``reserved_severity_slot``). The
         budget is max(depth_slices, ceil(depth_fraction × survivors)), capped by ``depth_max``.
         ``clear`` names keys to remove (back to the default). Other keys and sections are kept; values are
@@ -5429,10 +5440,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     def assumption_check(assumed: str, published: str, constants: dict) -> dict:
         """Does a provider's published interface imply the client's assumed one? If not, the client relied
-        on something the provider never promised."""
+        on something the provider never promised. Both are ``.tla`` files, resolved like every other spec
+        path: a name that is not one is refused by name, never handed to the checker as text."""
         from ..compose.composition import check_assumption
         from ..render import render_trace
         try:
+            assumed, _ = _paths(None, None, None, assumed, None)
+            published, _ = _paths(None, None, None, published, None)
             ok, run = check_assumption(assumed, published, {k: str(v) for k, v in constants.items()})
         except Refusal as exc:
             return _refusal(exc)
@@ -5472,9 +5486,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def pin_feature(root: str, feature: str, model: str, requirements: str) -> dict:
         """Pin a done greenfield feature's (model, requirements) pair as its regression golden. Refused unless
         the pair passes the Alloy done-gate now (open questions are global, so they are not counted here).
-        Re-pinning supersedes. Run ``check_pins`` before starting each new feature."""
+        Re-pinning supersedes. Run ``check_pins`` before starting each new feature. Both files are resolved
+        like every other spec path, so one that is not a file is refused by name."""
         from ..refine.compose import pin_feature as pin
         try:
+            model, _ = _paths(root, None, None, model, None, ".als")
+            requirements = resolve_spec_path(requirements, ".md", root=root, extra=[state_dir(root)])
             return pin(root, feature, model, requirements)
         except Refusal as exc:
             return _refusal(exc)

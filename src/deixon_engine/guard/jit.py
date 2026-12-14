@@ -69,10 +69,17 @@ def _propose(root: Path):
 
 
 def _export(repo: str, ref: str, dst: Path) -> None:
+    """One revision's tree at ``dst``, or a refusal: a path that is not a repository (or a ref it does not
+    hold) is the caller's input, and ``review_git`` already refuses it by git's own words rather than
+    raising a bare ``RuntimeError``. Every tool that shows a caller that refusal maps it to the documented
+    body: ``review_commits``, and the three golden tools -- ``golden_review``, ``golden_run`` and
+    ``golden_approve`` -- each wrap their call in ``except Refusal`` and answer with ``_refusal``'s
+    ``{"refused": ..., "reason": ...}``; no caller of this function leaves one unmapped."""
     dst.mkdir(parents=True, exist_ok=True)
     arc = subprocess.run(["git", "-C", repo, "archive", ref], capture_output=True)
     if arc.returncode != 0:
-        raise RuntimeError(f"git archive {ref}: {arc.stderr.decode()[:200]}")
+        from ..review.diff import ReviewRefused
+        raise ReviewRefused(f"git archive {ref} in {repo!r}: {arc.stderr.decode()[:200]}")
     extract_tree(arc.stdout, dst)
 
 
