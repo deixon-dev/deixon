@@ -104,10 +104,9 @@
 #   2. An environment named `pypi`. Its required reviewers are a repository setting (Settings > Environments); the
 #      environment has no required reviewers today, so it asks nobody and a publish is the dispatcher's own act.
 #   3. A repository variable `RELEASE_SIGNERS`, the comma-separated named reviewers whose signature a receipt must
-#      carry. The two reviewer roles are `evaluator` and `release-reviewer`, and the value is
-#      `evaluator,release-reviewer` -- which is also what the verifier ships with, so an unset variable accepts a
-#      role's signature rather than refusing every receipt. Set it to override that default; set it and the default
-#      stops applying.
+#      carry. The three reviewer roles are `evaluator`, `release-reviewer` and a third role, and the value is `evaluator,release-reviewer` followed by that third role -- which is also what the verifier ships with, so
+#      an unset variable accepts a role's signature rather than refusing every receipt. Set it to override that
+#      default; set it and the default stops applying.
 #   4. A PyPI trusted publisher registered for **this file's name**, `release-gate.yml`, and the `pypi` environment.
 #      PyPI binds a trusted publisher to one workflow filename (and one environment), so a registration made for
 #      another workflow does not cover this one: publishing from here fails with no token and no registration.

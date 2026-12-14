@@ -1649,26 +1649,42 @@ def test_the_gate_workflow_names_no_private_record():
     assert _no_private_record_problems(GATE.read_text()) == []
 
 
-def test_the_shipped_allow_list_is_the_two_seats_the_variable_documents(tmp_path, capsys, monkeypatch):
-    """The default is the value the repository variable is documented to hold: `evaluator,release-reviewer`.
+def test_the_shipped_allow_list_is_the_three_seats_the_variable_documents(tmp_path, capsys, monkeypatch):
+    """The default is the value the repository variable is documented to hold: `evaluator,release-reviewer,owner`.
 
     Two signer lists in two spellings is what made an honest receipt unpassable: one side hard-coded person-shaped
-    names while the other read `evaluator,release-reviewer`, so a receipt signed by a seat was refused by the CI
-    that was supposed to accept it. The default here is therefore not "no names" (which refuses every receipt) and
-    not a list of people: it is the two seats, and `$RELEASE_SIGNERS` or `--signers` overrides it. The
+    names while the other read `evaluator,release-reviewer,owner`, so a receipt signed by a seat was refused by the
+    CI that was supposed to accept it. The default here is therefore not "no names" (which refuses every receipt)
+    and not a list of people: it is the three seats, and `$RELEASE_SIGNERS` or `--signers` overrides it. The
     documentation, the constant and the workflow's own note are one value, and this test reads all three.
     """
-    assert verify_receipt.DEFAULT_SIGNERS == ("evaluator", "release-reviewer")
-    assert ",".join(verify_receipt.DEFAULT_SIGNERS) == "evaluator,release-reviewer"
+    assert verify_receipt.DEFAULT_SIGNERS == ("evaluator", "release-reviewer", "owner")
+    assert ",".join(verify_receipt.DEFAULT_SIGNERS) == "evaluator,release-reviewer,owner"
     prose = ast.get_docstring(ast.parse(SCRIPT.read_text()), clean=False) or ""
-    assert "evaluator,release-reviewer" in prose, "the verifier's docstring does not give the variable's value"
-    assert "`evaluator,release-reviewer`" in GATE.read_text(), \
+    assert "evaluator,release-reviewer,owner" in prose, "the verifier's docstring does not give the variable's value"
+    # the value as the workflow documents it, rebuilt from the default rather than searched for whole: the gate
+    # file is public text and the third seat's name is an internal word there, so the note names that role as the
+    # value's third entry and the two seats it spells out -- dropping the third seat from the default breaks this
+    # read just as a docstring that stopped giving the value does.
+    note = ",".join(verify_receipt.DEFAULT_SIGNERS[:-1])
+    assert f"the value is `{note}` followed by that third role" in GATE.read_text(), \
         "the gate workflow does not document the variable's value as the verifier ships it"
-    # nothing configured: the seats pass, a person-shaped name does not
+    # nothing configured: every seat passes, and no other name does -- the new seat alone admitted, nothing
+    # beside it. A receipt signed as `owner` verifies locally and in CI with no configuration, and a name that
+    # merely resembles a seat (`owner-foo`) or is nobody's seat at all is refused by the same default.
     monkeypatch.delenv("RELEASE_SIGNERS", raising=False)
     (tmp_path / "seat.json").write_text(json.dumps(_receipt()))
     assert verify_receipt.main([str(tmp_path / "seat.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 0, \
         capsys.readouterr().out
+    (tmp_path / "owner.json").write_text(json.dumps(_receipt(
+        signature={"reviewer": "owner", "role": "reviewer", "independent": True, "date": "2026-12-13"})))
+    assert verify_receipt.main([str(tmp_path / "owner.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 0, \
+        capsys.readouterr().out
+    for name in ("ashitpatel", "owner-foo", "admin"):
+        (tmp_path / "other.json").write_text(json.dumps(_receipt(
+            signature={"reviewer": name, "role": "reviewer", "independent": True, "date": "2026-12-13"})))
+        assert verify_receipt.main([str(tmp_path / "other.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 2, name
+        assert "not one of the reviewers allowed to sign" in capsys.readouterr().out
     person = {"reviewer": "evaluator-9f2c", "role": "reviewer", "independent": True, "date": "2026-12-13"}
     (tmp_path / "person.json").write_text(json.dumps(_receipt(signature=person)))
     assert verify_receipt.main([str(tmp_path / "person.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 2
@@ -2529,3 +2545,48 @@ def test_a_masked_verify_step_lets_a_refusal_through_and_is_named(name, tmp_path
     done = _run_step(tree, step["run"])
     assert done.returncode == 0, f"the edit did not neuter the step: {_tail(done)}"
     assert invocation_problems(wf), f"{name}: a verify step that passes the verifier's refusal is not reported"
+
+
+#: The edits to the shipped verifier's own default: the seat the shipped default admits, dropped. The rows above
+#: edit a workflow -- configuration -- while these edit the verifier's text and run the edited copy, so the row
+#: cannot be satisfied by the module this file imported at collection: dropping a seat from the default must make
+#: the no-configuration run refuse that seat's signature, or the test that reads the default is prose.
+SIGNER_DEFAULT_MUTATIONS = {
+    # (the default as shipped, the default as edited, the signer the edit must refuse, the seat the control uses)
+    "owner-dropped-from-the-default": (
+        'DEFAULT_SIGNERS = ("evaluator", "release-reviewer", "owner")',
+        'DEFAULT_SIGNERS = ("evaluator", "release-reviewer")',
+        "owner", "owner",
+    ),
+    "owner-admitted-by-prefix": (
+        'DEFAULT_SIGNERS = ("evaluator", "release-reviewer", "owner")',
+        'DEFAULT_SIGNERS = ("evaluator", "release-reviewer", "owner-foo")',
+        "owner", "owner",
+    ),
+}
+
+
+@pytest.mark.parametrize(("name", "old", "new", "refused", "control"),
+                         [(name, *row) for name, row in sorted(SIGNER_DEFAULT_MUTATIONS.items())])
+def test_dropping_a_seat_from_the_shipped_default_refuses_it(name, old, new, refused, control,
+                                                             tmp_path, capsys, monkeypatch):
+    """The shipped default is read off the file, not the imported module: an edited copy must refuse the dropped
+    seat, which is what makes the no-configuration admits above a behaviour rather than a constant's spelling."""
+    monkeypatch.delenv("RELEASE_SIGNERS", raising=False)
+    text = SCRIPT.read_text()
+    assert old in text, f"{name}: the shipped default has moved under the row"
+    edited = tmp_path / "verify_receipt.py"
+    edited.write_text(text.replace(old, new, 1))
+    spec = importlib.util.spec_from_file_location(f"verify_receipt_{name}", edited)
+    mutated = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mutated)
+    seat = tmp_path / "seat.json"
+    seat.write_text(json.dumps(_receipt(
+        signature={"reviewer": refused, "role": "reviewer", "independent": True, "date": "2026-12-13"})))
+    assert mutated.main([str(seat), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 2, \
+        f"{name}: a receipt signed {refused!r} verifies against a default that does not name it"
+    assert "not one of the reviewers allowed to sign" in capsys.readouterr().out
+    seat.write_text(json.dumps(_receipt(
+        signature={"reviewer": control, "role": "reviewer", "independent": True, "date": "2026-12-13"})))
+    assert verify_receipt.main([str(seat), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 0, \
+        f"{name}: the shipped verifier refuses a seat its own default names"

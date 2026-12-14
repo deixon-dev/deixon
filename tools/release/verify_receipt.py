@@ -21,16 +21,17 @@ Nothing here is taken on trust from the receipt:
                         summary -- a gate that says nothing is not a verdict;
 ``ledger-short``        the ledger summary numbers fewer ranked rows than the release rule binds (``RANKED_ROWS``);
 ``battery-empty``       the receipt records no battery cell, so the release rows were run by nothing;
-``signature-refused``   the signature's reviewer is not one of the named reviewers allowed to sign here -- the two
-                        seats this file ships with (``evaluator``, ``release-reviewer``) unless ``--signers`` or
-                        ``$RELEASE_SIGNERS`` names others -- or it is not ``independent: true``, is undated, or its
-                        role is not a reviewer's.
+``signature-refused``   the signature's reviewer is not one of the named reviewers allowed to sign here -- the three
+                        seats this file ships with (``evaluator``, ``release-reviewer``, ``owner``) unless
+                        ``--signers`` or ``$RELEASE_SIGNERS`` names others -- or it is not ``independent: true``, is
+                        undated, or its role is not a reviewer's.
 
-The two seats that sign are seats, not people: ``evaluator`` and ``release-reviewer``, so the repository variable
-that configures them holds ``evaluator,release-reviewer``. That value is the **shipped default** as well
-(``DEFAULT_SIGNERS``), because a build with no configuration must still admit the signature an honest seat gives --
+The three seats that sign are seats, not people: ``evaluator``, ``release-reviewer`` and ``owner``, so the
+repository variable that configures them holds ``evaluator,release-reviewer,owner``. That value is the **shipped
+default** as well (``DEFAULT_SIGNERS``), because a build with no configuration must still admit the signature an
+honest seat gives --
 the alternative, an empty allow-list, refuses every receipt and makes the variable load-bearing. Precedence:
-``--signers`` wins, else ``$RELEASE_SIGNERS`` when it names anyone, else the two seats. An explicit ``--signers``
+``--signers`` wins, else ``$RELEASE_SIGNERS`` when it names anyone, else the three seats. An explicit ``--signers``
 naming nobody refuses, since falling back would ignore the flag it was handed; an empty variable names nobody and
 the default stands.
 
@@ -72,10 +73,11 @@ MARKER = "deixon release receipt"
 #: A commit as this script holds it: full length, lower-cased before the match. Nothing shorter is the commit.
 _FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
-#: The reviewers allowed to sign when nothing is configured: the two **seats**, not two people, and therefore the
-#: same list the repository variable is documented to hold (``evaluator,release-reviewer``). A default of nobody
-#: would refuse the signature an honest seat gave; a default of anybody would admit any name in a JSON file.
-DEFAULT_SIGNERS = ("evaluator", "release-reviewer")
+#: The reviewers allowed to sign when nothing is configured: the three **seats**, not three people, and therefore
+#: the same list the repository variable is documented to hold (``evaluator,release-reviewer,owner``). A default
+#: of nobody would refuse the signature an honest seat gave; a default of anybody would admit any name in a JSON
+#: file.
+DEFAULT_SIGNERS = ("evaluator", "release-reviewer", "owner")
 
 
 class Refused(Exception):
@@ -108,7 +110,7 @@ def _names(raw: str) -> tuple[str, ...]:
 
 
 def allowed_signers(signers: str | None) -> tuple[str, ...]:
-    """The named reviewers who may sign: ``--signers``, else ``$RELEASE_SIGNERS``, else the two seats.
+    """The named reviewers who may sign: ``--signers``, else ``$RELEASE_SIGNERS``, else the three seats.
 
     The variable overrides the shipped default, so a repository that names its reviewers is obeyed and one that
     names nobody still admits the seats. An empty *variable* names nobody, and the default stands; an explicit
