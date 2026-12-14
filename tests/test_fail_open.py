@@ -6,13 +6,16 @@ nothing", and every gate downstream then reads the absence as an answer. The cla
 here has its own malformed fixture, its own call, and an assertion on the engine's own named refusal
 (or on the store's own refusal type), never on "it did not raise".
 
-Thirteen readers are named, one case each, each driving the function the tool itself calls:
+Thirteen malformed entries are named, one case each, each driving the function the tool itself calls
+(``tla/cfg.py:read_cfg`` is driven by two of them: the directive walk and the ``CHECK_DEADLOCK`` value):
 
 * ``guard/jit.py:read_registry_store``      -- the golden store's ``LATEST`` pointer (refuses today).
-* ``guard/jit.py:property_claims``          -- the cfg's own claim parser: a ``PROPERTY``/``INVARIANT``
-                                              directive with no name, and the plural keyword, are dropped,
-                                              so the list the review asks claims for is not the set the
-                                              checker will check.
+* ``guard/jit.py:property_claims``          -- the cfg's own claim parser: the plural ``PROPERTIES``
+                                              keyword is not among the three it knows, so a property the
+                                              checker checks is one the review asks no claim for. It is
+                                              also line-based, so a multi-line block yields no claim at
+                                              all and a trailing comment yields junk names (the case's
+                                              reason says so: adding the one word closes neither).
 * ``deploy/answers.py:QuestionAnswers._load`` -- ``.deixon/answers.json`` (refuses today).
 * ``deploy/answers.py:load_answers_file``   -- ``.deixon/answers.yaml`` (refuses today).
 * ``review/bothsides.py:diff_check_slice``  -- a side's cfg naming no property to compare (refuses today).
@@ -23,25 +26,40 @@ Thirteen readers are named, one case each, each driving the function the tool it
                                               the slice reads as having no admission at all.
 * ``skeleton/regen.py:pending_revisits``    -- ``revisits.json`` beside a spec: unreadable reads as none,
                                               and a check that refuses while entries stand stands on nothing.
-* ``tla/cfg.py:read_cfg``                   -- a cfg directive value nothing can read is silently
+* ``tla/cfg.py:read_cfg`` (118-119)         -- a ``PROPERTY``/``INVARIANT`` directive with no name on its
+                                              line leaves the keyword pending, so the walk absorbs the
+                                              next line: an unknown directive reads as a declared name,
+                                              and the claim list and the checker both take names the
+                                              author never wrote.
+* ``tla/cfg.py:read_cfg`` (125)             -- a cfg directive value nothing can read is silently
                                               coerced (``CHECK_DEADLOCK MAYBE`` reads as FALSE).
 * ``elicitations.py:asked``                 -- ``.deixon/asked.jsonl``: the line is dropped.
 * ``findings/store.py:DispositionLog.lines``-- a ruling line that is not JSON raises a bare
                                               ``JSONDecodeError``, not the store's own ``Refused``.
 
-The four readers that refuse today pass; the others are ``xfail(strict=True)`` naming the site, so the
-day the refusal lands the marker becomes an XPASS -- a failure -- and must be replaced by the case.
+The four readers that refuse today pass; the other nine cases are ``xfail(strict=True)`` naming the
+site. Eight of the nine are a reader that skips the entry it cannot read; the ninth, the finding store's
+disposition log, is loud but untyped -- a bare ``JSONDecodeError`` where the store's own ``Refused`` is
+owed -- so the count of silent skips is eight, not nine. The day a fix lands, its marker becomes an
+XPASS, which is a failure: the marker must go and the case becomes the shipped assertion. A neighbour's
+row may be anchored on the lines the fix rewrites, in which case that row is re-anchored with it, or its
+row test fails with "matches 0 times"; ``test_no_row_rewrites_another_rows_anchor`` measures that no row's
+patch rewrites another row's anchor today.
 
-Anti-vacuity, one control per family: the same reader, given a well-formed entry, returns it. A test
-that refused everything would fail every control.
+Anti-vacuity, one control per case: the same reader, given a well-formed entry, returns it, and the control
+drives the function its case drives -- ``case_both_sides_read`` calls ``diff_check_slice``, not the
+``_properties`` predicate behind the refusal -- so a reader that refused everything fails its own control.
 
 Rule 12, executable: ``MUTATIONS`` holds one row per case. The first, ``silent-skip-reinstated``, puts
 a skip back where the shipped code refuses, and must redden the case that covers it. The rest remove the
-skip their case complains about -- the one-line refusal at the site that drops the line, or the directive
-form its reader does not know -- and each reddens its case the other way: the case passes under the patch,
+skip their case complains about -- the refusal at the site that drops the line, or the directive form its
+reader does not know -- and each reddens its case the other way: the case passes under the patch,
 so its strict ``xfail`` turns into an XPASS, and ``strict=True`` reports that as a failure. ``_measure``
 runs both directions on the case function itself, checks the patch lands exactly once, and checks the
-marker on the named test, so a row and its case cannot drift.
+marker on the named test, so a row and its case cannot drift. A row is a *fix the owning module would
+accept*, not just a patch that moves the case: it keeps the valid forms the corpus ships (an indented
+multi-line block) and the states that are not defects (a first approval's missing pointer), which their
+controls measure.
 """
 
 from __future__ import annotations
@@ -85,8 +103,10 @@ def _golden_store(root: Path, n: int | None, latest: str | None) -> Path:
     return root
 
 
-def _history(root: Path, count: int, latest: str) -> Path:
-    """An approval history holding ``count`` snapshots, with ``LATEST`` written as ``latest`` bytes."""
+def _history(root: Path, count: int, latest: str | None) -> Path:
+    """An approval history holding ``count`` snapshots, with ``LATEST`` written as ``latest`` bytes.
+
+    ``latest=None`` is a store nothing has approved yet: the directory stands, the pointer is not there."""
     root.mkdir(parents=True, exist_ok=True)
     store = root / "golden.json"
     store.write_text("{}\n")
@@ -94,7 +114,8 @@ def _history(root: Path, count: int, latest: str) -> Path:
     hdir.mkdir(exist_ok=True)
     for n in range(1, count + 1):
         (hdir / f"{n}.json").write_text(json.dumps({"n": n}))
-    (hdir / "LATEST").write_text(latest)
+    if latest is not None:
+        (hdir / "LATEST").write_text(latest)
     return store
 
 
@@ -173,17 +194,26 @@ def _both_sides_tree(root: Path, cfg_text: str) -> tuple[Path, Path, Path]:
 def case_both_sides_refused(mod, workspace: Path) -> None:
     """``review/bothsides.py:95``: a cfg whose text names no property to compare is refused, not compared.
 
-    The cfg here is malformed in the way the parser accepts: a ``PROPERTY`` directive with nothing after it
-    is dropped, so the file declares only ``TypeOK`` and nothing says the directive was unreadable."""
-    root, spec, base = _both_sides_tree(workspace / "both-sides", "INVARIANT TypeOK\nPROPERTY\n")
+    The cfg here is well formed and declares only ``TypeOK``: nothing in it is unreadable, and the check
+    still has nothing to compare, which is what it must say. (No directive it cannot parse is involved, so
+    a cfg the parser grows stricter about cannot redden this case by refusing the file instead.)"""
+    root, spec, base = _both_sides_tree(workspace / "both-sides", "INVARIANT TypeOK\n")
     with pytest.raises(Refusal, match="names no properties to compare"):
         mod.diff_check_slice(root, "HEAD", spec, base, "api")
 
 
 def case_both_sides_read(mod, workspace: Path) -> None:
-    """The control: the same cfg with its property named is read, so the refusal above is about the text."""
+    """The control: the same cfg with its property named gets past the gate the refusal above is about.
+
+    The reader is ``diff_check_slice`` itself, not the predicate behind it: a function that refused every
+    cfg as naming no property would hand back the same message for both cfgs and fail here. The named cfg
+    is refused later, by the bundle lookup this bare fixture cannot satisfy -- which is the point: the
+    property gate let it through."""
     root, spec, base = _both_sides_tree(workspace / "both-sides", "INVARIANT TypeOK\nPROPERTY Mutex\n")
-    assert mod._properties(spec.with_suffix(".cfg")) == ["Mutex"]
+    with pytest.raises(Refusal) as refused:
+        mod.diff_check_slice(root, "HEAD", spec, base, "api")
+    assert "names no properties" not in str(refused.value), (
+        f"a cfg naming its property was refused by the property gate: {refused.value}")
 
 
 def _claims_pair(root: Path, cfg_text: str) -> tuple[Path, Path]:
@@ -197,11 +227,21 @@ def _claims_pair(root: Path, cfg_text: str) -> tuple[Path, Path]:
 
 
 def case_claims_nameless_directive_refused(mod, workspace: Path) -> None:
-    """``guard/jit.py:340``: a ``PROPERTY``/``INVARIANT`` directive with no name is dropped, so a
-    declaration the checker will read is one the review never asks a claim for."""
-    spec, cfg = _claims_pair(workspace / "claims", "INVARIANT TypeOK\nPROPERTY Mutex\nPROPERTY\n")
+    """``tla/cfg.py:118-119``: a ``PROPERTY``/``INVARIANT`` with no name on its line leaves the keyword
+    pending, so the walk absorbs the next line. ``PROPERTY`` alone followed by ``FROBNICATE X`` reads as
+    two declared properties the author never wrote, and the checker and the review's claim list both take
+    them: the malformed entry is not skipped, it is *invented*.
+
+    The refusal belongs in the cfg's own token walk, where the absorption happens, and the fixture is the
+    absorbing form on purpose. A line-based fix cannot tell this from the valid multi-line block --
+    ``PROPERTY`` and then an indented name, the form ``tests/fixtures/graph_sym/Scheduler.cfg`` uses and
+    ``case_claims_multiline_block_read`` pins -- so a refusal keyed on "the directive's line is empty"
+    would refuse a cfg the corpus ships."""
+    cfg = workspace / "claims" / "Slice.cfg"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("INVARIANT TypeOK\nPROPERTY\nFROBNICATE X\n")
     with pytest.raises(Refusal, match="PROPERTY"):
-        mod.property_claims(spec, cfg)
+        mod.read_cfg(cfg.read_text())
 
 
 def case_claims_cover_every_declaration(mod, workspace: Path) -> None:
@@ -209,7 +249,14 @@ def case_claims_cover_every_declaration(mod, workspace: Path) -> None:
     property declared ``PROPERTIES Mutex`` is checked and never asked for a claim.
 
     The assertion is the two readers of one file agreeing: every property the checker's parser declares is
-    one the review's parser names. A silent skip breaks that equality and nothing else can."""
+    one the review's parser names. A silent skip breaks that equality and nothing else can.
+
+    One word is not the whole gap: ``property_claims`` splits lines, so a multi-line block (the keyword,
+    then the names on the lines below -- ``tests/fixtures/graph_sym/Scheduler.cfg``) yields no claim at all,
+    and a name followed by a ``\\*`` comment yields the comment's words as names. Here the names sit on the
+    keyword's own line, so this case is about the keyword only; the equality it asserts is still the right
+    oracle for the whole gap, and a fix that rebuilds the names on ``read_cfg(...).declared()`` closes the
+    three together."""
     spec, cfg = _claims_pair(workspace / "claims", "INVARIANT TypeOK\nPROPERTIES Mutex\n")
     declared = {n for n in tla_cfg.read_cfg(cfg.read_text()).declared() if n != "TypeOK"}
     assert declared <= {c["name"] for c in mod.property_claims(spec, cfg)}, "a declaration no claim was asked for"
@@ -223,8 +270,25 @@ def case_claims_read(mod, workspace: Path) -> None:
     assert claims["TypeOK"] == "every operation keeps the invariant"
 
 
+def case_claims_multiline_block_read(mod, workspace: Path) -> None:
+    """The control for the nameless case: the keyword with its names on the lines below is read, not refused.
+
+    This is the form ``tests/fixtures/graph_sym/Scheduler.cfg`` ships: the directive's own line is empty and
+    the names are indented under it. A cfg walk that refuses "a keyword with no name on its line" without
+    looking at the next line refuses this file, so the nameless case names the absorbing form instead. The
+    names are the checker's parser's, which is the reader this case drives."""
+    cfg = workspace / "claims" / "Slice.cfg"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text("INVARIANTS\n  MaxThreePerMember\n  PaidOnceBooked\n")
+    assert mod.read_cfg(cfg.read_text()).declared() == ["MaxThreePerMember", "PaidOnceBooked"]
+
+
 def case_history_pointer_refused(mod, workspace: Path) -> None:
-    """``guard/jit.py:667``: the same pointer read for the history is reset to zero and overwritten."""
+    """``guard/jit.py:669``: the same pointer read for the history is reset to zero and overwritten.
+
+    The pointer here holds bytes no reader can read as a number. A missing pointer is a different thing --
+    a store nothing has approved yet, which ``case_history_first_approval_read`` pins -- so the fix this case
+    asks for refuses the non-number and leaves the absent file alone."""
     store = _history(workspace / "history", count=2, latest="not a number\n")
     hdir = store.parent / "golden.json.history"
     with pytest.raises(RegistryFormatRefused, match="LATEST"):
@@ -237,6 +301,16 @@ def case_history_pointer_read(mod, workspace: Path) -> None:
     store = _history(workspace / "history", count=2, latest="2\n")
     assert mod.snapshot_file_history(store, {"properties": []}) == 3
     assert (store.parent / "golden.json.history" / "LATEST").read_text().strip() == "3"
+
+
+def case_history_first_approval_read(mod, workspace: Path) -> None:
+    """The control: the store's first approval, with no ``LATEST`` yet, is snapshot 1 and writes the pointer.
+
+    This is the approval a refusal on a *missing* pointer would break: the file is absent, nothing is
+    malformed, and the read that cannot find it must continue from zero."""
+    store = _history(workspace / "history", count=0, latest=None)
+    assert mod.snapshot_file_history(store, {"properties": []}) == 1
+    assert (store.parent / "golden.json.history" / "LATEST").read_text().strip() == "1"
 
 
 def case_confirmations_refused(mod, workspace: Path) -> None:
@@ -354,8 +428,10 @@ def case_disposition_read(mod, workspace: Path) -> None:
 
 # ------------------------------------------------------------------------------------------ the tests
 #
-# The four readers that refuse today pass; the others are strict xfails naming the site, the line and what it
-# does instead of refusing. An xfail that XPASSes fails the run, which is how a landed refusal is noticed.
+# The four readers that refuse today pass. The other nine cases are strict xfails naming the site, the line
+# and what it does instead of refusing: eight sites skip the entry, and the finding store's disposition log
+# is the ninth -- loud, but with a bare JSONDecodeError where its own Refused is owed. An xfail that XPASSes
+# fails the run, which is how a landed fix is noticed.
 
 
 def test_the_golden_pointer_is_refused_and_not_read_as_no_store(tmp_path):
@@ -390,14 +466,27 @@ def test_a_well_formed_both_sides_cfg_names_its_property(tmp_path):
     case_both_sides_read(bothsides, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/guard/jit.py:340 drops a PROPERTY/INVARIANT directive "
-                                       "that names nothing, so the review never asks a claim for it")
+@pytest.mark.xfail(strict=True,
+                   reason="src/deixon_engine/tla/cfg.py:118-119 leaves a PROPERTY/INVARIANT with no name on "
+                          "its line pending, so the walk absorbs the line beneath it: 'PROPERTY' then "
+                          "'FROBNICATE X' reads as two declared properties nobody wrote. A missing name is "
+                          "not the whole gap, and neither is this site: guard/jit.py:property_claims splits "
+                          "lines, so a multi-line block (tests/fixtures/graph_sym/Scheduler.cfg) yields no "
+                          "claim at all and a name with a trailing \\* comment yields the comment's words as "
+                          "names, so a fix here must keep the indented form valid and the claim list must be "
+                          "rebuilt on read_cfg(...).declared() before the claims match the declarations")
 def test_a_nameless_claim_directive_is_refused(tmp_path):
-    case_claims_nameless_directive_refused(jit, tmp_path)
+    case_claims_nameless_directive_refused(tla_cfg, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/guard/jit.py:340 does not know the plural PROPERTIES/"
-                                       "INVARIANTS keywords, so that property is checked and never claimed")
+@pytest.mark.xfail(strict=True,
+                   reason="src/deixon_engine/guard/jit.py:340 knows INVARIANT, INVARIANTS and PROPERTY; "
+                          "PROPERTIES is the one of the four the tuple is missing (all four are keywords in "
+                          "tla/cfg.py), so a property declared PROPERTIES is checked and never claimed. "
+                          "Adding that one word does not close this case's gap: property_claims splits "
+                          "lines, so a multi-line block -- the keyword then the names below it, the form "
+                          "tests/fixtures/graph_sym/Scheduler.cfg uses -- yields no claim at all, and "
+                          "'INVARIANT A \\* a note' yields '*', 'a' and 'note' as names")
 def test_every_declared_property_is_asked_for_a_claim(tmp_path):
     case_claims_cover_every_declaration(jit, tmp_path)
 
@@ -406,14 +495,23 @@ def test_both_claim_directives_are_read_with_their_claim(tmp_path):
     case_claims_read(jit, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/guard/jit.py:669 resets an unreadable history "
-                                       "pointer to zero and overwrites it instead of refusing it")
+def test_a_multiline_block_of_names_is_read(tmp_path):
+    case_claims_multiline_block_read(tla_cfg, tmp_path)
+
+
+@pytest.mark.xfail(strict=True, reason="src/deixon_engine/guard/jit.py:669 resets a history pointer it "
+                                       "cannot read as a number to zero and overwrites it instead of "
+                                       "refusing it")
 def test_the_history_pointer_is_refused_and_not_reset(tmp_path):
     case_history_pointer_refused(jit, tmp_path)
 
 
 def test_a_well_formed_history_pointer_is_read(tmp_path):
     case_history_pointer_read(jit, tmp_path)
+
+
+def test_the_first_approval_writes_the_history_pointer(tmp_path):
+    case_history_first_approval_read(jit, tmp_path)
 
 
 @pytest.mark.xfail(strict=True, reason="src/deixon_engine/security/admission.py:43 drops a malformed "
@@ -562,19 +660,37 @@ MUTATIONS: dict[str, Row] = {
     ),
     "nameless-claim-directive-refused": Row(
         name="nameless-claim-directive-refused",
-        module="deixon_engine.guard.jit",
-        old='''        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY"):
-            names.extend(p for p in parts[1:] if p not in names)
+        module="deixon_engine.tla.cfg",
+        old=r'''    tokens = re.findall(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+", _strip(text))
+    i, key = 0, None
+    while i < len(tokens):
+        t = tokens[i]
+        if t in _KEYWORDS:
+            key = _CANON.get(t, t)
+            i += 1
+            continue
 ''',
-        new='''        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY"):
-            if len(parts) < 2:
-                from ..errors import Refusal
-                raise Refusal(f"{cfg} names a {parts[0]} with no property: the declaration is unreadable")
-            names.extend(p for p in parts[1:] if p not in names)
+        new=r'''    body = _strip(text)
+    found = list(re.finditer(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+", body))
+    opens_line = {m.start() for m in re.finditer(r"(?m)^\S", body)}
+    tokens = [m.group(0) for m in found]
+    i, key = 0, None
+    while i < len(tokens):
+        t = tokens[i]
+        if t in _KEYWORDS:
+            key = _CANON.get(t, t)
+            i += 1
+            continue
+        if found[i].start() in opens_line and key in ("INVARIANT", "PROPERTY"):
+            from ..errors import Refusal
+            raise Refusal(f"{key} names no property: {t!r} opens a line and is no cfg directive, so "
+                          f"{key} would absorb it and {t!r} would read as a declared name")
 ''',
         case=case_claims_nameless_directive_refused,
         test="test_a_nameless_claim_directive_is_refused",
         direction="removes-skip",
+        note="one indented line under the keyword stays valid: that is the multi-line block, not this; an "
+             "unknown directive elsewhere in the walk is still dropped, which is another row's subject",
     ),
     "plural-claim-directive-read": Row(
         name="plural-claim-directive-read",
@@ -586,6 +702,7 @@ MUTATIONS: dict[str, Row] = {
         case=case_claims_cover_every_declaration,
         test="test_every_declared_property_is_asked_for_a_claim",
         direction="removes-skip",
+        note="adds the missing word only: the line-based parse still loses a multi-line block",
     ),
     "history-pointer-reset-refused": Row(
         name="history-pointer-reset-refused",
@@ -597,12 +714,15 @@ MUTATIONS: dict[str, Row] = {
 ''',
         new='''        try:
             current = int(latest.read_text().strip())
-        except (OSError, ValueError) as exc:
+        except FileNotFoundError:
+            current = 0                              # a store nothing has approved yet: no pointer to read
+        except ValueError as exc:
             raise RegistryFormatRefused(f"{latest} is not a number ({exc})")
 ''',
         case=case_history_pointer_refused,
         test="test_the_history_pointer_is_refused_and_not_reset",
         direction="removes-skip",
+        note="a missing pointer is a first approval, not a malformed entry: only the non-number refuses",
     ),
     "confirmation-line-skip-refused": Row(
         name="confirmation-line-skip-refused",
@@ -827,3 +947,27 @@ def test_the_reinstating_row_is_the_first_one_and_every_row_names_a_real_case():
         assert row.direction in ("reinstates-skip", "removes-skip"), name
     assert sum(row.direction == "reinstates-skip" for row in MUTATIONS.values()) >= 1, \
         "a row must put a skip back where the shipped code refuses"
+
+
+def test_no_row_rewrites_another_rows_anchor():
+    """A row's ``old`` text must survive every other row's patch, so no two rows are anchored together.
+
+    Two rows that anchor on overlapping text in one module are coupled: landing the wider fix rewrites the
+    narrower row's anchor, and the narrower row's test then fails with "the patch matches ... 0 times" beside
+    the expected XPASS -- the right alarm, read as the wrong one. Rows in different modules cannot collide,
+    and rows in one module are measured here on the shipped source."""
+    sources = {m: _source(m) for m in {row.module for row in MUTATIONS.values()}}
+    for a, b in itertools.combinations(MUTATIONS.values(), 2):
+        if a.module != b.module:
+            continue
+        assert a.old not in b.old and b.old not in a.old, (
+            f"{a.name} and {b.name} anchor on overlapping text in {a.module}: one cannot be patched without "
+            f"rewriting the other's anchor")
+        for one, other in ((a, b), (b, a)):
+            # ``_measure`` reports a row that matches zero times itself; what is measured here is the other
+            # row's patch taking a match away, which is what made landing one fix look like two failures.
+            after = sources[one.module].replace(other.old, other.new)
+            assert after.count(one.old) == sources[one.module].count(one.old), (
+                f"{other.name} rewrites {one.name}'s anchor in {one.module}: landing that fix leaves the row "
+                f"matching {after.count(one.old)} times where it matches {sources[one.module].count(one.old)} "
+                f"today, so its test fails with 'matches ... times, not once' beside the neighbour's XPASS")
