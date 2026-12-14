@@ -15,9 +15,18 @@ the report as ``<sha12>-review.json``. The reviewed service defaults to the
 repository directory's name (``--service`` overrides).
 
 ``install`` writes ``<hooks dir>/post-commit`` (``core.hooksPath`` honoured), marked as this
-module's. It refuses to replace a post-commit hook it did not write. The hook starts ``run``
-detached, with no terminal (``</dev/null``), and exits 0 at once, so a commit never waits for the
-guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for one commit.
+module's. It refuses to replace a post-commit hook it did not write, and in a hook it did write it
+keeps the blocks it did not write: only the guard block is taken out and put back, at the end where
+it still runs, so a block somebody maintains by hand beside it -- a review reminder, say -- survives
+a re-install byte for byte, whole and in order. ``uninstall`` is the same surgery. The block is
+recognised by the lines it writes, never by the marker text: a file that merely *begins* a line the
+same way is not this installer's, so a comment of somebody else's that opens with the marker is
+kept. A hook whose own line above the block's place ends the shell is refused, since a block under
+it would be installed and never run; so is a hook file that cannot be read or written, untouched and
+said so. What the installer does not write it does not re-encode either: a CRLF hook keeps its bytes.
+The hook starts ``run`` detached, with no terminal (``</dev/null``), and exits 0 at once, so a
+commit never waits for the guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for
+one commit.
 
 The second hook here is the **release gate**, the same installer's own block in ``pre-push``:
 
@@ -38,7 +47,8 @@ as a quoted heredoc and run by ``sh`` with the lines piped back in), so a hook i
 exactly what git sent. Without that, installing this gate silently starves every other pre-push check -- a
 ``push_checks``-style hook reading ``cat`` would see nothing and report nothing wrong. The block is inserted into
 whatever ``pre-push`` was already there and never replaces it -- ``strip_guard`` cuts only the block this installer
-wrote (marker line to its own end marker), so a second install is idempotent and a removal leaves the other hook's
+wrote (marker line to its own end marker), and ``strip_post_commit_guard`` cuts only the seven lines the
+``post-commit`` block writes, so a second install is idempotent and a removal leaves the other hook's
 bytes exactly where they were.
 
 Nothing about the release process is baked in: where the receipt and its verifier are, and the command that
@@ -86,6 +96,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -110,7 +121,9 @@ CHILD_GRACE = 1.0                    # seconds a child gets to leave on TERM bef
 
 
 class HookRefused(Refusal):
-    """The hook installer would replace or remove a post-commit hook it did not write."""
+    """The hook installer would replace or remove a post-commit hook it did not write, a guard block whose end it
+    cannot see, a hook file it cannot read or write, or a hook under whose own `exit` the block would never run: it
+    refuses rather than guess at what is somebody else's."""
 
 
 class OverBudget(BaseException):
@@ -269,9 +282,16 @@ def report_dir(repo: str) -> Path:
     return Path(_git(repo, "rev-parse", "--absolute-git-dir") or Path(repo) / ".git") / "deixon-guard"
 
 
-def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
-              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
-              budget: int = DEFAULT_BUDGET) -> str:
+POST_COMMIT_SHEBANG = "#!/bin/sh\n"    # what every hook file starts with, and what a fresh one is given
+
+
+def guard_block(repo: str, pkg: str, store: str, python: str, review: bool = True,
+                service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+                budget: int = DEFAULT_BUDGET) -> str:
+    """The block this installer writes: its marker and the lines under it, with no shebang.
+
+    One text, one place: `install` writes exactly this whether the hook was empty or carried somebody else's blocks,
+    so what a re-install puts back cannot drift from what a first install wrote."""
     q = shlex.quote
     src = str(Path(__file__).resolve().parents[2])
     flags = f" --budget {int(budget)}"
@@ -281,8 +301,7 @@ def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
         flags += f" --service {q(service)}"
     if review_timeout != REVIEW_TIMEOUT:
         flags += f" --review-timeout {int(review_timeout)}"
-    return f"""#!/bin/sh
-{MARKER}: never blocks; reports in .git/deixon-guard/
+    return f"""{MARKER}: never blocks; reports in .git/deixon-guard/
 [ "$DEIXON_GUARD" = "0" ] && exit 0
 commit=$(git rev-parse HEAD) || exit 0
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -292,27 +311,215 @@ exit 0
 """
 
 
+def hook_text(repo: str, pkg: str, store: str, python: str, review: bool = True,
+              service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
+              budget: int = DEFAULT_BUDGET) -> str:
+    """A hook file that carries nothing but the guard: the shebang, then the block."""
+    return POST_COMMIT_SHEBANG + guard_block(repo, pkg, store, python, review, service, review_timeout, budget)
+
+
+# ------------------------------------------------ the block this installer wrote, and what merely looks like it
+# The marker text is not the installer's identity. A line that begins with it belongs to whoever wrote it, and the
+# same substring used to decide both where the block ended (cut to the next bare ``exit 0``, whichever block that
+# ``exit 0`` belonged to) and whether the file was the installer's at all (``MARKER not in text``), so a comment of
+# somebody else's that only begins with the marker was cut, and its block with it. The block is recognised by its
+# whole shape instead: the lines ``guard_block`` writes, in order, with the values its arguments fill left free, so
+# a re-install with different arguments (``--budget 45`` over a ``--budget 1800`` block) still finds the block an
+# earlier install wrote, and a marker-prefixed line that is not that block is never taken for it.
+
+# the marker line, as this installer writes it and as the installer before it did (``MARKER`` is a substring of
+# that one's marker too, so an owned hook stays owned across the upgrade; the parenthesised part is its suffix)
+_MARKER_LINE = re.escape(MARKER) + r"(?: \([^)]*\))?: never blocks; reports in \.git/deixon-guard/"
+
+# the lines under the marker, in the order ``guard_block`` writes them, each matched whole against a stripped line:
+# every literal is the installer's, every ``.+`` is a value one of its arguments fills. The flags of the spawn line
+# are optional one by one, in the order the installer has ever written them, so a block an older install wrote is
+# still this installer's block (one wrote no ``--budget`` before the budget existed, and none wrote ``</dev/null``).
+_BLOCK_SHAPE: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p in (
+    _MARKER_LINE + r"$",
+    r'\[ "\$DEIXON_GUARD" = "0" \] && exit 0$',
+    r"commit=\$\(git rev-parse HEAD\) \|\| exit 0$",
+    r"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE$",
+    r"PYTHONPATH=.+?\$\{PYTHONPATH:\+:\$PYTHONPATH\} nohup .+ -m deixon_engine\.guard\.hook run \\$",
+    r'--repo .+ --pkg .+ --store .+ --commit "\$commit"(?: --budget \d+)?(?: --no-review)?'
+    r'(?: --service .+)?(?: --review-timeout \d+)?(?: </dev/null)? >/dev/null 2>&1 &$',
+    r"exit 0$",
+))
+
+
+def is_own_marker_line(line: str) -> bool:
+    """Whether this line is the marker line this installer writes -- this being the block's first line, and nothing
+    else: a line that merely *begins* with the marker text is not it. It is the marker line, not the marker text, that
+    says a file is one this installer may touch at all; which lines under it are its block is
+    :func:`own_post_commit_block_at`'s question, and a block that does not add up is refused there."""
+    return _BLOCK_SHAPE[0].match(line.strip()) is not None
+
+
+def own_post_commit_block_at(lines: list[str], i: int) -> int | None:
+    """Where the block this installer wrote, whose marker line is ``lines[i]``, ends: the index of its own closing
+    ``exit 0``, or None when what sits under that marker is not that block.
+
+    Every line must be the one ``guard_block`` writes in that position, in order, with its argument slots left free.
+    The block is the identity, never the marker: a marker-prefixed line whose lines under it are somebody else's text
+    is somebody else's."""
+    end = i + len(_BLOCK_SHAPE) - 1
+    if end >= len(lines):
+        return None
+    return end if all(_BLOCK_SHAPE[n].match(lines[i + n].strip()) for n in range(len(_BLOCK_SHAPE))) else None
+
+
+def has_own_marker(text: str) -> bool:
+    """Whether ``text`` carries the marker line this installer writes: the question ownership turns on.
+
+    Neither the marker *text* nor a complete block answers it. Not the text: a file holding only a comment that opens
+    with the marker was written by somebody else, and the installer may not rewrite it. Not a complete block alone:
+    the installer's marker line with its block cut short is still a file it wrote, and it must be refused where the
+    refusal says what is wrong with the block (:func:`strip_guard`), not merely disowned."""
+    return any(is_own_marker_line(line) for line in text.splitlines())
+
+
+def strip_post_commit_guard(text: str, where: str = "the hook file") -> str:
+    """``text`` with every block this installer wrote taken out: the seven lines ``guard_block`` writes, from the
+    marker to the ``exit 0`` that ends them. Every other byte is left where it was -- that is the whole point of this
+    function: the installer used to write the file from scratch, and so took with it whatever it had not written.
+
+    A line that only *begins* with the marker text is not the installer's block and is kept, whatever follows it:
+    cutting from such a line to the next ``exit 0`` would delete somebody else's block, which ``exit 0`` belonged to.
+    The one marker line that *is* the installer's, without its block under it, is refused rather than guessed at: the
+    block's end is the only thing that says where somebody else's text starts, and an installer that cut to the wrong
+    place would be doing the same damage by a narrower route."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if not lines[i].lstrip().startswith(MARKER):
+            out.append(lines[i])
+            i += 1
+            continue
+        end = own_post_commit_block_at(lines, i)     # the block this installer wrote, by its whole shape
+        if end is None:
+            if not is_own_marker_line(lines[i]):
+                out.append(lines[i])               # somebody else's line that begins with the marker text: kept
+                i += 1
+                continue
+            raise HookRefused(f"{where}: the guard block's marker has no closing `exit 0` under it, so what "
+                              f"this installer wrote cannot be told from what it did not; leaving the file alone")
+        i = end + 1
+    return "".join(out)
+
+
+ENDS_THE_HOOK = re.compile(r"^(exit|exec)(\s|$)")
+
+
+def _before_the_end(text: str) -> tuple[str, str]:
+    """(what the block goes above, what stays under it): the whole file, or the terminator a hook ends in.
+
+    The block ends in ``exit 0``, so it goes last: a line under it would never run, and a block that is in the file
+    and never runs is a guard reported installed that guards nothing. A hook whose own last command is ``exit`` or
+    ``exec`` strands the block the same way, so the block goes above that line -- ``exit`` ends the shell and
+    ``exec`` replaces it. Nothing is moved: the block is inserted, so every other byte keeps its place and its order,
+    and what is returned above the block always ends a line, so a last line with no newline of its own is not glued
+    to it.
+    """
+    lines = text.splitlines(keepends=True)
+    floor = 1 if lines and lines[0].startswith("#!") else 0   # the shebang is not a comment under a command
+    i = len(lines)
+    while i > floor and not lines[i - 1].strip():                    # blank lines at the end are not the end
+        i -= 1
+    while i > floor and lines[i - 1].lstrip().startswith("#"):       # nor are the comments under the last command
+        i -= 1
+    if i > floor and ENDS_THE_HOOK.match(lines[i - 1].strip()):
+        i -= 1
+    above, below = "".join(lines[:i]), "".join(lines[i:])
+    return (above if not above or above.endswith("\n") else above + "\n"), below
+
+
+def _stranded(text: str) -> str | None:
+    """The first line that ends the shell above the block: the first of ``text`` that matches ``ENDS_THE_HOOK``.
+
+    ``_before_the_end`` keeps the block off the *last* terminator a hook ends in. An earlier one strands it just the
+    same -- nothing under ``exit`` runs and nothing after ``exec`` does -- and there is no safe place to put the block
+    below that line, so the install is refused instead of writing a guard that is installed and never runs."""
+    for line in text.splitlines():
+        if ENDS_THE_HOOK.match(line.strip()):
+            return line.strip()
+    return None
+
+
+def _read_hook(path: Path) -> str:
+    """The hook file's text exactly as it sits on disk, with no newline translation: a CRLF hook keeps its CRLF bytes
+    through a re-install, because the bytes this installer did not write are not its to normalise.
+
+    A file it cannot read is refused rather than raised out of ``main``: a ``PermissionError`` names no file, says
+    nothing of what was left alone, and reads as a crash of the installer instead of a refusal to touch the file."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace", newline="") as f:
+            return f.read()
+    except OSError as e:
+        raise HookRefused(f"{path}: cannot be read ({type(e).__name__}: {e.strerror or e}); "
+                          f"leaving the file alone") from None
+
+
+def _write_hook(path: Path, text: str) -> None:
+    """Write the hook back with the line endings the text already carries (``newline=""``, no translation), and
+    refuse -- not raise -- when it cannot be written: the same refusal `_read_hook` makes, for the same reason."""
+    try:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    except OSError as e:
+        raise HookRefused(f"{path}: cannot be written ({type(e).__name__}: {e.strerror or e})") from None
+
+
 def install(repo: str, pkg: str, store: str, python: str | None = None, review: bool = True,
             service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
             budget: int = DEFAULT_BUDGET) -> Path:
+    """Write the guard block into the post-commit hook git runs, and keep everything there it did not write.
+
+    A hook this installer did not write is refused, untouched -- and "did not write" is decided by a block of its own
+    being there, not by the marker text appearing somewhere in the file. One it did write may also carry blocks
+    somebody maintains by hand, and those are preserved byte for byte: the guard block is taken out and the same
+    block put back at the end, where it still runs -- every other byte keeps its place, its order and its line
+    endings around it. The block is `guard_block` for these arguments and nothing else, so a second install with the
+    same arguments leaves the file unchanged.
+
+    Two shapes are refused rather than written: a hook with a line above the block's place that ends the shell (the
+    block would be installed and never run), and a hook file that cannot be read or written (untouched, said so)."""
     path = hook_path(repo)
-    if path.exists() and MARKER not in path.read_text(errors="replace"):
+    existing = _read_hook(path) if path.exists() else None
+    if existing is not None and not has_own_marker(existing):
         raise HookRefused(f"{path} exists and was not written by this installer; "
                           "merge the guard into it by hand or move it aside first")
+    block = guard_block(str(Path(repo).resolve()), pkg, store, python or sys.executable,
+                        review, service, review_timeout, budget)
+    above, below = _before_the_end(strip_post_commit_guard(existing, str(path))) if existing is not None else (POST_COMMIT_SHEBANG, "")
+    stranded = _stranded(above)
+    if stranded is not None:
+        raise HookRefused(f"{path}: {stranded!r} ends the shell above where the guard block goes, so the block would "
+                          f"be installed and never run; move that line, or merge the guard in by hand")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(hook_text(str(Path(repo).resolve()), pkg, store, python or sys.executable,
-                              review, service, review_timeout, budget))
+    _write_hook(path, above + block + below)
     path.chmod(0o755)
     return path
 
 
 def uninstall(repo: str) -> bool:
+    """Take the guard block out of the post-commit hook, and the file itself only when nothing else is left in it.
+
+    A hook this installer did not write is refused, untouched -- again by the block, not by the marker text. This is
+    the same deletion `install` carried one function down -- it unlinked the whole file, and so removed blocks other
+    people maintain by hand with it. What stays behind is a hook this installer did not write, so a later `install`
+    refuses it until it is moved aside: the same refusal it makes for any hook it did not write."""
     path = hook_path(repo)
     if not path.exists():
         return False
-    if MARKER not in path.read_text(errors="replace"):
+    text = _read_hook(path)
+    if not has_own_marker(text):
         raise HookRefused(f"{path} was not written by this installer; leaving it")
-    path.unlink()
+    rest = strip_post_commit_guard(text, str(path))
+    if rest.strip() in ("", POST_COMMIT_SHEBANG.strip()):
+        path.unlink()                # nothing but the shebang: the file was this installer's to take
+    else:
+        _write_hook(path, rest)      # what the file carried besides the guard stays
     return True
 
 

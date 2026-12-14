@@ -549,7 +549,15 @@ waits for the guard and never fails because of it.
 - **To skip it for one commit:** set `DEIXON_GUARD=0`. To skip the review once:
   `DEIXON_REVIEW=0`; to install without it: `hook install --no-review`.
 - **To remove it:** `hook uninstall`. The installer refuses to replace or remove a
-  `post-commit` hook it did not write.
+  `post-commit` hook it did not write, and in a hook it wrote itself it keeps the blocks it did
+  not write: a hand-maintained reminder beside the guard survives a re-install byte for byte, and
+  `uninstall` takes out the guard block alone. The block is identified by the lines it writes, not
+  by its first line's text: a hand-written comment that happens to open the same way is kept, with
+  everything under it. Two shapes are refused, file untouched, rather than half-done: a hook whose
+  own earlier `exit` would leave the guard where it never runs, and a hook file that cannot be read
+  or written (the message names the file). A hook whose lines end CRLF keeps its endings for the
+  bytes the installer did not write; the block itself is written LF, so a hook that was CRLF
+  throughout comes out mixed.
 
 This repository runs it over `src/deixon_engine`, against the committed store
 `.deixon/golden.json`. The store sits outside the package, so re-approving it does not
