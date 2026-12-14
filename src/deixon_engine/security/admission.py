@@ -207,14 +207,17 @@ def for_module(root: str | Path, spec: str | Path, cfg: str | Path,
     security verdict arrives with the temporal one — and a refusal left no confirmation behind. A manifest
     beside a spec the manifest did not pin is refused, never re-pinned silently.
 
-    A manifest that is not JSON is refused by name. It is refused for **every** spec in the tree, not
-    just the one it may pin: the module it pins is in the bytes nothing can read, so the one spec it
-    does pin cannot be told from the others, and skipping it would report that slice as having no
+    A manifest that is not JSON is refused by name. It is refused for **every** spec this tree is asked
+    about, not just the one it may pin: the module it pins is in the bytes nothing can read, so the one spec
+    it does pin cannot be told from the others, and skipping it would report that slice as having no
     security admission when in fact its admission is unreadable -- the fail-open this class is about.
     Every manifest is read before any of them is matched, so which spec is asked about, and which
     manifest sorts first, cannot decide whether the malformed one is seen.
-    The caller ``mcp/server.py:_with_admission`` turns the refusal into the block's
-    ``SecurityManifestRefused`` entry, so a temporal verdict keeps its confirmation."""
+    ``mcp/server.py:_with_admission`` re-raises that refusal for the tool's floor to answer, and records no
+    confirmation: a manifest that cannot be read refuses every **Java** spec's admission in the tree -- the
+    one it pins and an unrelated one alike -- so it costs the temporal verdict for every Java spec there.
+    Only the Java arm of ``confirm_counterexample`` calls ``_with_admission``; the Python, Go, Node and Lean
+    arms never read a manifest and answer as before, and ``generate_skeleton`` never reads one at all."""
     from ..layout import state_dir
     root = Path(root)
     d = state_dir(root) / "security"

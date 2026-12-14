@@ -8,11 +8,14 @@ entries stand — or while the mapping's digests drift, even with no regen in
 between. No Java runs here: every refusal lands before any checker starts.
 """
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
 
 import pytest
+
+from thread_mutations import Mutation, measure
 
 from deixon_engine.errors import Refusal
 from deixon_engine.index.python import build_index
@@ -68,6 +71,29 @@ def pkg(tmp_path) -> Path:
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(root), "revisit tests run outside a run")
     return root
+
+
+def _tree_state(root: Path) -> dict[str, tuple[int, int, str]]:
+    """Every file under ``root``, with its mtime in nanoseconds, its size, and a digest of its bytes.
+
+    The three together are what a write can be seen by, and each one covers a case the others miss. Content
+    alone cannot see a regen that rewrote a spec with the bytes it already held, and a snapshot rewritten
+    beside it says nothing in its bytes about when it arrived. ``(mtime, size)`` alone cannot see a rewrite
+    of the same length that lands inside one clock tick -- the digest can, so it is taken beside them; the
+    fixture trees here are a handful of small files, so hashing them costs less than the regen under test.
+
+    **The limit, stated rather than implied:** a write that puts back the *identical bytes* within one mtime
+    tick leaves nothing in this snapshot to see -- not the digest (same bytes), not the size (same length),
+    not the mtime (same tick). Only a write whose content or length differs, or whose mtime is observable,
+    is caught; the pin is a stat-and-hash snapshot, not a record of every write syscall."""
+    out: dict[str, tuple[int, int, str]] = {}
+    for f in sorted(root.rglob("*")):
+        if not f.is_file():
+            continue
+        st = f.stat()
+        out[str(f.relative_to(root))] = (
+            st.st_mtime_ns, st.st_size, hashlib.sha256(f.read_bytes()).hexdigest())
+    return out
 
 
 def _spec_with_agent_def(text: str) -> str:
@@ -249,14 +275,82 @@ def test_skeleton_write_refuses_a_corrupt_store_before_it_writes_anything(pkg):
     mapping = spec.parent / "mapping.json"
     before, mapping_before = spec.read_text(), mapping.read_text()
     (spec.parent / "revisits.json").write_text("{oops\n")
+    tree_before = _tree_state(pkg)      # the corrupt store is part of the tree the refusal must leave alone
     refused = _tool("generate_skeleton")(root=str(pkg), bundle="pkg", functions=["Counter.incr"],
                                          module="CountSlice", write=True)
     assert refused["refused"] == "RegenRefused", refused
     assert "repair it, or remove it" in refused["reason"], refused["reason"]
     assert spec.read_text() == before, "the spec was rewritten over a store nothing can read"
     assert mapping.read_text() == mapping_before, "the mapping was rewritten beside an unwritten spec"
+    # The bytes above are the same either way: the merge of unchanged code produces the text the spec
+    # already held, so a regen that wrote first and refused after leaves them untouched. What a write
+    # always moves is the file's mtime, and the snapshot beside it. The assertion below cannot pass
+    # unless the store is read before the first write.
+    after = _tree_state(pkg)
+    rewritten = sorted(k for k in set(after) | set(tree_before) if after.get(k) != tree_before.get(k))
+    assert not rewritten, ("the refused regen wrote before it refused: " + ", ".join(rewritten) +
+                           " changed (mtime or size) under a store nothing can read")
     assert (spec.parent / "revisits.json").read_text() == "{oops\n", "the store was overwritten"
     (spec.parent / "revisits.json").unlink()
     again = _tool("generate_skeleton")(root=str(pkg), bundle="pkg", functions=["Counter.incr"],
                                        module="CountSlice", write=True)
     assert again.get("refused") is None and again["pending_revisits"] == [], "the wall stayed up"
+
+
+# ---------------------------------------------------------------------------------- rule 12: the replay row
+#
+# The pre-read's own row. Dropping the ``pending_revisits`` call before the write leaves the tool answering the
+# same ``RegenRefused`` body, so no assertion on the *answer* can redden the test above: what changes is the
+# tree, the spec and its snapshot written first. The row is measured on that, and it names the test it reddens.
+
+_PRE_READ = """            try:
+                pending_revisits(path)
+            except Refusal as exc:
+                return _refusal(exc)
+"""
+
+
+def _pkg_at(root: Path) -> Path:
+    """The repository the probe regenerates: one package, one module, nothing to run."""
+    (root / "pkg").mkdir(parents=True, exist_ok=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "mod.py").write_text(MOD)
+    from deixon_engine.refine.begin import note_stateless
+    note_stateless(str(root), "the pre-read row drives one regen outside a run")
+    return root
+
+
+def _probe_pre_read_dropped(module, ctx) -> None:
+    """One corrupt-store regen through ``module``'s own ``generate_skeleton``: it refuses, writes nothing."""
+    root = _pkg_at(ctx.root)
+    fn = module.build_server(prerequisite_problems=[])._tool_manager._tools["generate_skeleton"].fn
+    args = dict(root=str(root), bundle="pkg", functions=["Counter.incr"], module="CountSlice", write=True)
+    spec = Path(fn(**args)["path"])
+    (spec.parent / "revisits.json").write_text("{oops\n")
+    before = _tree_state(root)
+    refused = fn(**args)
+    assert refused.get("refused") == "RegenRefused", refused
+    after = _tree_state(root)
+    rewritten = sorted(k for k in set(after) | set(before) if after.get(k) != before.get(k))
+    assert not rewritten, f"the regen wrote before it refused: {', '.join(rewritten)} changed"
+
+
+GENERATE_SKELETON_PRE_READ_DROPPED = Mutation(
+    name="generate-skeleton-pre-read-dropped",
+    target="server",
+    old=_PRE_READ,
+    new="            pass                             # the fail-open branch: the store is read after the write\n",
+    test="test_skeleton_write_refuses_a_corrupt_store_before_it_writes_anything",
+    probe=_probe_pre_read_dropped,
+    note="the answer is the same ``RegenRefused`` body either way, so the row is measured on the tree",
+)
+
+
+def test_dropping_the_pre_read_reddens_the_corrupt_store_test(tmp_path):
+    """Rule 12's replay: with the pre-read gone, the strengthened test above fails on a rewritten spec.
+
+    The row patches this build's ``mcp/server.py``, so the probe drives the regen the tool really serves. What
+    it reddens is the tree state -- the same body comes back either way, which is why the content assertions
+    alone let the dropped pre-read through."""
+    verdict = measure(GENERATE_SKELETON_PRE_READ_DROPPED, tmp_path / "mutation", {})
+    assert verdict.bit, verdict.detail

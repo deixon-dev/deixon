@@ -169,7 +169,15 @@ def test_every_registered_tool_answers_a_refusal_with_a_body(name, boundary):
     """A probe drives each registered tool to a refusal; a raise or ``is_error`` fails, a body passes.
 
     Parametrised over ``_tool_manager._tools``, so a tool added to ``build_server`` is covered by
-    construction. ``where`` in the message is the argument that reached the fixture."""
+    construction. ``where`` in the message is the argument that reached the fixture.
+
+    **What the number is, and what it is not.** The parametrisation is 113 of the server's 115 tools; the two it
+    leaves out are allow-listed below. This is one boundary property -- no tool turns a refusal into a raise --
+    and not 113 independent refusals: 99 of those 113 stop at the same shared fixture, the malformed line in
+    ``.deixon/questions.jsonl``, and answer one ``QuestionRefused`` reason between them. The dedicated tests in
+    this module, and the per-tool tests beside it, are what exercise the audited tools against the state they
+    really read; read the count as "every tool answers a body", never as "every tool was shown refusing what it
+    refuses"."""
     args, body = _drive(name, boundary)
     assert isinstance(body, dict) and body.get("refused"), (
         f"{name} did not answer a refusal body for {args}: {body}")

@@ -635,6 +635,81 @@ def case_approve_pointer_refused_before_write(mod, workspace: Path) -> None:
         "the refusal does not say the file is to be repaired or removed"
 
 
+#: The environment the run a refusal closes reads its pool from, and the one knob that decides whether the
+#: closed directory is kept: a failed call that cites no run dir keeps its scratch only when asked to.
+_RUN_ENV = ("DX_HOME", "DEIXON_RUN_POOL", "DX_POOL_WAIT", "DX_KEEP_ARTIFACTS")
+
+
+def _in_a_pool_of_its_own(workspace: Path):
+    """``(pool, restore)`` for a call whose run is this case's own: the pool and the ledger under ``workspace``.
+
+    ``restore`` puts the environment and the volume seam back, so a case that raises still leaves the
+    process as it found it -- the row runs one of these against a patched copy of the module, twice.
+
+    The same isolation ``conftest.admitting_pool`` gives the tool tests, spelled out here because a case is
+    called by a row as a plain function (``case(mod, workspace)``), with no fixture to ask. A case needs it:
+    every tool call is admitted against free space, and a host with less than the admission floor would
+    refuse ``VolumeTooFull`` before the call reached what this case asserts."""
+    import os
+
+    from deixon_engine import rundir
+
+    pool = workspace / "pool"
+    pool.mkdir(parents=True, exist_ok=True)
+    # os.statvfs_result is (f_bsize, f_frsize, f_blocks, f_bfree, f_bavail, ...): f_bavail is what is read
+    saved = {"statvfs": rundir._statvfs, "env": {k: os.environ.get(k) for k in _RUN_ENV}}
+
+    def restore() -> None:
+        rundir._statvfs = saved["statvfs"]
+        for knob, was in saved["env"].items():
+            if was is None:
+                os.environ.pop(knob, None)
+            else:
+                os.environ[knob] = was
+
+    os.environ.update({"DX_HOME": str(workspace / "home"), "DEIXON_RUN_POOL": str(pool),
+                       "DX_POOL_WAIT": "0", "DX_KEEP_ARTIFACTS": "1"})
+    rundir._statvfs = lambda path: os.statvfs_result(
+        (1 << 20, 1 << 20, 10**9, 200_000, 200_000, 0, 0, 0, 0, 255))
+    return pool, restore
+
+
+def case_approve_refusal_names_the_run(mod, workspace: Path) -> None:
+    """``mcp/server.py:golden_approve``: a refusal it raises names the run dir it closed, and keeps it.
+
+    The catch in the handler (``except Refusal: return _refusal(exc)``) is the only thing that puts those
+    two keys in the body. It is not dead, and the floor does not answer the same body first: the floor
+    (``that_refuses``) wraps the tool *outside* ``_needs_run``, and ``_needs_run`` closes the run and
+    resets the binding on the way out of a raise -- so a ``_refusal(exc)`` reached at the floor finds no
+    run bound, answers ``{refused, reason}``, and drops the ``run_dir``/``run_dir_kept`` that name the
+    scratch a person is asked to repair or remove. A fixture whose ``LATEST`` is not a number is the
+    shortest refusal that reaches the catch with a run open."""
+    import asyncio
+
+    from deixon_engine.refine.begin import note_stateless
+
+    repo = workspace / "approve-run" / "proj"
+    (repo / "pkg").mkdir(parents=True, exist_ok=True)
+    (repo / "pkg" / "__init__.py").write_text("")
+    note_stateless(str(repo), "the refusal's run dir is measured outside a run")
+    store = repo.parent / "golden.json"
+    store.write_text("{}\n")
+    (repo.parent / "golden.json.history").mkdir(exist_ok=True)
+    (repo.parent / "golden.json.history" / "LATEST").write_text("garbage\n")
+    pool, restore = _in_a_pool_of_its_own(workspace / "approve-run")
+    try:
+        fn = mod.build_server(prerequisite_problems=[])._tool_manager._tools["golden_approve"].fn
+        out = asyncio.run(fn(repo=str(repo), pkg="pkg", store=str(store), ctx=None))
+    finally:
+        restore()
+    assert out.get("refused") == "RegistryFormatRefused", out
+    assert "run_dir" in out, f"the refusal does not name the run dir its run closed: {out}"
+    assert out.get("run_dir_kept") is True, f"the run dir a failed call closed was not kept: {out}"
+    kept = Path(out["run_dir"])
+    assert kept.is_dir(), f"the body names a run dir that is not there: {out}"
+    assert str(pool) in str(kept), f"the body names a dir outside this test's pool: {out}"
+
+
 # ------------------------------------------------------------------------------------------ the tests
 #
 # Every case is a plain test: each refusal has landed in the module that owns the site, so a case that
@@ -805,6 +880,21 @@ def test_golden_approve_answers_a_corrupt_pointer_with_a_body(tmp_path):
     assert "repair" in out["reason"] or "remove" in out["reason"], out["reason"]
     _no_machine_path(out["reason"], tmp_path)
     assert store.read_text() == "{}\n", "the store was rewritten before the body was returned"
+
+
+def test_golden_approve_refusal_names_and_keeps_the_run_it_closed(tmp_path):
+    """``mcp/server.py:golden_approve``'s ``except Refusal`` is load-bearing, not dead code.
+
+    Its body is the same ``{refused, reason}`` the tool's floor would answer -- but only in the two keys the
+    floor also has. The floor sits *outside* ``_needs_run``: by the time an exception reaches it, ``_needs_run``
+    has closed the run (``_failed``) and ``close`` has reset the context binding, so the floor's ``_refusal``
+    finds no run to close and answers the reason alone. ``run_dir`` and ``run_dir_kept`` are lost, and they are
+    the person's route to the scratch a refusal about an unreadable store or pointer tells them to repair.
+    This case is that pin: it fails on ``run_dir`` the moment the catch goes, with the row below replaying
+    the deletion."""
+    from deixon_engine.mcp import server
+
+    case_approve_refusal_names_the_run(server, tmp_path)
 
 
 # ------------------------------------------------------------------------------------- rule 12: the rows
@@ -1175,6 +1265,23 @@ MUTATIONS: dict[str, Row] = {
         case=case_disposition_refused,
         test="test_a_malformed_disposition_line_is_the_stores_own_refusal",
         direction="reinstates-skip",
+    ),
+    "approve-catch-deleted": Row(
+        name="approve-catch-deleted",
+        module="deixon_engine.mcp.server",
+        old='''        except Refusal as exc:
+            # Here, not for the floor: ``_refusal`` closes the call's run, and the run dir it names belongs
+            # in this body. The tool's floor (``that_refuses``) sits *outside* ``_needs_run``, which has
+            # already closed the run and reset the binding by the time an exception reaches it -- so the
+            # floor's ``_refusal`` finds no run to close and answers the reason alone, dropping the
+            # ``run_dir``/``run_dir_kept`` a store or a pointer nothing can read must still name.
+            return _refusal(exc)
+''',
+        new="",                                   # the deletion: the floor answers it, without the run
+        case=case_approve_refusal_names_the_run,
+        test="test_golden_approve_refusal_names_and_keeps_the_run_it_closed",
+        direction="reinstates-skip",
+        note="the deleted catch: the floor still answers a body, so only the run dir's absence shows it",
     ),
 }
 

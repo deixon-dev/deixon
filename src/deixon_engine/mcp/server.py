@@ -1870,8 +1870,14 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
 
     The gates are the product's (``security/gates.py``): six binary checks over the tree's facts, the controls'
     outcomes, the confirmation and the review. The block is added only when a manifest exists for the
-    spec's name, so every other confirmation is unchanged; a manifest that cannot be read is reported in the
-    block rather than raised, because it must never cost a temporal verdict its confirmation.
+    spec's name, so every other confirmation is unchanged. A manifest that cannot be read is **not** reported
+    in the block: it refuses the admission of every **Java** spec in the tree -- the one the manifest pins and
+    an unrelated one alike -- and so costs the temporal verdict for each of those. It goes no further than
+    Java: this function is reached from the Java arm of ``confirm_counterexample`` only, so a Python, Go, Node
+    or Lean tree confirms as before, and ``generate_skeleton`` never reads a manifest at all. Within Java,
+    that is this class's fail-closed rule -- the module the manifest pins is in bytes nothing can read, so no
+    Java spec can be told from the one it was written for, and answering "no admission" for the others would
+    be the fail-open the nine refusals closed.
 
     The order is the mechanism: the admission is read **before** the confirmation is recorded, and it is handed
     the confirmation the person is shown (``out["confirmation"]``, exactly the record ``FindingLog`` writes)
@@ -2613,8 +2619,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except ValueError as e:
             return {"refused": "ApproveRefused", "reason": str(e)}
         except Refusal as exc:
-            # A store or a pointer nothing can read is a refusal like any other here: it reached the caller
-            # as an exception out of the tool, so the body said nothing about what to repair or remove.
+            # Here, not for the floor: ``_refusal`` closes the call's run, and the run dir it names belongs
+            # in this body. The tool's floor (``that_refuses``) sits *outside* ``_needs_run``, which has
+            # already closed the run and reset the binding by the time an exception reaches it -- so the
+            # floor's ``_refusal`` finds no run to close and answers the reason alone, dropping the
+            # ``run_dir``/``run_dir_kept`` a store or a pointer nothing can read must still name.
             return _refusal(exc)
         return {"slices": len(d["slices"]), "ref": d["ref"],
                 "properties": d["properties"], "limits": d.get("limits", {}),
