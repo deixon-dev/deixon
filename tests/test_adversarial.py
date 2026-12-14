@@ -40,7 +40,12 @@ its siblings do (``_paths``/``resolve_spec_path``, the refusal funnel, and git's
 export step) and the refusal leaves as the documented body. The same export step leaves
 ``golden_run`` and ``golden_approve`` -- the two siblings of ``golden_review`` that had no funnel -- by
 the documented body too, so all four golden tools answer a repository or revision git cannot read rather
-than raising into an execution error.
+than raising into an execution error. Since main landed its ``that_refuses`` floor
+(``tests/test_tool_refusal_boundary.py``), that floor answers a bare ``Refusal`` for every tool alike;
+these handlers keep their own funnels because what differs below the floor is the refusal's wording
+(the resolver names the path, the view names the three) and, for ``golden_approve``, the ``run_dir``
+its answer still carries -- the ``_handler`` probes below measure the handler under the floor, the
+protocol tests the floor's answer over a spawned server.
 ``test_a_missing_model_path_is_refused_by_name`` is their control -- the same input object on a sibling
 tool that always resolved it -- so the family is a comparison and not a complaint, and
 ``test_the_same_input_where_it_exists_reaches_the_engine`` is the other direction per tool: the same call
@@ -915,9 +920,11 @@ def probe_a_page_past_the_last_is_refused(module, roots: dict) -> None:
 
 
 def probe_a_refusal_arrives_as_the_body(module, roots: dict) -> None:
-    """test_review_commits_refuses_over_the_protocol: the refusal is the body the caller reads."""
+    """test_review_commits_refuses_over_the_protocol: the refusal is the body the caller reads. Measured
+    below the that_refuses floor (``_handler``): the funnel inside the handler is what the row patches, and
+    the floor above it would answer the same refusal and let the row pass unmeasured."""
     from deixon_engine.errors import Refusal
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["review_commits"].fn
+    tool = _handler(module, "review_commits")
     try:
         answer = tool(repo=str(roots["repo"]), base_ref="no-such-ref", head_ref="HEAD", service="pkg")
     except Refusal as exc:
@@ -926,31 +933,47 @@ def probe_a_refusal_arrives_as_the_body(module, roots: dict) -> None:
     assert isinstance(answer, dict) and answer.get("refused"), f"no refusal body: {answer}"
 
 
+def _handler(module, name: str):
+    """A tool's handler below the that_refuses floor (wrapped on registration): the refusal each probe
+    measures is the handler's own -- the resolvers' PathRefused wording, the view's own funnel -- where the
+    floor above it answers every Refusal alike and would let a handler that stopped resolving, or stopped
+    funnelling, pass on the floor's body. ``_needs_run``-gated tools refuse RunNotBegun there instead, so
+    their roots carry a begun run (``note_stateless`` in ``fixtures``)."""
+    return module.build_server(prerequisite_problems=[])._tool_manager._tools[name].fn.__wrapped__
+
+
 def probe_a_missing_spec_path_is_refused(module, roots: dict) -> None:
     """test_a_value_that_resolves_to_nothing_is_refused_by_name[assumption_check]: a path that is not a file
     comes back as the refusal body naming it, never as the engine's own error."""
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["assumption_check"].fn
+    tool = _handler(module, "assumption_check")
     missing = str(roots["tree"] / "no-such-spec")
     answer = tool(assumed=f"{missing}.tla", published=f"{missing}.tla", constants={})
     assert isinstance(answer, dict) and answer.get("refused"), f"no refusal body: {answer}"
     assert "no-such-spec" in str(answer.get("reason")), answer
+    assert "not a path that exists" in str(answer.get("reason")), answer
 
 
 def probe_a_missing_pin_model_is_refused(module, roots: dict) -> None:
     """test_a_value_that_resolves_to_nothing_is_refused_by_name[pin_feature]: same input, its own tool."""
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["pin_feature"].fn
+    tool = _handler(module, "pin_feature")
     missing = str(roots["tree"] / "no-such-spec")
     answer = tool(root=str(roots["tree"]), feature="one", model=f"{missing}.als",
                   requirements=str(roots["tree"] / "req.md"))
     assert isinstance(answer, dict) and answer.get("refused"), f"no refusal body: {answer}"
     assert "no-such-spec" in str(answer.get("reason")), answer
+    assert "not a path that exists" in str(answer.get("reason")), answer
 
 
 def probe_a_view_outside_the_three_is_refused(module, roots: dict) -> None:
     """test_a_value_that_resolves_to_nothing_is_refused_by_name[propose_slices]: the view is refused by the
     three it could have named, in the body rather than by the exception."""
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["propose_slices"].fn
-    answer = tool(root=str(roots["tree"]), view="bogus")
+    from deixon_engine.errors import Refusal
+    tool = _handler(module, "propose_slices")
+    try:
+        answer = tool(root=str(roots["tree"]), view="bogus")
+    except Refusal as exc:
+        raise AssertionError(f"the view refusal left by the exception, below the floor that would answer "
+                             f"it: {exc}") from exc
     assert isinstance(answer, dict) and answer.get("refused"), f"no refusal body: {answer}"
     assert "evidence, fix, or eval" in str(answer.get("reason")), answer
 
@@ -998,7 +1021,7 @@ def probe_a_golden_run_refusal_arrives_as_the_body(module, roots: dict) -> None:
     """test_a_value_that_resolves_to_nothing_is_refused_by_name[golden_run]: the export step's refusal is the
     body a caller reads, not an exception that reaches it as an execution error."""
     from deixon_engine.errors import Refusal
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["golden_run"].fn
+    tool = _handler(module, "golden_run")
     try:
         answer = tool(repo=str(roots["tree"] / "no-such-repo"), pkg="pkg",
                       store=str(roots["tree"] / "golden.json"), base="HEAD")
@@ -1011,9 +1034,11 @@ def probe_a_golden_run_refusal_arrives_as_the_body(module, roots: dict) -> None:
 
 def probe_a_golden_approve_refusal_arrives_as_the_body(module, roots: dict) -> None:
     """test_a_value_that_resolves_to_nothing_is_refused_by_name[golden_approve]: the same funnel on the
-    sibling that records the snapshot."""
+    sibling that records the snapshot. Its body's ``run_dir`` is the load-bearing half: the in-handler
+    funnel answers inside the run (``_refusal`` closes it there), where the floor above ``_needs_run``
+    would answer the reason alone."""
     from deixon_engine.errors import Refusal
-    tool = module.build_server(prerequisite_problems=[])._tool_manager._tools["golden_approve"].fn
+    tool = _handler(module, "golden_approve")
     try:
         answer = asyncio.run(tool(repo=str(roots["tree"] / "no-such-repo"), pkg="pkg",
                                   store=str(roots["tree"] / "golden.json"), ref="HEAD", ctx=None))
@@ -1022,6 +1047,7 @@ def probe_a_golden_approve_refusal_arrives_as_the_body(module, roots: dict) -> N
                              f"refusal: {exc}") from exc
     assert isinstance(answer, dict) and answer.get("refused"), f"no refusal body: {answer}"
     assert "git archive" in str(answer.get("reason")), answer
+    assert "run_dir" in answer, f"the refusal left the run without naming its dir: {answer}"
 
 
 def probe_a_failed_export_is_refused(module, roots: dict) -> None:
@@ -1123,8 +1149,17 @@ GOLDEN_RUN_FUNNEL = ("        try:\n"
                      "export: the refusal\n"
                      "            return _refusal(exc)\n")
 
-GOLDEN_APPROVE_FUNNEL = ("        except Refusal as exc:                 # a repository or revision git cannot "
-                         "export: the refusal\n"
+GOLDEN_APPROVE_FUNNEL = ("        except Refusal as exc:\n"
+                         "            # Here, not for the floor: ``_refusal`` closes the call's run, and the run "
+                         "dir it names belongs\n"
+                         "            # in this body. The tool's floor (``that_refuses``) sits *outside* "
+                         "``_needs_run``, which has\n"
+                         "            # already closed the run and reset the binding by the time an exception "
+                         "reaches it -- so the\n"
+                         "            # floor's ``_refusal`` finds no run to close and answers the reason alone, "
+                         "dropping the\n"
+                         "            # ``run_dir``/``run_dir_kept`` a store or a pointer nothing can read must "
+                         "still name.\n"
                          "            return _refusal(exc)\n"
                          "        return {\"slices\": len(d[\"slices\"]), \"ref\": d[\"ref\"],\n")
 
@@ -1236,8 +1271,8 @@ MUTATIONS: list[Mutation] = [
         new="        _check_view(view)   # mutation: the refusal is raised outside the funnel again\n",
         test="test_a_value_that_resolves_to_nothing_is_refused_by_name[propose_slices]",
         probe=probe_a_view_outside_the_three_is_refused,
-        expect=("Refusal",),
-        note="_check_view's refusal leaves by the exception, so the caller reads an execution error",
+        note="_check_view's refusal leaves by the exception below the floor: the handler's own funnel is "
+             "gone (the floor would still answer it, without the view named in the body)",
     ),
     Mutation(
         name="assumption-always-refused",

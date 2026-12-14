@@ -315,15 +315,24 @@ PROBES = {
         import asyncio, json, os, tempfile
         from pathlib import Path
         from deixon_engine.mcp import server as srv
-        from deixon_engine.refine.begin import note_stateless
 
+        # An OSError no handler funnels: note_stateless's handler catches Refusal only, so the
+        # IsADirectoryError from writing through a directory reaches the caller through the floor's
+        # _os_refusal arm alone. A Refusal probe cannot measure the registrar here: propose_slices
+        # and golden_review/golden_approve funnel in-handler (below the floor), so removing the
+        # floor still answers their refusals as bodies, and the floor's own _refusal re-reads the
+        # same run_dir those funnels add -- neither discriminates. Un-decorated, this OSError is a
+        # transport error (ToolError), which is what the mutant must produce.
         root = Path(tempfile.mkdtemp(dir=os.environ["PROBE_WORK"]))
-        note_stateless(str(root), "the registrar probe drives one call")
+        state = root / ".deixon" / "stateless.json"
+        state.parent.mkdir()
+        state.mkdir()
         server = srv.build_server(prerequisite_problems=[])
-        result = asyncio.run(server.call_tool("propose_slices", {"root": str(root), "view": "bogus"}))
+        result = asyncio.run(server.call_tool("note_stateless", {"root": str(root), "reason": "driven"}))
         assert not result.is_error, "a refusal reached the caller as a transport error"
         body = json.loads(result.content[0].text)
-        assert body.get("refused") == "Refusal", body
+        assert body.get("refused") == "OperationRefused", body
+        assert str(root) not in body["reason"], body["reason"]
     """,
     "os_error": """
         import asyncio, json, os, tempfile
