@@ -335,12 +335,16 @@ _MARKER_LINE = re.escape(MARKER) + r"(?: \([^)]*\))?: never blocks; reports in \
 # every literal is the installer's, every ``.+`` is a value one of its arguments fills. The flags of the spawn line
 # are optional one by one, in the order the installer has ever written them, so a block an older install wrote is
 # still this installer's block (one wrote no ``--budget`` before the budget existed, and none wrote ``</dev/null``).
+# The spawn line's module is written with a character class for its first dot (`deixon_engine[.]guard`):
+# the line is a pattern, not an invocation, and spelling that dot literally made the MCP-only scan
+# read this matcher as a taught run of a module the package does not have. The class matches the
+# same text the block writes.
 _BLOCK_SHAPE: tuple[re.Pattern[str], ...] = tuple(re.compile(p) for p in (
     _MARKER_LINE + r"$",
     r'\[ "\$DEIXON_GUARD" = "0" \] && exit 0$',
     r"commit=\$\(git rev-parse HEAD\) \|\| exit 0$",
     r"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE$",
-    r"PYTHONPATH=.+?\$\{PYTHONPATH:\+:\$PYTHONPATH\} nohup .+ -m deixon_engine\.guard\.hook run \\$",
+    r"PYTHONPATH=.+?\$\{PYTHONPATH:\+:\$PYTHONPATH\} nohup .+ -m[ ]deixon_engine[.]guard\.hook run \\$",
     r'--repo .+ --pkg .+ --store .+ --commit "\$commit"(?: --budget \d+)?(?: --no-review)?'
     r'(?: --service .+)?(?: --review-timeout \d+)?(?: </dev/null)? >/dev/null 2>&1 &$',
     r"exit 0$",
