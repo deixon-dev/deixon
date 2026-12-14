@@ -41,6 +41,17 @@ label passes this check, and a person holding the label the implementer's own na
 as good as the manifest's honesty about its own labels, and no better. And a manifest that names no
 implementer is refused by both, never passed: with nobody on record there is nothing to be independent of.
 
+**G2 refuses a fact the tree cannot decide, which is the G4 defect's class at another gate.** G4 once passed a
+control whose outcome string could not differ from the main model's; G2 passed an obligation whose evidence set was
+empty because nothing had been recorded, not because nothing was there. The ``async-transport`` obligation asks
+whether the publisher waits after registering the listener, and the answer is read from the extractor's blocking
+calls — which the Java extractor never records, so on every Java tree that set is empty for the same reason. An
+empty set is now read as silence: a publisher that makes any call after the registration, or touches any state
+there, on a tree that records no blocking facts is refused by ``security.facts``, with that sentence, and G2 reports
+it. The refusal is G2's because the obligations are answered there and G4 grades the controls' polarities; a check
+that refused a fact it does not read would be a gate that cannot say why. G2's own rule is unchanged — every
+obligation answered and passing — and what changed is that one obligation now passes only where the facts decide it.
+
 ``implementer_problem`` (``security.manifest``) is the one reading of that field: a manifest that names nobody, and
 a manifest whose ``actors.implementer`` is not a string at all, are the same refusal at both gates and at the
 contract check. A malformed actor is refused closed — it is never coerced into a name, because a coerced name is
@@ -209,8 +220,10 @@ def gate_g2(m, profile: Profile) -> Gate:
             parts.append(f"{oid}: {latest[oid].get('missing') or 'failed'}")
         return Gate("G2", GATE_NAMES["G2"], False, "; ".join(parts))
     return Gate("G2", GATE_NAMES["G2"], True,
-                "the peer reaches the fault site over resolved calls; the writer runs on a completion listener the "
-                "publisher does not wait for; the guard's state is published first; the use is unguarded")
+                "the peer reaches the fault site over resolved calls; the writer runs on a completion listener, and "
+                "nothing the publisher does after the registration is recorded as a wait; a state the path to the "
+                "fault site reads before the use is written on a line before the registration, and is not the field "
+                "the fault line reads; the use is unguarded")
 
 
 def gate_g3(m, profile: Profile, *, root: str | Path | None, confirmation: dict | None = None) -> Gate:

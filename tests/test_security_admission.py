@@ -37,6 +37,79 @@ was asked of the newest statement record alone, so a run's sentence could be app
 looked at; it is asked of every statement record now, which is what ``manifest.py``'s "and by nobody else" and
 this gate's name said all along. And the limits check was a subset test while the pass said the exact set; it is
 symmetric now, the profile's set with nothing missing and nothing added.
+
+**Two fact obligations could not fail, and one of them could not even be read.** ``async-transport`` required "no
+blocking call after the registration", and the Java extractor records no blocking calls at all, so the set was empty
+on every Java tree for a reason unconnected to the code: a publisher that awaited a future right after registering
+passed. The obligation now reads the calls the publisher makes after the registration and refuses when it makes any
+on a tree that records no blocking facts — an undecidable fact is a refusal, not a pass. ``publish-before-assign``
+required "a state the sink's region reads, written at or before the registration", with no guard check and no
+exclusion of the field being assigned, so a writer method declared above the registration "published" the very field
+whose assignment is the window, and a tree with no state publication at all passed. It now requires a write the peer
+path reads before the use, of a state that is not the field the fault line reads. ``WAITING`` and ``UNPUBLISHED``
+are the two fixtures that passed before the repair and are refused after it, and ``FACT_MUTATIONS`` replays each
+vacuous reading on every run.
+
+**A line meant nothing across functions, and "before" was never line-tested for a caller.** ``publish-before-assign``
+counted a write as "before the registration" when the *function holding it* was declared above the registration, so
+the listener target — declared above the publisher, and run when the future completes — published the very state the
+guard validates, while the same body declared below was refused and a helper declared below and called before the
+registration was falsely refused. It also accepted any read of that state in the sink's region or in a caller, with
+no line test, so a caller reading it only after ``decode()`` returned passed with evidence saying it read it first.
+A write is placed at the line of the publisher's own call that reaches it now, the registration's own call row and
+the argument it installs are out of the publisher's region, and a caller's read is tested against that caller's own call
+toward the sink. ``async-transport``'s pass sentence claimed the listener "runs on a later event", which no fact here
+decides, and a spin wait made no call and passed: the pass says only what the facts decide, and work on a state at or
+after the registration is refused. ``FACT_MUTATIONS`` is one row per clause of the two obligations — fifteen of them,
+the four added after review being the writer excluded outright, the "at or before" boundary, a write two calls deep,
+and an access written on the registration's own line — and G2's pass sentence said "at or before the registration",
+which was the check it named; the last two paragraphs say where that went.
+
+**Four edges the first pass at that repair left open, and what each one answered then.** A publisher that calls the
+writer on a line of its own before the registration publishes, in both registration forms: the stop set is the
+registration's row and the argument it carries, never the function the argument names, so ``addListener(this::writer)``
+and a lambda get one answer for what the publisher itself did before the window. An access and a write written on the
+registration's own line counted as at that line, not after it in one case and before it in the other only because of
+where a character fell. And a write two calls deep says which call its line is. A body handed to some *other* call
+before the registration — an executor lambda — was placed at the publisher's call and so counted as before the window:
+that pass's prose said the facts name a listener registration and **could not tell an executor from a helper that runs
+its argument on the spot**, so refusing every such body would refuse work that really does happen inline. That blanket
+claim was too broad and is withdrawn by this pass (below, and in ``facts.py``); it stood only while no hand-off fact was
+read, and a fixture pinned it rather than leaving it to prose.
+
+**What this pass changed about those four, and the three boundaries beside them.** The executor limit is closed: it
+was the fail-open, and a body handed to another call is not counted at all now. The write on the registration's own
+line is closed too. The access on that line stays as it was, narrowed from a state name to one row. The two-call
+depth stays, and its sentence says "two". Beside them, the caller-read boundary and the two gates that could not fail
+are pinned by fixtures that tell them apart. ``FACT_MUTATIONS`` grows by five rows, and two of its rows are re-aimed
+rather than added: the registration's row clause now covers argument bodies, and the "at or before" boundary now
+measures the closed reading.
+
+**The five findings of the review of that pass.** A skipped argument body is not always deferred — ``opt.ifPresent(x
+-> kexState.compareAndSet(..))`` before the registration runs on the spot and does publish — so the refusal that said
+"nothing is published" while leaving that write out now names the body it did not count and says which of the two
+cases it is in: a body ``Handoffs`` records is **deferred** by that fact, and a body with no hand-off entry is one
+**the facts record no hand-off for** and so do not place. The earlier sentence here — that the facts could not tell an
+inline carrier from a deferred one — is the withdrawn claim: the hand-off table does separate the two, and the
+refusal says which case a reader is looking at rather than asserting a limit that is no longer true. The receiver
+exclusion stops at a row that is the registration's own: a registration called on a **local** of the field's name
+leaves no row of the field, and the first read of that name on the line is the spin beside it, which the exclusion used
+to swallow. The bound on the guard the sink's body reaches is stated as what it is — three functions, not two — and
+pinned at both edges by a four-deep chain. ``before``'s ``<`` in the refusal text is pinned by a write of the raced
+field on the registration's line, where a ``<=`` prints the placement M2 decided not to claim. And three stale names
+in prose are gone: the row the registrar test names, a vacuous disjunction, and the fixtures this file hands its
+probes.
+
+**The fixture count, and the shapes the shadow reader still misses.** This pass adds **fifteen** fixtures, eight tests
+and nine rows. The "ten fixtures" this round first counted were the argument-body and carrier fixtures alone; the five
+beside them are the shadow reader's — a declaration in a comment, one in a string, a local beside a ``this.kexFuture``
+receiver, a ``var``, and a for-each variable — and a count that omits them understates the change it describes. Three
+shapes remain unread, and each errs on a named side: a Java **text block** (three double quotes opening and closing)
+is not blanked by ``_code_only``, so a declaration written inside one is read as code and refuses a tree that passes
+(over-strict); a **multi-declarator** (``Object a = x, kexFuture = y;``) is not read as a shadow, so the tree stays
+unshadowed (fail-open); and a **parenthesised lambda parameter** (``(kexFuture) -> ...``) is not matched by
+``_LAMBDA_PARAM`` (fail-open). Each is stated here because it was measured, not because it is acceptable: none is
+fixed in this pass.
 """
 from __future__ import annotations
 
@@ -318,6 +391,1593 @@ def test_a_null_checked_sink_is_not_the_unguarded_read(tmp_path):
     got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["null-sink"].passed is False
     assert "null test" in got["null-sink"].missing
+
+
+# -- a fact the tree cannot decide is a refusal, not a pass -----------------------------------------
+# Two findings, both measured on this fixture tree before the repair and both of one class: an obligation whose
+# evidence set was empty because nothing had been recorded, never because nothing was there — the same shape as the
+# ``temporal-only`` control G4 used to pass on an override no transition read.
+#
+# 1. ``async-transport`` said "the publisher makes no blocking call after the registration". The Java extractor
+#    records no blocking calls at all (``facts/raw``: ``blocking`` is empty for every Java tree), so the set that
+#    sentence read was empty for a reason that has nothing to do with the code being read. A publisher that awaited
+#    a future and slept straight after registering the listener answered "passes" on every Java tree there is. The
+#    obligation now reads what the facts can decide — the calls the publisher makes once the registration is on
+#    record — and refuses with "the extractor records no blocking facts" when it makes any.
+# 2. ``publish-before-assign`` accepted any state the sink's *region* read, written at or before the registration,
+#    with no guard check and no exclusion of the field the fault line reads. A writer method merely sitting above
+#    the registration in the file therefore "published" the very field whose assignment the window is: a tree with
+#    no state publication at all — the readiness state the guard validates never written — passed. The check now
+#    requires the publication the obligation describes (a state the path to the fault site reads before the use),
+#    and refuses the field the fault line reads.
+#
+# Neither test below carries the JDK skip its neighbours above do, and neither does the replay at the foot of the
+# file: the suite's prerequisite is Java 17+, and a check that can turn itself off is the defect this section is
+# about — a missing JDK is a loud failure here, not a quiet pass.
+
+#: ``SESSION`` with a wait after the registration: the publisher registers the listener and then awaits the same
+#: deferred and sleeps. Valid Java (the deferred is a type of this fixture's own), and the registration is no longer
+#: the last thing the registering function does.
+WAITING = SESSION.replace("    private Object kexFuture = new Object();", """    private Deferred kexFuture = new Deferred();
+
+    static final class Deferred {
+        void addListener(Runnable r) {
+        }
+
+        void await() throws InterruptedException {
+        }
+    }""").replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        kexFuture.await();
+        Thread.sleep(10);
+    }""")
+assert WAITING != SESSION and "kexFuture.await();" in WAITING
+
+#: ``SESSION`` with one *static* call after the registration and nothing else: no receiver, so the extractor records
+#: no state access on that line either. A call the tree cannot classify is the whole of what this check has to refuse
+#: on — the fixture is what makes the refusal the only thing standing between this tree and a pass.
+SLEEPS_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        Thread.sleep(10);
+    }""")
+assert "Thread.sleep(10);" in SLEEPS_AFTER_REGISTRATION and "kexFuture.await" not in SLEEPS_AFTER_REGISTRATION
+
+WRITER = """    protected void performKexNegotiation() {
+        kex = new Object();
+        kex.toString();
+    }
+
+"""
+#: ``SESSION`` with no state publication at all: the ``compareAndSet`` that publishes RUN is gone, and the writer
+#: is declared *above* the registration, so its assignment to ``kex`` is textually before the listener line. That
+#: ordering is what the old check accepted: the field the fault line reads, written by a function the publisher's
+#: region reaches, at a line below the registration — and the readiness state the guard validates never written.
+UNPUBLISHED = SESSION.replace(WRITER, "").replace("""    public void doKexNegotiation() throws Exception {
+        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", WRITER + """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert UNPUBLISHED != SESSION and "compareAndSet" not in UNPUBLISHED, "the publication is still in the fixture"
+assert UNPUBLISHED.index("performKexNegotiation() {") < UNPUBLISHED.index("doKexNegotiation() throws")
+
+
+def test_a_publisher_that_calls_after_the_registration_is_not_shown_not_to_wait(tmp_path):
+    """The first finding's bite: awaiting and sleeping after the registration used to pass, on every Java tree.
+
+    The facts here are the extractor's own, and they record two calls after the registration line and no blocking
+    facts anywhere — the second of which is not that the publisher does not wait, but that this extractor never
+    says whether anything waits. The obligation is refused, and the refusal says which of the two it is. The second
+    tree makes the same point with nothing else to lean on: one static call, no call receiver, therefore no state
+    access after the registration either, so the refusal here is the only thing between this tree and a pass."""
+    root = tree(tmp_path, WAITING)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert "the extractor records no blocking facts" in got["async-transport"].missing, \
+        got["async-transport"].missing
+    assert "kexFuture.await()" in got["async-transport"].evidence, got["async-transport"].evidence
+    # the rest of the tree is unchanged by the repair: the other three obligations still answer as they did
+    assert [got[o].passed for o in ("peer-origin", "publish-before-assign", "null-sink")] == [True] * 3, \
+        [(o, got[o].evidence) for o in ("peer-origin", "publish-before-assign", "null-sink")]
+
+    slept = _obligations(tree(tmp_path / "sleeps", SLEEPS_AFTER_REGISTRATION))
+    assert slept["async-transport"].passed is False, slept["async-transport"].evidence
+    assert "the extractor records no blocking facts" in slept["async-transport"].missing, \
+        slept["async-transport"].missing
+    assert "Thread.sleep(10)" in slept["async-transport"].evidence, slept["async-transport"].evidence
+
+
+def test_a_tree_with_no_publication_is_not_a_publish_before_the_assign(tmp_path):
+    """The second finding's bite: no state publication, and the raced field's own write is all the region has.
+
+    The tree writes no readiness state at all. Its only write of ``kex`` is in the writer, and the publisher reaches it
+    through the registration alone — the listener's body, which runs when the future completes. So the write is named
+    as the callback's, and ``kex`` is the field the fault line reads besides: its assignment is the window itself. The
+    refusal is the stop set's work (the registration's own body is not a call the publisher makes before it) carried by
+    the raced-field clause, not the declaration order the old reading leaned on — the writer's line above the
+    registration is not what refuses it. No ``FACT_MUTATIONS`` row names this tree; the two clauses it reads are pinned
+    by the rows for the callback path and for the registration line."""
+    root = tree(tmp_path, UNPUBLISHED)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "the callback its registration" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+    assert "the field the fault line reads" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+    assert "kex" in got["publish-before-assign"].missing, got["publish-before-assign"].missing
+    # and the shape is not refused for some other reason: the transport fact still answers
+    assert got["async-transport"].passed is True, got["async-transport"].evidence
+
+
+def test_async_transport_decides_the_question_where_the_facts_name_blocking_calls():
+    """The other direction, on a fact-set that can decide it: the check is not "always refuse".
+
+    ``from_inputs`` reads one ``functions`` table, so the three answers are put to it directly — with a publisher
+    that calls something after the registration and a tree that records blocking calls, the obligation passes when
+    none of them is a wait and fails when one is. This is the branch the Java extractor cannot reach yet; it is
+    what the obligation will decide once it names blocking calls, and the test keeps the reading honest meanwhile.
+    """
+    from types import SimpleNamespace
+
+    def tree_facts(*, blocking_after):
+        """One publisher's rows: a wait before the registration, the registration, and one call after it.
+
+        ``blocking`` is the extractor's own reading of which calls wait. A tree that records them at all puts the
+        wait before the registration in the publisher's list; the question is only ever about what comes after the
+        line."""
+        publisher = {"line": 10, "calls": [
+            {"line": 11, "text": "worker.join()", "status": "ext"},
+            {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+            {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
+            {"line": 13, "text": "log(\"registered\")", "status": "ext"},
+        ], "blocking": [{"line": 11, "call": "join"}] + ([{"line": 13, "call": "log"}] if blocking_after else [])}
+        return {"Fx.publish": publisher, "Fx.assign": {"line": 30, "calls": [], "accesses": []},
+                "Fx.publish$lambda@12:31": {"line": 12, "calls": [
+                    {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
+
+    actors = {"publisher": "Fx.publish", "writer": "Fx.assign"}
+    decided = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(blocking_after=False))),
+                                    actors, root=".")
+    got = {o.id: o for o in decided}["async-transport"]
+    assert got.passed is True and "are none of them among the" in got.evidence, (got.evidence, got.missing)
+
+    waited = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(blocking_after=True))),
+                                   actors, root=".")
+    got = {o.id: o for o in waited}["async-transport"]
+    assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
+
+
+# -- a line means nothing across functions ---------------------------------------------------------
+# The repair this section bites: ``publish-before-assign`` compared line numbers *across functions*. A write counted
+# as "before the registration" when the function holding it was *declared* above the registration, so the listener
+# target — declared above the publisher and running after the window opens — published the very state the guard
+# validates; the same body declared below was refused; a helper declared above and called after the registration
+# passed; and one declared below and called before it was falsely refused. And "read before the use" was asked of no
+# caller's line at all, so a caller reading the state only after ``decode()`` returned passed with evidence saying it
+# read it first.
+#
+# What the check does now, and each fixture below is one clause of it: a write the publisher reaches through a
+# callee is placed at the line of the **publisher's own call** that reaches it; a path through the registration is
+# not a path before it, so the registration's own call row and the argument it installs are out of the publisher's
+# region; and a caller's read is tested against the line of that caller's own call toward the sink.
+#
+# Four clauses are pinned beside those, each its own fixture: the writer called on the publisher's own line before the
+# registration publishes in **both** registration forms (a lambda and a method reference — the registration's own row
+# is what is excluded, never the function its argument names); a state access written on the registration's own line
+# counts as after it, since a spin written there is the same spin as one written below; a write on that line is **not**
+# "at or before" it — the facts carry no order within a line, so it counts closed and the refusal names it; and a write
+# two calls deep keeps the publisher's call line, said in the sentence as the call it is. A body handed to another call
+# before the registration is not a publication: that body was placed as before without the facts being able to say when
+# it runs, which passed an executor, and the executor is the fail-open this reading refuses.
+
+PUBLISHER = """    public void doKexNegotiation() throws Exception {
+        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+REGISTERS_ONLY = """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+#: the writer method with the readiness write put inside it: the listener target publishes the state the guard
+#: validates, and does it when the future completes, not when the registration returns.
+WRITER_PUBLISHES = """    protected void performKexNegotiation() {
+        kexState.compareAndSet("DONE", "RUN");
+        kex = new Object();
+    }
+
+"""
+#: declared *above* the publisher, reached only through the registration: the shape the old check passed.
+LISTENER_PUBLISHES_THE_STATE = SESSION.replace(WRITER, "").replace(PUBLISHER, WRITER_PUBLISHES + REGISTERS_ONLY)
+assert LISTENER_PUBLISHES_THE_STATE != SESSION
+assert (LISTENER_PUBLISHES_THE_STATE.index("performKexNegotiation() {")
+        < LISTENER_PUBLISHES_THE_STATE.index("doKexNegotiation() throws"))
+assert ("compareAndSet" in LISTENER_PUBLISHES_THE_STATE.split("doKexNegotiation() throws")[0]), \
+    "the readiness write is not in the writer, so the fixture is not the finding's shape"
+#: the same body declared *below*: one file order later, the shape the old check refused.
+WRITER_BELOW_PUBLISHES = (SESSION.replace(WRITER, "").replace(PUBLISHER, REGISTERS_ONLY)
+                          .replace("    public void exceptionCaught", WRITER_PUBLISHES + "    public void exceptionCaught"))
+assert (WRITER_BELOW_PUBLISHES.index("performKexNegotiation() {")
+        > WRITER_BELOW_PUBLISHES.index("doKexNegotiation() throws"))
+
+#: a helper that publishes the readiness state, and a publisher that calls it
+HELPER = """    private void publishRunState() {
+        kexState.compareAndSet("DONE", "RUN");
+    }
+
+"""
+CALL_HELPER_THEN_REGISTER = """    public void doKexNegotiation() throws Exception {
+        publishRunState();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+REGISTER_THEN_CALL_HELPER = """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        publishRunState();
+    }"""
+#: called before the registration, declared above the publisher: published, and it always passed
+HELPER_ABOVE_CALLED_BEFORE = SESSION.replace(PUBLISHER, HELPER + CALL_HELPER_THEN_REGISTER)
+#: the same call, the helper declared below the publisher: the false refusal this repair removes
+HELPER_BELOW_CALLED_BEFORE = SESSION.replace(PUBLISHER, CALL_HELPER_THEN_REGISTER + "\n" + HELPER)
+assert (HELPER_BELOW_CALLED_BEFORE.index("publishRunState() {")
+        > HELPER_BELOW_CALLED_BEFORE.index("doKexNegotiation() throws"))
+#: called *after* the registration, the helper declared above it: the fail-open shape, one call later
+HELPER_ABOVE_CALLED_AFTER = SESSION.replace(PUBLISHER, HELPER + REGISTER_THEN_CALL_HELPER)
+assert HELPER_ABOVE_CALLED_AFTER.index("publishRunState();") > HELPER_ABOVE_CALLED_AFTER.index("addListener(f ->")
+
+#: the publisher writes the very field the fault line reads, before the registration, and nothing else; the sink's
+#: path reads that field above the use too, so the only thing that keeps it from being a "publication" is the
+#: exclusion of the field the fault line reads
+RACED_FIELD_PUBLISHED = (SESSION
+                         .replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }""", """    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.toString();
+        kex.hashCode();
+    }""")
+                         .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kex = new Object();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "kexState.compareAndSet" not in RACED_FIELD_PUBLISHED
+assert RACED_FIELD_PUBLISHED.index("kex.toString();") < RACED_FIELD_PUBLISHED.index("kex.hashCode();")
+#: the same raced field written on the registration's **own line**: ``kex = new Object(); kexFuture.addListener(..)``
+#: is one line, and the facts give the write the registration's line with no order inside it. The refusal has to be
+#: the "own line, no order against it" one; counting that line as before the registration prints "the only state
+#: doKexNegotiation's region writes before the registration is kex", which is the placement M2 decided not to claim.
+#: The sentence is the only observable — the verdict is the same either way — so this fixture is what pins ``before``'s
+#: ``<`` at ``facts.py``'s refusal text.
+WRITE_THE_RACED_FIELD_ON_THE_REGISTRATION_LINE = SESSION.replace("""        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", """        kex = new Object(); kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""")
+assert "kex = new Object(); kexFuture.addListener" in WRITE_THE_RACED_FIELD_ON_THE_REGISTRATION_LINE
+assert "compareAndSet" not in WRITE_THE_RACED_FIELD_ON_THE_REGISTRATION_LINE
+#: a state written before the registration that nothing on the path to the use reads
+UNREAD_STATE = (SESSION
+                .replace("    private Object kexFuture = new Object();",
+                         "    private int kexAttempts;\n    private Object kexFuture = new Object();")
+                .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kexAttempts = 1;
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "kexAttempts = 1;" in UNREAD_STATE
+#: the sink reads the guarded state only *after* the use: a read that is not the guard
+READ_AFTER_THE_USE = SESSION.replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }""", """    protected void handleKexMessage() throws Exception {
+        kex.hashCode();
+        String later = kexState.get();
+    }""")
+assert "validateKexState();" not in READ_AFTER_THE_USE
+#: the publisher is the constructor, so the only write at or before the registration is the field's initialiser
+CONSTRUCTION_ONLY = (SESSION
+                     .replace("    private Object kexFuture = new Object();\n", """    private Object kexFuture = new Object();
+
+    public KexSession() {
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }
+""").replace(PUBLISHER, REGISTERS_ONLY))
+assert "public KexSession() {" in CONSTRUCTION_ONLY and "compareAndSet" not in CONSTRUCTION_ONLY
+CONSTRUCTOR_ACTORS = dict(ACTORS, publisher="fx.KexSession.<init>")
+
+#: the only read of the guarded state is a caller's, and the sink runs no guard: the read is after the call, then
+#: before it
+SINK_NO_GUARD = """    protected void handleKexMessage() throws Exception {
+        kex.hashCode();
+    }
+"""
+CALLER_READS_AFTER = """    public void messageReceived(Object buffer) throws Exception {
+        decode();
+        String seen = kexState.get();
+    }
+"""
+CALLER_READS_BEFORE = """    public void messageReceived(Object buffer) throws Exception {
+        String seen = kexState.get();
+        decode();
+    }
+"""
+CALLER_READ_AFTER_THE_CALL = (SESSION
+                              .replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }""", SINK_NO_GUARD)
+                              .replace("""    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }""", CALLER_READS_AFTER))
+CALLER_READ_BEFORE_THE_CALL = (SESSION
+                               .replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }""", SINK_NO_GUARD)
+                               .replace("""    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }""", CALLER_READS_BEFORE))
+assert CALLER_READ_AFTER_THE_CALL.index("decode();") < CALLER_READ_AFTER_THE_CALL.index("kexState.get();")
+assert CALLER_READ_BEFORE_THE_CALL.index("kexState.get();") < CALLER_READ_BEFORE_THE_CALL.index("decode();")
+
+#: the caller's read on the *call's own line* — after the call, and inside its argument. Both carry the line of the
+#: caller's step toward the sink, so a "before the call" test written ``<=`` counts them as a guard and the shipped
+#: ``<`` does not. The fixture above reads on a later line, which is refused either way and so cannot tell them apart;
+#: these are the two that can, and neither can guard a call that has not returned.
+SINK_NO_GUARD_AND_CALLER = (SESSION
+                            .replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }""", SINK_NO_GUARD))
+CALLER_READ_ON_THE_CALL_LINE = SINK_NO_GUARD_AND_CALLER.replace(
+    """    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }""", """    public void messageReceived(Object buffer) throws Exception {
+        decode(); String seen = kexState.get();
+    }
+""")
+CALLER_READ_IN_THE_CALL_ARGUMENT = (SINK_NO_GUARD_AND_CALLER
+                                    .replace("""    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }""", """    public void messageReceived(Object buffer) throws Exception {
+        decode(kexState.get() == null);
+    }
+""")
+                                    .replace("""    private void decode() throws Exception {
+        handleKexMessage();
+    }""", """    private void decode(boolean seen) throws Exception {
+        handleKexMessage();
+    }"""))
+assert "decode(); String seen = kexState.get();" in CALLER_READ_ON_THE_CALL_LINE
+assert "decode(kexState.get() == null);" in CALLER_READ_IN_THE_CALL_ARGUMENT
+assert "decode(boolean seen)" in CALLER_READ_IN_THE_CALL_ARGUMENT
+
+#: The bound on the guard the sink's body reaches, measured rather than stated: the sink's body calls ``probe1``, which
+#: calls ``probe2``, and so on, and the guard read ``kexState.get()`` sits in one of them. ``_region(probe1, depth=2)``
+#: holds ``probe1``, ``probe2`` and ``probe3`` — the function the body calls and two calls below it, three functions —
+#: and stops there, so a guard in ``probe4`` is not found and the tree is refused. The sentence in
+#: ``facts.reads_before_the_use`` said "two calls below the sink's body at most", which reads as two functions and is
+#: true only of three; ``THE_GUARD_CHAIN_BOUND_NARROWED`` and ``..._WIDENED`` are the rows that measure the bound.
+GUARD_CHAIN = """    protected void handleKexMessage() throws Exception {
+        probe1();
+        kex.hashCode();
+    }
+
+    private void probe1() {
+%(1)s        probe2();
+    }
+
+    private void probe2() {
+%(2)s        probe3();
+    }
+
+    private void probe3() {
+%(3)s        probe4();
+    }
+
+    private void probe4() {
+%(4)s    }
+"""
+GUARD_READ = "        String seen = kexState.get();\n"
+#: ``SESSION``'s own guard function, which the chain replaces: left in, its read of the state would be a read of it that
+#: nothing on the sink's path reaches, and the fixture would be measuring which function the *reader* found rather
+#: than which one the bound covers.
+NO_VALIDATE = """    protected void validateKexState() {
+        String actual = kexState.get();
+        if (!"RUN".equals(actual)) {
+            throw new IllegalStateException("not in RUN");
+        }
+    }
+
+"""
+
+
+def guard_chain(depth: int) -> str:
+    """``SESSION`` with the guard read in ``probe<depth>`` of the chain the sink's body starts by calling ``probe1``."""
+    marks = {str(n): GUARD_READ if n == depth else "" for n in (1, 2, 3, 4)}
+    return SESSION.replace(NO_VALIDATE, "").replace("""    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }
+""", GUARD_CHAIN % marks)
+
+
+assert guard_chain(1).count("String seen = kexState.get()") == 1, "the guard read is in exactly one probe"
+assert "validateKexState" not in guard_chain(1), "the fixture reads the state nowhere but its probe"
+assert "String seen" not in guard_chain(3).split("private void probe4")[1], "the fourth probe is past the bound"
+
+#: a spin wait after the registration: no call, and a read of the raced field on every turn of the loop
+SPIN_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        while (kex == null) {
+        }
+    }""")
+assert "while (kex == null)" in SPIN_AFTER_REGISTRATION
+
+# -- the registration is its own call row, and a line compared inside the function -------------------
+# Four shapes the reading has to answer the same way twice: a publisher's own call of the writer before the
+# registration (whatever form of listener it installs), a state access written on the registration's own line, a
+# publication written on it, and a write two calls deep.
+
+#: the writer publishes the readiness state, and the publisher *calls* it on its own line before installing a lambda:
+#: the write happens on the publisher's thread, before the window opens. The writer is declared above the registration,
+#: which is the only reason the line test can see it at all — but the path to it is the publisher's own call.
+SYNC_WRITER_CALLED = """    public void doKexNegotiation() throws Exception {
+        performKexNegotiation();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+CALLS_WRITER_THEN_LAMBDA = SESSION.replace(WRITER, "").replace(PUBLISHER, WRITER_PUBLISHES + SYNC_WRITER_CALLED)
+assert CALLS_WRITER_THEN_LAMBDA != SESSION
+assert (CALLS_WRITER_THEN_LAMBDA.index("performKexNegotiation();")
+        < CALLS_WRITER_THEN_LAMBDA.index("addListener(f ->"))
+assert (CALLS_WRITER_THEN_LAMBDA.index("performKexNegotiation() {")
+        < CALLS_WRITER_THEN_LAMBDA.index("performKexNegotiation();"))
+
+#: the same two statements with a method reference: here the writer *is* the registration's target, so the same
+#: synchronous call is the only thing that puts the write before the window, and it has to count
+METHOD_REFERENCE = """    public void doKexNegotiation() throws Exception {
+        performKexNegotiation();
+        kexFuture.addListener(this::performKexNegotiation);
+    }"""
+CALLS_WRITER_THEN_METHOD_REFERENCE = SESSION.replace(WRITER, "").replace(
+    PUBLISHER, WRITER_PUBLISHES + METHOD_REFERENCE)
+assert "addListener(this::performKexNegotiation)" in CALLS_WRITER_THEN_METHOD_REFERENCE
+assert (CALLS_WRITER_THEN_METHOD_REFERENCE.index("performKexNegotiation();")
+        < CALLS_WRITER_THEN_METHOD_REFERENCE.index("addListener(this::"))
+
+#: the method reference alone: one call to the writer, and it is the registration the publisher hands over, so the
+#: publish happens when the future completes — after the window opened
+METHOD_REFERENCE_ONLY = SESSION.replace(WRITER, "").replace(PUBLISHER, WRITER_PUBLISHES + """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(this::performKexNegotiation);
+    }""")
+assert METHOD_REFERENCE_ONLY.count("performKexNegotiation()") == 1, "the sync call is still in the fixture"
+
+#: the registration and the spin on one line: the access is written on the registration's own line, so a check that
+#: reads "after" as a strictly greater line misses it, and the pass says the publisher "touches no state after it"
+SPIN_ON_THE_REGISTRATION_LINE = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> performKexNegotiation()); while (kex == null) { }
+    }""")
+assert "addListener(f -> performKexNegotiation()); while (kex == null) { }" in SPIN_ON_THE_REGISTRATION_LINE
+
+#: the spin is on the registration's *receiver*, on the registration's own line — twice over: read in a loop, and
+#: assigned. The extractor emits two read rows of ``kexFuture`` on that line, and only the first is the registration,
+#: so an exclusion written against the state's *name* drops the spin too and the pass says the publisher "touches no
+#: state at or after it"; the same loop on the next line is refused. A write of the receiver on that line is refused
+#: for the same reason: only a read row is ever the registration.
+SPIN_ON_THE_REGISTRATION_LINE_ON_THE_RECEIVER = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> performKexNegotiation()); while (kexFuture == null) { }
+    }""")
+WRITE_THE_RECEIVER_ON_THE_REGISTRATION_LINE = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> performKexNegotiation()); kexFuture = null;
+    }""")
+assert "while (kexFuture == null) { }" in SPIN_ON_THE_REGISTRATION_LINE_ON_THE_RECEIVER
+assert "kexFuture = null;" in WRITE_THE_RECEIVER_ON_THE_REGISTRATION_LINE
+
+#: the same line with the receiver *shadowed*: the registration is called on a local of the field's own name, so the
+#: extractor emits no read row of the field for it, and the one read row of the name on that line is the spin on
+#: ``this.kexFuture``. Excluding "the first read of the receiver's name" therefore excluded the spin and passed the
+#: tree — the one shape the first-row exclusion still let through. The declaration is the signal: a local of the
+#: receiver's name at or before the registration means no row on that line is the registration's own.
+SHADOWED_RECEIVER_ON_THE_REGISTRATION_LINE = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        Object kexFuture = new Object(); kexFuture.addListener(f -> performKexNegotiation()); while (this.kexFuture == null) { }
+    }""")
+assert "Object kexFuture = new Object(); kexFuture.addListener" in SHADOWED_RECEIVER_ON_THE_REGISTRATION_LINE
+
+#: the reader above reads the publisher's **source**, so it errs in both directions when it reads the text rather than
+#: the code. These five are the shapes the review measured: a comment and a string are not declarations, an unrelated
+#: local does not shadow a receiver written ``this.kexFuture``, and ``var`` and a for-each variable are declarations
+#: the first regex missed. A comment or a string read as a declaration stops the registration's own read from being
+#: excluded, and a publisher that does nothing else is then refused — the tree is *not* a spin, and it passes.
+COMMENTED_RECEIVER_DECLARATION = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        // Object kexFuture = null;
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+STRING_RECEIVER_DECLARATION = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        String note = "Object kexFuture = null;";
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+#: a local of the receiver's name, and a registration called on ``this.kexFuture``: the receiver is the field, so the
+#: read row on that line is the registration's own and the tree does nothing else — it passes
+THIS_QUALIFIED_REGISTRATION = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        Object kexFuture = null; this.kexFuture.addListener(f -> performKexNegotiation());
+    }""")
+#: ``var`` and a for-each variable of the receiver's name really do shadow it: the read row on the line is the spin on
+#: ``this.kexFuture``, the registration leaves no row of its own, and the tree must be refused as a spin
+VAR_RECEIVER_ON_THE_REGISTRATION_LINE = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        var kexFuture = new Object(); kexFuture.addListener(f -> performKexNegotiation()); while (this.kexFuture == null) { }
+    }""")
+FOR_EACH_RECEIVER_ON_THE_REGISTRATION_LINE = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        for (Object kexFuture : new Object[] { new Object() }) { kexFuture.addListener(f -> performKexNegotiation()); while (this.kexFuture == null) { } }
+    }""")
+assert "// Object kexFuture = null;" in COMMENTED_RECEIVER_DECLARATION
+assert '"Object kexFuture = null;"' in STRING_RECEIVER_DECLARATION
+assert "this.kexFuture.addListener" in THIS_QUALIFIED_REGISTRATION
+assert "var kexFuture = new Object();" in VAR_RECEIVER_ON_THE_REGISTRATION_LINE
+assert "for (Object kexFuture :" in FOR_EACH_RECEIVER_ON_THE_REGISTRATION_LINE
+
+#: the publisher's write of the readiness state and the registration on one line: the facts give both the
+#: registration's line and no order inside it, so the write is *not* before the registration and the tree is refused
+PUBLISH_ON_THE_REGISTRATION_LINE = SESSION.replace("""        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexState.compareAndSet("DONE", "RUN"); kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert 'kexState.compareAndSet("DONE", "RUN"); kexFuture.addListener' in PUBLISH_ON_THE_REGISTRATION_LINE
+
+#: the writer two calls deep: the publisher calls ``outer``, and ``outer`` calls the helper that writes. The line the
+#: write is placed at is the publisher's call to ``outer``, and the sentence has to say so rather than call it a call
+#: to the helper
+OUTER = """    private void outer() {
+        publishRunState();
+    }
+
+"""
+HELPER_TWO_CALLS_DEEP = SESSION.replace(PUBLISHER, OUTER + HELPER + """    public void doKexNegotiation() throws Exception {
+        outer();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert HELPER_TWO_CALLS_DEEP.count("publishRunState()") == 2, "the helper is declared and called once each"
+
+#: bodies handed to *another* call before the registration, with the publisher's own publication taken out so the body
+#: is the only place the state is written: an executor lambda, an executor's method reference, a second listener
+#: registered before the real one, and an earlier ``whenComplete``. A real executor, ``runAsync`` or event loop runs
+#: each of them after the registration returned, so the write lands after the window opened; the facts cannot tell
+#: that from a helper that runs its argument on the spot, and the reading that counted them as before passed all four.
+#: A body handed over as an argument is not a call the publisher makes, so none of them publishes now — and the helper
+#: the publisher *calls* on its own line (``CALL_HELPER_THEN_REGISTER``) still does.
+DEFERRED_BODY_BEFORE = SESSION.replace("""        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.execute(() -> {
+            kexState.compareAndSet("DONE", "RUN");
+        });
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert "kexFuture.execute(() ->" in DEFERRED_BODY_BEFORE
+assert "compareAndSet" in DEFERRED_BODY_BEFORE and "addListener" in DEFERRED_BODY_BEFORE
+assert (DEFERRED_BODY_BEFORE.index('kexFuture.execute(() ->')
+        < DEFERRED_BODY_BEFORE.index('kexState.compareAndSet("DONE", "RUN");\n        });'))
+DEFERRED_METHOD_REFERENCE_BEFORE = (SESSION
+                                    .replace("    public void exceptionCaught", HELPER + "    public void exceptionCaught")
+                                    .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kexFuture.execute(this::publishRunState);
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "kexFuture.execute(this::publishRunState)" in DEFERRED_METHOD_REFERENCE_BEFORE
+EARLIER_LISTENER_BEFORE = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(f -> {
+            kexState.compareAndSet("DONE", "RUN");
+        });
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+EARLIER_WHEN_COMPLETE_BEFORE = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kexFuture.whenComplete((a, b) -> {
+            kexState.compareAndSet("DONE", "RUN");
+        });
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert EARLIER_LISTENER_BEFORE.count("kexFuture.addListener") == 2
+assert "whenComplete((a, b) ->" in EARLIER_WHEN_COMPLETE_BEFORE
+
+#: the same write handed to a call that runs its argument **on the spot**: ``Optional.ifPresent`` runs the body before it
+#: returns, so this tree has published the readiness state before the window opened and the obligation describes it as
+#: passing. These facts cannot tell it from ``kexFuture.execute(..)`` above, so it is refused with them — and the
+#: refusal has to say so: it names the body it did not count and says it cannot place it, rather than reporting that
+#: nothing is published. Same write, same line, the one call that differs.
+INLINE_BODY_BEFORE = (SESSION
+                      .replace("import java.util.concurrent.atomic.AtomicReference;",
+                               "import java.util.Optional;\nimport java.util.concurrent.atomic.AtomicReference;")
+                      .replace("    private Object kexFuture = new Object();",
+                               "    private Object kexFuture = new Object();\n"
+                               "    private Optional<Object> opt = Optional.of(new Object());")
+                      .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "opt.ifPresent(x -> kexState.compareAndSet" in INLINE_BODY_BEFORE
+assert DEFERRED_BODY_BEFORE.count('kexState.compareAndSet("DONE", "RUN")') == 1
+assert INLINE_BODY_BEFORE.count('kexState.compareAndSet("DONE", "RUN")') == 1
+
+#: the same write handed to a **recognised executor**: ``pool.execute`` is a hand-off in the facts, with its api and
+#: the executor it was handed to, so the refusal can say the body is deferred rather than that nothing places it. The
+#: extractor files it as a hand-off and puts no call row in the publisher's table at all, which is why only the
+#: hand-off table can name it.
+EXECUTOR_FIELD = ("    private Object kexFuture = new Object();\n"
+                  "    private ExecutorService pool = Executors.newSingleThreadExecutor();")
+EXECUTOR_IMPORTS = ("import java.util.concurrent.ExecutorService;\n"
+                    "import java.util.concurrent.Executors;\n"
+                    "import java.util.concurrent.atomic.AtomicReference;")
+DEFERRED_TO_A_POOL = (SESSION
+                      .replace("import java.util.concurrent.atomic.AtomicReference;", EXECUTOR_IMPORTS)
+                      .replace("    private Object kexFuture = new Object();", EXECUTOR_FIELD)
+                      .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        pool.execute(() -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+DEFERRED_TO_A_THREAD = (SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        new Thread(() -> kexState.compareAndSet("DONE", "RUN")).start();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "pool.execute(() ->" in DEFERRED_TO_A_POOL and "ExecutorService pool" in DEFERRED_TO_A_POOL
+assert "new Thread(() ->" in DEFERRED_TO_A_THREAD
+
+#: a call beside the registration on the registration's own line: ``noop()`` was handed nothing and the body belongs
+#: to the registration, whose callback the refusal already names as what it installs. Pairing an argument with a call
+#: by line number alone named ``noop()``.
+CALL_BESIDE_THE_REGISTRATION = (SESSION
+                                .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        noop(); kexFuture.addListener(f -> performKexNegotiation());
+    }""")
+                                .replace("    protected void performKexNegotiation()", """    private void noop() {
+    }
+
+    protected void performKexNegotiation()"""))
+assert "noop(); kexFuture.addListener(f -> performKexNegotiation());" in CALL_BESIDE_THE_REGISTRATION
+
+#: the body handed over *through* another call: ``wrap`` takes the lambda and the registration takes what ``wrap``
+#: returns, so the call the body was handed to is ``wrap`` — and the body is also the registration's own callback, so
+#: it is not a body the refusal names as dropped at all.
+BODY_THROUGH_ANOTHER_CALL = (SESSION
+                             .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        kexFuture.addListener(wrap(f -> {
+            publishRunState();
+            performKexNegotiation();
+        }));
+    }""")
+                             .replace("    protected void performKexNegotiation()", HELPER + """    private Object wrap(Object o) {
+        return o;
+    }
+
+    protected void performKexNegotiation()"""))
+assert "addListener(wrap(f -> {" in BODY_THROUGH_ANOTHER_CALL
+
+#: two carriers on one line, each with its own body: pairing them by line alone printed four clauses — each call
+#: against each argument row — two of them naming the other call's body.
+TWO_CARRIERS_ONE_LINE = (SESSION
+                         .replace("import java.util.concurrent.atomic.AtomicReference;",
+                                  "import java.util.Optional;\nimport java.util.concurrent.atomic.AtomicReference;")
+                         .replace("    private Object kexFuture = new Object();",
+                                  "    private Object kexFuture = new Object();\n"
+                                  "    private Optional<Object> opt = Optional.of(new Object());")
+                         .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN")); opt.ifPresent(y -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert TWO_CARRIERS_ONE_LINE.count("opt.ifPresent(") == 2
+
+#: a carrier whose body is on the next line, and one whose call is a chain split over two: both are ordinary Java
+#: formatting, and pairing by line number left the dropped body out of the refusal entirely.
+BODY_SPLIT_OVER_LINES = INLINE_BODY_BEFORE.replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
+                                                   """        opt.ifPresent(
+            x -> kexState.compareAndSet("DONE", "RUN"));""")
+CHAINED_BODY_BEFORE = INLINE_BODY_BEFORE.replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
+                                                 """        opt
+            .ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""")
+assert "opt.ifPresent(\n            x ->" in BODY_SPLIT_OVER_LINES
+assert "opt\n            .ifPresent(x ->" in CHAINED_BODY_BEFORE
+
+#: the carrier the publisher calls *after* the registration: a call at line 35 cannot run its argument before a
+#: registration at line 32, so the clause may not tell the reader it may run before it
+CARRIER_AFTER_THE_REGISTRATION = INLINE_BODY_BEFORE.replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""")
+assert (CARRIER_AFTER_THE_REGISTRATION.index("addListener")
+        < CARRIER_AFTER_THE_REGISTRATION.index("opt.ifPresent"))
+
+#: the body handed over in a **callee** of the publisher: the walk from the publisher is what reaches it, so a
+#: refusal that reads the publisher's own table alone leaves it out
+BODY_IN_A_CALLEE = (INLINE_BODY_BEFORE
+                    .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", """        negotiate();
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""")
+                    .replace("    protected void performKexNegotiation()", """    private void negotiate() {
+        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+    }
+
+    protected void performKexNegotiation()"""))
+assert "negotiate();" in BODY_IN_A_CALLEE and "opt.ifPresent" in BODY_IN_A_CALLEE
+
+#: the body handed over writes nothing but a field's construction: the lambda builds a ``Holder`` and the write is the
+#: holder's constructor's, which is the starting value of a field and publishes nothing — the same filter the
+#: publisher's own region gets
+BODY_THAT_ONLY_CONSTRUCTS = (INLINE_BODY_BEFORE
+                             .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
+                                      """        opt.ifPresent(x -> new Holder());""")
+                             .replace("    public void exceptionCaught", """    static final class Holder {
+        private Object held;
+
+        Holder() {
+            held = new Object();
+        }
+    }
+
+    public void exceptionCaught"""))
+assert "opt.ifPresent(x -> new Holder());" in BODY_THAT_ONLY_CONSTRUCTS
+
+#: the text of that carrier as a refusal quotes it: longer than the 50 characters it prints, so it is cut at a
+#: boundary and marked as cut
+INLINE_CALL_QUOTE = """'opt.ifPresent(x -> kexState.compareAndSet("DONE",' (the call's text cut at 50 characters)"""
+
+#: calls nesting around one body, each able to take it: ``opt.ifPresent(wrap(x -> W))`` hands the lambda to ``wrap``
+#: and only ``wrap``'s result to ``ifPresent``. The place in the source is inside both calls' spans, so the pairing
+#: must take the **innermost** one; taking the outermost names ``opt.ifPresent(..)``, the call that was handed
+#: ``wrap``'s result rather than the body. A row that flips ``>`` to ``<`` in the span test survives every other
+#: fixture, because no other fixture has a call inside a call.
+BODY_HANDED_TO_AN_INNER_CALL = (INLINE_BODY_BEFORE
+                                .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
+                                         """        opt.ifPresent(wrap(x -> kexState.set(null)));""")
+                                .replace("    protected void performKexNegotiation()", """    private Object wrap(Object o) {
+        return o;
+    }
+
+    protected void performKexNegotiation()"""))
+assert "opt.ifPresent(wrap(x -> kexState.set(null)))" in BODY_HANDED_TO_AN_INNER_CALL
+assert "private Object wrap(Object o)" in BODY_HANDED_TO_AN_INNER_CALL
+
+#: the same nesting the other way round: ``noop(opt.map(x -> W))`` hands the body to ``opt.map`` and its result to
+#: ``noop``. The innermost call is ``opt.map``; the outermost is ``noop``, which was handed nothing of the publisher's
+#: writing. Both shapes are needed: one has a project call inside a library call, the other a library call inside a
+#: project call, so a pairing that reads only one kind of row as a call cannot pass both by accident.
+BODY_HANDED_TO_A_CHAINED_CALL = (INLINE_BODY_BEFORE
+                                 .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
+                                          """        noop(opt.map(x -> kexState.set(null)));""")
+                                 .replace("    protected void performKexNegotiation()", """    private void noop(Object o) {
+    }
+
+    protected void performKexNegotiation()"""))
+assert "noop(opt.map(x -> kexState.set(null)))" in BODY_HANDED_TO_A_CHAINED_CALL
+assert "private void noop(Object o)" in BODY_HANDED_TO_A_CHAINED_CALL
+
+#: a declaration inside a **block comment** before the registration: ``_code_only`` blanks it, so it shadows nothing
+#: and the publisher that only registers passes. Read as code it declares ``kexFuture``, the registration's own read
+#: is taken for the spin's, and a tree that does nothing beside the registration is refused.
+BLOCK_COMMENT_RECEIVER_DECLARATION = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        /* Object kexFuture = null; */
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert "/* Object kexFuture = null; */" in BLOCK_COMMENT_RECEIVER_DECLARATION
+
+#: a **string** whose escaped quote would end it for a reader that does not skip the escape: the declaration text is
+#: inside the literal, and a scanner that stops at ``\\"`` reads it as code, shadows the receiver and refuses a tree
+#: that passes.
+ESCAPED_QUOTE_RECEIVER_DECLARATION = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        String note = "a \\" Object kexFuture = null;";
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""")
+assert 'String note = "a \\" Object kexFuture = null;"' in ESCAPED_QUOTE_RECEIVER_DECLARATION
+
+#: a **lambda parameter** of the receiver's name shadows the field inside the lambda, exactly as a local does. The
+#: parameter is declared on the line above; the registration and the spin on ``this.kexFuture`` share the next line, so
+#: with the parameter read as a shadow no row there is the registration's and the spin is refused, and without it the
+#: one read row on the line is taken for the registration's own and the spin is swallowed.
+LAMBDA_PARAMETER_RECEIVER = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        java.util.function.Consumer<Object> remember = kexFuture -> { };
+        kexFuture.addListener(f -> performKexNegotiation()); while (this.kexFuture == null) { }
+    }""")
+assert "kexFuture -> { };" in LAMBDA_PARAMETER_RECEIVER
+
+#: the carrier **on the registration's own line**: its call's line equals the registration's line, so "after the
+#: registration" (`>` in ``_handed_clause``) is false and the clause may not tell the reader it is after. A `>=`
+#: prints a placement the facts do not make: the two statements are on one line, with no order between them.
+CARRIER_ON_THE_REGISTRATION_LINE = (INLINE_BODY_BEFORE
+                                    .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", """        opt.ifPresent(x -> kexState.set(null)); kexFuture.addListener(f -> performKexNegotiation());"""))
+assert "opt.ifPresent(x -> kexState.set(null)); kexFuture.addListener" in CARRIER_ON_THE_REGISTRATION_LINE
+
+#: the carrier handed over inside a **callee declared below the registration**: the body's line is the callee's, not
+#: the publisher's, and a line in another function means nothing against the registration's line. Dropping the
+#: ``not h.get("callee")`` guard reads that line as the publisher's and tells a reader the body runs after the
+#: registration, which nothing here says.
+CARRIER_IN_A_CALLEE_BELOW = (INLINE_BODY_BEFORE
+                             .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", """        kexFuture.addListener(f -> performKexNegotiation());
+        negotiate();
+    }
+
+    private void negotiate() {
+        opt.ifPresent(x -> kexState.set(null));"""))
+assert "negotiate();" in CARRIER_IN_A_CALLEE_BELOW
+assert CARRIER_IN_A_CALLEE_BELOW.index("addListener") < CARRIER_IN_A_CALLEE_BELOW.index("opt.ifPresent")
+
+#: the registration is the tree's own method: ``addListener`` is a project function that publishes and *then* installs
+#: the listener, so its body is the installation. The registration's own call row is out of the publisher's region
+#: whatever it resolves to, and the write inside it lands on the registration's own line — which is not before the
+#: registration either — so the tree is refused. No verdict can tell the row clause from the same-line rule apart:
+#: both refuse, and the clause is what keeps the registrar's write out of the sentence. That sentence is what the
+#: fixture pins, since nothing else can.
+PROJECT_REGISTRAR = SESSION.replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        addListener(f -> {
+            performKexNegotiation();
+        });
+    }""").replace("    public void exceptionCaught", """    protected void addListener(Object listener) {
+        kexState.compareAndSet("DONE", "RUN");
+        kexFuture.addListener(listener);
+    }
+
+    public void exceptionCaught""")
+assert "        addListener(f -> {" in PROJECT_REGISTRAR
+assert "protected void addListener(Object listener)" in PROJECT_REGISTRAR
+assert PROJECT_REGISTRAR.count("kexState.compareAndSet") == 1, "the publisher's own write is still in the fixture"
+
+
+def _obligations(root, actors=ACTORS):
+    return {o.id: o for o in facts_mod.read(root, actors, sink_line=sink_line(root))}
+
+
+def test_a_write_reached_only_through_the_registration_is_not_a_publication(tmp_path):
+    """F1, the fail-open half: the listener target writes the state the guard validates.
+
+    The writer is declared above the publisher, so its line is textually before the registration, and the old check
+    counted that as a publication — on a tree whose publisher publishes nothing. Declared below, the same body was
+    refused. Both are refused now, for one reason: the publisher reaches the write through the registration, and a
+    path through the registration is not a call it makes before the window opens.
+
+    No single row flips this tree: its listener's writes land in the stop set either way, so the rows that pin
+    the placement and the same-line rule are measured against the fixtures that can tell those apart."""
+    for name, source in (("above", LISTENER_PUBLISHES_THE_STATE), ("below", WRITER_BELOW_PUBLISHES)):
+        got = _obligations(tree(tmp_path / name, source))["publish-before-assign"]
+        assert got.passed is False, (name, got.evidence)
+        assert "the callback its registration" in got.missing, (name, got.missing)
+        assert "performKexNegotiation" in got.missing, (name, got.missing)
+
+
+def test_a_call_before_the_registration_publishes_whatever_the_order_in_the_file(tmp_path):
+    """F1, the false refusal: a helper declared *below* the publisher and called before the registration.
+
+    The write happens before the window opens and only its declaration comes later. Both orders pass, because the
+    line that counts is the publisher's call and not the callee's declaration."""
+    for name, source in (("above", HELPER_ABOVE_CALLED_BEFORE), ("below", HELPER_BELOW_CALLED_BEFORE)):
+        got = _obligations(tree(tmp_path / name, source))["publish-before-assign"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert "publishRunState" in got.evidence, (name, got.evidence)
+        assert "which doKexNegotiation calls at line" in got.evidence, (name, got.evidence)
+
+
+def test_a_helper_declared_above_and_called_after_the_registration_publishes_nothing(tmp_path):
+    """F1 again, one call later: the declaration is above the registration and the call is after it.
+
+    This is the shape that says the check reads a call and not a file order: the same helper, the same declaration,
+    and the call moved past the registration is not a publication before it."""
+    got = _obligations(tree(tmp_path, HELPER_ABOVE_CALLED_AFTER))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "every one of those writes is after the registration at line" in got.missing, got.missing
+    assert "publishRunState, which it calls at line" in got.missing, got.missing
+
+
+def test_the_field_the_fault_line_reads_is_never_its_own_publication(tmp_path):
+    """The raced-field exclusion, on its own: the publisher writes ``kex`` before the registration.
+
+    The sink's region does read that field, which is all the old check asked, so this tree passed. The assignment to
+    the field the fault line reads *is* the window; it cannot also be the state published before it."""
+    got = _obligations(tree(tmp_path, RACED_FIELD_PUBLISHED))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the field the fault line reads" in got.missing, got.missing
+    assert "the assignment is the window itself" in got.missing, got.missing
+
+
+def test_a_state_nothing_on_the_path_reads_is_not_published(tmp_path):
+    """The guard-read clause on its own: a write before the registration that nothing on the path reads.
+
+    ``kexAttempts`` is written before the registration and read by no function between the entry and the use, so it
+    is not the precondition the reader validates. A check that accepted any write would pass this tree."""
+    got = _obligations(tree(tmp_path, UNREAD_STATE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "kexAttempts is written before the registration, but nothing on the path" in got.missing, got.missing
+
+
+def test_a_read_after_the_use_is_not_the_guard(tmp_path):
+    """The line test inside the sink's own body: the state is read, but below the fault line.
+
+    The read cannot guard a use that has already happened, and the old region-wide reading (which this section's
+    predecessor replaced with "before the use") accepted it."""
+    got = _obligations(tree(tmp_path, READ_AFTER_THE_USE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "reads it before the fault line" in got.missing, got.missing
+
+
+def test_a_field_initialiser_is_not_a_publication(tmp_path):
+    """The construction filter: the publisher is the constructor, so its own writes are field initialisers.
+
+    ``kexState`` is written at line 6 — by the initialiser, before the constructor body registers the listener — and
+    the guard reads it. It is not a publication: no code ran to publish it, it is the field's starting value. The
+    tree publishes nothing, and is refused."""
+    got = _obligations(tree(tmp_path, CONSTRUCTION_ONLY), CONSTRUCTOR_ACTORS)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "kexState" not in got.missing, got.missing
+
+
+def test_a_caller_that_reads_the_state_after_its_call_is_not_the_guard(tmp_path):
+    """F2's bite: "read before the use" asked of the caller's own line.
+
+    The sink runs no guard, so the only read of ``kexState`` on the path is the caller's — after ``decode()``
+    returns it, in one fixture, and before the call in the other. The old check accepted both and said of the first
+    that the caller "reads it before the fault line", which was false."""
+    after = _obligations(tree(tmp_path / "after", CALLER_READ_AFTER_THE_CALL))["publish-before-assign"]
+    assert after.passed is False, after.evidence
+    assert "nothing on the path to handleKexMessage reads it before the fault line" in after.missing, after.missing
+
+    before = _obligations(tree(tmp_path / "before", CALLER_READ_BEFORE_THE_CALL))["publish-before-assign"]
+    assert before.passed is True, (before.evidence, before.missing)
+    assert "messageReceived" in before.evidence, before.evidence
+
+
+def test_a_caller_read_on_its_own_call_line_is_not_the_guard(tmp_path):
+    """M3: the caller-read boundary at the call it is compared against, not merely below it.
+
+    ``decode(); String seen = kexState.get();`` and ``decode(kexState.get() == null)`` both read the state on the
+    line of the caller's own call toward the sink, and neither can guard a call that has not returned. The check
+    reads "before that call" as a strictly earlier line, so both are refused. The fixture above reads on a *later*
+    line, which is refused by a ``<`` and by a ``<=`` alike and so could not tell the two apart: this is the fixture
+    that can, and ``THE_CALLER_READ_ON_THE_CALL_LINE_COUNTED`` is the row that widens ``<`` to ``<=`` on it."""
+    for name, source in (("after the call", CALLER_READ_ON_THE_CALL_LINE),
+                         ("in the call's argument", CALLER_READ_IN_THE_CALL_ARGUMENT)):
+        got = _obligations(tree(tmp_path / name.replace(" ", "-"), source))["publish-before-assign"]
+        assert got.passed is False, (name, got.evidence)
+        assert "nothing on the path to handleKexMessage reads it before the fault line" in got.missing, \
+            (name, got.missing)
+
+
+def test_a_spin_wait_after_the_registration_is_not_shown_not_to_wait(tmp_path):
+    """F4: the wait that is not a call. A loop on the raced field makes no call at all.
+
+    ``while (kex == null) {}`` after the registration reads the field on every turn, which the facts see as an
+    access on a later line than the registration — work the extractor cannot classify as waiting or not. It is
+    refused, with that reason, rather than passed for having made no call."""
+    got = _obligations(tree(tmp_path, SPIN_AFTER_REGISTRATION))
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert "then works on kex (read) at line" in got["async-transport"].evidence, got["async-transport"].evidence
+    assert "the facts cannot say whether it waits" in got["async-transport"].missing, got["async-transport"].missing
+    # the publication is still what it was: this tree publishes RUN before registering
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].evidence
+
+
+def test_a_publisher_that_calls_the_writer_before_the_registration_publishes(tmp_path):
+    """The shape the reading keeps passing, pinned: the publisher calls the writer on its own line first.
+
+    The write of ``kexState`` happens on the publisher's thread, before the registration returns, and the guard
+    validates it — so the obligation passes, and the sentence names the publisher's own call rather than the writer's
+    declaration. A reading that excluded the writer wholesale (the alternative this section rejects) refuses this
+    tree; ``THE_WRITER_EXCLUDED_OUTRIGHT`` is the row that measures it.
+
+    Both registration forms answer the same, which is the decision this test pins: with a lambda the writer is only a
+    body the registration installs, and with ``addListener(this::writer)`` it *is* the registration's target. What
+    changes between the forms is what runs after the registration; what the publisher did before it is the same
+    statement in both, and the facts count it the same way."""
+    for name, source in (("lambda", CALLS_WRITER_THEN_LAMBDA),
+                         ("method reference", CALLS_WRITER_THEN_METHOD_REFERENCE)):
+        got = _obligations(tree(tmp_path / name, source))["publish-before-assign"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert "kexState is written in performKexNegotiation" in got.evidence, (name, got.evidence)
+        assert "which doKexNegotiation calls at line" in got.evidence, (name, got.evidence)
+
+
+def test_a_method_reference_on_its_own_installs_the_writer_and_publishes_nothing(tmp_path):
+    """The other half of the same decision: the writer is the registration's own target and nothing calls it.
+
+    One call to the writer in the publisher, and it is the registration. The write therefore happens when the future
+    completes, after the window opened, and the refusal's sentence — "every one of those writes is after the
+    registration" — is true here. It was false while a synchronous call was excluded for a method-reference
+    registration and counted for a lambda."""
+    got = _obligations(tree(tmp_path, METHOD_REFERENCE_ONLY))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the callback its registration" in got.missing, got.missing
+    assert "every one of those writes is after the registration" in got.missing, got.missing
+
+
+def test_an_access_on_the_registration_line_is_after_it(tmp_path):
+    """The same-line spin: the registration and the loop are one line, so a strictly greater line misses it.
+
+    ``kexFuture.addListener(f -> performKexNegotiation()); while (kex == null) { }`` is one line of Java and one line
+    in the facts: the read of ``kex`` carries the registration's own line. It is work on a state at the registration,
+    not before it, and it is refused — where a strictly greater test passed with "touches no state after it". The
+    registration's own read of ``kexFuture`` is on that line too, and does not count: that access is the
+    registration."""
+    root = tree(tmp_path, SPIN_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = _obligations(root)
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert f"then works on kex (read) at line {registration}" in got["async-transport"].evidence, \
+        (registration, got["async-transport"].evidence)
+    # the other access written on that line is the registration's own read of its receiver, and the refusal does not
+    # name it: that access is the registration, not work the publisher does beside it
+    assert "kexFuture (read)" not in got["async-transport"].evidence, got["async-transport"].evidence
+
+
+def test_a_guard_three_calls_below_the_sink_body_is_read_and_a_fourth_is_not(tmp_path):
+    """L2: the bound the sentence states, measured at both of its edges.
+
+    The sink's body calls ``probe1`` at a line above the fault line, and the chain runs on. ``_region(probe1,
+    depth=2)`` holds ``probe1``, ``probe2`` and ``probe3``: the function the body calls and two calls below it — three
+    functions — so a guard read in any of the three is the guard the obligation wants, and a read in ``probe4`` is not
+    reached and the tree is refused. The sentence said "two calls below the sink's body at most", which is true of the
+    three and reads as the two, and no test fixed either number: narrowing the bound to one call loses ``probe2`` and
+    ``probe3``, widening it to three reaches ``probe4``, and this is the one fixture pair that sees both."""
+    for depth in (1, 2, 3):
+        got = _obligations(tree(tmp_path / f"probe{depth}", guard_chain(depth)))["publish-before-assign"]
+        assert got.passed is True, (depth, got.evidence, got.missing)
+        assert f"and probe{depth} on the path to handleKexMessage reads it" in got.evidence, (depth, got.evidence)
+    fourth = _obligations(tree(tmp_path / "probe4", guard_chain(4)))["publish-before-assign"]
+    assert fourth.passed is False, (fourth.evidence, fourth.missing)
+    assert "nothing on the path to handleKexMessage reads it before the fault line" in fourth.missing, fourth.missing
+
+
+def test_a_raced_write_on_the_registration_line_is_not_placed_before_it(tmp_path):
+    """L3: the same-line write of the field the fault line reads, refused with the sentence that decides it.
+
+    ``kex = new Object(); kexFuture.addListener(..)`` on one line writes the raced field on the registration's own
+    line. The verdict is a refusal either way, so the sentence is the observable: counting the registration's line as
+    *before* it prints "the only state doKexNegotiation's region writes before the registration is kex", which places
+    a write M2 decided these facts cannot place. The shipped reading keeps it out of ``before`` and the refusal says
+    the line has no order against the registration. ``THE_RACED_WRITE_ON_THE_LINE_PLACED_BEFORE`` widens that ``<``
+    to ``<=`` and this assertion is what fails."""
+    root = tree(tmp_path, WRITE_THE_RACED_FIELD_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> {")
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert f"kex in doKexNegotiation at line {registration}, on the registration's own line" in got.missing, \
+        got.missing
+    assert "no order" in got.missing, got.missing
+    # not placed before it: the sentence that would say so is the one this pins against
+    assert "writes before the registration is" not in got.missing, got.missing
+    assert "not a state published before it" not in got.missing, got.missing
+
+
+def test_a_write_on_the_registration_line_is_not_counted_before_it(tmp_path):
+    """M2: the write on the registration's own line, decided closed rather than claimed before.
+
+    The publisher's publication and the registration are one line, so the write's line *is* the registration's line,
+    and the facts carry no column to say which of the two runs first. The earlier reading counted it as "at or
+    before" and its docstring said the write was "made before the registration executes on that line" — which these
+    facts do not know, and which is a fail-open read the other way round: ``addListener(..); kexState.set(..)`` on one
+    line is a publication *after* the registration. It is refused now, by name: the refusal says the write sits on
+    the registration's own line with no order against it. ``THE_SAME_LINE_PUBLISH_COUNTED`` is the row that opens it
+    again."""
+    root = tree(tmp_path, PUBLISH_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> {")
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert f"kexState in doKexNegotiation at line {registration}, on the registration's own line" in got.missing, \
+        got.missing
+    assert "no order" in got.missing, got.missing
+    # and it is that refusal and not the "after the registration" one, whose sentence would place the write on the far
+    # side of a line it shares: the two branches are chosen by ``ln == listener_line``, and this is what tells them
+    assert "every one of those writes is after the registration" not in got.missing, got.missing
+
+
+def test_a_write_two_calls_deep_says_which_call_its_line_is(tmp_path):
+    """The evidence sentence: for a callee two calls deep, the line is the publisher's call to the intermediate.
+
+    ``doKexNegotiation`` calls ``outer``, which calls ``publishRunState``, which writes. The write is placed at line of
+    the publisher's call to ``outer`` — right for the decision, and a sentence calling that line a call to the writer
+    would name the wrong function. So the sentence names the call the line belongs to."""
+    got = _obligations(tree(tmp_path, HELPER_TWO_CALLS_DEEP))["publish-before-assign"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "kexState is written in publishRunState" in got.evidence, got.evidence
+    assert "which doKexNegotiation reaches through outer at line" in got.evidence, got.evidence
+    assert "which doKexNegotiation calls at line" not in got.evidence, got.evidence
+
+
+def test_a_body_handed_to_another_call_is_not_a_publication(tmp_path):
+    """M1, the fail-open: the only publication is inside a body some other call runs.
+
+    ``kexFuture.execute(() -> { kexState.compareAndSet(..) })``, ``kexFuture.execute(this::publishRunState)``, a
+    second listener registered before the real one, and an earlier ``whenComplete`` all hand the write to a call
+    whose timing these facts do not record: a real executor, ``runAsync`` or event loop runs the body after the
+    registration returned, so the write lands after the window opened. All four passed here, with the evidence
+    saying ``kexState is written in doKexNegotiation$lambda@31:27, which doKexNegotiation calls at line 31``. A body
+    handed over as an argument is not a call the publisher makes, so none of them publishes.
+
+    The cost is measured beside it: a helper the publisher *calls* on its own line before the registration
+    (``CALL_HELPER_THEN_REGISTER``) still passes, which is the inline work this reading keeps; what it refuses is a
+    helper that runs the argument *it was handed*, whose body the facts cannot see into.
+
+    And the cost is told in the refusal, which is the rest of this test. None of these four is a recognised hand-off
+    — ``kexFuture`` is a plain ``Object``, so neither ``execute`` nor ``addListener`` on it resolves to an executor or
+    a start — so the facts place none of them, and the sentence says exactly that: it names the body it dropped and
+    the call it was handed to, and says these facts record no hand-off for it. ``opt.ifPresent(x -> kexState.cas(..))``
+    is the same shape from the other side: it runs its body on the spot, before the registration, so that tree really
+    has published and is refused all the same. The deferred bodies — a pool, a thread, ``runAsync`` — are the other
+    column of the same table, and they are told apart now
+    (``test_a_deferred_body_and_a_body_nothing_places_read_differently``); the verdict does not move either way."""
+    # one read of the facts per tree, and the executor tree's answer kept rather than read again below
+    fixtures = (("executor lambda", DEFERRED_BODY_BEFORE),
+                ("executor method reference", DEFERRED_METHOD_REFERENCE_BEFORE),
+                ("an earlier listener", EARLIER_LISTENER_BEFORE),
+                ("an earlier whenComplete", EARLIER_WHEN_COMPLETE_BEFORE))
+    refused = {name: _obligations(tree(tmp_path / name.replace(" ", "-"), source))["publish-before-assign"]
+               for name, source in fixtures}
+    for name, got in refused.items():
+        assert got.passed is False, (name, got.evidence)
+        assert "nothing is published before the registration" in got.missing, (name, got.missing)
+        assert "the callback its registration" in got.missing, (name, got.missing)
+        # the body it dropped is named, and the sentence says these facts record no hand-off for the call
+        assert "the write of a body handed to" in got.missing, (name, got.missing)
+        assert "these facts record no hand-off for that call" in got.missing, (name, got.missing)
+
+    # the inline carrier: the same write, the call that runs its argument on the spot. Refused like the others, and
+    # refused in words that name it and say nothing in these facts places it.
+    inline = _obligations(tree(tmp_path / "inline", INLINE_BODY_BEFORE))["publish-before-assign"]
+    assert inline.passed is False, inline.evidence
+    assert "opt.ifPresent" in inline.missing, inline.missing
+    assert "it writes kexState, and these facts record no hand-off for that call" in inline.missing, inline.missing
+    # and the deferred body of the same table is *not* read as one of these: it names its own call and says deferred
+    deferred = refused["executor lambda"]
+    assert deferred.passed is inline.passed is False
+    assert "kexFuture.execute" in deferred.missing, deferred.missing
+    assert "deferred" not in deferred.missing, deferred.missing
+
+
+def test_the_body_is_paired_with_its_own_call_not_with_its_line(tmp_path):
+    """M1, the pairing: a call beside the registration on its line, a body handed through another call, two carriers.
+
+    The review measured three false sentences on one clause. ``noop(); kexFuture.addListener(f -> ...)`` was refused
+    with "the write of a body handed to ``'noop()'``" — a call that was handed nothing, while the body belonged to the
+    registration, whose callback the refusal names anyway. Pairing an argument with a call by line number alone did
+    that: every call row on the line was matched against every argument row on it. The pairing is by source span now
+    (``_pairs_with_their_call``): the call whose own text holds the body's place, innermost where calls nest, and a
+    body the registration installs is not another call's body at all.
+    """
+    # a call beside the registration: named for nothing, and no dropped body to name at all
+    beside = _obligations(tree(tmp_path / "beside", CALL_BESIDE_THE_REGISTRATION))["publish-before-assign"]
+    assert beside.passed is False, beside.evidence
+    assert "noop()" not in beside.missing, beside.missing
+    assert "a body handed to" not in beside.missing, beside.missing
+
+    # the body handed over *through* ``wrap``: it is the registration's own callback, so it is not a dropped body —
+    # naming ``wrap(..)`` for it is the same false sentence from the other side
+    through = _obligations(tree(tmp_path / "through", BODY_THROUGH_ANOTHER_CALL))["publish-before-assign"]
+    assert through.passed is False, through.evidence
+    assert "a body handed to" not in through.missing, through.missing
+    assert "wrap(" not in through.missing, through.missing
+
+    # two carriers on one line: one clause each, each naming its own call — not the cross product of two calls and
+    # two argument rows
+    two = _obligations(tree(tmp_path / "two", TWO_CARRIERS_ONE_LINE))["publish-before-assign"]
+    assert two.passed is False, two.evidence
+    assert two.missing.count("the write of a body handed to") == 2, two.missing
+    assert two.missing.count("'opt.ifPresent(x -> ") == 1, two.missing
+    assert two.missing.count("'opt.ifPresent(y -> ") == 1, two.missing
+
+
+def test_a_body_on_another_line_than_its_call_is_named(tmp_path):
+    """M1, the dropped body: the call and its argument are on different lines, which is ordinary Java formatting.
+
+    ``opt.ifPresent(`` ends one line and ``x -> ...`` starts the next; a chained ``opt`` then ``.ifPresent(x -> ..)``
+    is the same shape one indent further. Pairing by line number found no argument on the call's line, so the body
+    the region dropped was dropped from the sentence too, and the refusal said only "nothing is published". The
+    fixture reads the sentence, since the verdict is a refusal either way — and it names the line the facts give the
+    call, which for a chained call is the line the chain starts on."""
+    for name, source, fragment, offset in (("split", BODY_SPLIT_OVER_LINES, "opt.ifPresent(", 0),
+                                           ("chained", CHAINED_BODY_BEFORE, ".ifPresent(", -1)):
+        root = tree(tmp_path / name, source)
+        carrier = sink_line(root, fragment) + offset
+        got = _obligations(root)["publish-before-assign"]
+        assert got.passed is False, (name, got.evidence)
+        assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier}" in got.missing, \
+            (name, got.missing)
+        assert "it writes kexState" in got.missing, (name, got.missing)
+
+
+def test_a_deferred_body_and_a_body_nothing_places_read_differently(tmp_path):
+    """M2: ``handoffs`` records the deferred half, so the refusal says which half it is looking at.
+
+    ``pool.execute(() -> W)`` and ``new Thread(() -> W).start()`` are hand-offs in the facts — api, kind and the
+    executor are recorded — and the extractor puts no call row for them in the publisher's table at all. They are
+    named from the hand-off table and called **deferred**: the fact says the body runs in another context after the
+    call returns. A carrier with no hand-off entry (``opt.ifPresent``, ``kexFuture.execute`` on a plain ``Object``) is
+    the class these facts do not place, and its clause says that instead. What no fact says, in either case, is that a
+    body runs *on the spot*."""
+    pool = _obligations(tree(tmp_path / "pool", DEFERRED_TO_A_POOL))["publish-before-assign"]
+    assert pool.passed is False, pool.evidence
+    assert "the write of a body handed to execute on pool at line" in pool.missing, pool.missing
+    assert "these facts record the hand-off, so the body is deferred" in pool.missing, pool.missing
+    assert "no hand-off for that call" not in pool.missing, pool.missing
+
+    thread = _obligations(tree(tmp_path / "thread", DEFERRED_TO_A_THREAD))["publish-before-assign"]
+    assert thread.passed is False, thread.evidence
+    assert "the write of a body handed to Thread at line" in thread.missing, thread.missing
+    assert "these facts record the hand-off, so the body is deferred" in thread.missing, thread.missing
+
+    # the same write handed to a carrier no hand-off entry names: unplaced, and said so, not deferred
+    unplaced = _obligations(tree(tmp_path / "unplaced", DEFERRED_BODY_BEFORE))["publish-before-assign"]
+    assert unplaced.passed is False, unplaced.evidence
+    assert "these facts record no hand-off for that call" in unplaced.missing, unplaced.missing
+    assert "deferred" not in unplaced.missing, unplaced.missing
+
+
+def test_a_body_handed_over_in_a_callee_is_named(tmp_path):
+    """The walk: the publisher calls ``negotiate``, and the body is handed over inside it.
+
+    ``_region_calls`` reads the publisher and the project functions its calls name, so the refusal's subject is that
+    region; a body handed over one call in is in it, and is named with the function it is named in."""
+    root = tree(tmp_path, BODY_IN_A_CALLEE)
+    carrier = sink_line(root, "opt.ifPresent(x ->")
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier} in negotiate" in got.missing, \
+        got.missing
+    assert "it writes kexState" in got.missing, got.missing
+
+
+def test_a_body_that_only_constructs_a_field_names_no_write(tmp_path):
+    """The construction filter, on the bodies the clause names: a field's starting value publishes nothing.
+
+    ``opt.ifPresent(x -> new Holder())`` hands over a body whose only write is inside ``Holder``'s constructor — a
+    field's construction, which is not a publication anywhere else in this module either. With it counted the clause
+    would name ``held``; the refusal names no body at all, since the body writes no state."""
+    got = _obligations(tree(tmp_path, BODY_THAT_ONLY_CONSTRUCTS))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "a body handed to" not in got.missing, got.missing
+    assert "held" not in got.missing, got.missing
+
+
+def test_a_carrier_after_the_registration_is_not_told_it_may_run_before_it(tmp_path):
+    """L2: a call at a line *after* the registration cannot have run its argument before it.
+
+    ``kexFuture.addListener(..)`` is above and ``opt.ifPresent(x -> kexState.cas(..))`` below it. The clause used to
+    read "the body may run on the spot, before the registration, or after it" for both, which is noise about a call
+    that is already on the far side of the registration. The verdict is unchanged — the tree publishes nothing before
+    the window — and the clause now says where the call is against the registration."""
+    root = tree(tmp_path, CARRIER_AFTER_THE_REGISTRATION)
+    registration = sink_line(root, "kexFuture.addListener(f -> {")
+    carrier = sink_line(root, "opt.ifPresent(x ->")
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert f"the call is at line {carrier}, after the registration at line {registration}" in got.missing, \
+        (carrier, registration, got.missing)
+    assert "may run on the spot, before the registration" not in got.missing, got.missing
+
+
+def test_a_call_text_the_sentence_cuts_says_it_was_cut(tmp_path):
+    """L3: the quoted call stops at a token, and the sentence says the text was cut.
+
+    ``opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"))`` is longer than the 50 characters a refusal quotes,
+    and the first version cut it mid-expression — ``'opt.ifPresent(x -> kexState.compareAndSet("DONE", '`` — which a
+    reader cannot tell from a call that ends there."""
+    got = _obligations(tree(tmp_path, INLINE_BODY_BEFORE))["publish-before-assign"]
+    assert INLINE_CALL_QUOTE in got.missing, got.missing
+    assert '(the call\'s text cut at 50 characters)' in got.missing, got.missing
+    assert '"RUN"))' not in got.missing, got.missing      # the quote stops before the end of the call, and says so
+
+
+def test_a_spin_on_the_receiver_on_the_registration_line_is_work_beside_it(tmp_path):
+    """L1: the exclusion is the registration's own read row, not the receiver's name on that line.
+
+    ``kexFuture.addListener(..); while (kexFuture == null) { }`` is one line of Java, and the extractor emits **two**
+    read rows of ``kexFuture`` on it: one is the registration, the other is the spin. Excluding every access whose
+    state is the receiver dropped both, and the pass said the publisher "makes no call and touches no state at or
+    after it" — while the same loop on the next line was refused. A write of the receiver on that line went the same
+    way. Only a read row can be the registration, and only the first of them, so both shapes are refused now.
+
+    The third shape is the one that exclusion still let through: with the registration called on a **local** that
+    shares the field's name, there is no row of the field for it at all, and the one read row on the line is the
+    spin's. Excluding "the first read of that name" therefore excluded the spin, and the tree passed with the same
+    sentence. A declaration of the receiver's name at or before the registration is what says the row is not the
+    registration's (``_shadowed_receiver``), so it counts as work and the tree is refused. The same loop written a
+    line lower is refused by any reading; what makes this shape different is that the whole of it is one line."""
+    for name, source, work in (
+            ("spin", SPIN_ON_THE_REGISTRATION_LINE_ON_THE_RECEIVER, "kexFuture (read) at line"),
+            ("write", WRITE_THE_RECEIVER_ON_THE_REGISTRATION_LINE, "kexFuture (write) at line"),
+            ("shadowed receiver", SHADOWED_RECEIVER_ON_THE_REGISTRATION_LINE, "kexFuture (read) at line")):
+        root = tree(tmp_path / name.replace(" ", "-"), source)
+        registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+        got = _obligations(root)["async-transport"]
+        assert got.passed is False, (name, got.evidence)
+        assert f"then works on {work} {registration}" in got.evidence, (name, got.evidence)
+        assert "the facts cannot say whether it waits" in got.missing, (name, got.missing)
+
+
+def test_the_shadow_reader_reads_code_and_only_where_a_declaration_is_written(tmp_path):
+    """L1, the other direction: reading the source can refuse a tree that passes, and it missed ordinary declarations.
+
+    A receiver declaration in a **comment** or in a **string** is not a declaration, and a local of the receiver's
+    name does not shadow a registration called on ``this.kexFuture`` — the receiver there is the field. Read as
+    shadows, each of the three stopped the registration's own read from being excluded, and a publisher that does
+    nothing else was refused for work it does not do. And the shapes the first regex missed are real declarations:
+    ``var kexFuture = ..`` and a for-each ``for (Object kexFuture : ..)`` both shadow the field, so the read row on
+    the line is the spin on ``this.kexFuture`` and the tree must be refused. ``_code_only`` blanks the comments and
+    literals, ``_THIS_RECEIVER`` sees the field-qualified receiver, and ``_DECLARATION`` reads ``var`` and the ``:``
+    of a for-each; what it still does not read — a declaration split over lines, a lowercase type — is in its
+    docstring, with the direction each errs in."""
+    for name, source in (("a comment", COMMENTED_RECEIVER_DECLARATION),
+                         ("a string", STRING_RECEIVER_DECLARATION),
+                         ("this.kexFuture", THIS_QUALIFIED_REGISTRATION)):
+        got = _obligations(tree(tmp_path / name.replace(" ", "-").replace(".", "-"), source))["async-transport"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert "touches no state at or after it" in got.evidence, (name, got.evidence)
+    for name, source in (("var", VAR_RECEIVER_ON_THE_REGISTRATION_LINE),
+                         ("for-each", FOR_EACH_RECEIVER_ON_THE_REGISTRATION_LINE)):
+        root = tree(tmp_path / name, source)
+        registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+        got = _obligations(root)["async-transport"]
+        assert got.passed is False, (name, got.evidence)
+        assert f"then works on kexFuture (read) at line {registration}" in got.evidence, (name, got.evidence)
+
+
+def test_a_body_is_paired_with_the_innermost_call_that_holds_it(tmp_path):
+    """The pairing rule's edge: where calls nest, the body was handed to the inner one.
+
+    ``opt.ifPresent(wrap(x -> W))`` hands the lambda to ``wrap``, and ``noop(opt.map(x -> W))`` hands it to
+    ``opt.map``. Both calls' spans of source hold the body's place, so the pairing has to take the **innermost** one.
+    Taking the outermost — ``span[0] > spans[best][0]`` read as ``<`` — names ``opt.ifPresent(..)`` and ``noop(..)``,
+    calls that were handed the inner call's *result*, not the publisher's body. Nothing else in this module nests one
+    call inside another, so before this fixture the direction was unmeasured: the flip left 162 tests green."""
+    root = tree(tmp_path / "inner", BODY_HANDED_TO_AN_INNER_CALL)
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the write of a body handed to 'wrap(x -> kexState.set(null))'" in got.missing, got.missing
+    assert "'opt.ifPresent(" not in got.missing, got.missing
+    root = tree(tmp_path / "chained", BODY_HANDED_TO_A_CHAINED_CALL)
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the write of a body handed to 'opt.map(x -> kexState.set(null))'" in got.missing, got.missing
+    assert "'noop(" not in got.missing, got.missing
+
+
+def test_the_shadow_reader_blanks_a_block_comment_and_survives_an_escaped_quote(tmp_path):
+    """``_code_only``'s other two branches: a ``/* .. */`` declaration, and a string holding an escaped quote.
+
+    A block comment is not code: read as code it declares the receiver and refuses a publisher that only registers.
+    And a string is not code either, but its escape has to be read as an escape — a scanner that stops at ``\\"`` ends
+    the literal early and reads the declaration text after it as code, which is the same over-refusal from the other
+    side. Each branch has one fixture, because each fails one direction alone."""
+    for name, source in (("block comment", BLOCK_COMMENT_RECEIVER_DECLARATION),
+                         ("escaped quote", ESCAPED_QUOTE_RECEIVER_DECLARATION)):
+        got = _obligations(tree(tmp_path / name.replace(" ", "-"), source))["async-transport"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert "touches no state at or after it" in got.evidence, (name, got.evidence)
+
+
+def test_a_lambda_parameter_of_the_receivers_name_is_a_shadow(tmp_path):
+    """The third declaration form ``_DECLARATION`` cannot see: a lambda parameter, read by ``_LAMBDA_PARAM``.
+
+    ``kexFuture -> { }`` at or before the registration declares the name the registration is then called on, so no
+    row on that line is the registration's own read and the spin on ``this.kexFuture`` beside it is work. Without the
+    lambda-parameter read the parameter is no shadow, the one read row on the line is taken for the registration's
+    own, and the tree passes on a spin."""
+    root = tree(tmp_path, LAMBDA_PARAMETER_RECEIVER)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = _obligations(root)["async-transport"]
+    assert got.passed is False, got.evidence
+    assert f"then works on kexFuture (read) at line {registration}" in got.evidence, got.evidence
+
+
+def test_a_carrier_on_the_registration_line_is_not_told_it_is_after_it(tmp_path):
+    """``_handed_clause``'s post-registration edge: ``> listener_line``, not ``>=``.
+
+    ``opt.ifPresent(..); kexFuture.addListener(..)`` is one line, so the carrier's line equals the registration's. The
+    facts record no order within a line (the same rule the write check reads), so the clause may not tell a reader the
+    call is *after* the registration: with ``>=`` it does, and prints a placement nothing here makes."""
+    got = _obligations(tree(tmp_path, CARRIER_ON_THE_REGISTRATION_LINE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing here says whether that body runs on the spot" in got.missing, got.missing
+    assert "so nothing the body writes is a write before the window" not in got.missing, got.missing
+
+
+def test_a_carrier_in_a_callee_is_not_placed_after_the_registration(tmp_path):
+    """``_handed_clause``'s callee guard: a body in a callee is placed by no line of the publisher's.
+
+    The carrier sits in ``negotiate()``, declared *below* the registration, so its line number is greater than the
+    registration's — and a line in another function means nothing against it. Dropping ``not h.get("callee")`` reads
+    that line as the publisher's own and says the body is after the registration, which nothing here decides."""
+    got = _obligations(tree(tmp_path, CARRIER_IN_A_CALLEE_BELOW))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing here says whether that body runs on the spot" in got.missing, got.missing
+    assert "so nothing the body writes is a write before the window" not in got.missing, got.missing
+
+
+def test_a_registration_the_tree_defines_is_not_a_publication_before_itself(tmp_path):
+    """L5: the registration's own call row is skipped even where it resolves to a project function.
+
+    ``addListener`` here is the tree's method: it publishes the readiness state and *then* installs the listener, so
+    its body is the installation itself and the write inside it happens at the registration, not before it. The row
+    is out of the publisher's region, and the write's line is the registration's own line — which the check does not
+    count as before either — so the tree is refused, fail-closed, and the sentence names no write of the registrar's.
+
+    No verdict can distinguish that clause from the same-line rule, so this pins the sentence instead: with the
+    clause dropped, the registrar's write enters the region and the refusal names it (``writes kexState in
+    addListener``). ``THE_CALLBACK_PATH_COUNTED`` is the row."""
+    got = _obligations(tree(tmp_path, PROJECT_REGISTRAR))["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "in addListener" not in got.missing, got.missing
+    assert "writes kexState" not in got.missing, got.missing
+
+
+def test_async_transport_reads_a_call_into_a_callee_that_blocks():
+    """F4: a wait reached through a helper is a wait the publisher makes.
+
+    The Java extractor records no blocking row at all, so this branch is measured on the table it would read: a
+    publisher whose call after the registration reaches a callee the tree records as blocking is refused, and the
+    row that carries the callee's blocking is the publisher's own call, at its own line."""
+    from types import SimpleNamespace
+
+    def tree_facts(*, via):
+        return {"Fx.publish": {"line": 10, "calls": [
+            {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+            {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
+            {"line": 13, "text": "helper()", "status": "proj", "targets": ["Fx.helper"]},
+        ], "blocking": [], "blocks_via": ([{"line": 13, "callee": "Fx.helper", "ops": ["wait"]}] if via else [])},
+            # the tree names a blocking call of its own elsewhere, so "not recorded as blocking" is a fact here and
+            # not the extractor's silence
+            "Fx.helper": {"line": 40, "calls": [], "accesses": [],
+                          "blocking": [{"line": 41, "call": "latch.await()"}], "blocks_via": []},
+            "Fx.assign": {"line": 30, "calls": [], "accesses": []},
+            "Fx.publish$lambda@12:31": {"line": 12, "calls": [
+                {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
+
+    actors = {"publisher": "Fx.publish", "writer": "Fx.assign"}
+    quiet = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(via=False))),
+                                  actors, root=".")
+    got = {o.id: o for o in quiet}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+    waits = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(via=True))),
+                                 actors, root=".")
+    got = {o.id: o for o in waits}["async-transport"]
+    assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
+
+
+#: The two boundaries the review found surviving with no test: each a table the facts could decide, and each a gate
+#: that could not fail. Both are measured on the table the extractor would hand over, since no Java fixture reaches
+#: them — the Java extractor records no blocking row at all, and it always gives a resolved call its line.
+STEP_NOT_KNOWN = {"Fx.entry": {"line": 10, "calls": [
+    # the caller's step toward the sink has no line in the facts: nothing says where the read sits against it
+    {"line": None, "text": "mid()", "status": "proj", "targets": ["Fx.mid"]}],
+    "accesses": [{"line": 11, "rw": "read", "state": "Fx.kexState"}]},
+    "Fx.mid": {"line": 20, "calls": [
+        {"line": 21, "text": "sink()", "status": "proj", "targets": ["Fx.sink"]}], "accesses": []},
+    "Fx.sink": {"line": 30, "calls": [], "accesses": [{"line": 31, "rw": "read", "state": "Fx.kex"}]},
+    "Fx.publish": {"line": 40, "calls": [
+        {"line": 41, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+        {"line": 41, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@41:31"]}],
+        "accesses": [{"line": 39, "rw": "write", "state": "Fx.kexState"}]},
+    "Fx.publish$lambda@41:31": {"line": 41, "calls": [
+        {"line": 41, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []},
+    "Fx.assign": {"line": 50, "calls": [], "accesses": []}}
+STEP_NOT_KNOWN_ACTORS = {"entry": "Fx.entry", "publisher": "Fx.publish", "writer": "Fx.assign", "sink": "Fx.sink"}
+
+BLOCKING_ON_THE_REGISTRATION_LINE = {"Fx.publish": {"line": 10, "calls": [
+    {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+    {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]}],
+    # the wait is written on the registration's own line: the registration is one statement among others there
+    "blocking": [{"line": 12, "call": "future.get()"}], "blocks_via": []},
+    "Fx.assign": {"line": 30, "calls": [], "accesses": []},
+    "Fx.publish$lambda@12:31": {"line": 12, "calls": [
+        {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
+
+
+def test_a_caller_whose_step_the_facts_do_not_place_counts_no_read():
+    """Survivor 1: a chain hop with no call line, on the table the facts would hand over.
+
+    ``Fx.entry`` reads ``kexState`` and steps to ``Fx.mid`` on a call row the extractor gave no line, so nothing says
+    whether the read runs before the call it is compared against. The shipped reading leaves it out and refuses —
+    "nothing on the path to sink reads it before the fault line" — which is the fail-closed answer. Reading ``step``
+    ``None`` as a read of everything after it passes this tree: that is
+    ``THE_UNPLACED_STEP_READ_AS_A_READ``, and it is the gate this test pins."""
+    from types import SimpleNamespace
+
+    got = {o.id: o for o in facts_mod.from_inputs(
+        SimpleNamespace(facts=SimpleNamespace(functions=STEP_NOT_KNOWN)),
+        STEP_NOT_KNOWN_ACTORS, root=".")}["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "nothing on the path to sink reads it before the fault line" in got.missing, got.missing
+
+
+def test_a_blocking_row_on_the_registration_line_is_a_wait():
+    """Survivor 2: ``waited``'s ``>= registration``, on a table that puts the wait on the registration's own line.
+
+    A publisher that writes ``future.get()`` and registers the listener on one line may wait after the registration
+    (an already-complete future runs the callback inside ``addListener``), and the facts give that row the
+    registration's own line. The obligation says "at or after", so the row counts and the tree is refused; reading
+    the comparison as ``>`` drops it and passes a publisher that waits, which is
+    ``THE_SAME_LINE_BLOCKING_READ_AS_AFTER``."""
+    from types import SimpleNamespace
+
+    got = {o.id: o for o in facts_mod.from_inputs(
+        SimpleNamespace(facts=SimpleNamespace(functions=BLOCKING_ON_THE_REGISTRATION_LINE)),
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "blocks after it" in got.evidence, got.evidence
 
 
 # -- the controls ----------------------------------------------------------------------------------
@@ -1732,6 +3392,55 @@ MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEME
              *WORDING_MUTATIONS]
 
 
+def _definitions(source: str) -> set[str]:
+    """Every function this module's source defines, read by parsing its ``def``s — never by looking for names in text.
+
+    A grep for ``def <name>`` finds a name inside a deleted test's docstring, a comment or a string, which is exactly
+    the state this check exists to catch: a row whose test was folded into another function still "exists" as text.
+    The parse sees the module's own function definitions and nothing else.
+    """
+    import ast
+
+    return {node.name for node in ast.walk(ast.parse(source))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def _rows_naming_no_test(rows, source: str) -> list[tuple[str, str]]:
+    """The rows whose ``test`` names no function this module defines, as ``(row name, missing test)``."""
+    defined = _definitions(source)
+    return [(row.name, row.test) for row in rows if row.test not in defined]
+
+
+def _this_modules_source() -> str:
+    return Path(__file__).read_text(encoding="utf-8")
+
+
+def test_every_rows_named_test_is_a_function_this_module_defines():
+    """Rule 12's other half: a row names a test, and the test has to be there when the replay looks for it.
+
+    The replay below runs each row's probe and never asked whether the named test exists. A test folded into another
+    function — its docstring and loop left behind under a different ``def`` — left two rows naming a function nothing
+    defines: each ran its probe, printed **196 deselected**, and failed nothing. A row whose test is absent is a gate
+    that cannot fail, and it counts as one, so the absence is a failure here rather than a silent pass there."""
+    missing = _rows_naming_no_test([*MUTATIONS, *FACT_MUTATIONS], _this_modules_source())
+    assert missing == [], "these rows name no test in this module: " + ", ".join(f"{r} -> {t}" for r, t in missing)
+
+
+def test_renaming_a_named_test_makes_the_name_check_bite():
+    """The mutation row for the check above: rename one test in this module's own source and the check must report it.
+
+    The row is kept executable for the reason ``roles/README.md`` rule 12 gives — a table maintained by hand was
+    falsified twice in one day. The rename is the same edit that deleted the spin test's ``def``: the docstring and the
+    loop stayed behind under the cut-text test's name, so this is the exact shape the check to be able to see."""
+    source = _this_modules_source()
+    renamed = source.replace("def test_a_call_text_the_sentence_cuts_says_it_was_cut(tmp_path):",
+                             "def test_the_cut_call_text_renamed(tmp_path):")
+    assert renamed != source, "the row's patch no longer matches this module, so it measures nothing"
+    reported = _rows_naming_no_test([*MUTATIONS, *FACT_MUTATIONS], renamed)
+    assert [row for row, _test in reported] == [THE_CUT_CALL_TEXT_UNMARKED.name], reported
+    assert reported[0][1] == "test_a_call_text_the_sentence_cuts_says_it_was_cut", reported
+
+
 @pytest.mark.parametrize("row", MUTATIONS, ids=[row.name for row in MUTATIONS])
 def test_every_mutation_of_the_actor_contract_fails_the_named_test(row, tmp_path):
     """Rule 12: a break-verification is executable, or it is a docstring.
@@ -1739,5 +3448,910 @@ def test_every_mutation_of_the_actor_contract_fails_the_named_test(row, tmp_path
     Each row patches one half of this repair, imports the mutant fresh under a name of its own, and runs the named
     test's own assertions against it: they pass on the healthy module and raise under the mutant, which is what makes
     "restoring ``str()`` fails test 1" a measurement rather than a claim."""
+    assert row.test in _definitions(_this_modules_source()), \
+        f"{row.name} names no test in this module: {row.test}"
     verdict = measure(row, tmp_path / "mutation", {"manifest": _manifest})
     assert verdict.bit, verdict.detail
+
+
+# -- the sixth family: the two fact obligations, replayed the same way -------------------------------
+# One row per clause of the two obligations, because a row that removes two clauses at once leaves each of them
+# unobserved: the parent of this change shipped three clauses that no test bit (dropping any one of them left the
+# named tests green), and the replay row that looked red had only stopped matching its patch text. Each row here
+# removes **one** clause, and ``measure`` refuses the row unless its patch occurs exactly once in the module — a row
+# whose patch matches 0 times is a failed row, never a pass.
+
+def _probe_async_transport_refuses_an_undecidable_wait(module, context) -> None:
+    """The named test's own assertion against ``security.facts``: the publisher that calls after is refused.
+
+    The tree is the one static call: under the mutant that reading passes, which is what makes the row a gate."""
+    root = tree(context.root, SLEEPS_AFTER_REGISTRATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert "the extractor records no blocking facts" in got["async-transport"].missing, \
+        got["async-transport"].missing
+
+
+def _probe_the_raced_fields_write_is_not_a_publication(module, context) -> None:
+    """The named test's own assertion: the publisher's write of the fault field is refused, by name."""
+    root = tree(context.root, RACED_FIELD_PUBLISHED)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "the assignment is the window itself" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_write_after_the_registration_publishes_nothing(module, context) -> None:
+    """The named test's own assertion: the helper called *after* the registration is not a publication."""
+    root = tree(context.root, HELPER_ABOVE_CALLED_AFTER)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "every one of those writes is after the registration at line" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_an_unread_state_is_not_published(module, context) -> None:
+    """The named test's own assertion: a write nothing on the path reads is refused."""
+    root = tree(context.root, UNREAD_STATE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing on the path to handleKexMessage reads it" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_read_below_the_use_is_not_the_guard(module, context) -> None:
+    """The named test's own assertion: the state read only after the fault line does not guard it."""
+    root = tree(context.root, READ_AFTER_THE_USE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "reads it before the fault line" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_field_initialiser_is_not_a_publication(module, context) -> None:
+    """The named test's own assertion: a constructor's field initialiser publishes nothing."""
+    root = tree(context.root, CONSTRUCTION_ONLY)
+    got = {o.id: o for o in module.read(root, CONSTRUCTOR_ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing is published before the registration" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_caller_read_after_the_call_is_not_the_guard(module, context) -> None:
+    """The named test's own assertion: the caller's read after its call toward the sink is refused."""
+    root = tree(context.root, CALLER_READ_AFTER_THE_CALL)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing on the path to handleKexMessage reads it" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_spin_wait_is_not_shown_not_to_wait(module, context) -> None:
+    """The named test's own assertion: work on a state after the registration is refused."""
+    root = tree(context.root, SPIN_AFTER_REGISTRATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert "the facts cannot say whether it waits" in got["async-transport"].missing, \
+        got["async-transport"].missing
+
+
+def _probe_a_call_of_the_writer_before_the_registration_publishes(module, context) -> None:
+    """The named test's own assertion: a publisher's own call of the writer before the registration publishes."""
+    root = tree(context.root, CALLS_WRITER_THEN_LAMBDA)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is True, (got["publish-before-assign"].evidence,
+                                                         got["publish-before-assign"].missing)
+    assert "which doKexNegotiation calls at line" in got["publish-before-assign"].evidence, \
+        got["publish-before-assign"].evidence
+
+
+def _probe_a_write_on_the_registration_line_is_counted(module, context) -> None:
+    """The named test's own assertion: a write on the registration's own line is **not** a publication before it.
+
+    The fixture is the same one the open reading passed; the sentence it is refused with names the line and says the
+    facts record no order there, which is the decision, and a ``<`` widened to ``<=`` passes it again."""
+    root = tree(context.root, PUBLISH_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> {")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert f"kexState in doKexNegotiation at line {registration}, on the registration's own line" in \
+        got["publish-before-assign"].missing, got["publish-before-assign"].missing
+    assert "no order" in got["publish-before-assign"].missing, got["publish-before-assign"].missing
+
+
+def _probe_a_write_two_calls_deep_is_placed_at_the_first_call(module, context) -> None:
+    """The named test's own assertion: a write two calls deep is reached, at the publisher's call to the middle one."""
+    root = tree(context.root, HELPER_TWO_CALLS_DEEP)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is True, (got["publish-before-assign"].evidence,
+                                                         got["publish-before-assign"].missing)
+    assert "which doKexNegotiation reaches through outer at line" in got["publish-before-assign"].evidence, \
+        got["publish-before-assign"].evidence
+
+
+def _probe_a_spin_on_the_registration_line_is_not_shown_not_to_wait(module, context) -> None:
+    """The named test's own assertion: an access written on the registration's own line is work after it."""
+    root = tree(context.root, SPIN_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert f"then works on kex (read) at line {registration}" in got["async-transport"].evidence, \
+        got["async-transport"].evidence
+
+
+def _probe_a_call_into_a_callee_that_blocks_is_a_wait(module, context) -> None:
+    """The named test's own assertion, on the table a blocking-aware extractor would produce."""
+    from types import SimpleNamespace
+
+    functions = {"Fx.publish": {"line": 10, "calls": [
+        {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+        {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
+        {"line": 13, "text": "helper()", "status": "proj", "targets": ["Fx.helper"]},
+    ], "blocking": [], "blocks_via": [{"line": 13, "callee": "Fx.helper", "ops": ["wait"]}]},
+        "Fx.helper": {"line": 40, "calls": [], "accesses": [],
+                      "blocking": [{"line": 41, "call": "latch.await()"}], "blocks_via": []},
+        "Fx.assign": {"line": 30, "calls": [], "accesses": []},
+        "Fx.publish$lambda@12:31": {"line": 12, "calls": [
+            {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
+    got = {o.id: o for o in module.from_inputs(
+        SimpleNamespace(facts=SimpleNamespace(functions=functions)),
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "blocks after it" in got.evidence, got.evidence
+
+
+def _probe_a_body_handed_over_is_not_a_publication(module, context) -> None:
+    """The named test's own assertion: the executor lambda's write is not a publication (M1)."""
+    root = tree(context.root, DEFERRED_BODY_BEFORE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing is published before the registration" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+
+
+def _probe_a_skipped_body_is_named(module, context) -> None:
+    """The named test's own assertion on the inline carrier: the body the region dropped is named in the refusal."""
+    root = tree(context.root, INLINE_BODY_BEFORE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    missing = got["publish-before-assign"].missing
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "opt.ifPresent" in missing, missing
+    assert "it writes kexState, and these facts record no hand-off for that call" in missing, missing
+
+
+def _probe_the_body_is_paired_with_its_own_call(module, context) -> None:
+    """The named test's own assertion on the two-carrier fixture: one clause each, not the cross product."""
+    root = tree(context.root, TWO_CARRIERS_ONE_LINE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing.count("the write of a body handed to") == 2, got.missing
+    assert got.missing.count("'opt.ifPresent(x -> ") == 1, got.missing
+    assert got.missing.count("'opt.ifPresent(y -> ") == 1, got.missing
+
+
+def _probe_the_registrations_own_body_is_not_named(module, context) -> None:
+    """The named test's own assertion on the body handed through ``wrap``: it is the registration's, not a drop."""
+    root = tree(context.root, BODY_THROUGH_ANOTHER_CALL)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "a body handed to" not in got.missing, got.missing
+
+
+def _probe_a_body_in_a_callee_is_named(module, context) -> None:
+    """The named test's own assertion on the body handed over in the publisher's callee."""
+    root = tree(context.root, BODY_IN_A_CALLEE)
+    carrier = sink_line(root, "opt.ifPresent(x ->")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier} in negotiate" in got.missing, \
+        got.missing
+
+
+def _probe_a_body_that_only_constructs_names_no_write(module, context) -> None:
+    """The named test's own assertion: a handed body whose only write is a field's construction names nothing."""
+    root = tree(context.root, BODY_THAT_ONLY_CONSTRUCTS)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "a body handed to" not in got.missing, got.missing
+
+
+def _probe_a_deferred_body_is_named_as_deferred(module, context) -> None:
+    """The named test's own assertion on the pool: the hand-off is read, so the body is named as deferred."""
+    root = tree(context.root, DEFERRED_TO_A_POOL)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record the hand-off, so the body is deferred" in got.missing, got.missing
+
+
+def _probe_a_carrier_after_the_registration(module, context) -> None:
+    """The named test's own assertion: a carrier below the registration is not told it may run before it."""
+    root = tree(context.root, CARRIER_AFTER_THE_REGISTRATION)
+    carrier = sink_line(root, "opt.ifPresent(x ->")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert f"the call is at line {carrier}, after the registration at line" in got.missing, got.missing
+
+
+def _probe_a_cut_call_text_says_so(module, context) -> None:
+    """The named test's own assertion: the quoted call says it was cut at 50 characters."""
+    root = tree(context.root, INLINE_BODY_BEFORE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert INLINE_CALL_QUOTE in got.missing, got.missing
+
+
+def _probe_the_innermost_call_names_the_body(module, context) -> None:
+    """The named test's own assertion, on both nested shapes: the inner call is the one the refusal names."""
+    for name, source, wanted in (("inner", BODY_HANDED_TO_AN_INNER_CALL, "'wrap(x -> kexState.set(null))'"),
+                                 ("chained", BODY_HANDED_TO_A_CHAINED_CALL, "'opt.map(x -> kexState.set(null))'")):
+        root = tree(context.root / name, source)
+        got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+        assert got.passed is False, got.evidence
+        assert f"the write of a body handed to {wanted}" in got.missing, (name, got.missing)
+
+
+def _probe_a_block_comment_is_not_a_declaration(module, context) -> None:
+    """The named test's own assertion: a declaration inside ``/* .. */`` is blanked."""
+    root = tree(context.root, BLOCK_COMMENT_RECEIVER_DECLARATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_an_escaped_quote_does_not_end_the_string(module, context) -> None:
+    """The named test's own assertion: the declaration after a ``\\"`` is still inside the literal."""
+    root = tree(context.root, ESCAPED_QUOTE_RECEIVER_DECLARATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_a_lambda_parameter_is_a_shadow(module, context) -> None:
+    """The named test's own assertion: the spin beside a registration called on a lambda parameter is work."""
+    root = tree(context.root, LAMBDA_PARAMETER_RECEIVER)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert f"then works on kexFuture (read) at line {registration}" in got.evidence, got.evidence
+
+
+def _probe_a_carrier_on_the_line_is_not_after_it(module, context) -> None:
+    """The named test's own assertion: a carrier on the registration's line is not placed after it."""
+    root = tree(context.root, CARRIER_ON_THE_REGISTRATION_LINE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing here says whether that body runs on the spot" in got.missing, got.missing
+    assert "so nothing the body writes is a write before the window" not in got.missing, got.missing
+
+
+def _probe_a_carrier_in_a_callee_is_not_placed(module, context) -> None:
+    """The named test's own assertion: a body inside a callee is not placed by the callee's line."""
+    root = tree(context.root, CARRIER_IN_A_CALLEE_BELOW)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing here says whether that body runs on the spot" in got.missing, got.missing
+    assert "so nothing the body writes is a write before the window" not in got.missing, got.missing
+
+
+def _probe_a_commented_declaration_is_not_a_shadow(module, context) -> None:
+    """The named test's own assertion: a declaration in a comment shadows nothing."""
+    root = tree(context.root, COMMENTED_RECEIVER_DECLARATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_a_this_qualified_receiver_is_not_shadowed(module, context) -> None:
+    """The named test's own assertion: a local does not shadow a receiver written ``this.kexFuture``."""
+    root = tree(context.root, THIS_QUALIFIED_REGISTRATION)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_a_shadowed_receiver_is_work(module, context) -> None:
+    """The named test's own assertion: the spin beside a registration called on a local is work (L1)."""
+    root = tree(context.root, SHADOWED_RECEIVER_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert f"then works on kexFuture (read) at line {registration}" in got["async-transport"].evidence, \
+        got["async-transport"].evidence
+
+
+def _probe_the_guard_chain_bound(module, context) -> None:
+    """The named test's own assertion: a guard three functions below the sink's body is read, a fourth is not (L2)."""
+    third = tree(context.root / "three", guard_chain(3))
+    got = {o.id: o for o in module.read(third, ACTORS, sink_line=sink_line(third))}["publish-before-assign"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "and probe3 on the path to handleKexMessage reads it" in got.evidence, got.evidence
+    fourth = tree(context.root / "four", guard_chain(4))
+    got = {o.id: o for o in module.read(fourth, ACTORS, sink_line=sink_line(fourth))}["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+
+
+def _probe_a_raced_write_on_the_line_is_not_placed_before_it(module, context) -> None:
+    """The named test's own assertion: the raced write on the registration's line keeps the "no order" sentence (L3)."""
+    root = tree(context.root, WRITE_THE_RACED_FIELD_ON_THE_REGISTRATION_LINE)
+    registration = sink_line(root, "kexFuture.addListener(f -> {")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert f"kex in doKexNegotiation at line {registration}, on the registration's own line" in got.missing, got.missing
+    assert "writes before the registration is" not in got.missing, got.missing
+
+
+def _probe_a_caller_read_on_its_own_call_line(module, context) -> None:
+    """The named test's own assertion: a caller's read on its own call line is not a guard (M3)."""
+    root = tree(context.root, CALLER_READ_ON_THE_CALL_LINE)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing on the path to handleKexMessage reads it before the fault line" in \
+        got["publish-before-assign"].missing, got["publish-before-assign"].missing
+
+
+def _probe_a_spin_on_the_receiver_is_work(module, context) -> None:
+    """The named test's own assertion: the second read of the receiver on the registration line is work (L1)."""
+    root = tree(context.root, SPIN_ON_THE_REGISTRATION_LINE_ON_THE_RECEIVER)
+    registration = sink_line(root, "kexFuture.addListener(f -> performKexNegotiation());")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is False, got["async-transport"].evidence
+    assert f"then works on kexFuture (read) at line {registration}" in got["async-transport"].evidence, \
+        got["async-transport"].evidence
+
+
+def _probe_a_registration_the_tree_defines(module, context) -> None:
+    """The named test's own assertion: the tree's own registrar is not named as the writer (L5).
+
+    No verdict can tell the row clause from the same-line rule, so this probe reads the refusal's sentence: with the
+    clause dropped, the registrar's body is in the region and the sentence names ``kexState in addListener``."""
+    root = tree(context.root, PROJECT_REGISTRAR)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
+    assert "nothing is published before the registration" in got["publish-before-assign"].missing, \
+        got["publish-before-assign"].missing
+    assert "in addListener" not in got["publish-before-assign"].missing, got["publish-before-assign"].missing
+
+
+def _probe_an_unplaced_step_counts_no_read(module, context) -> None:
+    """The named test's own assertion, on the table whose caller step has no line (survivor 1)."""
+    from types import SimpleNamespace
+
+    got = {o.id: o for o in module.from_inputs(
+        SimpleNamespace(facts=SimpleNamespace(functions=STEP_NOT_KNOWN)),
+        STEP_NOT_KNOWN_ACTORS, root=".")}["publish-before-assign"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "nothing on the path to sink reads it before the fault line" in got.missing, got.missing
+
+
+def _probe_a_same_line_blocking_row_is_a_wait(module, context) -> None:
+    """The named test's own assertion, on the table with the wait on the registration's own line (survivor 2)."""
+    from types import SimpleNamespace
+
+    got = {o.id: o for o in module.from_inputs(
+        SimpleNamespace(facts=SimpleNamespace(functions=BLOCKING_ON_THE_REGISTRATION_LINE)),
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "blocks after it" in got.evidence, got.evidence
+
+
+ASYNC_TRANSPORT_READS_THE_SILENCE = Mutation(
+    name="the extractor's silence read as 'the publisher never waits' again (the finding's check)",
+    target="facts",
+    old="        elif after_calls and not blocking_recorded:\n",
+    new="        elif False:                                     # the finding: an empty set read as a fact\n",
+    test="test_a_publisher_that_calls_after_the_registration_is_not_shown_not_to_wait",
+    probe=_probe_async_transport_refuses_an_undecidable_wait,
+)
+
+THE_RACED_FIELDS_OWN_WRITE_ACCEPTED = Mutation(
+    name="the field the fault line reads accepted as its own publication",
+    target="facts",
+    old=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes\n"
+         "                     if s and s != raced and ln < listener_line]\n"),
+    new=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes\n"
+         "                     if s and ln < listener_line]\n"),
+    test="test_the_field_the_fault_line_reads_is_never_its_own_publication",
+    probe=_probe_the_raced_fields_write_is_not_a_publication,
+)
+
+THE_REGISTRATION_LINE_TEST_DROPPED = Mutation(
+    name="a write anywhere in the region called a publication (the line test dropped)",
+    target="facts",
+    old=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes\n"
+         "                     if s and s != raced and ln < listener_line]\n"),
+    new=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes if s and s != raced]\n"),
+    test="test_a_helper_declared_above_and_called_after_the_registration_publishes_nothing",
+    probe=_probe_a_write_after_the_registration_publishes_nothing,
+)
+
+THE_SAME_LINE_PUBLISH_COUNTED = Mutation(
+    name="a write on the registration's own line counted as before it (the closed boundary opened)",
+    target="facts",
+    old=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes\n"
+         "                     if s and s != raced and ln < listener_line]\n"),
+    new=("        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes\n"
+         "                     if s and s != raced and ln <= listener_line]\n"),
+    test="test_a_write_on_the_registration_line_is_not_counted_before_it",
+    probe=_probe_a_write_on_the_registration_line_is_counted,
+    note="the reading this pass closed: the facts carry no order within a line, so a write there may run after the "
+         "registration, and counting it as before passed that shape",
+)
+
+THE_READER_TEST_DROPPED = Mutation(
+    name="any write counted as published, read on the path or not (the guard-read test dropped)",
+    target="facts",
+    old="        readers = [(s, ln, hop, f, r) for (s, ln, hop, f) in published if (r := reads_before_the_use(s))]\n",
+    new="        readers = [(s, ln, hop, f, s) for (s, ln, hop, f) in published]\n",
+    test="test_a_state_nothing_on_the_path_reads_is_not_published",
+    probe=_probe_an_unread_state_is_not_published,
+)
+
+THE_USE_LINE_TEST_DROPPED = Mutation(
+    name="a state read below the use counted as the guard (the fault-line test dropped)",
+    target="facts",
+    old=("            if (a.get(\"rw\") == \"read\" and a.get(\"state\") == state and a.get(\"line\") is not None\n"
+         "                    and (fault is None or a[\"line\"] < fault)):\n"),
+    new=("            if (a.get(\"rw\") == \"read\" and a.get(\"state\") == state and a.get(\"line\") is not None):\n"),
+    test="test_a_read_after_the_use_is_not_the_guard",
+    probe=_probe_a_read_below_the_use_is_not_the_guard,
+)
+
+THE_CONSTRUCTION_FILTER_DROPPED = Mutation(
+    name="a field's initialiser counted as a publication (the construction filter dropped)",
+    target="facts",
+    old=("              if a.get(\"rw\") == \"write\" and a.get(\"line\") is not None\n"
+         "              and a.get(\"via\") != \"construction\"]\n"),
+    new="              if a.get(\"rw\") == \"write\" and a.get(\"line\") is not None]\n",
+    test="test_a_field_initialiser_is_not_a_publication",
+    probe=_probe_a_field_initialiser_is_not_a_publication,
+)
+
+THE_CALLBACK_PATH_COUNTED = Mutation(
+    name="the registration's own call row counted in the publisher's region",
+    target="facts",
+    old="    reached = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener)\n",
+    new="    reached = _region_calls(publisher or \"\", functions, depth=2)\n",
+    test="test_a_registration_the_tree_defines_is_not_a_publication_before_itself",
+    probe=_probe_a_registration_the_tree_defines,
+    note="re-aimed at the tree's own registrar, the only shape where the row changes the answer: with the row in the "
+         "region the registrar's write is counted and the refusal names it. The verdict is the same either way — a "
+         "write on the registration's own line is not before it — so this row reads the sentence.",
+)
+
+THE_ARGUMENT_BODY_COUNTED = Mutation(
+    name="a body handed to another call counted as a call the publisher makes (the argument rows read again)",
+    target="facts",
+    old="            if c is through_registration or c.get(\"status\") == \"arg\":\n",
+    new=("            if c is through_registration or (\n"
+         "                    through_registration is not None and c.get(\"status\") == \"arg\"\n"
+         "                    and c.get(\"line\") == through_registration.get(\"line\")):\n"),
+    test="test_a_body_handed_to_another_call_is_not_a_publication",
+    probe=_probe_a_body_handed_over_is_not_a_publication,
+    note="the clause this pass added, reverted to what it was: the executor body, the method reference and the second "
+         "listener then publish again, which is the fail-open the review measured on the parent",
+)
+
+THE_SKIPPED_BODY_NOT_NAMED = Mutation(
+    name="the body the region skipped left out of the refusal again (the sentence says nothing is published)",
+    target="facts",
+    old=("            if handed:\n"
+         "                missing = f\"{missing}; and {_handed_clause(handed, listener_line)}\"\n"),
+    new=("            if False:                      # the finding: the write the region dropped is not named\n"
+         "                missing = f\"{missing}; and {_handed_clause(handed, listener_line)}\"\n"),
+    test="test_a_body_handed_to_another_call_is_not_a_publication",
+    probe=_probe_a_skipped_body_is_named,
+    note="M1: the verdict is the same either way — the body is not counted — so the row reads the sentence, and the "
+         "inline carrier (``opt.ifPresent``) is the fixture that shows why it has to name it",
+)
+
+THE_BODY_PAIRED_BY_LINE = Mutation(
+    name="an argument row paired with every call on its line again (two carriers on one line print four clauses)",
+    target="facts",
+    old="        for arg, owner in _pairs_with_their_call(root, entry.get(\"file\") or \"\", calls):\n",
+    new=("        for arg, owner in [(a, c) for c in calls if c.get(\"status\") != \"arg\"\n"
+         "                           for a in calls if a.get(\"status\") == \"arg\"\n"
+         "                           and a.get(\"line\") == c.get(\"line\")]:\n"),
+    test="test_the_body_is_paired_with_its_own_call_not_with_its_line",
+    probe=_probe_the_body_is_paired_with_its_own_call,
+    note="M1: the pairing this pass replaced. Two carriers on one line give the cross product of calls and argument "
+         "rows — four clauses, two of them naming the other call's body — where the source span gives one each",
+)
+
+THE_REGISTRATIONS_OWN_BODY_NAMED = Mutation(
+    name="a body the registration installs named as another call's again (the body that was passed through one)",
+    target="facts",
+    old=("            if (not bodies or set(bodies) <= named or set(bodies) <= registration_bodies\n"
+         "                    or owner is through_registration):\n"),
+    new="            if not bodies or set(bodies) <= named:\n",
+    test="test_the_body_is_paired_with_its_own_call_not_with_its_line",
+    probe=_probe_the_registrations_own_body_is_not_named,
+    note="M1: ``addListener(wrap(f -> ..))`` hands the body to ``wrap``, and the body is also the registration's own "
+         "callback — so naming ``wrap(..)`` as the dropped body is the same false sentence from the other side",
+)
+
+THE_BODY_WALK_STOPPED = Mutation(
+    name="the walk from the publisher stopped at its own table (a body handed over in a callee not named)",
+    target="facts",
+    old="                   depth: int = 2, root: str | Path | None = None, handoffs=None,\n",
+    new="                   depth: int = 0, root: str | Path | None = None, handoffs=None,\n",
+    test="test_a_body_handed_over_in_a_callee_is_named",
+    probe=_probe_a_body_in_a_callee_is_named,
+    note="the walk the clause shares with ``_region_calls``: with it cut to no calls at all, a body handed over one "
+         "call in is read by nothing, and the refusal does not name it",
+)
+
+THE_BODY_CONSTRUCTION_COUNTED = Mutation(
+    name="a field's construction inside a handed body counted as its write (the filter on the bodies dropped)",
+    target="facts",
+    old=("            if a.get(\"rw\") == \"write\" and a.get(\"state\") and a.get(\"via\") != \"construction\"}\n"),
+    new="            if a.get(\"rw\") == \"write\" and a.get(\"state\")}\n",
+    test="test_a_body_that_only_constructs_a_field_names_no_write",
+    probe=_probe_a_body_that_only_constructs_names_no_write,
+    note="the same construction filter the publisher's own region gets, on the bodies the clause names: without it a "
+         "``Holder``'s constructor assignment is named as a state the body publishes",
+)
+
+THE_HANDOFF_READ_AS_NO_HANDOFF = Mutation(
+    name="the hand-off table not read, so a deferred body is described as one nothing places (M2)",
+    target="facts",
+    old="                            handoffs=getattr(getattr(inputs, \"facts\", None), \"handoffs\", None),\n",
+    new="                            handoffs=None,\n",
+    test="test_a_deferred_body_and_a_body_nothing_places_read_differently",
+    probe=_probe_a_deferred_body_is_named_as_deferred,
+    note="M2: with the hand-off table unread, ``pool.execute(..)`` has no call row and no hand-off entry either, so "
+         "the deferred half of the table is dropped from the sentence — the half the facts do decide",
+)
+
+THE_AFTER_THE_REGISTRATION_CARRIER_BEFORE_IT = Mutation(
+    name="a carrier after the registration told it may run before it (the line test on the clause dropped)",
+    target="facts",
+    old=("        after = (listener_line is not None and not h.get(\"callee\")\n"
+         "                 and (h.get(\"line\") or 0) > listener_line)\n"),
+    new=("        after = False\n"),
+    test="test_a_carrier_after_the_registration_is_not_told_it_may_run_before_it",
+    probe=_probe_a_carrier_after_the_registration,
+    note="L2: a call at line 35 cannot run its argument before a registration at line 32, so the clause for it may not "
+         "read like the one for a carrier above the registration",
+)
+
+THE_CUT_CALL_TEXT_UNMARKED = Mutation(
+    name="the quoted call text cut without saying so (the 50 characters read as the end of the call)",
+    target="facts",
+    old=("    if len(text) <= limit:\n"
+         "        return repr(text)\n"),
+    new="    if True:\n        return repr(text[:limit])\n",
+    test="test_a_call_text_the_sentence_cuts_says_it_was_cut",
+    probe=_probe_a_cut_call_text_says_so,
+    note="L3: the sentence a reader cannot tell was cut — ``'opt.ifPresent(x -> kexState.compareAndSet(\"DONE\", '``. "
+         "The verdict is the same letter for letter either way, so the sentence is what the row reads",
+)
+
+THE_COMMENT_READ_AS_A_DECLARATION = Mutation(
+    name="the publisher's raw lines read as code again (a comment or a string read as a shadowing declaration)",
+    target="facts",
+    old="    code = _code_only(lines, start, registration)\n",
+    new="    code = lines[start - 1:registration]\n",
+    test="test_the_shadow_reader_reads_code_and_only_where_a_declaration_is_written",
+    probe=_probe_a_commented_declaration_is_not_a_shadow,
+    note="L1: a comment or a string is not a declaration, and read as one it stops the registration's own read from "
+         "being excluded — a publisher that does nothing else is then refused",
+)
+
+THE_THIS_QUALIFIED_RECEIVER_SHADOWED = Mutation(
+    name="a receiver written ``this.kexFuture`` treated as shadowed by a local of the same name (L1)",
+    target="facts",
+    old=("    if _receiver_is_this(registration_text, receiver):\n"
+         "        return False                    # ``this.kexFuture.addListener``: the receiver is the field, not a local\n"),
+    new="    if False:\n        return False\n",
+    test="test_the_shadow_reader_reads_code_and_only_where_a_declaration_is_written",
+    probe=_probe_a_this_qualified_receiver_is_not_shadowed,
+    note="L1: the receiver of ``this.kexFuture.addListener(..)`` is the field, whatever a local beside it is called, "
+         "so the read row on that line is the registration's own",
+)
+
+THE_SHADOWED_RECEIVER_COUNTED = Mutation(
+    name="the first read of the receiver's name on the registration's line excluded again (a shadowed receiver)",
+    target="facts",
+    old=("        own_read = _registration_read(accesses, registration, receiver,\n"
+         "                                      shadowed=_shadowed_receiver(root, publisher_fn, receiver, registration,\n"
+         "                                                                  listener.get(\"text\") or \"\"))\n"),
+    new="        own_read = _registration_read(accesses, registration, receiver)\n",
+    test="test_a_spin_on_the_receiver_on_the_registration_line_is_work_beside_it",
+    probe=_probe_a_shadowed_receiver_is_work,
+    note="L1: a registration called on a local of the field's name leaves no row of the field, so the exclusion takes "
+         "the spin's read and the pass says the publisher touches no state at or after the registration",
+)
+
+THE_OUTERMOST_CALL_NAMED_FOR_AN_INNER_ONE = Mutation(
+    name="a body handed to an inner call named as the outer call's (``span[0] >`` read as ``<``)",
+    target="facts",
+    old="                if span and span[0] <= at < span[1] and (best is None or span[0] > spans[best][0]):\n",
+    new="                if span and span[0] <= at < span[1] and (best is None or span[0] < spans[best][0]):\n",
+    test="test_a_body_is_paired_with_the_innermost_call_that_holds_it",
+    probe=_probe_the_innermost_call_names_the_body,
+    note="the inner/outer edge the review found unmeasured: ``opt.ifPresent(wrap(x -> W))`` names ``wrap`` and "
+         "``noop(opt.map(x -> W))`` names ``opt.map``; the reversal named ``opt.ifPresent`` and ``noop`` instead",
+)
+
+THE_BLOCK_COMMENT_READ_AS_CODE = Mutation(
+    name="a block comment read as code (``/*`` no longer opens a comment in ``_code_only``)",
+    target="facts",
+    old=("            if text.startswith(\"/*\", j):\n"
+         "                block = True\n"
+         "                j += 2\n"
+         "                continue\n"),
+    new=("            if text.startswith(\"/*\", j) and False:\n"
+         "                block = True\n"
+         "                j += 2\n"
+         "                continue\n"),
+    test="test_the_shadow_reader_blanks_a_block_comment_and_survives_an_escaped_quote",
+    probe=_probe_a_block_comment_is_not_a_declaration,
+    note="the declaration written inside ``/* .. */`` is read as code, shadows the receiver and refuses a publisher "
+         "that only registers — over-strict, one of the three branches the review found unpinned",
+)
+
+THE_STRING_ESCAPE_IGNORED = Mutation(
+    name="a string's escape ignored (the quote inside ``\\\"`` closes the literal early)",
+    target="facts",
+    old=("            if quote:\n"
+         "                if ch == \"\\\\\":\n"
+         "                    j += 2\n"
+         "                    continue\n"),
+    new=("            if quote:\n"),
+    test="test_the_shadow_reader_blanks_a_block_comment_and_survives_an_escaped_quote",
+    probe=_probe_an_escaped_quote_does_not_end_the_string,
+    note="the escape branch dropped: the literal ends at the escaped quote, the declaration text after it is read as "
+         "code, and a tree that passes is refused",
+)
+
+THE_LAMBDA_PARAMETER_NOT_A_SHADOW = Mutation(
+    name="a lambda parameter of the receiver's name not read as a shadow (``_LAMBDA_PARAM`` dropped)",
+    target="facts",
+    old=("        for m in _LAMBDA_PARAM.finditer(text):\n"
+         "            if m.group(1) == receiver:\n"
+         "                return True\n"),
+    new=("        for m in []:\n"
+         "            if m.group(1) == receiver:\n"
+         "                return True\n"),
+    test="test_a_lambda_parameter_of_the_receivers_name_is_a_shadow",
+    probe=_probe_a_lambda_parameter_is_a_shadow,
+    note="the third declaration form: without it the parameter is no shadow, the registration's own read is taken "
+         "for the spin's, and the tree passes on a spin",
+)
+
+THE_CARRIER_ON_THE_LINE_PLACED_AFTER = Mutation(
+    name="a carrier on the registration's own line told it is after it (``> listener_line`` read as ``>=``)",
+    target="facts",
+    old=("        after = (listener_line is not None and not h.get(\"callee\")\n"
+         "                 and (h.get(\"line\") or 0) > listener_line)\n"),
+    new=("        after = (listener_line is not None and not h.get(\"callee\")\n"
+         "                 and (h.get(\"line\") or 0) >= listener_line)\n"),
+    test="test_a_carrier_on_the_registration_line_is_not_told_it_is_after_it",
+    probe=_probe_a_carrier_on_the_line_is_not_after_it,
+    note="the post-registration edge the review found unpinned: a call and the registration on one line, where the "
+         "facts record no order, is placed after the registration by ``>=`` and by nothing the facts say",
+)
+
+THE_CALLEE_GUARD_DROPPED = Mutation(
+    name="a body in a callee placed by the callee's line (``not h.get(\"callee\")`` dropped)",
+    target="facts",
+    old=("        after = (listener_line is not None and not h.get(\"callee\")\n"
+         "                 and (h.get(\"line\") or 0) > listener_line)\n"),
+    new=("        after = (listener_line is not None\n"
+         "                 and (h.get(\"line\") or 0) > listener_line)\n"),
+    test="test_a_carrier_in_a_callee_is_not_placed_after_the_registration",
+    probe=_probe_a_carrier_in_a_callee_is_not_placed,
+    note="a carrier in a callee declared below the registration has a line greater than the registration's, and a "
+         "line in another function means nothing against it; dropping the guard says it runs after the registration",
+)
+
+THE_GUARD_CHAIN_BOUND_NARROWED = Mutation(
+    name="the guard's bound cut to one call below the sink's body (``_region(depth=3)`` read as one)",
+    target="facts",
+    old="                for f in _region(t, functions, depth=2):\n",
+    new="                for f in _region(t, functions, depth=1):\n",
+    test="test_a_guard_three_calls_below_the_sink_body_is_read_and_a_fourth_is_not",
+    probe=_probe_the_guard_chain_bound,
+    note="L2, the narrow edge: a guard in ``probe2`` or ``probe3`` — two and three functions below the sink's body — "
+         "stops counting as the guard, and the tree is refused as unpublished",
+)
+
+THE_GUARD_CHAIN_BOUND_WIDENED = Mutation(
+    name="the guard's bound opened to three calls below the sink's body (``_region(depth=2)`` read as three)",
+    target="facts",
+    old="                for f in _region(t, functions, depth=2):\n",
+    new="                for f in _region(t, functions, depth=3):\n",
+    test="test_a_guard_three_calls_below_the_sink_body_is_read_and_a_fourth_is_not",
+    probe=_probe_the_guard_chain_bound,
+    note="L2, the wide edge: a read in ``probe4``, four functions below the sink's body, is taken as the guard and the "
+         "tree passes on a read the sentence says is not reached",
+)
+
+THE_RACED_WRITE_ON_THE_LINE_PLACED_BEFORE = Mutation(
+    name="a write on the registration's own line counted as before it in the refusal (``before``'s ``<`` widened)",
+    target="facts",
+    old="            before = [(s, ln) for (s, ln, _hop, _f) in writes if ln < listener_line]\n",
+    new="            before = [(s, ln) for (s, ln, _hop, _f) in writes if ln <= listener_line]\n",
+    test="test_a_raced_write_on_the_registration_line_is_not_placed_before_it",
+    probe=_probe_a_raced_write_on_the_line_is_not_placed_before_it,
+    note="L3: the verdict does not move — the write is the raced field either way — so a fixture where the write is "
+         "the raced field *and* on the registration's line is the only thing that can see the sentence",
+)
+
+THE_RECEIVER_EXCLUSION_WIDENED = Mutation(
+    name="every access of the receiver on the registration's line excluded (the exclusion by state name)",
+    target="facts",
+    old=("        after_accesses = [a for i, a in enumerate(accesses)\n"
+         "                          if i != own_read and _after_the_registration(a, registration)]\n"),
+    new=("        after_accesses = [a for a in accesses\n"
+         "                          if _after_the_registration(a, registration)\n"
+         "                          and _short(a.get(\"state\") or \"\") != receiver]\n"),
+    test="test_a_spin_on_the_receiver_on_the_registration_line_is_work_beside_it",
+    probe=_probe_a_spin_on_the_receiver_is_work,
+    note="the width the review found: by name, the spin on the receiver written on the registration's own line is "
+         "dropped with the registration's own read of it, and the pass says the publisher touches no state there",
+)
+
+THE_CALLER_READ_ON_THE_CALL_LINE_COUNTED = Mutation(
+    name="a caller's read on the line of its own call counted as before it (the caller's ``<`` widened to ``<=``)",
+    target="facts",
+    old=("            if any(a.get(\"rw\") == \"read\" and a.get(\"state\") == state and a.get(\"line\") is not None\n"
+         "                   and a[\"line\"] < step\n"
+         "                   for a in (functions.get(f) or {}).get(\"accesses\", [])):\n"),
+    new=("            if any(a.get(\"rw\") == \"read\" and a.get(\"state\") == state and a.get(\"line\") is not None\n"
+         "                   and a[\"line\"] <= step\n"
+         "                   for a in (functions.get(f) or {}).get(\"accesses\", [])):\n"),
+    test="test_a_caller_read_on_its_own_call_line_is_not_the_guard",
+    probe=_probe_a_caller_read_on_its_own_call_line,
+    note="the boundary the review found pinned by a text match and not by a fixture: the older fixture reads on a "
+         "later line and is refused either way, so this row is measured on the read on the call's own line",
+)
+
+THE_UNPLACED_STEP_READ_AS_A_READ = Mutation(
+    name="a caller step the facts do not place read as a read of everything after it (``step`` ``None`` -> a read)",
+    target="facts",
+    old=("            if step is None:                  # no known call line: the read's place against the use is "
+         "not decided\n"
+         "                continue\n"),
+    new="            if step is None:\n                step = 10**9\n",
+    test="test_a_caller_whose_step_the_facts_do_not_place_counts_no_read",
+    probe=_probe_an_unplaced_step_counts_no_read,
+    note="survivor 1 of the review: fail-open when mutated, and untested before this row",
+)
+
+THE_SAME_LINE_BLOCKING_READ_AS_AFTER = Mutation(
+    name="a blocking row on the registration's own line dropped (``waited``'s ``>=`` read as ``>``)",
+    target="facts",
+    old=("                  if (b.get(\"line\") if isinstance(b, dict) else 0) >= registration]\n"),
+    new=("                  if (b.get(\"line\") if isinstance(b, dict) else 0) > registration]\n"),
+    test="test_a_blocking_row_on_the_registration_line_is_a_wait",
+    probe=_probe_a_same_line_blocking_row_is_a_wait,
+    note="survivor 2 of the review: a publisher that waits and registers on one line, which the profile's \"at or "
+         "after ... recorded as a wait\" refuses and this mutation passes",
+)
+
+THE_WRITER_EXCLUDED_OUTRIGHT = Mutation(
+    name="the writer excluded outright, so a publisher's own call of it before the registration publishes nothing",
+    target="facts",
+    old="              for f, (called_at, hop) in reached.items()\n",
+    new="              for f, (called_at, hop) in reached.items() if f != writer\n",
+    test="test_a_publisher_that_calls_the_writer_before_the_registration_publishes",
+    probe=_probe_a_call_of_the_writer_before_the_registration_publishes,
+    note="the alternative this section rejects: with the writer out of the region, a call the publisher makes on its "
+         "own line before the registration stops counting, and the method-reference form refuses a tree the lambda "
+         "form passes",
+)
+
+THE_CALLEES_OWN_LINE_INSTEAD_OF_THE_CALL = Mutation(
+    name="a write in a callee placed at the callee's own line, not at the publisher's call",
+    target="facts",
+    old="    writes = [(a.get(\"state\"), a[\"line\"] if f == publisher else called_at, hop, f)\n",
+    new="    writes = [(a.get(\"state\"), a[\"line\"], hop, f)\n",
+    test="test_a_helper_declared_above_and_called_after_the_registration_publishes_nothing",
+    probe=_probe_a_write_after_the_registration_publishes_nothing,
+)
+
+THE_SECOND_CALL_ON_THE_WAY_DROPPED = Mutation(
+    name="a write two calls deep not reached at all (the region's depth cut to one call)",
+    target="facts",
+    old="    reached = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener)\n",
+    new="    reached = _region_calls(publisher or \"\", functions, depth=1, through_registration=listener)\n",
+    test="test_a_write_two_calls_deep_says_which_call_its_line_is",
+    probe=_probe_a_write_two_calls_deep_is_placed_at_the_first_call,
+)
+
+THE_CALLER_READ_LINE_TEST_DROPPED = Mutation(
+    name="a caller's read counted wherever it sits (the caller's call line dropped)",
+    target="facts",
+    old=("            if any(a.get(\"rw\") == \"read\" and a.get(\"state\") == state and a.get(\"line\") is not None\n"
+         "                   and a[\"line\"] < step\n"
+         "                   for a in (functions.get(f) or {}).get(\"accesses\", [])):\n"),
+    new=("            if any(a.get(\"rw\") == \"read\" and a.get(\"state\") == state\n"
+         "                   for a in (functions.get(f) or {}).get(\"accesses\", [])):\n"),
+    test="test_a_caller_that_reads_the_state_after_its_call_is_not_the_guard",
+    probe=_probe_a_caller_read_after_the_call_is_not_the_guard,
+)
+
+THE_WORK_AFTER_THE_REGISTRATION_PASSED = Mutation(
+    name="work on a state after the registration read as no work at all (the spin wait)",
+    target="facts",
+    old="        elif after_accesses:\n",
+    new="        elif False:                    # the finding: a loop that waits is not a call, so nothing ran\n",
+    test="test_a_spin_wait_after_the_registration_is_not_shown_not_to_wait",
+    probe=_probe_a_spin_wait_is_not_shown_not_to_wait,
+)
+
+THE_SAME_LINE_ACCESS_DROPPED = Mutation(
+    name="a state access on the registration's own line not counted as after it (the strictly-greater line)",
+    target="facts",
+    old="    return (access.get(\"line\") or 0) >= registration\n",
+    new="    return (access.get(\"line\") or 0) > registration\n",
+    test="test_an_access_on_the_registration_line_is_after_it",
+    probe=_probe_a_spin_on_the_registration_line_is_not_shown_not_to_wait,
+    note="the same-line clause is what makes the fixture's read visible: without it the access carries the "
+         "registration's line and a strictly greater comparison drops it",
+)
+
+THE_CALLEES_BLOCKING_NOT_READ = Mutation(
+    name="a call into a callee that blocks not read as a wait (``blocks_via`` dropped)",
+    target="facts",
+    old=("        waited = [b for b in list(publisher_fn.get(\"blocking\") or [])"
+         " + list(publisher_fn.get(\"blocks_via\") or [])\n"),
+    new="        waited = [b for b in list(publisher_fn.get(\"blocking\") or [])\n",
+    test="test_async_transport_reads_a_call_into_a_callee_that_blocks",
+    probe=_probe_a_call_into_a_callee_that_blocks_is_a_wait,
+)
+
+FACT_MUTATIONS = [
+    ASYNC_TRANSPORT_READS_THE_SILENCE,
+    THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
+    THE_REGISTRATION_LINE_TEST_DROPPED,
+    THE_READER_TEST_DROPPED,
+    THE_USE_LINE_TEST_DROPPED,
+    THE_CONSTRUCTION_FILTER_DROPPED,
+    THE_CALLBACK_PATH_COUNTED,
+    THE_CALLEES_OWN_LINE_INSTEAD_OF_THE_CALL,
+    THE_CALLER_READ_LINE_TEST_DROPPED,
+    THE_WORK_AFTER_THE_REGISTRATION_PASSED,
+    THE_CALLEES_BLOCKING_NOT_READ,
+    THE_WRITER_EXCLUDED_OUTRIGHT,
+    THE_SAME_LINE_PUBLISH_COUNTED,
+    THE_SECOND_CALL_ON_THE_WAY_DROPPED,
+    THE_SAME_LINE_ACCESS_DROPPED,
+    THE_ARGUMENT_BODY_COUNTED,
+    THE_SKIPPED_BODY_NOT_NAMED,
+    THE_BODY_PAIRED_BY_LINE,
+    THE_REGISTRATIONS_OWN_BODY_NAMED,
+    THE_BODY_WALK_STOPPED,
+    THE_BODY_CONSTRUCTION_COUNTED,
+    THE_HANDOFF_READ_AS_NO_HANDOFF,
+    THE_AFTER_THE_REGISTRATION_CARRIER_BEFORE_IT,
+    THE_CUT_CALL_TEXT_UNMARKED,
+    THE_COMMENT_READ_AS_A_DECLARATION,
+    THE_THIS_QUALIFIED_RECEIVER_SHADOWED,
+    THE_RECEIVER_EXCLUSION_WIDENED,
+    THE_SHADOWED_RECEIVER_COUNTED,
+    THE_OUTERMOST_CALL_NAMED_FOR_AN_INNER_ONE,
+    THE_BLOCK_COMMENT_READ_AS_CODE,
+    THE_STRING_ESCAPE_IGNORED,
+    THE_LAMBDA_PARAMETER_NOT_A_SHADOW,
+    THE_CARRIER_ON_THE_LINE_PLACED_AFTER,
+    THE_CALLEE_GUARD_DROPPED,
+    THE_CALLER_READ_ON_THE_CALL_LINE_COUNTED,
+    THE_UNPLACED_STEP_READ_AS_A_READ,
+    THE_SAME_LINE_BLOCKING_READ_AS_AFTER,
+    THE_GUARD_CHAIN_BOUND_NARROWED,
+    THE_GUARD_CHAIN_BOUND_WIDENED,
+    THE_RACED_WRITE_ON_THE_LINE_PLACED_BEFORE,
+]
+
+
+@pytest.mark.parametrize("row", FACT_MUTATIONS, ids=[row.name for row in FACT_MUTATIONS])
+def test_every_mutation_of_a_fact_obligation_fails_the_named_test(row, tmp_path):
+    """Rule 12, for the two obligations: one clause removed, and the named test must go red under it.
+
+    The probe is the named test's own assertion, and it runs twice: it must pass on the shipped module, so a probe
+    that fails whatever the code says cannot stand in for a mutation, and it must raise under the mutant. ``measure``
+    refuses a row whose patch no longer matches exactly once, which is how this family stops the parent's failure
+    mode — a replay row that looked red only because its patch text had been edited away."""
+    assert row.test in _definitions(_this_modules_source()), \
+        f"{row.name} names no test in this module: {row.test}"
+    verdict = measure(row, tmp_path / "mutation", {})
+    assert verdict.bit, verdict.detail
+

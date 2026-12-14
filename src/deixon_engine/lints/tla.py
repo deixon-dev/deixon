@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 
 from ..checker.tlc import TLCRun
+from ..errors import Refusal
 from ..tla.cfg import TlcConfig
 from ..tla.text import (Definition, TlaModule, identifiers, primed_variables, tla_tags,
                         top_level_conjuncts, top_level_disjuncts)
@@ -172,13 +173,19 @@ def _referenced_anywhere(mod: TlaModule, name: str) -> bool:
 
 
 def _dir_cfgs(directory) -> dict:
-    """Every cfg in ``directory`` that can be read, by file."""
+    """Every cfg in ``directory`` that can be read, by file.
+
+    A file that is not a TLC cfg -- another tool's own ``setup.cfg`` beside a spec, a cfg the reader
+    refuses -- is skipped here, as an unreadable one is: this walk reads whatever sits in the folder,
+    and the person who put it there did not ask for it to be checked. A cfg the caller **names** is
+    still refused (``load_cfg`` names the file and the line), so the skip stops nothing that was
+    asked for."""
     from ..tla.cfg import load_cfg
     out = {}
     for p in sorted(directory.glob("*.cfg")):
         try:
             out[p] = load_cfg(p)
-        except (OSError, ValueError, UnicodeDecodeError):
+        except (OSError, ValueError, UnicodeDecodeError, Refusal):
             continue
     return out
 

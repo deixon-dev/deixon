@@ -47,7 +47,7 @@ from ..deploy.answers import (AnswersFileError, QuestionAnswers, answered_by, an
                                provenance, resolve_typed, yes_no, yes_no_unknown)
 from ..deploy.store import DeploymentStore, apply_answers_file, file_profile
 from ..elicitations import open_questions as _open_elicitations, record_asked, has_open_library_questions
-from ..errors import Refusal
+from ..errors import OperationRefused, Refusal, shown_path
 from ..findings import contract as FC
 from ..findings import report as FR
 from ..findings import store as FS
@@ -1473,6 +1473,65 @@ def _answered(closed: dict) -> dict | None:
             "run_dir": closed["run_dir"], "run_dir_kept": bool(closed["run_dir_kept"])}
 
 
+def _os_refusal(exc: OSError, operation: str) -> dict:
+    """An ``OSError`` at a tool boundary as a refusal that names the operation and the file's place in the
+    project: never a traceback, never the machine's absolute path (``errors.shown_path``)."""
+    what = exc.strerror or type(exc).__name__
+    where = f" ({shown_path(exc.filename)})" if getattr(exc, "filename", None) else ""
+    return _refusal(OperationRefused(f"{operation}: {what}{where}"))
+
+
+def that_refuses(handler):
+    """The floor every tool leaves by: a ``Refusal`` is a body, an ``OSError`` a typed refusal, the rest raises.
+
+    Applied where a tool is registered (``_refusing_tools`` below), never one handler at a time, so every tool
+    the server serves answers ``{"refused": ...}`` for a refusal raised anywhere inside it — a tool added later
+    is covered without being listed. A handler keeps its own ``try/except Refusal`` only where it must *continue*
+    after a refusal (a partial result, a block reported beside a verdict); this is the floor, not the ceiling.
+    Everything that is neither a ``Refusal`` nor an ``OSError`` propagates, so an engine defect still looks like
+    one instead of arriving as a refusal the person is told to act on. ``functools.wraps`` keeps the signature
+    the tool's schema is built from.
+    """
+    operation = handler.__name__
+
+    if inspect.iscoroutinefunction(handler):
+        @functools.wraps(handler)
+        async def aw(*args, **kwargs):
+            try:
+                return await handler(*args, **kwargs)
+            except Refusal as exc:
+                return _refusal(exc)
+            except OSError as exc:
+                return _os_refusal(exc, operation)
+        return aw
+
+    @functools.wraps(handler)
+    def w(*args, **kwargs):
+        try:
+            return handler(*args, **kwargs)
+        except Refusal as exc:
+            return _refusal(exc)
+        except OSError as exc:
+            return _os_refusal(exc, operation)
+    return w
+
+
+def _refusing_tools(register):
+    """The server's ``tool`` registrar with ``that_refuses`` under it.
+
+    ``build_server`` installs this once, so every ``@server.tool()`` in it registers a handler the floor
+    wraps: the mapping from an exception to a body lives in one place, and a tool added to that function
+    later needs no edit to be covered. Only ``server.tool`` is replaced; resources and prompts serve text,
+    not tool answers.
+    """
+    @functools.wraps(register)
+    def deco(*args, **kwargs):
+        def register_one(handler):
+            return register(*args, **kwargs)(that_refuses(handler))
+        return register_one
+    return deco
+
+
 def _needs_run(param: str = "root"):
     """Gate a tool on a begun (or bypassed) run at its path argument, and give the call a run dir of its own.
 
@@ -1810,15 +1869,27 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
     """A security slice's admission beside its confirmation, when a manifest names this spec.
 
     The gates are the product's (``security/gates.py``): six binary checks over the tree's facts, the controls'
-    outcomes, the recorded confirmation and the review. The block is added only when a manifest exists for the
+    outcomes, the confirmation and the review. The block is added only when a manifest exists for the
     spec's name, so every other confirmation is unchanged; a manifest that cannot be read is reported in the
     block rather than raised, because it must never cost a temporal verdict its confirmation.
+
+    The order is the mechanism: the admission is read **before** the confirmation is recorded, and it is handed
+    the confirmation the person is shown (``out["confirmation"]``, exactly the record ``FindingLog`` writes)
+    rather than looking one up in ``confirmations.jsonl``. A refusal therefore leaves no confirmation behind:
+    the call that reads as refused wrote none. A ``Refusal`` is re-raised for the tool's floor to answer; only
+    a failure that is not a refusal is reported in the block, which is what keeps the temporal verdict.
     """
+    record = out.get("confirmation") or {}
     try:
         from ..security.admission import for_module
-        block = for_module(root, module, cfg)
-    except Exception as exc:             # noqa: BLE001 - the security record never breaks the confirmation
+        block = for_module(root, module, cfg, confirmation=record or None)
+    except Refusal:
+        raise                        # the tool's floor answers it; nothing has been recorded
+    except Exception as exc:         # noqa: BLE001 - the security record never breaks the confirmation
         block = {"refused": "SecurityManifestRefused", "reason": f"{type(exc).__name__}: {exc}"}
+    if record:
+        from ..repro import FindingLog
+        FindingLog(root).record_confirmation_record(record)
     if block:
         out["admission"] = block
     return out
@@ -1827,6 +1898,10 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
 def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer:
     problems = check_prerequisites() if prerequisite_problems is None else prerequisite_problems
     server = MCPServer("deixon", instructions=SKILL_INSTRUCTIONS, middleware=[ProgressMiddleware()])
+    # the one place an exception becomes a tool's body: every @server.tool() below registers through the
+    # floor, so no handler here can answer a caller with a transport error, and a tool added later is
+    # covered without a list of names to keep current (the property test in tests/test_tool_refusal_boundary.py)
+    server.tool = _refusing_tools(server.tool)
 
     # the agent skills, served three more ways than the wheel's folder (mcp/skills.py)
     @server.tool()
@@ -2537,6 +2612,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                          pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer)
         except ValueError as e:
             return {"refused": "ApproveRefused", "reason": str(e)}
+        except Refusal as exc:
+            # A store or a pointer nothing can read is a refusal like any other here: it reached the caller
+            # as an exception out of the tool, so the body said nothing about what to repair or remove.
+            return _refusal(exc)
         return {"slices": len(d["slices"]), "ref": d["ref"],
                 "properties": d["properties"], "limits": d.get("limits", {}),
                 **({"dropped": d["dropped"]} if d.get("dropped") else {})}
@@ -4256,37 +4335,45 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             out["note"] = ("one skeleton for the whole bundle; for a slice pass slice= (or functions= and module=): "
                            "one spec per slice")
         if write:
-            from ..skeleton.regen import require_preserved, write_snapshot
+            from ..skeleton.regen import pending_revisits, require_preserved, write_snapshot
             path = module_spec_dir(index, b) / f"{sk.name}.tla"
+            # Read the revisit store before anything is written: a store nothing can read is a refusal
+            # body, and a refusal that came after the spec was rewritten would leave this regen's output
+            # beside a mapping that describes the spec before it -- and every later regen behind the same
+            # wall, with nothing in the tree saying which file to repair or remove.
+            try:
+                pending_revisits(path)
+            except Refusal as exc:
+                return _refusal(exc)
             path.parent.mkdir(parents=True, exist_ok=True)
-            if path.exists():
-                try:
+            try:
+                if path.exists():
                     require_preserved(root, path)
-                except Refusal as exc:
-                    return _refusal(exc)
-                mp = path.parent / "mapping.json"
-                old_mapping = json.loads(mp.read_text()) if mp.exists() else None
-                res = merge(path.read_text(), sk.text, index, old_mapping,
-                            canonical=facts.canonical if facts is not None else None)
-                path.write_text(res.text)
-                write_snapshot(root, path, res.text)
-                from ..skeleton.regen import update_pending_revisits
-                pending = update_pending_revisits(path, res.text, res.revisit, old_mapping, index)
-                from ..skeleton.tla import refresh_mapping
-                mp.write_text(json.dumps(refresh_mapping(res.text, index, old_mapping, pending),
-                                         indent=1, sort_keys=True))
-                out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
-                           skipped=res.skipped, pending_revisits=[e["detail"] for e in pending])
-            else:
-                path.write_text(sk.text)
-                write_snapshot(root, path, sk.text)
-                from ..skeleton.tla import record_mapping
-                (path.parent / "mapping.json").write_text(
-                    json.dumps(record_mapping(sk.text, index), indent=1, sort_keys=True))
-                stale = path.parent / "revisits.json"
-                if stale.exists():
-                    stale.unlink()          # the spec is new; no element stands revisited
-                out["pending_revisits"] = []
+                    mp = path.parent / "mapping.json"
+                    old_mapping = json.loads(mp.read_text()) if mp.exists() else None
+                    res = merge(path.read_text(), sk.text, index, old_mapping,
+                                canonical=facts.canonical if facts is not None else None)
+                    path.write_text(res.text)
+                    write_snapshot(root, path, res.text)
+                    from ..skeleton.regen import update_pending_revisits
+                    pending = update_pending_revisits(path, res.text, res.revisit, old_mapping, index)
+                    from ..skeleton.tla import refresh_mapping
+                    mp.write_text(json.dumps(refresh_mapping(res.text, index, old_mapping, pending),
+                                             indent=1, sort_keys=True))
+                    out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
+                               skipped=res.skipped, pending_revisits=[e["detail"] for e in pending])
+                else:
+                    path.write_text(sk.text)
+                    write_snapshot(root, path, sk.text)
+                    from ..skeleton.tla import record_mapping
+                    (path.parent / "mapping.json").write_text(
+                        json.dumps(record_mapping(sk.text, index), indent=1, sort_keys=True))
+                    stale = path.parent / "revisits.json"
+                    if stale.exists():
+                        stale.unlink()          # the spec is new; no element stands revisited
+                    out["pending_revisits"] = []
+            except Refusal as exc:
+                return _refusal(exc)               # a refusal is the body, never an exception out of the tool
             out["path"] = str(path)
         return out
 
@@ -4804,7 +4891,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 from ..confirm_java import confirm_counterexample as _confirm_java
                 from ..queries import JavaQueries
                 conf = _confirm_java(JavaQueries(root), run, module, cfg, subject=v.subject)
-                FindingLog(root).record_confirmation(conf)
+                # recorded by _with_admission, after the admission it is handed has been read
                 return _with_admission(_confirmation(conf, v), root, module, cfg)
             if lang == "go":                # Go's checks, through the same interface
                 from ..confirm_go import confirm_counterexample as _confirm_go

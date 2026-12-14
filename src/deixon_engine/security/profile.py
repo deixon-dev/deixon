@@ -86,14 +86,30 @@ PROFILE_PEER_KEX_RACE = Profile(
         Obligation(
             "async-transport",
             "the assignment runs later, on a completion callback: the writer of the racing field is a listener "
-            "registered on a future and the registering function does not wait for it",
-            "facts: the writer is the target of a lambda argument to an addListener call in the publisher, and the "
-            "publisher makes no blocking call after the registration"),
+            "registered on a future, and nothing the registering function does at or after that registration is "
+            "recorded as a wait — it makes no call and touches no state there, or, on a tree that names blocking "
+            "calls, none of the calls it makes there is one of them",
+            "facts: the writer is the target of a lambda argument to an addListener call in the publisher; the "
+            "publisher's blocking calls and its calls into callees the tree records as blocking (both with the "
+            "publisher's own line), and the state it accesses at or after the registration — the registration's own "
+            "read of its receiver aside. A publisher that makes any call "
+            "after the registration on a tree whose extractor records no blocking fact cannot be decided, and is "
+            "refused rather than passed on the extractor's silence; one that works on any state there is refused "
+            "too, because a wait that is not a call is not in the facts"),
         Obligation(
             "publish-before-assign",
-            "the state the reader validates is published before the field exists: a write to that state in the "
-            "publisher's region precedes the listener registration, and the sink's guard reads it",
-            "facts accesses: the state write's line < the addListener line, and the sink reads the state"),
+            "the state the reader validates is published before the field exists: a write to that state on a line "
+            "before the listener registration, reached by a call the publisher itself makes before it — a write "
+            "reached only through the registration is not one, because that body runs when the callback does — which "
+            "the path to the fault site reads before the use, and which is not the field the fault line reads: the "
+            "assignment to that field is the window itself, not a publication before it. A write the facts record on "
+            "the registration's own line is not one either: they carry a line per access and no order within a line, "
+            "so it is counted closed rather than placed before the window",
+            "facts accesses: the write's line < the addListener line, where a write in a callee is placed at the "
+            "line of the publisher's own call that reaches it and a body handed to another call is not the "
+            "publisher's own; the write's state read on the path to the sink before the step toward the use (a "
+            "caller's read before its own call toward the sink); and that state distinct from the field read at the "
+            "fault line"),
         Obligation(
             "null-sink",
             "the read at the fault line is unguarded: nothing between the sink's entry and the use tests the field "

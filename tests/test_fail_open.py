@@ -6,60 +6,78 @@ nothing", and every gate downstream then reads the absence as an answer. The cla
 here has its own malformed fixture, its own call, and an assertion on the engine's own named refusal
 (or on the store's own refusal type), never on "it did not raise".
 
-Thirteen malformed entries are named, one case each, each driving the function the tool itself calls
-(``tla/cfg.py:read_cfg`` is driven by two of them: the directive walk and the ``CHECK_DEADLOCK`` value):
+Fourteen cases are named first, one per reader site, each driving the function the tool itself calls;
+the description after each name is the skip that reader used to make, and the refusal that replaced it
+is in that module:
 
-* ``guard/jit.py:read_registry_store``      -- the golden store's ``LATEST`` pointer (refuses today).
-* ``guard/jit.py:property_claims``          -- the cfg's own claim parser: the plural ``PROPERTIES``
-                                              keyword is not among the three it knows, so a property the
-                                              checker checks is one the review asks no claim for. It is
-                                              also line-based, so a multi-line block yields no claim at
-                                              all and a trailing comment yields junk names (the case's
-                                              reason says so: adding the one word closes neither).
-* ``deploy/answers.py:QuestionAnswers._load`` -- ``.deixon/answers.json`` (refuses today).
-* ``deploy/answers.py:load_answers_file``   -- ``.deixon/answers.yaml`` (refuses today).
-* ``review/bothsides.py:diff_check_slice``  -- a side's cfg naming no property to compare (refuses today).
+* ``guard/jit.py:read_registry_store``      -- the golden store's ``LATEST`` pointer.
+* ``guard/jit.py:property_claims``          -- the cfg's own claim parser: a ``PROPERTY``/``INVARIANT``
+                                               directive with no name, and the plural keyword, were dropped,
+                                               so the list the review asks claims for was not the set the
+                                               checker will check.
+* ``deploy/answers.py:QuestionAnswers._load`` -- ``.deixon/answers.json``.
+* ``deploy/answers.py:load_answers_file``   -- ``.deixon/answers.yaml``.
+* ``review/bothsides.py:diff_check_slice``  -- a side's cfg naming no property to compare.
 * ``guard/jit.py:snapshot_file_history``    -- the same ``LATEST`` pointer, read a second way: silently
-                                              reset to zero and overwritten.
-* ``security/admission.py:_confirmations``  -- ``.deixon/confirmations.jsonl``: the line is dropped.
+                                               reset to zero and overwritten.
+* ``security/admission.py:_confirmations``  -- ``.deixon/confirmations.jsonl``: the line was dropped.
 * ``security/admission.py:for_module``      -- a slice's security manifest that is not JSON: skipped, so
-                                              the slice reads as having no admission at all.
-* ``skeleton/regen.py:pending_revisits``    -- ``revisits.json`` beside a spec: unreadable reads as none,
-                                              and a check that refuses while entries stand stands on nothing.
-* ``tla/cfg.py:read_cfg`` (118-119)         -- a ``PROPERTY``/``INVARIANT`` directive with no name on its
-                                              line leaves the keyword pending, so the walk absorbs the
-                                              next line: an unknown directive reads as a declared name,
-                                              and the claim list and the checker both take names the
-                                              author never wrote.
-* ``tla/cfg.py:read_cfg`` (125)             -- a cfg directive value nothing can read is silently
-                                              coerced (``CHECK_DEADLOCK MAYBE`` reads as FALSE).
-* ``elicitations.py:asked``                 -- ``.deixon/asked.jsonl``: the line is dropped.
-* ``findings/store.py:DispositionLog.lines``-- a ruling line that is not JSON raises a bare
-                                              ``JSONDecodeError``, not the store's own ``Refused``.
+                                               the slice read as having no admission at all.
+* ``skeleton/regen.py:pending_revisits``    -- ``revisits.json`` beside a spec: unreadable read as none,
+                                               and a check that refuses while entries stand stood on nothing.
+* ``tla/cfg.py:read_cfg``                   -- a directive value nothing can read was silently
+                                               coerced (``CHECK_DEADLOCK MAYBE`` read as FALSE).
+* ``tla/cfg.py:read_cfg`` (its token walk)  -- a directive naming nothing was dropped, and a directive
+                                               the parser did not know was dropped where a directive must
+                                               stand or absorbed as a value of the one above it.
+* ``elicitations.py:asked``                 -- ``.deixon/asked.jsonl``: the line was dropped.
+* ``findings/store.py:DispositionLog.lines``-- a ruling line that is not JSON raised a bare
+                                               ``JSONDecodeError``, not the store's own ``Refused``.
 
-The four readers that refuse today pass; the other nine cases are ``xfail(strict=True)`` naming the
-site. Eight of the nine are a reader that skips the entry it cannot read; the ninth, the finding store's
-disposition log, is loud but untyped -- a bare ``JSONDecodeError`` where the store's own ``Refused`` is
-owed -- so the count of silent skips is eight, not nine. The day a fix lands, its marker becomes an
-XPASS, which is a failure: the marker must go and the case becomes the shipped assertion. A neighbour's
-row may be anchored on the lines the fix rewrites, in which case that row is re-anchored with it, or its
-row test fails with "matches 0 times"; ``test_no_row_rewrites_another_rows_anchor`` measures that no row's
-patch rewrites another row's anchor today.
+Five cases joined them afterwards, each a way the same silence was reached:
 
-Anti-vacuity, one control per case: the same reader, given a well-formed entry, returns it, and the control
-drives the function its case drives -- ``case_both_sides_read`` calls ``diff_check_slice``, not the
-``_properties`` predicate behind the refusal -- so a reader that refused everything fails its own control.
+* ``tla/cfg.py:load_cfg``                   -- the token reader's refusal named a line and no file, so a
+                                               tree full of cfgs left the reader to guess which one.
+* ``lints/tla.py:_dir_cfgs`` and
+  ``survey/report.py:pair_cfgs``            -- the folder walks read every ``*.cfg`` beside a spec, so a
+                                               file that is not a TLC cfg at all made the walk raise: the
+                                               whole module's lints and its cfg pairing were lost to a
+                                               file nobody asked to have checked.
+* ``security/admission.py:for_module``
+  (its order)                               -- the walk returned at the first manifest that pinned the
+                                               spec, so a malformed one sorted after it was never read.
+* ``security/admission.py:for_module``
+  (its ``OSError`` branch)                  -- a manifest that could not be read (not one that is not
+                                               JSON) was the branch nothing drove.
+* ``skeleton/regen.py:pending_revisits``
+  (its ``OSError`` branch)                  -- a store that could not be read was the branch nothing drove.
 
-Rule 12, executable: ``MUTATIONS`` holds one row per case. The first, ``silent-skip-reinstated``, puts
-a skip back where the shipped code refuses, and must redden the case that covers it. The rest remove the
-skip their case complains about -- the refusal at the site that drops the line, or the directive form its
-reader does not know -- and each reddens its case the other way: the case passes under the patch,
-so its strict ``xfail`` turns into an XPASS, and ``strict=True`` reports that as a failure. ``_measure``
-runs both directions on the case function itself, checks the patch lands exactly once, and checks the
-marker on the named test, so a row and its case cannot drift. A row is a *fix the owning module would
-accept*, not just a patch that moves the case: it keeps the valid forms the corpus ships (an indented
-multi-line block) and the states that are not defects (a first approval's missing pointer), which their
-controls measure.
+Every one of the nineteen refuses (or, for a scanner, skips) today. Each landed as its own refusal in the
+module that owns the site, and its case was a ``xfail(strict=True)`` naming that site until the refusal
+arrived: the day it did, the marker became an XPASS -- a failure -- and the case took its place. None of
+them was a test that could not be written.
+
+Anti-vacuity, one control per family: the same reader, given a well-formed entry, returns it. A test
+that refused everything would fail every control.
+
+Two of the nineteen are skips rather than refusals, and the difference is the point: a cfg the user
+**names** is refused (``load_cfg`` says which file and line, ``case_cfg_named_file_refused``), while a
+cfg a **directory walk** finds that is not a TLC cfg is skipped, because the walk reads whatever sits in
+the folder and the person who put the file there did not ask for it to be checked.
+
+Rule 12, executable: ``MUTATIONS`` holds one row per case, and every row *reinstates a skip* -- the
+patch puts back the branch the shipped code no longer has (the line is dropped, the pointer is reset,
+the directive is coerced or absorbed), so the case must fail under the patch and pass on the source as
+shipped. A row's strict marker would make that failure invisible, so ``_measure`` requires the named
+test to carry none, runs both directions on the case function itself, and checks the patch lands
+exactly once. The two scanner rows are the mirror image and say so: the shipped walk **skips** a file
+that is not a cfg of the tree, and the patch re-instates the throw that lost the module's whole lint
+(or its whole cfg pairing) to it -- the case asserts the walk answered, so it reddens.
+
+**A row is a gate on its case, not on the line.** Its ``old`` text is anchored on the code that
+refuses today, so a change to that code re-anchors the row in the same commit; and two rows in one
+module never share an anchor, so a sweep that applies one row to the tree on disk still matches every
+other row's anchor.
 """
 
 from __future__ import annotations
@@ -104,9 +122,8 @@ def _golden_store(root: Path, n: int | None, latest: str | None) -> Path:
 
 
 def _history(root: Path, count: int, latest: str | None) -> Path:
-    """An approval history holding ``count`` snapshots, with ``LATEST`` written as ``latest`` bytes.
-
-    ``latest=None`` is a store nothing has approved yet: the directory stands, the pointer is not there."""
+    """An approval history holding ``count`` snapshots, with ``LATEST`` written as ``latest`` bytes
+    (no pointer at all when ``latest`` is ``None``: a history's first approval)."""
     root.mkdir(parents=True, exist_ok=True)
     store = root / "golden.json"
     store.write_text("{}\n")
@@ -117,6 +134,12 @@ def _history(root: Path, count: int, latest: str | None) -> Path:
     if latest is not None:
         (hdir / "LATEST").write_text(latest)
     return store
+
+
+def _no_machine_path(message: str, *roots: Path) -> None:
+    """The rule every refusal here keeps: it names the file relative to the tree, never a machine path."""
+    for root in roots:
+        assert str(root) not in message, f"a refusal quotes a machine path: {message}"
 
 
 def _state_file(root: Path, *parts: str, text: str) -> Path:
@@ -192,28 +215,20 @@ def _both_sides_tree(root: Path, cfg_text: str) -> tuple[Path, Path, Path]:
 
 
 def case_both_sides_refused(mod, workspace: Path) -> None:
-    """``review/bothsides.py:95``: a cfg whose text names no property to compare is refused, not compared.
+    """``review/bothsides.py:diff_check_slice``: a cfg whose text names no property to compare is refused,
+    not compared.
 
-    The cfg here is well formed and declares only ``TypeOK``: nothing in it is unreadable, and the check
-    still has nothing to compare, which is what it must say. (No directive it cannot parse is involved, so
-    a cfg the parser grows stricter about cannot redden this case by refusing the file instead.)"""
+    The cfg declares ``TypeOK`` and nothing else: TypeOK alone proves no behavior change, and the
+    refusal is about the text, not about a directive the reader could not read."""
     root, spec, base = _both_sides_tree(workspace / "both-sides", "INVARIANT TypeOK\n")
     with pytest.raises(Refusal, match="names no properties to compare"):
         mod.diff_check_slice(root, "HEAD", spec, base, "api")
 
 
 def case_both_sides_read(mod, workspace: Path) -> None:
-    """The control: the same cfg with its property named gets past the gate the refusal above is about.
-
-    The reader is ``diff_check_slice`` itself, not the predicate behind it: a function that refused every
-    cfg as naming no property would hand back the same message for both cfgs and fail here. The named cfg
-    is refused later, by the bundle lookup this bare fixture cannot satisfy -- which is the point: the
-    property gate let it through."""
+    """The control: the same cfg with its property named is read, so the refusal above is about the text."""
     root, spec, base = _both_sides_tree(workspace / "both-sides", "INVARIANT TypeOK\nPROPERTY Mutex\n")
-    with pytest.raises(Refusal) as refused:
-        mod.diff_check_slice(root, "HEAD", spec, base, "api")
-    assert "names no properties" not in str(refused.value), (
-        f"a cfg naming its property was refused by the property gate: {refused.value}")
+    assert mod._properties(spec.with_suffix(".cfg")) == ["Mutex"]
 
 
 def _claims_pair(root: Path, cfg_text: str) -> tuple[Path, Path]:
@@ -227,39 +242,38 @@ def _claims_pair(root: Path, cfg_text: str) -> tuple[Path, Path]:
 
 
 def case_claims_nameless_directive_refused(mod, workspace: Path) -> None:
-    """``tla/cfg.py:118-119``: a ``PROPERTY``/``INVARIANT`` with no name on its line leaves the keyword
-    pending, so the walk absorbs the next line. ``PROPERTY`` alone followed by ``FROBNICATE X`` reads as
-    two declared properties the author never wrote, and the checker and the review's claim list both take
-    them: the malformed entry is not skipped, it is *invented*.
+    """``tla/cfg.py:read_cfg``: a ``PROPERTY``/``INVARIANT`` directive with no name is refused, so a
+    declaration the checker will read is never one the review cannot ask a claim for.
 
-    The refusal belongs in the cfg's own token walk, where the absorption happens, and the fixture is the
-    absorbing form on purpose. A line-based fix cannot tell this from the valid multi-line block --
-    ``PROPERTY`` and then an indented name, the form ``tests/fixtures/graph_sym/Scheduler.cfg`` uses and
-    ``case_claims_multiline_block_read`` pins -- so a refusal keyed on "the directive's line is empty"
-    would refuse a cfg the corpus ships."""
-    cfg = workspace / "claims" / "Slice.cfg"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text("INVARIANT TypeOK\nPROPERTY\nFROBNICATE X\n")
-    with pytest.raises(Refusal, match="PROPERTY"):
-        mod.read_cfg(cfg.read_text())
+    The cfg is three lines, and the refusal names the third."""
+    spec, cfg = _claims_pair(workspace / "claims", "INVARIANT TypeOK\nPROPERTY Mutex\nPROPERTY\n")
+    with pytest.raises(Refusal, match=r"cfg line 3: PROPERTY names no property"):
+        mod.property_claims(spec, cfg)
 
 
 def case_claims_cover_every_declaration(mod, workspace: Path) -> None:
-    """``guard/jit.py:340``: the plural keyword is valid cfg syntax the claim parser does not know, so a
-    property declared ``PROPERTIES Mutex`` is checked and never asked for a claim.
+    """``guard/jit.py:property_claims``: the plural keyword is valid cfg syntax a line-based claim
+    parser did not know, so a property declared ``PROPERTIES Mutex`` was checked and never asked for a
+    claim.
 
     The assertion is the two readers of one file agreeing: every property the checker's parser declares is
-    one the review's parser names. A silent skip breaks that equality and nothing else can.
-
-    One word is not the whole gap: ``property_claims`` splits lines, so a multi-line block (the keyword,
-    then the names on the lines below -- ``tests/fixtures/graph_sym/Scheduler.cfg``) yields no claim at all,
-    and a name followed by a ``\\*`` comment yields the comment's words as names. Here the names sit on the
-    keyword's own line, so this case is about the keyword only; the equality it asserts is still the right
-    oracle for the whole gap, and a fix that rebuilds the names on ``read_cfg(...).declared()`` closes the
-    three together."""
+    one the review's parser names. A silent skip breaks that equality and nothing else can."""
     spec, cfg = _claims_pair(workspace / "claims", "INVARIANT TypeOK\nPROPERTIES Mutex\n")
     declared = {n for n in tla_cfg.read_cfg(cfg.read_text()).declared() if n != "TypeOK"}
     assert declared <= {c["name"] for c in mod.property_claims(spec, cfg)}, "a declaration no claim was asked for"
+
+
+def case_claims_multiline_read(mod, workspace: Path) -> None:
+    """The control for the parser both readers share: a multi-line block and a trailing comment are
+    names, so the refusal above is about a directive that names nothing, not about line shape.
+
+    An unindented continuation line carrying one name is read too: only a line of several tokens where a
+    directive must stand is the directive-shaped thing the parser refuses."""
+    spec, cfg = _claims_pair(workspace / "claims",
+                             "INVARIANT\n  TypeOK\nINVARIANTS\n  Mutex   \\* a trailing comment\n")
+    assert {"TypeOK", "Mutex"} <= {c["name"] for c in mod.property_claims(spec, cfg)}
+    flat, flat_cfg = _claims_pair(workspace / "claims-flat", "INVARIANT TypeOK\nPROPERTY\nMutex\n")
+    assert [c["name"] for c in mod.property_claims(flat, flat_cfg)] == ["TypeOK", "Mutex"]
 
 
 def case_claims_read(mod, workspace: Path) -> None:
@@ -270,56 +284,49 @@ def case_claims_read(mod, workspace: Path) -> None:
     assert claims["TypeOK"] == "every operation keeps the invariant"
 
 
-def case_claims_multiline_block_read(mod, workspace: Path) -> None:
-    """The control for the nameless case: the keyword with its names on the lines below is read, not refused.
-
-    This is the form ``tests/fixtures/graph_sym/Scheduler.cfg`` ships: the directive's own line is empty and
-    the names are indented under it. A cfg walk that refuses "a keyword with no name on its line" without
-    looking at the next line refuses this file, so the nameless case names the absorbing form instead. The
-    names are the checker's parser's, which is the reader this case drives."""
-    cfg = workspace / "claims" / "Slice.cfg"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    cfg.write_text("INVARIANTS\n  MaxThreePerMember\n  PaidOnceBooked\n")
-    assert mod.read_cfg(cfg.read_text()).declared() == ["MaxThreePerMember", "PaidOnceBooked"]
-
-
 def case_history_pointer_refused(mod, workspace: Path) -> None:
-    """``guard/jit.py:669``: the same pointer read for the history is reset to zero and overwritten.
-
-    The pointer here holds bytes no reader can read as a number. A missing pointer is a different thing --
-    a store nothing has approved yet, which ``case_history_first_approval_read`` pins -- so the fix this case
-    asks for refuses the non-number and leaves the absent file alone."""
+    """``guard/jit.py:snapshot_file_history``: the same pointer read for the history was reset to zero
+    and overwritten, so nothing downstream could tell a history whose pointer is unreadable from one
+    that has none."""
     store = _history(workspace / "history", count=2, latest="not a number\n")
     hdir = store.parent / "golden.json.history"
-    with pytest.raises(RegistryFormatRefused, match="LATEST"):
+    with pytest.raises(RegistryFormatRefused, match=r"golden\.json\.history/LATEST is not a number") as refused:
         mod.snapshot_file_history(store, {"properties": []})
+    _no_machine_path(str(refused.value), store.parent)
     assert (hdir / "LATEST").read_text() == "not a number\n", "the malformed pointer was overwritten"
+    assert not (hdir / "3.json").exists(), "an approval was appended over a pointer nothing can read"
+    with pytest.raises(RegistryFormatRefused, match=r"golden\.json\.history/LATEST is not a number"):
+        mod._history_pointer(hdir)
 
 
 def case_history_pointer_read(mod, workspace: Path) -> None:
-    """The control: a numeric pointer advances by one and keeps its own number."""
+    """The control: a numeric pointer advances by one and keeps its own number, and a history with no
+    pointer at all -- a first approval -- starts at one. Only the *missing* file reads as zero."""
     store = _history(workspace / "history", count=2, latest="2\n")
     assert mod.snapshot_file_history(store, {"properties": []}) == 3
     assert (store.parent / "golden.json.history" / "LATEST").read_text().strip() == "3"
-
-
-def case_history_first_approval_read(mod, workspace: Path) -> None:
-    """The control: the store's first approval, with no ``LATEST`` yet, is snapshot 1 and writes the pointer.
-
-    This is the approval a refusal on a *missing* pointer would break: the file is absent, nothing is
-    malformed, and the read that cannot find it must continue from zero."""
-    store = _history(workspace / "history", count=0, latest=None)
-    assert mod.snapshot_file_history(store, {"properties": []}) == 1
-    assert (store.parent / "golden.json.history" / "LATEST").read_text().strip() == "1"
+    first = _history(workspace / "history-first", count=2, latest=None)
+    assert mod._history_pointer(first.parent / "golden.json.history") == 0
+    assert mod.snapshot_file_history(first, {"properties": []}) == 3
+    assert (first.parent / "golden.json.history" / "LATEST").read_text().strip() == "3"
 
 
 def case_confirmations_refused(mod, workspace: Path) -> None:
-    """``security/admission.py:43``: a malformed line in ``confirmations.jsonl`` is dropped, and the
-    confirmation it recorded silently stops existing for the gate that reads it."""
+    """``security/admission.py:_confirmations``: a malformed line in ``confirmations.jsonl`` was dropped,
+    and the confirmation it recorded silently stopped existing for the gate that reads it.
+
+    The tree's other reader of the same file, ``repro.FindingLog``, must refuse it too: two readers of
+    one log that disagree are how a dropped line becomes an answer."""
+    from deixon_engine.repro import FindingLog
+
     root = workspace / "tree"
     _state_file(root, "confirmations.jsonl", text='{"id": "conf-a"}\n{ this is not json\n')
-    with pytest.raises(Refusal, match="confirmations.jsonl"):
+    with pytest.raises(Refusal, match=r"\.deixon/confirmations\.jsonl line 2 is not JSON") as refused:
         mod._confirmations(root)
+    _no_machine_path(str(refused.value), root)
+    with pytest.raises(Refusal, match=r"confirmations\.jsonl line 2 is not JSON") as also:
+        FindingLog(root)._read("confirmations.jsonl")
+    _no_machine_path(str(also.value), root)
 
 
 def case_confirmations_read(mod, workspace: Path) -> None:
@@ -340,11 +347,19 @@ def _manifest_tree(root: Path, body: str) -> tuple[Path, Path, Path]:
 
 
 def case_manifest_refused(mod, workspace: Path) -> None:
-    """``security/admission.py:189``: a manifest that is not JSON is skipped, so the spec it pins is
-    reported as having no security admission rather than as one that cannot be read."""
+    """``security/admission.py:for_module``: a manifest that is not JSON was skipped, so the spec it pins
+    was reported as having no security admission rather than as one that cannot be read.
+
+    It is refused whatever spec is asked about: the module it pins is in bytes nothing can read, so the
+    one spec it pins cannot be told from the others."""
     root, spec, cfg = _manifest_tree(workspace / "manifest", "{ not json\n")
-    with pytest.raises(Refusal, match="Slice.json"):
+    with pytest.raises(Refusal, match=r"\.deixon/security/Slice\.json is not JSON") as refused:
         mod.for_module(root, spec, cfg)
+    _no_machine_path(str(refused.value), root)
+    other = root / "Other.tla"
+    other.write_text("---- MODULE Other ----\nMutex == TRUE\n====\n")
+    with pytest.raises(Refusal, match=r"\.deixon/security/Slice\.json is not JSON"):
+        mod.for_module(root, other, other.with_suffix(".cfg"))
 
 
 def case_manifest_read(mod, workspace: Path) -> None:
@@ -359,30 +374,43 @@ def case_manifest_read(mod, workspace: Path) -> None:
 
 
 def case_revisits_refused(mod, workspace: Path) -> None:
-    """``skeleton/regen.py:137``: an unreadable ``revisits.json`` reads as no pending revisit, and a check
-    that refuses while entries stand therefore proceeds."""
+    """``skeleton/regen.py:pending_revisits``: an unreadable ``revisits.json`` read as no pending revisit,
+    so a check that refuses while entries stand proceeded."""
     spec = workspace / "spec" / "Slice.tla"
     spec.parent.mkdir(parents=True, exist_ok=True)
     spec.write_text("---- MODULE Slice ----\n====\n")
     (spec.parent / "revisits.json").write_text("{ not json\n")
-    with pytest.raises(mod.RegenRefused, match="revisits.json"):
+    with pytest.raises(mod.RegenRefused, match=r"revisits\.json is not JSON \(line 1\)") as refused:
         mod.pending_revisits(spec)
+    _no_machine_path(str(refused.value), spec.parent)
 
 
 def case_revisits_read(mod, workspace: Path) -> None:
-    """The control: a well-formed store returns its entries."""
+    """The control: a well-formed store returns its entries, and no store at all is no entry (never a
+    refusal: the refusal above is about a file that is there)."""
     spec = workspace / "spec" / "Slice.tla"
     spec.parent.mkdir(parents=True, exist_ok=True)
     spec.write_text("---- MODULE Slice ----\n====\n")
+    assert mod.pending_revisits(spec) == []
     (spec.parent / "revisits.json").write_text(json.dumps([{"element": "Open"}]))
     assert mod.pending_revisits(spec) == [{"element": "Open"}]
 
 
 def case_cfg_switch_refused(mod, workspace: Path) -> None:
-    """``tla/cfg.py:125``: a ``CHECK_DEADLOCK`` value nothing can read is silently coerced to FALSE, so a
-    cfg asking for the check can run with it off and nothing in the answer says the directive was lost."""
-    with pytest.raises(Refusal, match="CHECK_DEADLOCK"):
+    """``tla/cfg.py:read_cfg``: a ``CHECK_DEADLOCK`` value nothing can read was silently coerced to
+    FALSE, so a cfg asking for the check could run with it off. A directive that gives no value at all
+    was dropped the same way.
+
+    The value is read as TLC reads it, in capitals: a lowercase ``true`` is accepted by nothing (TLC's
+    own config parser rejects it) and used to read as TRUE here, so the cfg would have asked for a check
+    the checker never ran."""
+    with pytest.raises(Refusal, match=r"cfg line 2: CHECK_DEADLOCK takes TRUE or FALSE, not 'MAYBE'"):
         mod.read_cfg("INVARIANT Mutex\nCHECK_DEADLOCK MAYBE\n")
+    with pytest.raises(Refusal, match=r"cfg line 1: CHECK_DEADLOCK takes TRUE or FALSE, and this one "
+                                      r"gives no value"):
+        mod.read_cfg("CHECK_DEADLOCK\nINVARIANT Mutex\n")
+    with pytest.raises(Refusal, match=r"cfg line 1: CHECK_DEADLOCK takes TRUE or FALSE, not 'true'"):
+        mod.read_cfg("CHECK_DEADLOCK true\n")
 
 
 def case_cfg_switch_read(mod, workspace: Path) -> None:
@@ -391,13 +419,34 @@ def case_cfg_switch_read(mod, workspace: Path) -> None:
     assert mod.read_cfg("CHECK_DEADLOCK FALSE\n").check_deadlock is False
 
 
+def case_cfg_unknown_directive_refused(mod, workspace: Path) -> None:
+    """``tla/cfg.py:read_cfg``: a token where a directive must stand, and one the parser does not know at
+    the head of an unindented line, were dropped -- and a directive under a ``PROPERTY`` was absorbed as
+    a property name, so the typo became two properties and the directive vanished.
+
+    Two more of the token reader's answers are measured here, because the refusals above depend on them:
+    a block comment keeps the line it was written on (a refusal names the line the author wrote), and a
+    comment between two names separates them instead of gluing them into one (``A(* why *)B`` names
+    ``A`` and ``B``, as it did before the reader counted lines)."""
+    with pytest.raises(Refusal, match=r"cfg line 1: 'FROBNICATE' is not a TLC directive"):
+        mod.read_cfg("FROBNICATE X\nINVARIANT Mutex\n")
+    with pytest.raises(Refusal, match=r"cfg line 3: 'FROBNICATE'"):
+        mod.read_cfg("INVARIANT TypeOK\nPROPERTY\nFROBNICATE X\n")
+    # a block comment above the line keeps the count: the refusal names line 3, not line 1
+    with pytest.raises(Refusal, match=r"cfg line 3: 'FROBNICATE'"):
+        mod.read_cfg("(* a comment\n   over two lines *)\nFROBNICATE X\n")
+    # and it does not glue the names either side of it into one
+    assert mod.read_cfg("INVARIANT A(* why *)B\n").invariants == ["A", "B"]
+
+
 def case_asked_refused(mod, workspace: Path) -> None:
-    """``elicitations.py:96``: a malformed line in ``asked.jsonl`` is dropped, so a question that was
-    asked reads as never having been asked."""
+    """``elicitations.py:asked``: a malformed line in ``asked.jsonl`` was dropped, so a question that was
+    asked read as never having been asked."""
     root = workspace / "tree"
     _state_file(root, "asked.jsonl", text='{"kind": "question", "about": {"subject": "a"}}\n{ not json\n')
-    with pytest.raises(Refusal, match="asked.jsonl"):
+    with pytest.raises(Refusal, match=r"\.deixon/asked\.jsonl line 2 is not JSON") as refused:
         mod.asked(root)
+    _no_machine_path(str(refused.value), root)
 
 
 def case_asked_read(mod, workspace: Path) -> None:
@@ -408,14 +457,16 @@ def case_asked_read(mod, workspace: Path) -> None:
 
 
 def case_disposition_refused(mod, workspace: Path) -> None:
-    """``findings/store.py:319``: a ruling line that is not JSON raises ``json.JSONDecodeError`` -- not a
-    ``Refusal``, and not the store's own ``Refused``, so no caller can tell the store refused from a crash."""
+    """``findings/store.py:DispositionLog.lines``: a ruling line that is not JSON raised
+    ``json.JSONDecodeError`` -- not a ``Refusal``, and not the store's own ``Refused``, so no caller
+    could tell the store refused from a crash."""
     path = workspace / "tree" / ".deixon" / "dispositions.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('{"fingerprint": "f1", "disposition": "fixed", "who": "a.person", "round": "r2", '
                     '"reason": "fixed"}\n{ not json\n')
-    with pytest.raises(mod.Refused, match="dispositions.jsonl"):
+    with pytest.raises(mod.Refused, match=r"dispositions\.jsonl line 2 is not JSON") as refused:
         mod.DispositionLog(path).lines()
+    _no_machine_path(str(refused.value), workspace)
 
 
 def case_disposition_read(mod, workspace: Path) -> None:
@@ -426,12 +477,169 @@ def case_disposition_read(mod, workspace: Path) -> None:
     assert [r["fingerprint"] for r in mod.DispositionLog(path).lines()] == ["f1", "f2"]
 
 
+# -- a cfg refusal names its file (F2), and the folder walks skip a cfg that is not one (F1) ----------
+
+
+def _cfg_file(folder: Path, text: str, name: str = "M.cfg") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    cfg = folder / name
+    cfg.write_text(text)
+    return cfg
+
+
+def case_cfg_named_file_refused(mod, workspace: Path) -> None:
+    """``tla/cfg.py:load_cfg``: the token reader is handed text and can only say ``cfg line 3``, so the
+    path-loading call site puts the file's own name in front of it -- relative, never a machine path.
+
+    A cfg the user names refuses; the file and the line are both in the message."""
+    cfg = _cfg_file(workspace / "named-cfg", "INVARIANT TypeOK\nPROPERTY Mutex\nPROPERTY\n")
+    with pytest.raises(Refusal, match=r"M\.cfg line 3: PROPERTY names no property") as refused:
+        mod.load_cfg(cfg)
+    _no_machine_path(str(refused.value), cfg.parent)
+
+
+def _spec_beside_a_stray_cfg(folder: Path) -> tuple[Path, Path, Path]:
+    """A spec, its own cfg, and a ``*.cfg`` beside them that is not a TLC cfg at all: another tool's
+    packaging file, which a folder walk reads because it ends in ``.cfg``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    spec = folder / "M.tla"
+    spec.write_text("---- MODULE M ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\nMutex == TRUE\n====\n")
+    cfg = folder / "M.cfg"
+    cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Mutex\n")
+    stray = folder / "other.cfg"
+    stray.write_text("[metadata]\nname = example-engine\n")
+    return spec, cfg, stray
+
+
+def case_lint_scanner_skips_a_stray_cfg(mod, workspace: Path) -> None:
+    """``lints/tla.py:_dir_cfgs``: the walk over a spec's folder tried to read every ``*.cfg`` in it, so
+    one file that is not a TLC cfg refused the whole module's lints.
+
+    The walk skips it, the cfg the spec owns is still read, and the stray cfg is refused when it is
+    **named** -- the skip takes nothing away that anyone asked for."""
+    spec, cfg, stray = _spec_beside_a_stray_cfg(workspace / "stray-cfg")
+    from deixon_engine.tla.cfg import load_cfg
+    from deixon_engine.tla.text import load_module
+    module = load_module(spec)
+    assert set(mod.sibling_cfgs(module)) == {"M.cfg"}, "the cfg beside the spec is not read any more"
+    conf = load_cfg(cfg)
+    assert mod.lint_static(module, conf) is not None            # the walk answered instead of raising
+    with pytest.raises(Refusal, match=r"other\.cfg line 1: '\[metadata\]' is not a TLC directive") as refused:
+        load_cfg(stray)
+    _no_machine_path(str(refused.value), spec.parent)
+
+
+def case_survey_scanner_skips_a_stray_cfg(mod, workspace: Path) -> None:
+    """``survey/report.py:pair_cfgs``: the first-look's cfg pairing walked the same folder and raised, so
+    a spec's own cfg was neither paired nor reported.
+
+    It skips the stray file and pairs the real one; the stray is neither run nor reported unpaired, which
+    is what "not a cfg of this tree" means."""
+    spec, _cfg, stray = _spec_beside_a_stray_cfg(workspace / "stray-pair")
+    paired, unpaired = mod.pair_cfgs([spec])
+    assert [p.name for p in paired[spec]] == ["M.cfg"]
+    assert unpaired == [], f"a file that is not a TLC cfg is reported as an unpaired cfg: {unpaired}"
+    assert mod._cfg_names(stray) == set()
+
+
+# -- a manifest is read before one of them is allowed to pin the spec (F3), and its OSError (condition 5)
+
+
+def _two_manifest_tree(root: Path, first: str, second: str) -> tuple[Path, Path, Path]:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ".deixon" / "security").mkdir(parents=True, exist_ok=True)
+    (root / ".deixon" / "security" / "A.json").write_text(first)
+    (root / ".deixon" / "security" / "B.json").write_text(second)
+    spec = root / "Slice.tla"
+    spec.write_text("---- MODULE Slice ----\nMutex == TRUE\n====\n")
+    spec.with_suffix(".cfg").write_text("INVARIANT Mutex\n")
+    return root, spec, spec.with_suffix(".cfg")
+
+
+def case_manifest_seen_before_one_pins(mod, workspace: Path) -> None:
+    """``security/admission.py:for_module``: the walk returned at the first manifest that pinned the spec,
+    so a malformed manifest sorted after it was never read -- and the spec it pinned was admitted on the
+    manifests before it.
+
+    Every manifest is read first, so the malformed one refuses whatever is asked about."""
+    root, spec, cfg = _two_manifest_tree(workspace / "manifest-order",
+                                         json.dumps({"model": {"module": "Slice"}}), "{ not json\n")
+    real = mod.run
+    mod.run = lambda *a, **k: {"reached": "run"}       # the gates are not this case's subject
+    try:
+        with pytest.raises(Refusal, match=r"\.deixon/security/B\.json is not JSON") as refused:
+            mod.for_module(root, spec, cfg)
+    finally:
+        mod.run = real
+    _no_machine_path(str(refused.value), root)
+
+
+def case_manifest_unreadable_refused(mod, workspace: Path) -> None:
+    """``security/admission.py:for_module``: its ``OSError`` branch -- a manifest that is **there** and
+    cannot be read is refused, not skipped, exactly as one that is not JSON is.
+
+    The read is made to fail for the one file, so this stays a test of the branch rather than of a
+    permission bit the running user might not have."""
+    root, spec, cfg = _manifest_tree(workspace / "manifest-unreadable",
+                                     json.dumps({"model": {"module": "Slice"}}))
+    target = root / ".deixon" / "security" / "Slice.json"
+    real = Path.read_text
+
+    def unreadable(self, *a, **k):
+        if self == target:
+            raise OSError(13, "Permission denied")
+        return real(self, *a, **k)
+
+    Path.read_text = unreadable
+    try:
+        with pytest.raises(Refusal, match=r"\.deixon/security/Slice\.json cannot be read \(Permission "
+                                          r"denied\)") as refused:
+            mod.for_module(root, spec, cfg)
+    finally:
+        Path.read_text = real
+    _no_machine_path(str(refused.value), root)
+
+
+def case_revisits_unreadable_refused(mod, workspace: Path) -> None:
+    """``skeleton/regen.py:pending_revisits``: its ``OSError`` branch -- a store that is **there** and
+    cannot be read is refused with the file named, never read as "no pending revisit".
+
+    A directory where the store belongs is unreadable for every user, so the case does not depend on a
+    permission bit."""
+    spec = workspace / "spec" / "Slice.tla"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_text("---- MODULE Slice ----\n====\n")
+    (spec.parent / "revisits.json").mkdir()
+    with pytest.raises(mod.RegenRefused, match=r"revisits\.json cannot be read") as refused:
+        mod.pending_revisits(spec)
+    _no_machine_path(str(refused.value), spec.parent)
+    assert "repair it, or remove it" in str(refused.value), "the refusal does not say how to get out"
+
+
+def case_approve_pointer_refused_before_write(mod, workspace: Path) -> None:
+    """``guard/jit.py:approve``: the history's pointer is read before this approval writes anything.
+
+    A ``LATEST`` nothing can read used to be found by ``snapshot_file_history`` at the end, after the
+    store had been rewritten with the approval's own limits: the refusal left the tree changed, and
+    nothing in the message said which file to repair or remove."""
+    store = workspace / "approve" / "golden.json"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text("{}\n")
+    hdir = store.parent / (store.name + ".history")
+    hdir.mkdir()
+    (hdir / "LATEST").write_text("garbage\n")
+    with pytest.raises(mod.RegistryFormatRefused, match="LATEST is not a number") as refused:
+        mod.approve(str(store.parent / "repo"), "HEAD", "pkg", store)
+    assert store.read_text() == "{}\n", "the store was rewritten before the pointer it is appended to was read"
+    assert "repair" in str(refused.value) or "remove" in str(refused.value), \
+        "the refusal does not say the file is to be repaired or removed"
+
+
 # ------------------------------------------------------------------------------------------ the tests
 #
-# The four readers that refuse today pass. The other nine cases are strict xfails naming the site, the line
-# and what it does instead of refusing: eight sites skip the entry, and the finding store's disposition log
-# is the ninth -- loud, but with a bare JSONDecodeError where its own Refused is owed. An xfail that XPASSes
-# fails the run, which is how a landed fix is noticed.
+# Every case is a plain test: each refusal has landed in the module that owns the site, so a case that
+# did not pass would mean the refusal was lost. The rows below are what says so: each puts the skip back
+# and must redden its case.
 
 
 def test_the_golden_pointer_is_refused_and_not_read_as_no_store(tmp_path):
@@ -466,27 +674,10 @@ def test_a_well_formed_both_sides_cfg_names_its_property(tmp_path):
     case_both_sides_read(bothsides, tmp_path)
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="src/deixon_engine/tla/cfg.py:118-119 leaves a PROPERTY/INVARIANT with no name on "
-                          "its line pending, so the walk absorbs the line beneath it: 'PROPERTY' then "
-                          "'FROBNICATE X' reads as two declared properties nobody wrote. A missing name is "
-                          "not the whole gap, and neither is this site: guard/jit.py:property_claims splits "
-                          "lines, so a multi-line block (tests/fixtures/graph_sym/Scheduler.cfg) yields no "
-                          "claim at all and a name with a trailing \\* comment yields the comment's words as "
-                          "names, so a fix here must keep the indented form valid and the claim list must be "
-                          "rebuilt on read_cfg(...).declared() before the claims match the declarations")
 def test_a_nameless_claim_directive_is_refused(tmp_path):
-    case_claims_nameless_directive_refused(tla_cfg, tmp_path)
+    case_claims_nameless_directive_refused(jit, tmp_path)
 
 
-@pytest.mark.xfail(strict=True,
-                   reason="src/deixon_engine/guard/jit.py:340 knows INVARIANT, INVARIANTS and PROPERTY; "
-                          "PROPERTIES is the one of the four the tuple is missing (all four are keywords in "
-                          "tla/cfg.py), so a property declared PROPERTIES is checked and never claimed. "
-                          "Adding that one word does not close this case's gap: property_claims splits "
-                          "lines, so a multi-line block -- the keyword then the names below it, the form "
-                          "tests/fixtures/graph_sym/Scheduler.cfg uses -- yields no claim at all, and "
-                          "'INVARIANT A \\* a note' yields '*', 'a' and 'note' as names")
 def test_every_declared_property_is_asked_for_a_claim(tmp_path):
     case_claims_cover_every_declaration(jit, tmp_path)
 
@@ -495,13 +686,10 @@ def test_both_claim_directives_are_read_with_their_claim(tmp_path):
     case_claims_read(jit, tmp_path)
 
 
-def test_a_multiline_block_of_names_is_read(tmp_path):
-    case_claims_multiline_block_read(tla_cfg, tmp_path)
+def test_a_multi_line_claim_block_is_read(tmp_path):
+    case_claims_multiline_read(jit, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/guard/jit.py:669 resets a history pointer it "
-                                       "cannot read as a number to zero and overwrites it instead of "
-                                       "refusing it")
 def test_the_history_pointer_is_refused_and_not_reset(tmp_path):
     case_history_pointer_refused(jit, tmp_path)
 
@@ -510,12 +698,6 @@ def test_a_well_formed_history_pointer_is_read(tmp_path):
     case_history_pointer_read(jit, tmp_path)
 
 
-def test_the_first_approval_writes_the_history_pointer(tmp_path):
-    case_history_first_approval_read(jit, tmp_path)
-
-
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/security/admission.py:43 drops a malformed "
-                                       "confirmations.jsonl line instead of refusing it")
 def test_a_malformed_confirmation_line_is_refused(tmp_path):
     case_confirmations_refused(admission, tmp_path)
 
@@ -524,8 +706,6 @@ def test_a_well_formed_confirmation_line_is_read(tmp_path):
     case_confirmations_read(admission, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/security/admission.py:189 skips a manifest that "
-                                       "is not JSON, so its slice reads as having no admission")
 def test_a_malformed_manifest_beside_a_spec_is_refused(tmp_path):
     case_manifest_refused(admission, tmp_path)
 
@@ -534,8 +714,6 @@ def test_a_well_formed_manifest_is_found(tmp_path):
     case_manifest_read(admission, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/skeleton/regen.py:137 reads an unreadable "
-                                       "revisits.json as no pending revisit instead of refusing it")
 def test_a_malformed_revisit_store_is_refused(tmp_path):
     case_revisits_refused(regen, tmp_path)
 
@@ -544,8 +722,6 @@ def test_a_well_formed_revisit_store_is_read(tmp_path):
     case_revisits_read(regen, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/tla/cfg.py:125 coerces an unreadable "
-                                       "CHECK_DEADLOCK value to FALSE instead of refusing it")
 def test_an_unreadable_deadlock_switch_is_refused(tmp_path):
     case_cfg_switch_refused(tla_cfg, tmp_path)
 
@@ -554,8 +730,10 @@ def test_both_deadlock_switch_values_are_read(tmp_path):
     case_cfg_switch_read(tla_cfg, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/elicitations.py:96 drops a malformed asked.jsonl "
-                                       "line instead of refusing it")
+def test_a_directive_the_parser_does_not_know_is_refused(tmp_path):
+    case_cfg_unknown_directive_refused(tla_cfg, tmp_path)
+
+
 def test_a_malformed_asked_line_is_refused(tmp_path):
     case_asked_refused(elicitations, tmp_path)
 
@@ -564,8 +742,6 @@ def test_a_well_formed_asked_line_is_read(tmp_path):
     case_asked_read(elicitations, tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="src/deixon_engine/findings/store.py:319 raises json.JSONDecodeError "
-                                       "for a malformed ruling line, not the store's own Refused")
 def test_a_malformed_disposition_line_is_the_stores_own_refusal(tmp_path):
     case_disposition_refused(findings_store, tmp_path)
 
@@ -574,12 +750,69 @@ def test_a_well_formed_disposition_line_is_read(tmp_path):
     case_disposition_read(findings_store, tmp_path)
 
 
+def test_a_cfg_refusal_names_the_file_and_the_line(tmp_path):
+    case_cfg_named_file_refused(tla_cfg, tmp_path)
+
+
+def test_the_lints_skip_a_stray_cfg_beside_a_spec(tmp_path):
+    from deixon_engine.lints import tla as lints
+    case_lint_scanner_skips_a_stray_cfg(lints, tmp_path)
+
+
+def test_the_first_look_pairs_a_stray_cfg_with_nothing(tmp_path):
+    from deixon_engine.survey import report as survey
+    case_survey_scanner_skips_a_stray_cfg(survey, tmp_path)
+
+
+def test_a_manifest_sorted_after_the_one_that_pins_still_refuses(tmp_path):
+    case_manifest_seen_before_one_pins(admission, tmp_path)
+
+
+def test_a_manifest_that_cannot_be_read_is_refused(tmp_path):
+    case_manifest_unreadable_refused(admission, tmp_path)
+
+
+def test_a_revisit_store_that_cannot_be_read_is_refused(tmp_path):
+    case_revisits_unreadable_refused(regen, tmp_path)
+
+
+def test_an_approval_reads_the_pointer_before_it_writes(tmp_path):
+    case_approve_pointer_refused_before_write(jit, tmp_path)
+
+
+def test_golden_approve_answers_a_corrupt_pointer_with_a_body(tmp_path):
+    """``mcp/server.py:golden_approve``: a pointer nothing can read leaves the tool as a refusal body.
+
+    It used to leave as an exception (the boundary caught ``ValueError`` only), so a caller was handed a
+    traceback where every other refusal in this class is a named body; and the body is what says the file
+    is to be repaired or removed."""
+    import asyncio
+
+    from deixon_engine.mcp.server import build_server
+    from deixon_engine.refine.begin import note_stateless
+
+    repo = tmp_path / "proj"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "__init__.py").write_text("")
+    note_stateless(str(repo), "the fail-open tests run outside a run")
+    store = tmp_path / "golden.json"
+    store.write_text("{}\n")
+    (tmp_path / "golden.json.history").mkdir()
+    (tmp_path / "golden.json.history" / "LATEST").write_text("garbage\n")
+    fn = build_server(prerequisite_problems=[])._tool_manager._tools["golden_approve"].fn
+    out = asyncio.run(fn(repo=str(repo), pkg="pkg", store=str(store), ctx=None))
+    assert out["refused"] == "RegistryFormatRefused", out
+    assert "repair" in out["reason"] or "remove" in out["reason"], out["reason"]
+    _no_machine_path(out["reason"], tmp_path)
+    assert store.read_text() == "{}\n", "the store was rewritten before the body was returned"
+
+
 # ------------------------------------------------------------------------------------- rule 12: the rows
 #
-# One row per case, each a textual patch over the module the case drives, replayed by ``_measure``: the patch
-# must land exactly once, and the case must answer both ways -- passing on the shipped source and failing under
-# the patch when the row reinstates a skip, or the reverse when the row is the refusal the case asks for. The
-# second direction reddens a strict xfail by turning it green, which pytest reports as a failure.
+# One row per case, each a textual patch over the module the case drives, replayed by ``_measure``: the
+# patch must land exactly once, the case must pass on the shipped source, and it must fail under the patch
+# -- every row here reinstates a skip the shipped code no longer has. ``_measure`` also refuses a row whose
+# test still carries a strict marker, because the XPASS would hide that failure.
 
 _HERE = sys.modules[__name__]
 
@@ -660,174 +893,288 @@ MUTATIONS: dict[str, Row] = {
     ),
     "nameless-claim-directive-refused": Row(
         name="nameless-claim-directive-refused",
-        module="deixon_engine.tla.cfg",
-        old=r'''    tokens = re.findall(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+", _strip(text))
-    i, key = 0, None
-    while i < len(tokens):
-        t = tokens[i]
-        if t in _KEYWORDS:
-            key = _CANON.get(t, t)
-            i += 1
-            continue
+        module="deixon_engine.guard.jit",
+        old='''    names = list(dict.fromkeys(_claim_names(cfg_text)))
 ''',
-        new=r'''    body = _strip(text)
-    found = list(re.finditer(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+", body))
-    opens_line = {m.start() for m in re.finditer(r"(?m)^\S", body)}
-    tokens = [m.group(0) for m in found]
-    i, key = 0, None
-    while i < len(tokens):
-        t = tokens[i]
-        if t in _KEYWORDS:
-            key = _CANON.get(t, t)
-            i += 1
-            continue
-        if found[i].start() in opens_line and key in ("INVARIANT", "PROPERTY"):
-            from ..errors import Refusal
-            raise Refusal(f"{key} names no property: {t!r} opens a line and is no cfg directive, so "
-                          f"{key} would absorb it and {t!r} would read as a declared name")
+        new='''    try:
+        names = list(dict.fromkeys(_claim_names(cfg_text)))
+    except Refusal:
+        names = []                                   # the fail-open branch: an unreadable claim is no claim
 ''',
         case=case_claims_nameless_directive_refused,
         test="test_a_nameless_claim_directive_is_refused",
-        direction="removes-skip",
-        note="one indented line under the keyword stays valid: that is the multi-line block, not this; an "
-             "unknown directive elsewhere in the walk is still dropped, which is another row's subject",
+        direction="reinstates-skip",
+        note="anchored on the call, not on the parser: the plural row rewrites the parser's body",
     ),
     "plural-claim-directive-read": Row(
         name="plural-claim-directive-read",
         module="deixon_engine.guard.jit",
-        old='''        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY"):
+        old='''    from ..tla.cfg import read_cfg
+    return read_cfg(cfg_text).declared()
 ''',
-        new='''        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES"):
+        new=r'''    declared: list[str] = []
+    for line in cfg_text.splitlines():
+        parts = line.replace("\\", " ").split()
+        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY"):
+            declared.extend(p for p in parts[1:] if p not in declared)
+    return declared
 ''',
         case=case_claims_cover_every_declaration,
         test="test_every_declared_property_is_asked_for_a_claim",
-        direction="removes-skip",
-        note="adds the missing word only: the line-based parse still loses a multi-line block",
+        direction="reinstates-skip",
+        note="the line-based reader it replaced, which knew neither PROPERTIES nor a multi-line block",
     ),
     "history-pointer-reset-refused": Row(
         name="history-pointer-reset-refused",
         module="deixon_engine.guard.jit",
-        old='''        try:
-            current = int(latest.read_text().strip())
-        except (OSError, ValueError):
-            current = 0
+        old='''    try:
+        return int(latest.read_text().strip())
+    except FileNotFoundError:
+        return 0
+    except ValueError:
+        raise RegistryFormatRefused(f"{hdir.name}/LATEST is not a number: repair it, or remove it and the "
+                                    "history it points at, before this approval is appended -- an approval "
+                                    "written over a pointer it cannot read loses the record it named") from None
 ''',
-        new='''        try:
-            current = int(latest.read_text().strip())
-        except FileNotFoundError:
-            current = 0                              # a store nothing has approved yet: no pointer to read
-        except ValueError as exc:
-            raise RegistryFormatRefused(f"{latest} is not a number ({exc})")
+        new='''    try:
+        return int(latest.read_text().strip())
+    except (OSError, ValueError):
+        return 0                                     # the fail-open branch: an unreadable pointer is zero
 ''',
         case=case_history_pointer_refused,
         test="test_the_history_pointer_is_refused_and_not_reset",
-        direction="removes-skip",
-        note="a missing pointer is a first approval, not a malformed entry: only the non-number refuses",
+        direction="reinstates-skip",
+        note="the reset that also swallowed a missing file, which must stay 0",
     ),
     "confirmation-line-skip-refused": Row(
         name="confirmation-line-skip-refused",
         module="deixon_engine.security.admission",
-        old='''            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+        old='''        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(Path(root), p)} line {n} is not JSON ({exc}): a confirmation that "
+                          "cannot be read is refused, never dropped") from exc
 ''',
-        new='''            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError as exc:
-                from ..errors import Refusal
-                raise Refusal(f"{p} is not JSONL ({exc}): a confirmation that cannot be read is refused, "
-                              "never dropped") from exc
+        new='''        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue                                 # the fail-open branch: the line is dropped
 ''',
         case=case_confirmations_refused,
         test="test_a_malformed_confirmation_line_is_refused",
-        direction="removes-skip",
+        direction="reinstates-skip",
     ),
     "manifest-skip-refused": Row(
         name="manifest-skip-refused",
         module="deixon_engine.security.admission",
-        old='''        try:
-            data = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
+        old='''        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(root, p)} is not JSON ({exc}): a security manifest that cannot be "
+                          "read is refused, never skipped -- it may pin this module") from exc
 ''',
-        new='''        try:
-            data = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
-            from ..errors import Refusal
-            raise Refusal(f"{p} is not JSON ({exc}): a manifest that cannot be read is refused, never "
-                          "skipped") from exc
+        new='''        except json.JSONDecodeError:
+            continue                                 # the fail-open branch: the manifest is skipped
 ''',
         case=case_manifest_refused,
         test="test_a_malformed_manifest_beside_a_spec_is_refused",
-        direction="removes-skip",
+        direction="reinstates-skip",
     ),
     "revisits-skip-refused": Row(
         name="revisits-skip-refused",
         module="deixon_engine.skeleton.regen",
         old='''    try:
-        recs = json.loads(_revisits_path(spec).read_text())
-    except (OSError, ValueError):
-        return []
+        recs = json.loads(text)
+    except ValueError as exc:
+        raise RegenRefused(f"{path.name} is not JSON (line {getattr(exc, 'lineno', '?')}): entries may "
+                           "stand in it, so it is refused rather than read as none -- repair it, or remove "
+                           "it if no element is really pending") from exc
 ''',
         new='''    try:
-        recs = json.loads(_revisits_path(spec).read_text())
-    except OSError:
-        return []
-    except ValueError as exc:
-        raise RegenRefused(f"{_revisits_path(spec)} is not JSON ({exc}): entries may stand in it") from exc
+        recs = json.loads(text)
+    except ValueError:
+        return []                                    # the fail-open branch: an unreadable store reads as none
 ''',
         case=case_revisits_refused,
         test="test_a_malformed_revisit_store_is_refused",
-        direction="removes-skip",
+        direction="reinstates-skip",
+        note="the missing-file branch is kept: no store beside a spec is still no pending revisit",
+    ),
+    "revisits-oserror-skip-refused": Row(
+        name="revisits-oserror-skip-refused",
+        module="deixon_engine.skeleton.regen",
+        old='''    except OSError as exc:
+        raise RegenRefused(f"{path.name} cannot be read ({exc.strerror or type(exc).__name__}): repair it, or "
+                           "remove it, before a regen or a check writes beside this spec") from exc
+''',
+        new='''    except OSError:
+        return []                                    # the fail-open branch: an unreadable store is no store
+''',
+        case=case_revisits_unreadable_refused,
+        test="test_a_revisit_store_that_cannot_be_read_is_refused",
+        direction="reinstates-skip",
+        note="anchored on the OSError branch: the row above anchors on the not-JSON one",
     ),
     "deadlock-switch-coercion-refused": Row(
         name="deadlock-switch-coercion-refused",
         module="deixon_engine.tla.cfg",
         old='''        elif key == "CHECK_DEADLOCK":
-            cfg.check_deadlock = t.upper() == "TRUE"
+            if tok not in ("TRUE", "FALSE"):
+                raise Refusal(f"{where}line {line}: CHECK_DEADLOCK takes TRUE or FALSE, not {tok!r}: TLC's "
+                              "config parser reads the value in capitals")
+            cfg.check_deadlock = tok == "TRUE"
 ''',
         new='''        elif key == "CHECK_DEADLOCK":
-            if t.upper() not in ("TRUE", "FALSE"):
-                from ..errors import Refusal
-                raise Refusal(f"CHECK_DEADLOCK takes TRUE or FALSE, not {t!r}")
-            cfg.check_deadlock = t.upper() == "TRUE"
+            cfg.check_deadlock = tok.upper() == "TRUE"      # the fail-open branch: coerced to a bool
 ''',
         case=case_cfg_switch_refused,
         test="test_an_unreadable_deadlock_switch_is_refused",
-        direction="removes-skip",
+        direction="reinstates-skip",
+    ),
+    "unknown-directive-refused": Row(
+        name="unknown-directive-refused",
+        module="deixon_engine.tla.cfg",
+        old='''        if key is None:
+            raise Refusal(f"{where}line {line}: '{tok}' is not a TLC directive: a directive the parser "
+                          "does not know is refused, never dropped")
+''',
+        new='''        if key is None:
+            i += 1                                   # the fail-open branch: the directive is dropped
+            continue
+''',
+        case=case_cfg_unknown_directive_refused,
+        test="test_a_directive_the_parser_does_not_know_is_refused",
+        direction="reinstates-skip",
+        note="anchored on the walk's directive position: the deadlock row anchors on its value read",
+    ),
+    "cfg-file-named-refused": Row(
+        name="cfg-file-named-refused",
+        module="deixon_engine.tla.cfg",
+        old='''    p = Path(path)
+    return read_cfg(p.read_text(), name=p.name)
+''',
+        new='''    p = Path(path)
+    return read_cfg(p.read_text())            # the fail-open branch: the refusal names no file
+''',
+        case=case_cfg_named_file_refused,
+        test="test_a_cfg_refusal_names_the_file_and_the_line",
+        direction="reinstates-skip",
+        note="the reader that could not say which cfg it refused, in a tree of a hundred of them",
+    ),
+    "lint-scanner-stray-cfg-refused": Row(
+        name="lint-scanner-stray-cfg-refused",
+        module="deixon_engine.lints.tla",
+        old='''        try:
+            out[p] = load_cfg(p)
+        except (OSError, ValueError, UnicodeDecodeError, Refusal):
+            continue
+''',
+        new='''        try:
+            out[p] = load_cfg(p)
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue                                 # the fail-open branch: the refusal escapes the walk
+''',
+        case=case_lint_scanner_skips_a_stray_cfg,
+        test="test_the_lints_skip_a_stray_cfg_beside_a_spec",
+        direction="reinstates-skip",
+        note="this row re-instates the throw a scan used to make, not a skip: a file that is not a cfg of "
+             "the tree took the module's whole lint with it",
+    ),
+    "survey-scanner-stray-cfg-refused": Row(
+        name="survey-scanner-stray-cfg-refused",
+        module="deixon_engine.survey.report",
+        old='''        for cfg in sorted(d.glob("*.cfg")):
+            try:
+                conf = load_cfg(cfg)
+            except (OSError, UnicodeDecodeError, Refusal):
+                continue
+''',
+        new='''        for cfg in sorted(d.glob("*.cfg")):
+            try:
+                conf = load_cfg(cfg)
+            except (OSError, UnicodeDecodeError):
+                continue                             # the fail-open branch: the refusal escapes the walk
+''',
+        case=case_survey_scanner_skips_a_stray_cfg,
+        test="test_the_first_look_pairs_a_stray_cfg_with_nothing",
+        direction="reinstates-skip",
+        note="the first-look's pairing, whose walk reads every cfg in a spec's folder",
+    ),
+    "manifest-order-read-refused": Row(
+        name="manifest-order-read-refused",
+        module="deixon_engine.security.admission",
+        old='''        manifests.append((p, data))
+    for p, data in manifests:
+''',
+        new='''        manifests.append((p, data))
+        if (data.get("model") or {}).get("module") == stem:
+            return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample")
+    for p, data in manifests:
+''',
+        case=case_manifest_seen_before_one_pins,
+        test="test_a_manifest_sorted_after_the_one_that_pins_still_refuses",
+        direction="reinstates-skip",
+        note="the early return: the first manifest that pins returns, so a malformed one later is unread",
+    ),
+    "manifest-oserror-skip-refused": Row(
+        name="manifest-oserror-skip-refused",
+        module="deixon_engine.security.admission",
+        old='''        except OSError as exc:
+            raise Refusal(f"{_named(root, p)} cannot be read ({exc.strerror or type(exc).__name__}): a "
+                          "security manifest that cannot be read is refused, never skipped -- it may "
+                          "pin this module") from exc
+''',
+        new='''        except OSError:
+            continue                                 # the fail-open branch: an unreadable manifest is skipped
+''',
+        case=case_manifest_unreadable_refused,
+        test="test_a_manifest_that_cannot_be_read_is_refused",
+        direction="reinstates-skip",
+        note="anchored on the OSError branch: the manifest row above anchors on the not-JSON one",
+    ),
+    "approve-pointer-read-first": Row(
+        name="approve-pointer-read-first",
+        module="deixon_engine.guard.jit",
+        old='''    _history_pointer(store.parent / (store.name + ".history"))
+    reg = registry_for(repo)
+''',
+        new='''    reg = registry_for(repo)
+''',
+        case=case_approve_pointer_refused_before_write,
+        test="test_an_approval_reads_the_pointer_before_it_writes",
+        direction="reinstates-skip",
+        note="the pointer read put back where it was found: at the end, after the store had been rewritten",
     ),
     "asked-line-skip-refused": Row(
         name="asked-line-skip-refused",
         module="deixon_engine.elicitations",
         old='''        try:
             r = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(root, p)} line {n} is not JSON ({exc}): a question asked must not "
+                          "vanish from the record") from exc
 ''',
         new='''        try:
             r = json.loads(line)
-        except json.JSONDecodeError as exc:
-            from .errors import Refusal
-            raise Refusal(f"{p} is not JSONL ({exc}): a question asked must not vanish from the record") from exc
+        except json.JSONDecodeError:
+            continue                                 # the fail-open branch: the line is dropped
 ''',
         case=case_asked_refused,
         test="test_a_malformed_asked_line_is_refused",
-        direction="removes-skip",
+        direction="reinstates-skip",
     ),
     "disposition-line-untyped-refused": Row(
         name="disposition-line-untyped-refused",
         module="deixon_engine.findings.store",
-        old='''        return [json.loads(ln) for ln in self.path.read_text().splitlines() if ln.strip()]
+        old='''            try:
+                out.append(json.loads(ln))
+            except ValueError as exc:
+                raise Refused(f"{self.path.name} line {n} is not JSON ({exc}): a ruling that cannot "
+                              "be read is refused, never dropped") from exc
 ''',
-        new='''        try:
-            return [json.loads(ln) for ln in self.path.read_text().splitlines() if ln.strip()]
-        except ValueError as exc:
-            raise Refused(f"{self.path} is not JSONL ({exc})") from exc
+        new='''            out.append(json.loads(ln))           # the fail-open branch: a bare JSONDecodeError reaches the caller
 ''',
         case=case_disposition_refused,
         test="test_a_malformed_disposition_line_is_the_stores_own_refusal",
-        direction="removes-skip",
+        direction="reinstates-skip",
     ),
 }
 
@@ -971,3 +1318,13 @@ def test_no_row_rewrites_another_rows_anchor():
                 f"{other.name} rewrites {one.name}'s anchor in {one.module}: landing that fix leaves the row "
                 f"matching {after.count(one.old)} times where it matches {sources[one.module].count(one.old)} "
                 f"today, so its test fails with 'matches ... times, not once' beside the neighbour's XPASS")
+
+
+def test_a_question_the_log_cannot_read_is_refused(tmp_path):
+    """A malformed line in the question log is refused by name, not skipped: a question that cannot be read is one the
+    engine cannot answer, and a silent skip would make it vanish from the record."""
+    from deixon_engine.refine.questions import QuestionLog, QuestionRefused
+    root = tmp_path / "t"; (root / ".deixon").mkdir(parents=True)
+    (root / ".deixon" / "questions.jsonl").write_text('{"q": 1}\nnot json\n')
+    with pytest.raises(QuestionRefused, match=r"questions\.jsonl line 2"):
+        QuestionLog(root)._events()

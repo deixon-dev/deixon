@@ -310,7 +310,7 @@ hand-back answers lack today:
   and the run continues on hand-back, reporting the switch. Usage lands
   in the first-look report.
 
-## 9. Safety rails, against the governance rules
+## 9. Safety rails, against the fleet's rules
 
 - **Rule 1 (MUSTs are checked).** Every MUST the judge skills state is a
   refusal in code: schema-invalid output after retries refuses; over

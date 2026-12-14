@@ -19,6 +19,40 @@ module's. It refuses to replace a post-commit hook it did not write. The hook st
 detached, with no terminal (``</dev/null``), and exits 0 at once, so a commit never waits for the
 guard and never fails because of it. ``DEIXON_GUARD=0`` turns it off for one commit.
 
+The second hook here is the **release gate**, the same installer's own block in ``pre-push``:
+
+    python3 -m deixon_engine.guard.hook install-pre-push --repo R [--evals DIR] [--receipt P] [--verifier P]
+    python3 -m deixon_engine.guard.hook uninstall-pre-push --repo R
+
+A release is prevented, not discouraged: the release process produces ``RELEASE-OK.json`` with one command, and
+this hook refuses any ``refs/tags/v*`` the refs on stdin name unless that receipt exists, is reachable through its
+verifier, certifies the tag's peeled commit, certifies the wheel being released, and verifies (its digest over the
+inputs it read, its independent reviewer's signature, its age, and all four gates). A branch push is untouched: the
+hook reads the refs, and only a ``refs/tags/v*`` is held to the receipt. A tag *deletion* carries no commit to
+certify, so it is not held to one.
+
+**The refs are read once and handed back.** A ``pre-push`` hook is shared ground: git writes the refs to stdin and
+whatever hook is installed may read them. This block reads every line once into a variable, decides, and then
+replays the same lines to the rest of the hook (the bytes that were there before the install, carried in the block
+as a quoted heredoc and run by ``sh`` with the lines piped back in), so a hook installed underneath it still sees
+exactly what git sent. Without that, installing this gate silently starves every other pre-push check -- a
+``push_checks``-style hook reading ``cat`` would see nothing and report nothing wrong. The block is inserted into
+whatever ``pre-push`` was already there and never replaces it -- ``strip_guard`` cuts only the block this installer
+wrote (marker line to its own end marker), so a second install is idempotent and a removal leaves the other hook's
+bytes exactly where they were.
+
+Nothing about the release process is baked in: where the receipt and its verifier are, and the command that
+produces the receipt, come from ``install-pre-push`` (or the environment at push time):
+``DEIXON_RELEASE_RECEIPT``, ``DEIXON_VERIFIER``, ``DEIXON_RELEASE_WHEEL_SHA256``, ``DEIXON_RELEASE_WHEEL`` and
+``DEIXON_RECEIPT_COMMAND``. With no verifier configured the install is refused rather than writing a hook that
+cannot check anything.
+
+**What this hook cannot do**, stated where it is installed so nobody mistakes it for the enforcement: a local hook
+runs only when it is installed and only when the push does not pass ``--no-verify``, and a fresh clone has no hooks
+at all. The only enforcement a pusher cannot skip is server-side: a tag protection rule on ``refs/tags/v*`` with a
+required status check that a workflow sets for that exact commit, and that workflow checking the wheel it builds
+from that commit against the receipt. The hook is the local, early answer; the server rule is the guarantee.
+
 ``run`` guards ``<commit>^1..<commit>`` advisory-only (no gate) and writes the report to
 ``<git dir>/deixon-guard/<sha12>.txt``, and to ``latest.txt`` when that commit is still ``HEAD``. Runs
 queue on a lock. Whatever happens (a first commit, no store, a guard error), ``run`` writes a
@@ -223,12 +257,12 @@ def _git(repo: str, *args: str) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def hook_path(repo: str) -> Path:
+def hook_path(repo: str, name: str = "post-commit") -> Path:
     hooks = _git(repo, "rev-parse", "--git-path", "hooks")
     if hooks is None:
         raise HookRefused(f"{repo} is not a git repository")
     p = Path(hooks)
-    return (p if p.is_absolute() else Path(repo) / p) / "post-commit"
+    return (p if p.is_absolute() else Path(repo) / p) / name
 
 
 def report_dir(repo: str) -> Path:
@@ -279,6 +313,357 @@ def uninstall(repo: str) -> bool:
     if MARKER not in path.read_text(errors="replace"):
         raise HookRefused(f"{path} was not written by this installer; leaving it")
     path.unlink()
+    return True
+
+
+# --------------------------------------------------------------------------------------- the release gate
+#
+# A release that has not passed its gates is not a release; it is a tag someone pushed. The release process writes
+# the receipt with one command; this is the block that refuses a `v*` tag without one, installed in `pre-push`,
+# composed into whatever pre-push hook the repository already had.
+
+PRE_PUSH_MARKER = "# deixon release gate (pre-push)"
+PRE_PUSH_END = "# deixon release gate: end"
+SHEBANG = "#!/bin/sh"
+ZERO_SHA = "0" * 40
+#: The shells a foreign ``pre-push`` hook may name on its ``#!`` line. The block below is POSIX shell, and the rest
+#: of the hook is replayed under the interpreter its own shebang names, so this is the set in which both are true.
+#: A hook written in another language (``python3``, ``node``, ``perl``) is refused at install instead of composed
+#: under a shebang that cannot run the block -- which is not a refusal at push time, it is every push failing with
+#: a syntax error, and the hook it was installed over stopped working without a word.
+POSIX_SHELLS = ("sh", "bash", "dash", "ash", "ksh", "mksh", "pdksh", "zsh", "busybox")
+#: The heredoc markers the block carries. Neither can appear in a foreign hook: a hook containing one is refused at
+#: install rather than cut at the wrong line.
+LINES_HEREDOC = "DEIXON_PUSH_LINES"
+REST_HEREDOC = "DEIXON_HOOK_REST_END"
+
+#: The checks, in the order they run, each a name and the shell the block carries for it. A name is also what
+#: ``omit`` takes, so a test can remove exactly one behaviour and show what then passes -- the break-verification
+#: replay -- and every refusal is attributed to the check that made it (``refuse "<name>" "..."``), so a row is
+#: measured on a sentence only its own removal can remove.
+PRE_PUSH_CHECKS: tuple[tuple[str, str], ...] = (
+    (
+        "only-tags",
+        'case "$remote_ref" in refs/tags/v*) ;; *) continue ;; esac',
+    ),
+    (
+        "not-a-deletion",
+        'case "$local_sha" in %s) continue ;; esac' % ZERO_SHA,
+    ),
+    (
+        "receipt-present",
+        'if [ ! -f "$receipt" ]; then refuse "receipt-present" "there is no release receipt at $receipt"; '
+        "continue; fi",
+    ),
+    (
+        "verifier-reachable",
+        'if [ ! -f "$verifier" ]; then refuse "verifier-reachable" '
+        '"the receipt cannot be checked: no verifier at $verifier"; continue; fi',
+    ),
+    (
+        "wheel-known",
+        'if [ -z "$wheel_sha" ]; then\n'
+        'refuse "wheel-known" "no wheel digest is known for this push: set DEIXON_RELEASE_WHEEL or '
+        'DEIXON_RELEASE_WHEEL_SHA256"\n'
+        "continue\n"
+        "fi",
+    ),
+    (
+        "receipt-readable",
+        'if ! receipt_pair=$("$python" -c \'import json,sys; r=json.load(open(sys.argv[1])); '
+        'print(r["candidate"]["engine_git"] + " " + r["candidate"]["wheel_sha256"])\' "$receipt" 2>/dev/null); then\n'
+        'refuse "receipt-readable" "the receipt at $receipt cannot be read, so it certifies nothing"\n'
+        "continue\n"
+        "fi\n"
+        "receipt_git=${receipt_pair%% *}\n"
+        "receipt_wheel=${receipt_pair#* }",
+    ),
+    # the pair is compared only when the receipt named one: an unreadable receipt has its own refusal above, and
+    # must not produce this one, or the two checks' sentences would be each other's.
+    (
+        "commit-compared",
+        'if [ -n "$receipt_git" ] && [ "$receipt_git" != "$peel" ]; then\n'
+        'refuse "commit-compared" "the receipt at $receipt certifies commit $receipt_git, and $tag is $peel"\n'
+        "continue\n"
+        "fi",
+    ),
+    (
+        "wheel-compared",
+        'if [ -n "$receipt_wheel" ] && [ "$receipt_wheel" != "$wheel_sha" ]; then\n'
+        'refuse "wheel-compared" "the receipt at $receipt certifies wheel $receipt_wheel, and the wheel being '
+        'released is $wheel_sha"\n'
+        "continue\n"
+        "fi",
+    ),
+    (
+        "receipt-verifies",
+        'if ! "$python" "$verifier" "$receipt" --repo "$repo_root" --tag-commit "$peel" '
+        '--wheel "$wheel_sha"; then\n'
+        'refuse "receipt-verifies" "the receipt at $receipt does not verify for $tag"\n'
+        "continue\n"
+        "fi",
+    ),
+)
+
+
+def shebang_shell(text: str) -> str | None:
+    """The POSIX shell a hook's ``#!`` line names, as the command to run it, or None if it names another language.
+
+    ``#!/bin/sh``, ``#!/bin/bash -eu`` and ``#!/usr/bin/env bash`` all name a shell; ``#!/usr/bin/env python3``
+    names none. The returned command is the one the hook itself asks for, so the replay runs the rest of the hook
+    under the interpreter it was written for and not under this file's ``sh``: a bash hook's arrays stay arrays,
+    whichever ``/bin/sh`` the machine has. A file with no ``#!`` line returns None and is not refused -- it is not a
+    hook written in another language, it is a body that will be given the block's own shebang.
+    """
+    lines = text.splitlines()
+    if not lines or not lines[0].startswith("#!"):
+        return None
+    words = lines[0][2:].split()
+    if not words:
+        return None
+    command, args = words[0], words[1:]
+    if Path(command).name == "env":
+        args = [word for word in args if not word.startswith("-")]       # `env -S bash -eu`
+        if not args:
+            return None
+        command = args[0]
+    return command if Path(command).name in POSIX_SHELLS else None
+
+
+def pre_push_text(
+    *,
+    python: str,
+    receipt: str,
+    verifier: str,
+    receipt_command: str = "",
+    rest: str = "",
+    rest_shell: str = "sh",
+    omit: tuple[str, ...] = (),
+) -> str:
+    """The release gate's block: a `pre-push` hook's body, marker-delimited, ending in its own end marker.
+
+    It reads the refs git hands it on stdin into one variable, so every line is read exactly once, and afterwards
+    hands those same lines back to the rest of the hook: ``rest`` is the bytes the hook carried before the install,
+    embedded here as a quoted heredoc and run by ``rest_shell`` with the replayed lines on its stdin, the hook's own
+    ``$0`` and its own arguments. ``rest_shell`` is the interpreter the foreign hook's shebang named (see
+    :func:`shebang_shell`), so a bash hook is replayed by bash and not by this file's ``sh``. A branch (or any
+    non-``refs/tags/v*``) ref is skipped before a single check runs, and a tag deletion (the zero sha) is skipped
+    too: there is no commit in it to certify. For a ``v*`` tag the peeled commit is resolved first --
+    ``<sha>^{commit}``, so an annotated tag is checked by what it points at and not by the tag object.
+
+    ``omit`` drops named checks and is what the break-verification replay uses; nothing else in this module ever
+    passes it.
+    """
+    q = shlex.quote
+    # the command a refusal tells a pusher to run: whatever the release process documents, and nothing guessed
+    _default_command = "".join(
+        ch for ch in (receipt_command or "not configured: set DEIXON_RECEIPT_COMMAND") if ch not in "}$`\\\""
+    )
+    body = "\n".join(
+        "  " + line
+        for name, shell in PRE_PUSH_CHECKS
+        if name not in omit
+        for line in shell.splitlines()
+    )
+    for marker in (LINES_HEREDOC, REST_HEREDOC):
+        if marker in rest:
+            raise HookRefused(
+                f"the pre-push hook that is already installed contains the line {marker!r}, which this block uses "
+                f"as a heredoc marker; merge the two by hand"
+            )
+    replay = ""
+    if rest.strip():
+        replay = (
+            "rest=$(cat <<'%s'\n%s\n%s\n)\n"
+            # `"$0" "$@"` is the hook's own: git calls a hook as `<hook> <remote-name> <remote-url>`, and a replay
+            # that dropped them handed the hook underneath an empty `$1`, `$2` and a `$#` of 0. Quoted, so a remote
+            # name with a space in it stays one argument -- the shape the hook was written against.
+            "printf '%%s\\n' \"$push_lines\" | %s -c \"$rest\" \"$0\" \"$@\"\n"
+            "exit $?\n" % (REST_HEREDOC, rest.rstrip("\n"), REST_HEREDOC, q(rest_shell))
+        )
+    else:
+        replay = "exit 0\n"
+    return f"""\
+{PRE_PUSH_MARKER}: a v* tag is pushed only with a release receipt every gate passed
+python=${{DEIXON_PYTHON:-{q(python)}}}
+receipt=${{DEIXON_RELEASE_RECEIPT:-{q(receipt)}}}
+verifier=${{DEIXON_VERIFIER:-{q(verifier)}}}
+receipt_command=${{DEIXON_RECEIPT_COMMAND:-{_default_command}}}
+wheel_sha=${{DEIXON_RELEASE_WHEEL_SHA256:-}}
+repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || repo_root=$PWD
+if [ -z "$wheel_sha" ] && [ -n "${{DEIXON_RELEASE_WHEEL:-}}" ]; then
+  wheel_sha=$("$python" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' \\
+    "$DEIXON_RELEASE_WHEEL" 2>/dev/null)
+fi
+refused=0
+refuse() {{
+  echo "refused: a release tag needs a passing release receipt [$1] ($2)" >&2
+  echo "  the receipt is written by the command your release process documents:" >&2
+  echo "      $receipt_command" >&2
+  echo "  and checked by: $verifier <receipt> --tag-commit <sha> --wheel <sha256>" >&2
+  echo "  a branch push is unaffected." >&2
+  refused=1
+}}
+# every ref line git sent, read once here and handed back to the rest of this hook below
+push_lines=$(cat)
+while read -r local_ref local_sha remote_ref remote_sha; do
+  tag=$remote_ref
+  peel=$(git rev-parse --verify --quiet "${{local_sha}}^{{commit}}") || peel=""
+{body}
+done <<{LINES_HEREDOC}
+$push_lines
+{LINES_HEREDOC}
+[ "$refused" = 0 ] || exit 1
+{replay}{PRE_PUSH_END}
+"""
+
+
+
+def own_block_at(lines: list[str], start: int) -> int | None:
+    """The index of the end marker that closes the block opening at ``start``, or None.
+
+    The block is this installer's only when the marker line and its end marker are both there; anything else that
+    merely begins with the marker text is somebody else's line and is left alone. This is why :func:`strip_guard`
+    can never cut to the wrong place: without an end marker under it, there is no block to cut.
+    """
+    for index in range(start + 1, len(lines)):
+        if lines[index].strip() == PRE_PUSH_END:
+            return index
+    return None
+
+
+def strip_guard(text: str, where: str = "the pre-push hook") -> str:
+    """``text`` with every block this installer wrote taken out, and every other byte left where it was.
+
+    A pre-push hook is shared ground: another tool may have put its own checks there. Cutting our block out by its
+    own marker and end marker is what lets an install be idempotent (no second block, no doubled refusal) and a
+    removal leave the other hook exactly as it was. A marker line with no end marker under it is refused rather
+    than guessed at: the end is the only thing that says where somebody else's text starts.
+    """
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    index = 0
+    while index < len(lines):
+        if lines[index].lstrip().startswith(PRE_PUSH_MARKER):
+            end = own_block_at(lines, index)
+            if end is None:
+                raise HookRefused(
+                    f"{where}: the release gate's marker has no `{PRE_PUSH_END}` under it, so what this installer "
+                    f"wrote cannot be told from what it did not; leaving the file alone"
+                )
+            index = end + 1
+            continue
+        out.append(lines[index])
+        index += 1
+    return "".join(out)
+
+
+def _compose(existing: str, block: str) -> str:
+    """The old hook with the block installed under its shebang, the block first so a refusal comes first."""
+    kept = strip_guard(existing)
+    lines = kept.splitlines(keepends=True)
+    if lines and lines[0].startswith("#!"):
+        shebang, rest = lines[0].rstrip("\n"), "".join(lines[1:])
+    else:
+        shebang, rest = SHEBANG, kept
+    return shebang + "\n" + block + rest
+
+
+def release_gate_defaults(repo: str, evals: str | None, receipt: str | None, verifier: str | None) -> dict:
+    """Where the receipt and its verifier are, baked into the block at install time (env overrides at push time).
+
+    Nothing is guessed and no directory is baked in: with no ``--verifier`` (or ``DEIXON_VERIFIER``) the install is
+    refused, because a hook that cannot name the program that checks a receipt checks nothing. ``--receipt``
+    defaults to ``RELEASE-OK.json`` beside the verifier's tree, and ``--evals`` is kept only as the base for that
+    default.
+    """
+    evals_dir = (str(Path(evals).expanduser()) if evals
+                 else os.environ.get("DEIXON_EVALS_REPO") or None)
+    chosen_verifier = verifier or os.environ.get("DEIXON_VERIFIER")
+    chosen_receipt = receipt or os.environ.get("DEIXON_RELEASE_RECEIPT")
+    if not chosen_verifier:
+        raise HookRefused(
+            "install-pre-push needs the path of the program that verifies a release receipt: pass --verifier PATH "
+            "or set DEIXON_VERIFIER. Nothing is guessed here, and a hook that cannot name its verifier would "
+            "refuse every tag for the wrong reason."
+        )
+    verifier_path = str(Path(chosen_verifier).expanduser())
+    if chosen_receipt:
+        receipt_path = str(Path(chosen_receipt).expanduser())
+    elif evals_dir:
+        receipt_path = str(Path(evals_dir) / "RELEASE-OK.json")
+    else:
+        receipt_path = str(Path(verifier_path).parent / "RELEASE-OK.json")
+    return {
+        "evals": evals_dir or "",
+        "receipt": receipt_path,
+        "verifier": verifier_path,
+        "receipt_command": os.environ.get("DEIXON_RECEIPT_COMMAND", ""),
+    }
+
+
+def install_pre_push(repo: str, python: str | None = None, evals: str | None = None,
+                     receipt: str | None = None, verifier: str | None = None,
+                     receipt_command: str | None = None) -> Path:
+    """Install the release gate as its own block in ``pre-push``, keeping whatever was there.
+
+    Idempotent: the second call writes the same bytes, because the block is cut out before it is put back. A
+    ``pre-push`` hook this installer did not write is not replaced, and not refused for merely existing either --
+    the block goes above it, and the block carries the other hook's bytes so it can run them with the refs replayed
+    on their stdin and with the hook's own arguments (see :func:`pre_push_text`); the copy left in the file below the
+    end marker is unreachable because the block exits.
+
+    One foreign hook *is* refused, before anything is written: one whose ``#!`` line names something that is not a
+    POSIX shell. The block is shell, and it would be composed under that shebang, so a ``python3`` hook would fail
+    at the block's first line on every push -- the gate would not refuse a tag, it would stop every push and break
+    the hook it was installed over. Refusing here leaves that hook exactly as it was and says which shebang it is.
+    """
+    defaults = release_gate_defaults(str(Path(repo).resolve()), evals, receipt, verifier)
+    if receipt_command is not None:
+        defaults["receipt_command"] = receipt_command
+    path = hook_path(repo, "pre-push")
+    existing = path.read_text(errors="replace") if path.exists() else ""
+    rest = strip_guard(existing, str(path)) if existing.strip() else ""
+    rest_shell = "sh"
+    if rest.splitlines() and rest.splitlines()[0].startswith("#!"):
+        named = shebang_shell(rest)
+        if named is None:
+            raise HookRefused(
+                f"{path} is a hook written for {rest.splitlines()[0].strip()!r}, not for a POSIX shell. This "
+                f"installer writes a shell block, and the block would be composed under that shebang: every push "
+                f"would fail at it and the hook that is already there would stop running. Nothing was written -- "
+                f"merge the release gate into that hook by hand, or move it aside and install over a shell hook."
+            )
+        rest_shell = named             # the rest runs under the interpreter its own shebang names
+        rest = "".join(rest.splitlines(keepends=True)[1:])       # the shebang stays the file's own
+    block = pre_push_text(
+        python=python or sys.executable,
+        receipt=defaults["receipt"],
+        verifier=defaults["verifier"],
+        receipt_command=defaults["receipt_command"],
+        rest=rest,
+        rest_shell=rest_shell,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_compose(existing, block))
+    path.chmod(0o755)
+    return path
+
+
+def uninstall_pre_push(repo: str) -> bool:
+    """Take the release gate's block out of ``pre-push``; the file goes only when nothing else is left in it."""
+    path = hook_path(repo, "pre-push")
+    if not path.exists():
+        return False
+    text = path.read_text(errors="replace")
+    if PRE_PUSH_MARKER not in text:
+        return False
+    left = strip_guard(text, str(path))
+    if not left.strip() or left.strip() == SHEBANG:
+        path.unlink()
+        return True
+    path.write_text(left)
+    path.chmod(0o755)
     return True
 
 
@@ -644,6 +1029,21 @@ def main(argv=None) -> int:
                            help="wall-clock budget for one run (default %(default)s)")
         if name == "run":
             p.add_argument("--commit", required=True)
+    gate = sub.add_parser("install-pre-push", help="install the release gate's block in pre-push")
+    gate.add_argument("--repo", default=".")
+    gate.add_argument("--evals", default=None,
+                      help="the release process's directory, the base for the receipt's default path "
+                           "(default $DEIXON_EVALS_REPO)")
+    gate.add_argument("--receipt", default=None,
+                      help="the receipt's path (default <evals>/RELEASE-OK.json, else beside the verifier)")
+    gate.add_argument("--verifier", default=None,
+                      help="the program that verifies a receipt; required (default $DEIXON_VERIFIER)")
+    gate.add_argument("--receipt-command", default=None,
+                      help="the command the refusal tells a pusher to run to produce the receipt "
+                           "(default $DEIXON_RECEIPT_COMMAND)")
+    gate.add_argument("--python", default=None, help="the interpreter the verifier runs under")
+    off = sub.add_parser("uninstall-pre-push", help="take the release gate's block out of pre-push")
+    off.add_argument("--repo", default=".")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "install":
@@ -651,6 +1051,11 @@ def main(argv=None) -> int:
                                        review_timeout=a.review_timeout, budget=a.budget)}")
         elif a.cmd == "uninstall":
             print("removed" if uninstall(a.repo) else "no post-commit hook")
+        elif a.cmd == "install-pre-push":
+            print(f"installed {install_pre_push(a.repo, python=a.python, evals=a.evals, receipt=a.receipt,
+                                               verifier=a.verifier, receipt_command=a.receipt_command)}")
+        elif a.cmd == "uninstall-pre-push":
+            print("removed" if uninstall_pre_push(a.repo) else "no release gate in pre-push")
         else:
             if argv is None:
                 # this is the hook's own process, not a library call inside somebody else's, so it may take

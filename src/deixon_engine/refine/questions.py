@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..errors import Refusal
-from ..layout import state_path
+from ..layout import state_path, state_rel
 
 
 class AnswerRefused(Refusal):
@@ -126,7 +126,19 @@ class QuestionLog:
     def _events(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return [json.loads(l) for l in self.path.read_text().splitlines() if l.strip()]
+        out = []
+        for n, line in enumerate(self.path.read_text().splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise QuestionRefused(
+                    f"{state_rel(self.root, 'questions.jsonl')} line {n} is not JSON ({exc.msg}): the log is "
+                    "append-only and written only by ask_user/answer_question, so a line that is not a record "
+                    "is a hand edit or a truncated write — fix or remove that line, and no question is read "
+                    "half-logged") from exc
+        return out
 
     def _append(self, event: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

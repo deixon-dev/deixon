@@ -4,14 +4,17 @@
 #         (about a minute of tests).
 # full  — the whole suite and the release gate: weekly, on release tags (v*), and by hand (workflow_dispatch).
 #         While the repository is private, the weekly run is skipped to save Actions minutes; run it by hand.
-# release — on a v* tag only, after full passes: the wheel full built and smoke-tested goes to PyPI (trusted
-#         publishing: PyPI checks this workflow's identity, so no token is stored) and onto a GitHub release.
+# release — on a v* tag only, after full passes: the tag's release must already carry the release receipt, which
+#         this job downloads and verifies against the commit the tag names and the wheel full built from it, then
+#         publishes that wheel to PyPI (trusted publishing: PyPI checks this workflow's identity, so no token is
+#         stored) and adds it to the same release.
 # publish — by hand, naming an existing tag (workflow_dispatch -f publish_tag=v0.6.1): a tag whose full run
-#         cannot finish is still published without a token. It checks out that tag, builds the wheel, runs the
-#         same fresh-venv smoke and tag-vs-version gate, publishes it and creates the GitHub release if absent.
+#         cannot finish is still published without a token. It checks out that tag, builds the wheel, verifies the
+#         same receipt against that build, and publishes it and creates no release of its own.
 #
 # Linux only. Actions are pinned to full commit SHAs. The workflow token can only read, except in the release
-# and publish jobs, which may create the release and request the PyPI identity token. No secrets are used.
+# and publish jobs, which may read the tag's release and add the wheel to it, and request the PyPI identity token.
+# No secrets are used.
 
 name: ci
 
@@ -188,6 +191,13 @@ jobs:
         # serial before; on a two-core runner those 4 CPU-bound workers oversubscribe the cores instead. `-n auto`
         # runs one worker per core, and addopts' `--dist loadfile` still keeps whole files together.
         run: python -m pytest -q -p no:cacheprovider -rfE --durations=15 -n auto
+      - name: Release gate — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # The receipt names the wheel's digest, and it must be written before the run that builds the wheel, so two
+        # builds of one commit have to be one file. A wheel records the timestamps of what it packs; taking them
+        # from the commit -- a fact of the tag, the same on every runner and in every rerun -- is what makes the
+        # digest predictable instead of a property of the runner's clock. `%ct` is the committer date in seconds,
+        # which is the form the packaging tooling reads.
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Release gate — build the wheel
         run: python -m build --wheel --outdir dist
       - name: Release gate — fresh-venv smoke
@@ -221,13 +231,55 @@ jobs:
       name: pypi
       url: https://pypi.org/project/deixon-engine/
     permissions:
-      contents: write   # create the GitHub release
+      contents: write   # read the receipt, upload the wheel to its release
       id-token: write   # PyPI trusted publishing
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
         with:
           name: wheel
           path: dist
+      - name: Release gate — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # No wheel is built in this job: it publishes the one `full` built and verifies the receipt against it. The
+        # variable is pinned here too, because the digest this job checks is only meaningful if the same tag always
+        # builds the same bytes -- a job that may rebuild (a rerun, a future step) must not produce a second wheel
+        # for one commit.
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Release gate — the receipt this tag must carry
+        # The receipt is attached to this tag's release by the release process before this run. It is downloaded
+        # here, by asset id, because a name in a list is not evidence: the step below verifies what came back.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+                 --jq '.assets[] | select(.name == "RELEASE-OK.json") | .id' 2>/dev/null | head -1 || true)
+          if [ -z "${id:-}" ]; then
+            echo "no release for $GITHUB_REF_NAME carries RELEASE-OK.json, so nothing certifies this tag." >&2
+            echo "The receipt is written by the command the release process documents and attached to this tag's" >&2
+            echo "release. Until it is there, this tag is a tag someone pushed: nothing is published." >&2
+            exit 1
+          fi
+          mkdir -p receipt
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$id" > receipt/RELEASE-OK.json
+          echo "downloaded RELEASE-OK.json (asset $id) from the release for $GITHUB_REF_NAME"
+      - name: Release gate — the receipt verifies against this run's wheel
+        # Not a check on the file's name: the wheel is the one `full` built from this tag's commit, and the commit
+        # is the tag's own. A receipt the pusher wrote about some other pair is refused here, in the only place a
+        # release actually happens.
+        env:
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+        run: |
+          set -eu
+          commit=$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")
+          wheel=$(ls dist/*.whl)
+          echo "commit $commit, wheel $wheel ($(sha256sum "$wheel"))"
+          python3 tools/release/verify_receipt.py receipt/RELEASE-OK.json \
+            --tag-commit "$commit" --wheel-file "$wheel"
       - name: Publish to PyPI
         # PyPI first: a version on PyPI can never be replaced, so a re-run skips it rather than failing.
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
@@ -235,15 +287,15 @@ jobs:
           packages-dir: dist/
           skip-existing: true
       - name: GitHub release with the same wheel
+        # The release already exists -- it is where the receipt came from -- so the wheel is added to it, and the
+        # receipt is republished beside the wheel rather than the wheel being published alone.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $GITHUB_REF_NAME already exists"; exit 0
-          fi
-          gh release create "$GITHUB_REF_NAME" dist/*.whl -R "$GITHUB_REPOSITORY" --verify-tag \
-            --title "deixon $GITHUB_REF_NAME" \
-            --notes "The wheel this run built, tested and published to PyPI as deixon-engine ${GITHUB_REF_NAME#v}."
+          set -eu
+          gh release upload "$GITHUB_REF_NAME" dist/*.whl receipt/RELEASE-OK.json \
+            -R "$GITHUB_REPOSITORY" --clobber
+          echo "release $GITHUB_REF_NAME carries the wheel this run built and the receipt it verified"
 
   # The manual, token-free publish path. `release` waits for `full`; when `full` cannot finish inside its runner's
   # limit, a tag is stuck and a human token is the only way out. This job takes the tag by name instead and repeats
@@ -277,6 +329,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           ref: ${{ inputs.publish_tag }}
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
         with:
           python-version: "3.12"
@@ -284,8 +337,44 @@ jobs:
           cache-dependency-path: "pyproject.toml"
       - name: Install
         run: python -m pip install build setuptools wheel
+      - name: Release gate — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # This job builds the wheel from the tag it was handed, so the receipt written before the run can only name
+        # it if the build is reproducible: the timestamps come from the commit, not from this runner's clock.
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Release gate — build the wheel
         run: python -m build --wheel --outdir dist
+      - name: Release gate — the receipt this tag must carry
+        # The receipt, downloaded by asset id from the release the dispatch names: a name in a list is not
+        # evidence, and the step below verifies what came back. It runs before anything is uploaded, because a
+        # version on PyPI can never be replaced or withdrawn.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          set -eu
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$PUBLISH_TAG" \
+                 --jq '.assets[] | select(.name == "RELEASE-OK.json") | .id' 2>/dev/null | head -1 || true)
+          if [ -z "${id:-}" ]; then
+            echo "release $PUBLISH_TAG carries no RELEASE-OK.json, so nothing certifies this tag." >&2
+            echo "The receipt is written by the command the release process documents and attached to this tag's" >&2
+            echo "release. Until it is there, this tag is a tag someone pushed." >&2
+            exit 1
+          fi
+          mkdir -p receipt
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$id" > receipt/RELEASE-OK.json
+          echo "downloaded RELEASE-OK.json (asset $id) from the release for $PUBLISH_TAG"
+      - name: Release gate — the receipt verifies against this run's wheel
+        env:
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          set -eu
+          commit=$(git rev-parse "refs/tags/$PUBLISH_TAG^{commit}")
+          wheel=$(ls dist/*.whl)
+          echo "commit $commit, wheel $wheel ($(sha256sum "$wheel"))"
+          python3 tools/release/verify_receipt.py receipt/RELEASE-OK.json \
+            --tag-commit "$commit" --wheel-file "$wheel"
       - name: Release gate — fresh-venv smoke
         run: |
           python -m venv /tmp/smoke
@@ -305,13 +394,11 @@ jobs:
           packages-dir: dist/
           skip-existing: true
       - name: GitHub release with the same wheel
+        # The release already exists -- it is where the receipt came from -- so the wheel is added to it.
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_TAG: ${{ inputs.publish_tag }}
         run: |
-          if gh release view "$PUBLISH_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $PUBLISH_TAG already exists"; exit 0
-          fi
-          gh release create "$PUBLISH_TAG" dist/*.whl -R "$GITHUB_REPOSITORY" --verify-tag \
-            --title "deixon $PUBLISH_TAG" \
-            --notes "The wheel this run built, tested and published to PyPI as deixon-engine ${PUBLISH_TAG#v}."
+          set -eu
+          gh release upload "$PUBLISH_TAG" dist/*.whl -R "$GITHUB_REPOSITORY" --clobber
+          echo "release $PUBLISH_TAG carries the wheel this run built and the receipt it verified"

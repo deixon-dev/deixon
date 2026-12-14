@@ -1576,8 +1576,8 @@ def _go_is_construction(v, src, name):
 def _go_literal_base(expr, src):
     """A composite literal's struct through ``&`` and parens, else None. Mirrors
     ``_go_is_construction`` minus ``new(T)``: ``new`` is not a composite literal
-    (``decisions/2026-12-03-e10-scope.md``), so it never evidences a return site,
-    while in-body ``new(T)`` keeps tracking as today."""
+    by the same reading that keeps it out of return sites, while in-body
+    ``new(T)`` keeps tracking as today."""
     while expr.type == "parenthesized_expression":
         kids = _named(expr)
         expr = kids[0] if kids else None

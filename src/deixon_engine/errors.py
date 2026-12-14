@@ -4,6 +4,23 @@ Every refusal is a ``Refusal`` subclass so tests (GOVERNANCE.md Rule 2) can find
 and require a negative test for it.
 """
 
+from pathlib import Path
+
+
+def shown_path(path) -> str:
+    """``path`` as a refusal names it: relative to the working directory when it lies inside it, else the
+    last component of it. A refusal a person reads never quotes the machine's absolute path, and a
+    traceback is not an answer: the caller gets the file's place in the project, or its name."""
+    try:
+        p = Path(path)
+    except TypeError:                       # an fd, or bytes: nothing to shorten
+        return str(path)
+    try:
+        rel = p.resolve().relative_to(Path.cwd().resolve())
+    except (OSError, ValueError):
+        return p.name or str(path)
+    return rel.as_posix()
+
 
 class Refusal(Exception):
     """A gate refused the request. The message says why and what would satisfy it."""
@@ -69,6 +86,24 @@ class RegistryKindRefused(Refusal):
         super().__init__(
             f"state class {class_!r} must never be stored in a registry: cache is "
             "rebuildable and secrets never leave their tree")
+
+
+class GoldenStoreRefused(Refusal):
+    """A golden store (``.deixon/golden.json``) whose bytes are not a JSON object.
+
+    The store's own refusal, raised where it is read: ``approve``, ``review`` and ``run`` all read it
+    through ``guard/jit.read_store``, so an unreadable store is a refusal a person can act on rather than
+    a ``JSONDecodeError`` at the tool boundary.
+    """
+
+
+class OperationRefused(Refusal):
+    """An ``OSError`` at a tool boundary, named by the operation the call could not finish.
+
+    A file the engine needed was missing, unreadable or unwritable: that is a refusal a person can act
+    on, never a traceback. ``that_refuses`` raises it (``mcp/server.py``), so its text names the tool and
+    the file by its place in the project, not by the machine's absolute path.
+    """
 
 
 class UndeclaredState(Refusal):

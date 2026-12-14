@@ -5,11 +5,80 @@ the model, never from a claim. Each one is a separate answer with its evidence, 
 fact that failed instead of a headline:
 
 - ``peer-origin``: the fault site is reached from a public inbound entry over the project's own calls;
-- ``async-transport``: the field's writer runs on a completion listener the publisher registers and does
-  not wait for;
-- ``publish-before-assign``: the state the reader's guard validates is written before that registration;
+- ``async-transport``: the field's writer runs on a completion listener the publisher registers, and nothing
+  the publisher does once that registration is on record is a call the facts record as a wait, or work on a state
+  beside it;
+- ``publish-before-assign``: a state the path to the fault site reads before the use is written on a line before
+  that registration, by a call the publisher makes before it, and it is not the field the fault line reads:
+  the assignment to that field is the window itself;
 - ``null-sink``: the use at the fault line is unguarded — no null test of the field between the sink's
   entry and the use.
+
+**A line is compared inside one function, or not at all.** The facts carry a line per access and per call, and a
+line means nothing across functions: the function holding a write can be declared above the registration and run
+after it. So a write the publisher reaches through a callee is placed at the line of the *publisher's own call*
+that reaches it, never at the callee's own line, and a path that runs through the registration — the listener the
+registration installs, and everything it calls — is not a path the publisher takes before the registration. A
+caller's read of the state is tested against the line of its own call toward the sink, for the same reason.
+
+**What the registration installs is its own call row and the argument it carries, never the function the argument
+names.** That is what decides the method-reference case: with ``addListener(this::writer)`` the writer *is* the
+registration's target, and a publisher that also calls it on a line of its own before the registration has published
+there — no differently from one that registers a lambda. The write happens on the publisher's thread, before the
+window opens; which of the two forms installs the listener changes only what runs *after* the registration, never
+what the publisher itself did before it. So both forms get one answer, and the refusal sentence "every one of those
+writes is after the registration" is built from the writes the registration installs *and* from the calls the
+publisher makes on its own lines after the registration — never from a call the publisher made before it.
+
+**A body handed to another call is not counted as a write the publisher makes, and the facts place only half of it.**
+``execute(() -> { ... })``, a submission, a callback task, a second listener registered before the real one,
+``opt.ifPresent(x -> ...)``: the argument is a body some other call runs, and counting it as before the registration
+passed the executor, which is a fail-open this obligation must not take — the argument body is no more the
+publisher's own call than the registration's is. So the publisher's region is its own call rows and the project
+functions those calls name, and an argument body is in neither, wherever it is handed over. What the facts say about
+such a body is not one thing. ``ConcurrencyFacts.handoffs`` records a body handed to a recognised executor, a thread
+or ``runAsync``, with the api and the executor it was handed to, and that body **is** deferred: it runs in another
+context, after the call returns. What no fact says is that a body runs *on the spot*; an ``ext`` carrier with an
+argument row and no hand-off entry (``opt.ifPresent``, ``kexFuture.execute(..)`` on a plain ``Object``) is the class
+these facts do not place at all. The cost is a refusal on a helper that really does run its argument inline before the
+registration — ``opt.ifPresent(x -> kexState.compareAndSet(..))`` publishes before the window and is refused with it —
+and the way to publish there is a statement in a call the publisher makes, which the facts do see. So the refusal for
+such a tree names the body it did not count, and says which of the two it is looking at: one the facts record as a
+deferred hand-off, or one they record no hand-off for and so cannot place. It sits beside the "nothing is published"
+claim as the write that claim excludes, so a reader of the refusal sees what the check left out, and why.
+
+**A write the facts place on the registration's own line is not a publication before it.** The facts carry a line
+per access and per call, and no column: a statement written on the registration's line may sit either side of the
+registration, and nothing here records which. Reads on that line are counted as after it — the fail-closed side —
+and writes are counted the same way. Counting them before would pass a publisher that registers first and publishes
+after, on a line whose text the facts cannot order; a write the facts cannot place before the window is not a fact
+that places it there, so it refuses and says so.
+
+Two of these can only be answered where the facts can decide the question, and both refuse when they cannot:
+
+* ``async-transport`` reads what the publisher does at or after the registration: its blocking calls, the calls it
+  makes into callees the tree records as blocking, its calls, and its state accesses — the registration's own read of
+  the receiver aside, since that access *is* the registration. **The Java extractor records no
+  blocking fact at all** (``facts/raw``: ``blocking`` and ``blocks_via`` are empty for every Java tree), so an empty
+  set there means "nothing was recorded", never "nothing waits". A publisher that calls anything after the
+  registration therefore cannot be shown not to wait, and the obligation refuses with that sentence rather than
+  passing on the silence; so does a publisher that works on a state at or after the registration, which is what a
+  spin wait looks like in the facts, and a read written on the registration's own line counts as after it: the
+  registration is one statement among others there, and a spin after it on that line is the same spin as one written
+  below it. The pass is returned only for a publisher that does nothing the facts record after
+  the registration at all, or on a tree whose extractor does name blocking calls and names none of the publisher's
+  own. Teaching the Java extractor to name blocking calls (``await``, ``join``, ``get`` on a future, ``sleep``, a
+  latch) is the way to make the wider question decidable; it is a change to the extractor and its jar, and is not
+  made here. What no fact here says is *when* the listener runs: the obligation is about the publisher's own wait,
+  and an already-complete future runs the listener inside the registration however the publisher's own body reads.
+  A loop after the registration that neither calls nor touches a state leaves nothing in the facts at all, and is not
+  refused: these answers are the facts' own, and a fact nothing records cannot be read either way.
+* ``publish-before-assign`` requires a write the publisher makes on a line before the registration, of a state the
+  path to the fault site reads before the use, and it excludes the field the fault line reads. Without the
+  exclusion a writer method that merely sits above the registration in the file "published" the very field whose
+  assignment the window is, so a tree with no state publication passed. A write on the registration's own line is
+  not before it: the facts record no order within a line, so it is counted closed and the refusal names it — a
+  writer that publishes after the registration on that line is the fail-open the open reading took.
 
 Java is the only language with this reader today: the obligations are about a listener registration and a
 field use, and the Java facts are the only ones that model a lambda target as a function. A tree of
@@ -20,6 +89,7 @@ Nothing here runs the code; the facts are the extractor's.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +130,277 @@ def _region(fn: str, functions: dict, depth: int = 4) -> set[str]:
     return seen
 
 
+def _region_calls(fn: str, functions: dict, depth: int = 2,
+                  through_registration: dict | None = None) -> dict[str, tuple[int, str]]:
+    """Each function the region reaches: the line of ``fn``'s **own** call that reaches it, and that call's target.
+
+    A write inside a callee happens when the publisher *calls* the callee, not where the callee is declared, so the
+    line that decides "before the registration" is the publisher's call line and never the callee's. The target is
+    carried beside it so a sentence built from this can say which line it is: the callee itself when the call is
+    direct, and the intermediate function when the write is two calls deep — there the line is the publisher's call to
+    that intermediate, and naming it as a call to the writer would be false.
+
+    ``through_registration`` names the registration's own call row. Its argument is part of it, and neither is a call
+    ``fn`` makes: those bodies run when the future completes, not when the registration returns. Only that row is
+    skipped, never the function its argument names — a publisher that calls the writer on a line of its own before
+    the registration does publish those writes before the window, whatever form of listener it installs.
+
+    **Every** argument body is skipped, wherever it is handed over, not only the registration's: ``execute(() -> {
+    ... })``, a submission, a second listener registered before the real one. A body handed to a call is not counted
+    as a call ``fn`` makes, and a publication written only there is refused; counting it is what passed the executor,
+    the fail-open. That refuses an inline helper too. The facts place half of these: ``handoffs`` records a body
+    handed to a recognised executor, a thread or ``runAsync`` as deferred, and no fact says one runs on the spot, so a
+    carrier with no hand-off entry is the class these facts do not place. Nothing is dropped silently either way: a
+    skipped body that writes a state is named by ``_handed_bodies``, and the refusal says which of the two it is.
+
+    The registration row is skipped even where the registration is a project function of the tree: its body is the
+    installation, and what that body writes happens *at* the registration, not before it. So the body is out of
+    ``fn``'s region and a publisher whose own registrar writes the state before installing the listener is refused
+    — fail-closed, and the price of not reading the registration's own row as work done before it. That row's
+    writes land on the registration's own line, which is not counted as before the registration either, so
+    skipping it changes which refusal is printed and never the verdict; the fixture ``PROJECT_REGISTRAR`` pins the
+    sentence, since no verdict can distinguish it.
+    """
+    at: dict[str, tuple[int, str]] = {}
+    if fn not in functions:
+        return at
+    start = functions[fn].get("line") or 0
+    at[fn] = (start, fn)
+    queue = [(fn, start, fn, 0)]
+    while queue:
+        name, top, hop, d = queue.pop()
+        if d >= depth:
+            continue
+        for c in functions[name].get("calls", []):
+            # the registration row itself, and every body handed to a call as an argument: not calls the publisher
+            # makes, since what runs them and when is not in these facts
+            if c is through_registration or c.get("status") == "arg":
+                continue
+            reached = (c.get("line") or 0) if name == fn else top
+            for t in c.get("targets") or []:
+                if t not in functions:
+                    continue
+                if t not in at or reached < at[t][0]:
+                    at[t] = (reached, t if name == fn else hop)
+                    queue.append((t, reached, t if name == fn else hop, d + 1))
+    return at
+
+
+def _writes_inside(bodies: list[str], functions: dict, depth: int = 2) -> set[str]:
+    """The states written inside these bodies, read at the bound the registration's own callback is read with.
+
+    A field's construction is not one of them: an initialiser or a constructor's assignment is the field's starting
+    value, and it publishes nothing, which is the same filter the publisher's own region gets.
+    """
+    return {a.get("state") for body in bodies if body in functions
+            for f in _region(body, functions, depth=depth)
+            for a in (functions.get(f) or {}).get("accesses", [])
+            if a.get("rw") == "write" and a.get("state") and a.get("via") != "construction"}
+
+
+def _handed_bodies(fn: str, functions: dict, through_registration: dict | None = None,
+                   depth: int = 2, root: str | Path | None = None, handoffs=None,
+                   registration_bodies: frozenset | set = frozenset()) -> list[dict]:
+    """Each body ``_region_calls`` skipped, with the call that was handed it, the states it writes, and its placing.
+
+    ``_region_calls`` drops every argument row, because a body handed to a call is not a call the publisher makes;
+    the drop is not silent in the refusal, which is what this is for. One entry per body that writes a state, read
+    with ``_writes_inside``: the states inside it, and the call it was handed to — the call's own text and line, or,
+    for a body ``handoffs`` records, the api and the executor it was handed to.
+
+    Two sources, and the difference between them is the whole of ``deferred``:
+
+    * ``handoffs(name)`` names a body handed to a recognised executor, a thread or ``runAsync``, with its api, kind
+      and executor. Those bodies are **deferred**: the fact says they run in another context after the call returns.
+      The extractor puts no call row in the publisher's table for them, so this is the only place they are recorded.
+    * an argument row of the call table with no hand-off entry is a body nothing here places: it may run on the spot
+      (``opt.ifPresent``) or later. ``deferred`` is False for it, and the refusal says so in those words rather than
+      claiming a distinction the facts do not make.
+
+    The walk is the publisher and the project functions its calls name, at ``depth``: the region the refusal is about,
+    so a body handed further out is nowhere near the sentence's subject. A body's own place is the call's, and the
+    call is paired with its own argument row by source span (``_pairs_with_their_call``), never by line number alone.
+    A body ``registration_bodies`` names is the registration's own — it is the callback that registration installs,
+    whatever carrier it was passed through — and it is not here: the refusal names it as that callback, and calling it
+    another call's body would be the false sentence from the other side. Nothing collected here changes a verdict —
+    it is read only to write the sentence.
+    """
+    out: list[dict] = []
+    if fn not in functions:
+        return out
+    named: set[str] = set()
+    seen = {fn}
+    queue = [(fn, 0)]
+    while queue:
+        name, d = queue.pop()
+        entry = functions.get(name) or {}
+        calls = list(entry.get("calls", []))
+        callee = "" if name == fn else name
+        for h in (handoffs(name) if handoffs else []):
+            bodies = [t for t in h.get("targets") or [] if t in functions]
+            states = _writes_inside(bodies, functions)
+            if not states:
+                continue
+            named.update(bodies)
+            api = h.get("api") or ""
+            executor = _short(h.get("executor") or "")
+            took = f"{api or 'an api these facts name'}" + (f" on {executor}" if executor else "") + \
+                   f" at line {h.get('line') or 0}" + (f" in {_short(callee)}" if callee else "")
+            out.append({"deferred": True, "line": h.get("line") or 0, "callee": callee, "took": took,
+                        "states": states})
+        for arg, owner in _pairs_with_their_call(root, entry.get("file") or "", calls):
+            bodies = [t for t in arg.get("targets") or [] if t in functions]
+            if (not bodies or set(bodies) <= named or set(bodies) <= registration_bodies
+                    or owner is through_registration):
+                continue        # the registration's own body, a body already named, or one pairing found no call for
+            states = _writes_inside(bodies, functions)
+            if not states:
+                continue
+            named.update(bodies)
+            line = owner.get("line") or 0
+            out.append({"deferred": False, "line": line, "callee": callee, "states": states,
+                        "took": f"{_call_text(owner.get('text') or '')} at line {line}"
+                                + (f" in {_short(callee)}" if callee else "")})
+        if d >= depth:
+            continue
+        for c in calls:
+            if c.get("status") == "arg" or c is through_registration:
+                continue            # a body handed over, or the registration itself: not a call this walk follows
+            for t in c.get("targets") or []:
+                if t in functions and t not in seen:
+                    seen.add(t)
+                    queue.append((t, d + 1))
+    return out
+
+
+def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
+    """What a refusal adds about the bodies it did not count: each named, and placed as far as these facts go.
+
+    The clause is appended to a sentence whose subject is that nothing is published before the registration, and that
+    holds only of the writes the facts place. A body handed to another call is one of those they left out, so it is
+    named rather than left out of a "nothing" the facts did not decide — and named with the placing that applies:
+    one ``handoffs`` records as a hand-off is deferred by that fact, one with no hand-off entry is placed by nothing
+    here. A carrier the publisher calls after the registration is not told it may run before the registration: the
+    call is at a line after it, so nothing the body writes is a write before the window.
+    """
+    out = []
+    for h in handed:
+        states = ", ".join(_short(s) for s in sorted(h["states"]))
+        after = (listener_line is not None and not h.get("callee")
+                 and (h.get("line") or 0) > listener_line)
+        if h.get("deferred"):
+            placed = ("these facts record the hand-off, so the body is deferred — it runs in another context after "
+                      "the call returns, not on the spot in the publisher's own body")
+        elif after:
+            placed = (f"these facts record no hand-off for that call, and the call is at line {h.get('line')}, after "
+                      f"the registration at line {listener_line}, so nothing the body writes is a write before the "
+                      f"window")
+        else:
+            placed = ("these facts record no hand-off for that call, so nothing here says whether that body runs on "
+                      "the spot, before the registration, or in whatever runs it later")
+        out.append(f"the write of a body handed to {h['took']}: it writes {states}, and {placed}")
+    return "nothing here places " + "; ".join(out)
+
+
+#: The place the extractor stamps into a body's own name: ``...$lambda@12:31``, line and column in the source.
+_AT = re.compile(r"@(\d+):(\d+)$")
+
+#: The call text a refusal quotes is cut here, so a sentence stays a sentence.
+_CALL_TEXT = 50
+
+
+def _call_text(text: str, limit: int = _CALL_TEXT) -> str:
+    """A call's text as the refusal quotes it: cut at a token boundary, and marked when it is cut.
+
+    A reader cannot tell a 50-character truncation from a call that ends there, and a cut mid-expression reads as one
+    (``'opt.ifPresent(x -> kexState.compareAndSet(\"DONE\", '``). Stopping at a token says the same thing in fewer
+    characters, and the sentence says the text was cut so nobody takes the quote for the call's whole text.
+    """
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return repr(text)
+    for i in range(limit, 0, -1):
+        if text[i - 1] in " ,()=>.":
+            return f"{text[:i].rstrip()!r} (the call's text cut at {limit} characters)"
+    return f"{text[:limit]!r} (the call's text cut at {limit} characters)"
+
+
+def _collapsed(lines: list[str]) -> tuple[str, list[tuple[int, int]]]:
+    """A file's text with its whitespace dropped, and where each character that is left sits.
+
+    The extractor's call text is the call as the parser prints it — the same tokens, whitespace normalised — so it is
+    the file's own text of that call with the whitespace taken out. That is what lets a call row be found in the source
+    it came from, and so lets an argument row be tied to the call that took it rather than to a line number.
+    """
+    chars: list[str] = []
+    places: list[tuple[int, int]] = []
+    for ln, text in enumerate(lines, 1):
+        for col, ch in enumerate(text, 1):
+            if not ch.isspace():
+                chars.append(ch)
+                places.append((ln, col))
+    return "".join(chars), places
+
+
+def _arg_place(arg: dict) -> tuple[int, int] | None:
+    """Where a body passed as an argument sits in the source, from the extractor's own name for it."""
+    for t in arg.get("targets") or []:
+        m = _AT.search(t or "")
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
+
+def _pairs_with_their_call(root: str | Path | None, file: str,
+                           calls: list[dict]) -> list[tuple[dict, dict]]:
+    """Each argument row of one function's table with the call row it was handed to.
+
+    A line number is not the pairing: two calls share a line (``noop(); future.addListener(..)``) and a call and its
+    argument often do not (``opt.ifPresent(\\n x -> ...)``, a chained ``.ifPresent``). What pairs them is the source:
+    the extractor stamps an argument's own place into the name it gives the body (``$lambda@12:31``), and a call row's
+    ``text`` is that call as the parser prints it, so the call a body was handed to is the call whose span of source
+    holds the body's place — the innermost one where calls nest, since ``addListener(wrap(f -> ...))`` hands the body
+    to ``wrap`` and not to the registration.
+
+    Two rows carry no place in their name — a method reference (``this::writer``), an anonymous class — and for those,
+    and for a call whose printed text cannot be found in the file (a comment inside it is not in the printed form),
+    the table's own order decides: the extractor writes an argument's rows before the call that took it, so the next
+    call row after it is its own. Nothing here changes a verdict: an argument row is out of the publisher's region by
+    status, and this only says which call the refusal names.
+    """
+    lines = _lines(Path(root) if root else Path("."), file) if file else []
+    blob, places = _collapsed(lines) if lines else ("", [])
+    spans: dict[int, tuple[int, int] | None] = {}
+    for i, c in enumerate(calls):
+        if c.get("status") == "arg":
+            continue
+        norm = "".join((c.get("text") or "").split())
+        span = None
+        if norm and blob:
+            found = blob.find(norm, bisect_left(places, (c.get("line") or 0, 0)))
+            if found >= 0:
+                span = (found, found + len(norm))
+        spans[i] = span
+    out: list[tuple[dict, dict]] = []
+    for i, arg in enumerate(calls):
+        if arg.get("status") != "arg":
+            continue
+        owner: dict | None = None
+        place = _arg_place(arg)
+        if place is not None and blob:
+            at = bisect_left(places, place)
+            best = None
+            for j, span in spans.items():
+                if span and span[0] <= at < span[1] and (best is None or span[0] > spans[best][0]):
+                    best = j
+            owner = calls[best] if best is not None else None
+        if owner is None:
+            owner = next((c for c in calls[i + 1:] if c.get("status") != "arg"), None)
+        if owner is not None:
+            out.append((arg, owner))
+    return out
+
+
 def _call_targets(functions: dict, fn: str) -> list[dict]:
     return list((functions.get(fn) or {}).get("calls", []))
 
@@ -71,11 +412,190 @@ def _lines(root: Path, rel: str) -> list[str]:
         return []
 
 
-def _field_written_at(functions: dict, fn: str, line: int) -> str | None:
-    for a in (functions.get(fn) or {}).get("accesses", []):
-        if a.get("rw") == "write" and a.get("line") == line and not a.get("construction"):
-            return a.get("state")
-    return None
+def _write_place(publisher: str, f: str, line: int, hop: str, subject: str) -> str:
+    """Where a write's line sits in the publisher, as a clause: its own line, or the call that reaches it.
+
+    ``hop`` is the function the publisher's call at ``line`` names: the write's own function when the call is direct,
+    and one step short of it when the write is two calls deep. Naming that line as a call to the writer would be false
+    there, so the sentence names the call the line belongs to. ``subject`` is what the clause reads as the caller: the
+    publisher's name in a pass sentence, and "it" where the sentence already names the publisher.
+    """
+    if f == publisher:
+        return f" at line {line}"
+    if hop in ("", f):
+        return f", which {subject} calls at line {line}"
+    return f", which {subject} reaches through {_short(hop)} at line {line}"
+
+
+def _registration_receiver(text: str) -> str:
+    """The state the registration reads as its own receiver, from the call's text: ``kexFuture`` in the fixtures.
+
+    The registration's access to its receiver is the registration itself, so it is not work the publisher does beside
+    it. A static registration has no receiver, and this names one no access carries.
+    """
+    callee = (text or "").split("(", 1)[0].strip()
+    return callee.rsplit(".", 1)[0].rsplit(".", 1)[-1] if "." in callee else ""
+
+
+def _registration_read(accesses: list[dict], registration: int, receiver: str, shadowed: bool = False) -> int:
+    """The index of the registration's own read of its receiver among ``accesses``, or -1 for none.
+
+    One row, and only one: the registration reads its receiver once, and any other access to that receiver on the
+    same line is work beside it — ``addListener(..); while (receiver == null) {}`` is one line of Java, two read rows
+    of the receiver, and only the first is the registration. A static registration has no receiver, and then no row
+    is the registration's.
+
+    The row is there because the receiver is a field: the extractor emits an access row for a field and for nothing
+    else, so a registration called on a local that shares the field's short name leaves **no** row of the field on
+    that line. ``shadowed`` says the publisher declares such a local at or before the registration
+    (``_shadowed_receiver``), and then the first read of that name on the line is the spin beside the registration
+    rather than the registration, and no row is its own.
+    """
+    if not receiver or shadowed:
+        return -1
+    for i, a in enumerate(accesses):
+        if (a.get("line") == registration and a.get("rw") == "read"
+                and _short(a.get("state") or "") == receiver):
+            return i
+    return -1
+
+
+def _indent(text: str) -> int:
+    return len(text) - len(text.lstrip())
+
+
+#: A local, a parameter, or a field written in Java: an optional ``final`` or ``var``, then a capitalised or generic
+#: type, a primitive, or ``var`` itself, then the name and then the token that closes a declarator. It cannot tell a
+#: local from a field, which is why its caller bounds the lines it reads (`_shadowed_receiver`).
+_DECLARATION = re.compile(
+    r"\b(?:(?:final|var)\s+)?(?:[A-Z][\w$.]*(?:<[^;=(){}]*>)?(?:\[\])?"
+    r"|var|boolean|byte|char|short|int|long|float|double)\s+([A-Za-z_$][\w$]*)\s*(?=[=;,:)])")
+
+#: A lambda parameter, written with no type: ``kexFuture -> { ... }`` shadows a field of that name inside the lambda.
+_LAMBDA_PARAM = re.compile(r"\b([A-Za-z_$][\w$]*)\s*->")
+
+#: The receiver written as a field of this object: ``this.kexFuture`` is the field whatever a local is called.
+def _receiver_is_this(text: str, receiver: str) -> bool:
+    """Is the registration's receiver written ``this.<receiver>`` — the field, that no local can shadow?
+
+    ``this.kexFuture.addListener(..)`` and ``KexSession.this.kexFuture.addListener(..)`` name the field; the local
+    beside them has the same name and nothing to do with the read row on that line.
+    """
+    parts = (text or "").split("(", 1)[0].strip().split(".")
+    return len(parts) >= 3 and parts[-2] == receiver and parts[-3] == "this"
+
+
+def _code_only(lines: list[str], start: int, end: int) -> list[str]:
+    """Those lines as code: a comment, a string or a char literal is blanked, so only a written declaration is read.
+
+    A line that reads ``// Object kexFuture = null;`` declares nothing, and neither does ``String s = "Object
+    kexFuture;";`` — reading either as a declaration stopped the registration's own read from being excluded and
+    refused a tree that passes. Blanking keeps each line's leading whitespace, so the indent test still works on what
+    is left. The Java **text block** (three double quotes opening and closing) is not read as one string: this knows
+    the single-character quote only, so a declaration written inside a text block is not blanked and can be read as
+    code — over-strict, refusing a tree that passes, and the direction stated in ``_shadowed_receiver``.
+    """
+    out: list[str] = []
+    block = False
+    for i in range(start, end + 1):
+        text = lines[i - 1] if 0 < i <= len(lines) else ""
+        kept: list[str] = []
+        j, quote = 0, ""
+        while j < len(text):
+            ch = text[j]
+            if block:
+                if text.startswith("*/", j):
+                    block = False
+                    j += 2
+                else:
+                    j += 1
+                continue
+            if quote:
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == quote:
+                    quote = ""
+                j += 1
+                continue
+            if text.startswith("//", j):
+                break
+            if text.startswith("/*", j):
+                block = True
+                j += 2
+                continue
+            if ch in "\"'":
+                quote = ch
+                j += 1
+                continue
+            kept.append(ch)
+            j += 1
+        out.append("".join(kept))
+    return out
+
+
+def _shadowed_receiver(root: Path, publisher_fn: dict, receiver: str, registration: int,
+                       registration_text: str = "") -> bool:
+    """Does the publisher declare a local or a parameter of the receiver's own name at or before the registration?
+
+    The facts carry a state per access and no receiver: an access row is emitted for a field access and for nothing
+    else, so ``Object kexFuture = new Object(); kexFuture.addListener(..)`` leaves no row of the field behind while
+    ``this.kexFuture`` beside it does. Nothing in the table says which of the two a read row on the registration's
+    line belongs to, and the declaration is in the source rather than in the facts, so this reads the publisher's own
+    lines: a local of that name at or before the registration shadows the field, and then no row on that line is the
+    registration's own read of it.
+
+    Only the publisher's block is read — the lines from the function's first line to the registration's, and of those
+    only the ones at least as deep as the registration, plus the registration's own line and the signature — since a
+    declaration further out cannot shadow the receiver the registration is called on. A receiver written as a field
+    of this object (``this.kexFuture.addListener(..)``) is not shadowed by anything, whatever a local is called, and
+    neither is one on a line whose only declaration is a comment or a string (``_code_only``): reading either as a
+    shadow stopped the exclusion where the row really was the registration and refused a tree that passes.
+
+    The shapes it still does not read, and the direction each errs in: a declaration split over lines (``Object`` and
+    then ``kexFuture`` on the next) is not matched, and neither is a type whose simple name starts lowercase
+    (``mytype kexFuture``), since a type name here is a capitalised one, a primitive or ``var`` — both leave the tree
+    unshadowed, which is the fail-open direction. A **multi-declarator** is the same direction: in
+    ``Object a = x, kexFuture = y;`` only the first name follows its type, so ``kexFuture`` is not read as a shadow and
+    the tree stays unshadowed. A **parenthesised lambda parameter** is the same direction again: ``_LAMBDA_PARAM``
+    matches a bare name before ``->``, so ``(kexFuture) -> ...`` is not matched and its shadow is not read. A same-name
+    local declared in a block that closed before the registration, at the registration's own indent or deeper, reads
+    as a shadow and refuses the tree: fail-closed, which is the direction this reading is allowed to err in. A Java
+    **text block** (three double quotes opening and closing) is not blanked by ``_code_only`` — that reader knows only
+    the single-character quote — so a declaration written inside one is read as code and can shadow the receiver, the
+    over-strict direction: a tree that passes is refused rather than a shadow missed.
+    """
+    if not receiver:
+        return False
+    if _receiver_is_this(registration_text, receiver):
+        return False                    # ``this.kexFuture.addListener``: the receiver is the field, not a local
+    lines = _lines(root, publisher_fn.get("file") or "")
+    if not lines or not 0 < registration <= len(lines):
+        return False
+    start = max(1, min(publisher_fn.get("line") or 1, registration))
+    code = _code_only(lines, start, registration)
+    block = _indent(code[-1])
+    for i, text in enumerate(code, start):
+        if i not in (start, registration) and _indent(text) < block:
+            continue                    # not in the registration's block: a local there cannot shadow its receiver
+        for m in _DECLARATION.finditer(text):
+            if m.group(1) == receiver:
+                return True
+        for m in _LAMBDA_PARAM.finditer(text):
+            if m.group(1) == receiver:
+                return True
+    return False
+
+
+def _after_the_registration(access: dict, registration: int) -> bool:
+    """Is this access work the publisher does at or after the registration, rather than before it?
+
+    An access written on the registration's own line counts: the registration is one statement among others there, and
+    a spin after it on that line is the same spin as one written below it. ``_registration_read`` names the one access
+    that is not work beside it — the registration's own read of its receiver — and the caller leaves that single row
+    out; a second read of the same state on that line, or a write of it, is work and counts.
+    """
+    return (access.get("line") or 0) >= registration
 
 
 def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None = None,
@@ -121,8 +641,10 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         add("peer-origin", False, "the entry or the sink function is not in the tree's facts",
             "actors.entry / actors.sink name no function of this tree")
 
-    # -- async-transport: the writer is an addListener lambda target, and the publisher does not wait --
+    # -- async-transport: the writer is an addListener lambda target, and the publisher makes no call after
+    #    the registration that can make it wait ------------------------------------------------------
     listener = None
+    listener_bodies: list[str] = []
     calls = _call_targets(functions, publisher or "")
     for c in calls:
         text = (c.get("text") or "")
@@ -136,6 +658,9 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             for t in arg.get("targets") or []:
                 if t == writer or (writer or "") in _region(t, functions):
                     listener = c
+                    # every body the registration installs: what runs when the future completes, and so not what
+                    # the publisher did before the window opened
+                    listener_bodies = [body for body in arg.get("targets") or [] if body in functions]
                     break
         if listener is not None:
             break
@@ -144,45 +669,266 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             f"no registration of {_short(writer or '?')} as a completion listener in {_short(publisher or '?')}",
             "the writer is not reached as a listener callback, so the assignment may be inline and the window empty")
     else:
-        blocking = (functions.get(publisher) or {}).get("blocking") or []
-        after = [b for b in blocking if (b.get("line") if isinstance(b, dict) else 0) >= (listener.get("line") or 0)]
-        add("async-transport", not after,
-            f"{_short(publisher)} registers {_short(writer)} as a callback at line {listener.get('line')} "
-            f"({(listener.get('text') or '')[:70]!r}) and returns without waiting"
-            if not after else
-            f"{_short(publisher)} registers the callback at line {listener.get('line')} but blocks after it "
-            f"({len(after)} blocking call(s)): the listener may run before the registration returns",
-            "" if not after else "the publisher waits, so the completion is not a later event")
+        registration = listener.get("line") or 0
+        # What the registering function does once the registration is on record: a call on a later line, or a
+        # second call on the registration's own line (the registration row and its lambda argument are the
+        # registration itself, not work done after it).
+        after_calls = [c for c in calls
+                       if (c.get("line") or 0) > registration
+                       or (c.get("line") == registration and c is not listener and c.get("status") != "arg")]
+        publisher_fn = functions.get(publisher) or {}
+        # A wait the facts name, at or after the registration: the publisher's own blocking call, or a call into a
+        # callee the tree records as blocking. Both rows carry a line *in the publisher*, so neither is a line read
+        # across functions. A per-callee ``blocking_transitive`` list is not read here: its lines are the callee's,
+        # and comparing those with the registration line is the cross-function comparison this module refuses;
+        # ``blocks_via`` is the same fact with the line the publisher's call has.
+        waited = [b for b in list(publisher_fn.get("blocking") or []) + list(publisher_fn.get("blocks_via") or [])
+                  if (b.get("line") if isinstance(b, dict) else 0) >= registration]
+        # Work in the publisher's own body at or after the registration that is not a call: a spin on a field is a
+        # read of it, and the facts cannot say whether that work waits. It is not evidence of not waiting, so it
+        # refuses. An access on the registration's own line counts as after it, the registration's own read of its
+        # receiver aside; that read is the registration, and it is one row — a spin on the receiver written on the
+        # same line is the second read of it, and counts. The row is the registration's only where the receiver is
+        # the field: called on a local of the field's own short name it leaves no row, and then the first read of
+        # that name on the line is the spin beside it (``_shadowed_receiver``).
+        receiver = _registration_receiver(listener.get("text") or "")
+        accesses = publisher_fn.get("accesses") or []
+        own_read = _registration_read(accesses, registration, receiver,
+                                      shadowed=_shadowed_receiver(root, publisher_fn, receiver, registration,
+                                                                  listener.get("text") or ""))
+        after_accesses = [a for i, a in enumerate(accesses)
+                          if i != own_read and _after_the_registration(a, registration)]
+        # Whether a call can wait is a fact only where the tree's extractor names blocking calls at all. The Java
+        # extractor names none (`facts/raw.py`: ``blocking`` and ``blocks_via`` are always empty for Java), so on a
+        # Java tree this set is empty *because nothing was recorded*, not because nothing waits. Reading that
+        # emptiness as "the publisher never waits" is how this obligation passed on a publisher that awaited a
+        # future straight after registering a listener: a fact-set that cannot decide the question was counted as
+        # a fact that decided it. A call after the registration on such a tree is now a refusal.
+        named_blocking = sum(1 for f in functions.values()
+                             for b in list((f or {}).get("blocking") or []) + list((f or {}).get("blocks_via") or []))
+        blocking_recorded = named_blocking > 0
+        where = f"line {registration} ({(listener.get('text') or '')[:70]!r})"
+        if waited:
+            add("async-transport", False,
+                f"{_short(publisher)} registers the callback at {where} but blocks after it "
+                f"({len(waited)} blocking call(s)): the listener may run before the registration returns",
+                "the publisher waits, so the completion is not a later event")
+        elif after_calls and not blocking_recorded:
+            made = ", ".join(f"{(c.get('text') or '').strip()[:40]!r} at line {c.get('line')}"
+                             for c in after_calls[:3])
+            more = f" and {len(after_calls) - 3} more" if len(after_calls) > 3 else ""
+            add("async-transport", False,
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then calls "
+                f"{made}{more}",
+                "the extractor records no blocking facts, so whether the publisher waits after the registration "
+                "cannot be decided from this tree's facts")
+        elif after_accesses:
+            touched = ", ".join(f"{_short(a.get('state') or '?')} ({a.get('rw')}) at line {a.get('line')}"
+                                for a in after_accesses[:3])
+            more = f" and {len(after_accesses) - 3} more" if len(after_accesses) > 3 else ""
+            add("async-transport", False,
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then works on "
+                f"{touched}{more}: work after the registration that is not a call",
+                "a loop or a wait that is not a call is recorded as a state access, and the facts cannot say "
+                "whether it waits: refusing rather than passing on work they cannot classify")
+        elif after_calls:
+            tail = (f"and the {len(after_calls)} call(s) it makes after it are none of them among the "
+                    f"{named_blocking} blocking call(s) this tree records")
+            add("async-transport", True,
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} {tail}, so nothing it "
+                f"does once the registration is on record is recorded as waiting")
+        else:
+            add("async-transport", True,
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and makes no call and "
+                f"touches no state at or after it, so nothing it does once the registration is on record is recorded "
+                f"as waiting")
 
-    # -- publish-before-assign: a state read in the sink's region, written in the publisher's region ---
-    publisher_lines = set()
-    for f in _region(publisher or "", functions, depth=2):
-        for a in (functions.get(f) or {}).get("accesses", []):
-            if a.get("rw") == "write" and a.get("line") is not None:
-                publisher_lines.add((a.get("state"), a.get("line"), f))
-    listener_line = listener.get("line") if listener else None
-    sink_reads = {a.get("state") for f in _region(sink or "", functions, depth=2)
-                  for a in (functions.get(f) or {}).get("accesses", []) if a.get("rw") == "read"}
-    state_hits = [(s, ln, f) for (s, ln, f) in publisher_lines
-                  if s in sink_reads and (listener_line is None or ln <= listener_line)]
-    if not state_hits:
-        add("publish-before-assign", False,
-            f"no state read by {_short(sink or '?')}'s region is written by {_short(publisher or '?')} "
-            f"before the listener registration",
-            "the precondition the reader validates is not published before the window opens")
-    else:
-        s, ln, f = sorted(state_hits, key=lambda h: h[1] or 0)[0]
-        add("publish-before-assign", True,
-            f"{s.rsplit('.', 1)[-1]} is written in {_short(f)} at line {ln}, before "
-            f"{_short(publisher)} registers the listener at line {listener_line}, and {_short(sink)}'s "
-            f"region reads it")
-
-    # -- null-sink: the fault line's read, and no null test above it --------------------------------
+    # -- publish-before-assign: a state the peer's path validates, written before the registration ---------
+    # The fault line's read is read once, here, because two obligations are about it: the field this line uses is
+    # what an assignment may not stand in for as a "publication" below, and what ``null-sink`` tests for a guard.
     sink_fn = functions.get(sink or "") or {}
     reads = [a for a in sink_fn.get("accesses", []) if a.get("rw") == "read" and a.get("line") is not None]
     focal = next((a for a in reads if sink_line is not None and a.get("line") == sink_line), None)
     if focal is None and reads:
         focal = reads[-1]
+    fault = focal.get("line") if focal else None
+    raced = focal.get("state") if focal else None
+    listener_line = listener.get("line") if listener else None
+    # The callers on the peer's own path to the sink, the sink itself apart: a guard that runs there is a guard of
+    # this path, even when it sits in a function above the sink's own body.
+    chain_functions = {hop.rsplit(":", 1)[0] for hop in chain}
+    chain_functions.discard(sink or "")
+    # Each hop after the first names the line, *in the hop before it*, of the call that steps toward the sink
+    # (``peer-origin`` appends ``target:call line`` as it walks). A caller's read is only before the use if it is
+    # before that call: a read after the call returns is a read after the sink has already run.
+    toward_sink: dict[str, int] = {}
+    for here, nxt in zip(chain, chain[1:]):
+        try:
+            toward_sink.setdefault(here.rsplit(":", 1)[0], int(nxt.rsplit(":", 1)[1]))
+        except (IndexError, ValueError):
+            continue
+
+    def reads_before_the_use(state: str) -> str:
+        """Where the path to the fault site reads ``state`` before the use, or ``""`` when it reads it nowhere.
+
+        Three places count, each of them *before* the step toward the use that follows it: the sink's own body above
+        the fault line; a function the sink's body calls at or above that line with the functions that call reaches —
+        that function, and two calls below it, three functions in all, the bound ``_region(depth=2)`` holds, and a
+        fourth is not reached (the guard it runs first, and the guards those run); and a caller on the peer's path to
+        the sink, reading it before that caller's own call toward the sink. A state that no function of this path
+        reads before its step is not the precondition the reader validates — which is what the obligation says, and
+        what the check asks for instead of any read anywhere in the sink's region, after the use included, or in a
+        caller after the call it makes.
+
+        A caller whose call line toward the sink is not in the facts is not decided: a read it makes is not a read
+        *before* that call, and is not counted. That is the fail-closed side, and a table whose step is ``None`` is
+        the fixture ``STEP_NOT_KNOWN`` that pins it.
+        """
+        for a in sink_fn.get("accesses", []):
+            if (a.get("rw") == "read" and a.get("state") == state and a.get("line") is not None
+                    and (fault is None or a["line"] < fault)):
+                return sink or ""
+        for c in sink_fn.get("calls", []):
+            if fault is not None and (c.get("line") or 0) > fault:
+                continue
+            for t in c.get("targets") or []:
+                for f in _region(t, functions, depth=2):
+                    if any(a.get("rw") == "read" and a.get("state") == state
+                           for a in (functions.get(f) or {}).get("accesses", [])):
+                        return f
+        for f in sorted(chain_functions):
+            step = toward_sink.get(f)
+            if step is None:                  # no known call line: the read's place against the use is not decided
+                continue
+            if any(a.get("rw") == "read" and a.get("state") == state and a.get("line") is not None
+                   and a["line"] < step
+                   for a in (functions.get(f) or {}).get("accesses", [])):
+                return f
+        return ""
+
+    # A path through the registration is not a path before it: the listener the registration installs runs when the
+    # future completes, so a write reached only through it is a write made after the window opened. Excluding the
+    # registration's own call row and the argument it installs is what stops a writer declared above the registration
+    # from "publishing" by being declared there. Every other argument body is excluded the same way, and for the same
+    # reason: an executor runs the body it is handed after the registration returned. The writer itself is never
+    # excluded: a publisher that also calls it on a line of its own before the registration does publish those writes
+    # before the window, and that path keeps its own call line — in either registration form, a lambda or a method
+    # reference.
+    through = frozenset(listener_bodies if listener_line is not None else ())
+    reached = _region_calls(publisher or "", functions, depth=2, through_registration=listener)
+    # The bodies that region left out, named by the refusal rather than dropped in silence: one handed to a
+    # recognised executor is deferred by the hand-off fact, one handed to a carrier with no hand-off entry may run on
+    # the spot, and then the write it holds is a publication before the registration the check does not count.
+    # Reading them here changes no verdict; it is what lets the sentence say which write it left out, and which of the
+    # two it is looking at.
+    handed = _handed_bodies(publisher or "", functions, through_registration=listener, root=root,
+                            handoffs=getattr(getattr(inputs, "facts", None), "handoffs", None),
+                            registration_bodies=through)
+    # A write is the extractor's own, so it is a write only where it is not the field's construction: ``via`` is how
+    # both the Java and the Python tables mark an initialiser or a constructor's assignment. An initialiser publishes
+    # nothing; it sets the field's starting value.
+    writes = [(a.get("state"), a["line"] if f == publisher else called_at, hop, f)
+              for f, (called_at, hop) in reached.items()
+              for a in (functions.get(f) or {}).get("accesses", [])
+              if a.get("rw") == "write" and a.get("line") is not None
+              and a.get("via") != "construction"]
+    if listener_line is None:
+        add("publish-before-assign", False,
+            f"{_short(publisher or '?')} registers no listener, so there is no registration for a publication to "
+            f"precede",
+            "no listener registration for a publication to precede")
+    else:
+        # A publication is the publisher's own write, on a line *before* the registration, of a state that is not the
+        # field the fault line reads: the assignment to that field is the window itself, and a writer method that
+        # merely sits above the registration in the file published nothing before it. A write on the registration's
+        # own line is not one of these: the facts carry no column, so they do not record which side of the
+        # registration it runs on, and the reading that counts it as before passes a publisher that registers first
+        # and publishes after (the fail-closed choice, and the refusal says so by name).
+        published = [(s, ln, hop, f) for (s, ln, hop, f) in writes
+                     if s and s != raced and ln < listener_line]
+        readers = [(s, ln, hop, f, r) for (s, ln, hop, f) in published if (r := reads_before_the_use(s))]
+        if readers:
+            s, ln, hop, f, r = sorted(readers, key=lambda h: h[1] or 0)[0]
+            placed = _write_place(publisher or "", f, ln, hop, _short(publisher or ""))
+            add("publish-before-assign", True,
+                f"{_short(s)} is written in {_short(f)}{placed}, before the listener registration at line "
+                f"{listener_line}, and {_short(r)} on the path to {_short(sink)} reads it before it reaches the fault "
+                f"line")
+        else:
+            before = [(s, ln) for (s, ln, _hop, _f) in writes if ln < listener_line]
+            # What the region writes that is not before the registration: a path the publisher takes after it, a
+            # write the facts record on the registration's own line with no order against it, and the bodies the
+            # registration installs. All three are named in the refusal, because "no publication" and "a publication
+            # that runs after the window opened" are different mistakes.
+            after: dict[str, set[str]] = {}
+            beside: dict[str, set[str]] = {}
+            for (s, ln, hop, f) in writes:
+                if not s or ln < listener_line:
+                    continue
+                placed = f"in {_short(f)}{_write_place(publisher or '', f, ln, hop, 'it')}"
+                if ln == listener_line:
+                    beside.setdefault(s, set()).add(
+                        placed + ", on the registration's own line, where the facts record no order against the "
+                        "registration")
+                else:
+                    after.setdefault(s, set()).add(placed)
+            for body in sorted(through):
+                for f in _region(body, functions, depth=2):
+                    for a in (functions.get(f) or {}).get("accesses", []):
+                        if a.get("rw") == "write" and a.get("state") and a.get("via") != "construction":
+                            after.setdefault(a["state"], set()).add(
+                                f"in {_short(f)}, the callback its registration at line {listener_line} installs")
+
+            def listing(places: dict[str, set[str]]) -> str:
+                return "; ".join(f"writes {_short(s)} {' or '.join(sorted(where))}"
+                                 for s, where in sorted(places.items()))
+
+            window = f", and {_short(raced)} is the field the fault line reads, so its assignment is the window itself"
+            everything: dict[str, set[str]] = {}
+            for places in (after, beside):
+                for s, where in places.items():
+                    everything.setdefault(s, set()).update(where)
+            if raced and any(s == raced for (s, _ln) in before):
+                missing = (f"the only state {_short(publisher)}'s region writes before the registration is "
+                           f"{_short(raced)}, the field the fault line reads: the assignment is the window itself, "
+                           f"not a state published before it")
+            elif published:
+                names = ", ".join(sorted({_short(s) for (s, _ln, _hop, _f) in published}))
+                missing = (f"{names} is written before the registration, but nothing on the path to "
+                           f"{_short(sink)} reads it before the fault line: the guard does not validate it")
+            elif after and not beside and not [s for s in after if s != raced]:
+                # the only write the region makes is the field the fault line reads, and it makes it after the
+                # registration — the listener's own assignment, which is the window
+                missing = (f"nothing is published before the registration at line {listener_line}: the only write "
+                           f"these facts place is {_short(raced)}, {' or '.join(sorted(after.get(raced) or []))}, and "
+                           f"{_short(raced)} is the field the fault line reads, so its assignment is the window "
+                           f"itself")
+            elif beside and not after:
+                missing = (f"{_short(publisher)} {listing(everything)}{window if raced in everything else ''}: a write "
+                           f"on the registration's own line is not one these facts can place before it — they carry a "
+                           f"line per access and no order within one — so nothing is published before the window opens")
+            elif after and not beside:
+                missing = (f"{_short(publisher)} {listing(after)}{window if raced in after else ''}: every one of "
+                           f"those writes is after the registration at line {listener_line}, so nothing is published "
+                           f"before the window opens")
+            elif after or beside:
+                missing = (f"{_short(publisher)} {listing(everything)}{window if raced in everything else ''}: the "
+                           f"writes there are after the registration at line {listener_line} or on its own line, "
+                           f"where the facts record no order against it, so nothing is published before the window "
+                           f"opens")
+            else:
+                missing = (f"{_short(publisher)}'s region writes no state these facts place before the listener "
+                           f"registration, so nothing is published for the reader's guard to validate")
+            # The bodies the region left out, named rather than dropped: an inline carrier runs its argument on the
+            # spot, before the registration, and then a write there *is* a publication the check does not count. The
+            # sentence says which body it left out, and which of the two placings the facts give it — deferred, where
+            # ``handoffs`` records the hand-off, and unplaced where it records none — so it never claims a "nothing"
+            # the facts did not decide, and never claims a distinction they do not make.
+            if handed:
+                missing = f"{missing}; and {_handed_clause(handed, listener_line)}"
+            add("publish-before-assign", False, missing, missing)
+
+    # -- null-sink: the fault line's read, and no null test above it --------------------------------
     if focal is None:
         add("null-sink", False, f"{_short(sink or '?')} reads no field in the facts",
             "no guarded read to test")

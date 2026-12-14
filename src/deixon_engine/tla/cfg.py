@@ -23,9 +23,20 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..errors import Refusal
+
 _KEYWORDS = ("SPECIFICATION", "INIT", "NEXT", "INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES",
              "CONSTANT", "CONSTANTS", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT",
              "ACTION_CONSTRAINTS", "CHECK_DEADLOCK", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION")
+
+#: The directives that take exactly one value, after which a directive is expected again: anything
+#: else where the next token stands is a directive the parser does not know.
+_ONE_VALUE = ("SPECIFICATION", "INIT", "NEXT", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION")
+
+#: The directives that name properties. Their block may continue on the lines below the keyword,
+#: so a token after one is a name -- unless it opens a line that carries another token too (see
+#: ``read_cfg``).
+_CLAIMS = ("INVARIANT", "PROPERTY")
 
 
 @dataclass
@@ -74,7 +85,10 @@ class TlcConfig:
 
 
 def _strip(text: str) -> str:
-    text = re.sub(r"\(\*.*?\*\)", " ", text, flags=re.S)
+    # A block comment is replaced by spaces of the same width, its own line breaks kept: the line a
+    # refusal names is the line the author wrote, and a comment between two tokens does not glue them
+    # into one name (``INVARIANT A(* why *)B`` names the two properties it names).
+    text = re.sub(r"\(\*.*?\*\)", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
     return re.sub(r"\\\*.*", "", text)
 
 
@@ -84,53 +98,118 @@ _CANON = {"INVARIANTS": "INVARIANT", "PROPERTIES": "PROPERTY", "CONSTANTS": "CON
 
 _CONTROL = re.compile(r"\\\*\s*@control\b[ \t]*(.*)$", re.M)
 _SPEC = re.compile(r"\\\*\s*@spec[ \t]+([A-Za-z_]\w*)", re.M)
+_TOKEN = re.compile(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+")
 
 
-def read_cfg(text: str) -> TlcConfig:
+def _tokens(text: str) -> list[tuple[str, int, int]]:
+    """The cfg's tokens as ``(token, line, column)``, comments removed and 1-based lines.
+
+    Reading positions is what lets a refusal name the line the author wrote and tell a directive
+    from a name that continues a block on the next line."""
+    stripped = _strip(text)
+    out: list[tuple[str, int, int]] = []
+    line, seen = 1, 0
+    for m in _TOKEN.finditer(stripped):
+        line += stripped.count("\n", seen, m.start())
+        seen = m.start()
+        out.append((m.group(0), line, m.start() - (stripped.rfind("\n", 0, m.start()) + 1)))
+    return out
+
+
+def _refuse_no_value(key: str, line: int, where: str) -> Refusal:
+    """The refusal for a directive that names nothing: the value the checker will read is missing."""
+    if key == "CHECK_DEADLOCK":
+        return Refusal(f"{where}line {line}: CHECK_DEADLOCK takes TRUE or FALSE, and this one gives no value")
+    return Refusal(f"{where}line {line}: {key} names no property: the name after it is missing, so a "
+                   f"property the checker reads would never be asked for a claim")
+
+
+def read_cfg(text: str, *, name: str | None = None) -> TlcConfig:
+    """The cfg's directives, read as a token stream (line breaks and indentation do not end a block).
+
+    A directive with nothing to read is refused rather than half-read: a ``PROPERTY``/``INVARIANT``
+    that names no property (the checker would check it and no review could ask for its claim), a
+    ``CHECK_DEADLOCK`` that gives no value or a value other than ``TRUE``/``FALSE`` (it used to read
+    as false, so a cfg asking for the check could run with it off), and any token where a directive
+    must stand that is not one (it used to be dropped).
+
+    A refusal names the line and the token; when the caller knows the file (``load_cfg`` passes its
+    name here) it names that too, as a **relative** name -- ``M.cfg line 3: ...`` -- so the message
+    reads the same anywhere and never quotes a machine path. ``read_cfg`` alone is handed text and
+    cannot name a file, so it says ``cfg line 3: ...``. ``CHECK_DEADLOCK``'s value is read exactly as
+    TLC reads it: ``TRUE`` or ``FALSE`` in capitals, and nothing else."""
     cfg = TlcConfig()
+    where = f"{name} " if name else "cfg "
     m = _CONTROL.search(text)
     if m:
         cfg.control = m.group(1).strip()
     m = _SPEC.search(text)
     if m:
         cfg.spec = m.group(1)
-    tokens = re.findall(r"<-|=|\{[^}]*\}|<<[^>]*>>|[^\s=]+", _strip(text))
-    i, key = 0, None
+    tokens = _tokens(text)
+    i, key, key_line, values = 0, None, 0, 0
     while i < len(tokens):
-        t = tokens[i]
-        if t in _KEYWORDS:
-            key = _CANON.get(t, t)
+        tok, line, col = tokens[i]
+        if tok in _KEYWORDS:
+            if (key in _CLAIMS or key == "CHECK_DEADLOCK") and not values:
+                raise _refuse_no_value(key, key_line, where)
+            key, key_line, values = _CANON.get(tok, tok), line, 0
             i += 1
             continue
+        if key is None:
+            raise Refusal(f"{where}line {line}: '{tok}' is not a TLC directive: a directive the parser "
+                          "does not know is refused, never dropped")
         if key == "CONSTANT":
-            if i + 2 < len(tokens) and tokens[i + 1] in ("=", "<-"):
-                cfg.constants[t] = tokens[i + 2]
+            if i + 2 < len(tokens) and tokens[i + 1][0] in ("=", "<-"):
+                cfg.constants[tok] = tokens[i + 2][0]
                 i += 3
                 continue
-        elif key == "SPECIFICATION":
-            cfg.specification = t
+            i += 1
+            continue
+        if key in _CLAIMS and col == 0 and i + 1 < len(tokens) and tokens[i + 1][1] == line:
+            # An unindented line of several tokens right after a claim directive reads as a
+            # directive and its value, and it is not one: a name continues a block on an indented
+            # line, so this is refused instead of being absorbed into the property list.
+            raise Refusal(f"{where}line {line}: '{tok}' opens an unindented line of several tokens after "
+                          f"{key} (line {key_line}) and is not a TLC directive: indent the names of a "
+                          "multi-line block")
+        if key == "SPECIFICATION":
+            cfg.specification = tok
         elif key == "INIT":
-            cfg.init = t
+            cfg.init = tok
         elif key == "NEXT":
-            cfg.next = t
+            cfg.next = tok
         elif key == "INVARIANT":
-            cfg.invariants.append(t)
+            cfg.invariants.append(tok)
         elif key == "PROPERTY":
-            cfg.properties.append(t)
+            cfg.properties.append(tok)
         elif key == "CONSTRAINT":
-            cfg.constraints.append(t)
+            cfg.constraints.append(tok)
         elif key == "ACTION_CONSTRAINT":
-            cfg.action_constraints.append(t)
+            cfg.action_constraints.append(tok)
         elif key == "CHECK_DEADLOCK":
-            cfg.check_deadlock = t.upper() == "TRUE"
+            if tok not in ("TRUE", "FALSE"):
+                raise Refusal(f"{where}line {line}: CHECK_DEADLOCK takes TRUE or FALSE, not {tok!r}: TLC's "
+                              "config parser reads the value in capitals")
+            cfg.check_deadlock = tok == "TRUE"
         elif key == "SYMMETRY":
-            cfg.symmetry = t
+            cfg.symmetry = tok
+        values += 1
+        if key in _ONE_VALUE or key == "CHECK_DEADLOCK":
+            key = None                     # its one value is read: a directive must stand next
         i += 1
+    if (key in _CLAIMS or key == "CHECK_DEADLOCK") and not values:
+        raise _refuse_no_value(key, key_line, where)
     return cfg
 
 
 def load_cfg(path: str | Path) -> TlcConfig:
-    return read_cfg(Path(path).read_text())
+    """The cfg at ``path``, its refusals naming the file (relative, never a machine path).
+
+    ``read_cfg`` is handed text, so a refusal from it would say ``cfg line 3`` and leave the reader
+    to guess which cfg: the file's own name is added here, at the one place that holds the path."""
+    p = Path(path)
+    return read_cfg(p.read_text(), name=p.name)
 
 
 def cfg_owner(cfg_name: str, modules, spec: str | None = None) -> str | None:

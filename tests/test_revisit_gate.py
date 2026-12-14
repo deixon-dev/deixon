@@ -168,7 +168,9 @@ def test_require_no_pending_revisits_refuses_entries_and_mapping_drift(pkg, tmp_
     spec.write_text(refined)
     require_no_pending_revisits(spec)                   # nothing recorded: silent
     (tmp_path / "revisits.json").write_text("{oops")
-    require_no_pending_revisits(spec)                   # corrupt: fail open, like snapshots
+    with pytest.raises(Refusal, match="revisits.json is not JSON"):    # an entry may stand in it: refused
+        require_no_pending_revisits(spec)
+    (tmp_path / "revisits.json").unlink()               # a store nothing can read is removed, not merged
     update_pending_revisits(spec, refined, ["Count: pkg.mod.Counter.incr changed"])
     with pytest.raises(Refusal, match="Count: pkg.mod.Counter.incr changed"):
         require_no_pending_revisits(spec)
@@ -232,3 +234,29 @@ def test_skeleton_write_records_the_mapping_and_reports_pending_revisits(pkg):
     assert fourth["pending_revisits"] == []
     assert json.loads(mp.read_text()) != first
     require_no_pending_revisits(spec, build_index(pkg))
+
+
+def test_skeleton_write_refuses_a_corrupt_store_before_it_writes_anything(pkg):
+    """A store nothing can read is a refusal **body**, and it is read before the write.
+
+    The regen used to rewrite the spec, record its snapshot and only then fold the store in, so the
+    refusal came out of the tool as an exception with the tree already changed: the spec was this
+    regen's output beside a mapping that described the one before it, and every later regen refused
+    with nothing saying which file to repair or remove."""
+    out = _tool("generate_skeleton")(root=str(pkg), bundle="pkg", functions=["Counter.incr"],
+                                     module="CountSlice", write=True)
+    spec = Path(out["path"])
+    mapping = spec.parent / "mapping.json"
+    before, mapping_before = spec.read_text(), mapping.read_text()
+    (spec.parent / "revisits.json").write_text("{oops\n")
+    refused = _tool("generate_skeleton")(root=str(pkg), bundle="pkg", functions=["Counter.incr"],
+                                         module="CountSlice", write=True)
+    assert refused["refused"] == "RegenRefused", refused
+    assert "repair it, or remove it" in refused["reason"], refused["reason"]
+    assert spec.read_text() == before, "the spec was rewritten over a store nothing can read"
+    assert mapping.read_text() == mapping_before, "the mapping was rewritten beside an unwritten spec"
+    assert (spec.parent / "revisits.json").read_text() == "{oops\n", "the store was overwritten"
+    (spec.parent / "revisits.json").unlink()
+    again = _tool("generate_skeleton")(root=str(pkg), bundle="pkg", functions=["Counter.incr"],
+                                       module="CountSlice", write=True)
+    assert again.get("refused") is None and again["pending_revisits"] == [], "the wall stayed up"

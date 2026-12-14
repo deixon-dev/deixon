@@ -52,6 +52,7 @@ MODULES = {
     "gates": "deixon_engine.security.gates",
     "admission": "deixon_engine.security.admission",
     "profile": "deixon_engine.security.profile",
+    "facts": "deixon_engine.security.facts",
 }
 
 _SERIAL = itertools.count()

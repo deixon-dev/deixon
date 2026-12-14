@@ -2490,8 +2490,24 @@ class FindingLog:
             f.write(json.dumps(record, sort_keys=True) + "\n")
 
     def _read(self, name: str) -> list[dict]:
+        """One of this log's files, line by line.
+
+        A line that is not JSON is refused, naming the file and the line: this is the same reader
+        ``security/admission.py`` relies on for ``confirmations.jsonl``, and the two must agree that an
+        unreadable record is a refusal rather than a record that is not there."""
         p = self.dir / name
-        return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
+        if not p.exists():
+            return []
+        out = []
+        for n, line in enumerate(p.read_text().splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise Refusal(f"{name} line {n} is not JSON ({exc}): a record that cannot be read is "
+                              "refused, never dropped") from exc
+        return out
 
     def record_reproduction(self, rep: Reproduction) -> None:
         self._append("reproductions.jsonl", asdict(rep))
@@ -2502,6 +2518,13 @@ class FindingLog:
     def record_confirmation(self, conf) -> None:
         """Record a static confirmation (``confirm.Confirmation``) in ``confirmations.jsonl``."""
         self._append("confirmations.jsonl", asdict(conf))
+
+    def record_confirmation_record(self, record: dict) -> None:
+        """Record a confirmation already as a dict — ``Confirmation.to_dict()``, the form the tool shows.
+
+        One record, one shape: ``_with_admission`` hands the gates the dict it will write here, so the log's
+        entry and the answer's ``confirmation`` are the same record rather than two renderings of it."""
+        self._append("confirmations.jsonl", dict(record))
 
     def confirmation(self, cid: str) -> dict | None:
         return next((r for r in reversed(self._read("confirmations.jsonl")) if r["id"] == cid), None)

@@ -131,11 +131,26 @@ def _revisits_path(spec: str | Path) -> Path:
 
 
 def pending_revisits(spec: str | Path) -> list[dict]:
-    """Pending revisit entries for ``spec`` (``[]`` when none or unreadable)."""
+    """Pending revisit entries for ``spec`` (``[]`` when there is no store).
+
+    A store that is there and cannot be read is refused, not read as "no pending revisit": an entry
+    may stand in bytes nothing can parse, and a check that refuses while entries stand would then
+    proceed on nothing. The refusal says the file is to be repaired or removed, because those are the
+    two ways out and a caller told only that it is refused has neither."""
+    path = _revisits_path(spec)
     try:
-        recs = json.loads(_revisits_path(spec).read_text())
-    except (OSError, ValueError):
-        return []
+        text = path.read_text()
+    except FileNotFoundError:
+        return []                          # no store beside this spec: nothing is pending
+    except OSError as exc:
+        raise RegenRefused(f"{path.name} cannot be read ({exc.strerror or type(exc).__name__}): repair it, or "
+                           "remove it, before a regen or a check writes beside this spec") from exc
+    try:
+        recs = json.loads(text)
+    except ValueError as exc:
+        raise RegenRefused(f"{path.name} is not JSON (line {getattr(exc, 'lineno', '?')}): entries may "
+                           "stand in it, so it is refused rather than read as none -- repair it, or remove "
+                           "it if no element is really pending") from exc
     return [r for r in recs] if isinstance(recs, list) else []
 
 

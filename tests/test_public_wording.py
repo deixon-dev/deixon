@@ -24,6 +24,10 @@ RULES = {
     # an evaluation run's number: "run 24", "run-29", "runs 25-43", "clean-room run 5" (not "runs 3 replicas")
     "run number": re.compile(r"(?i)\bruns? \d{2}\b(?![.\d])|\bruns?-\d{1,2}\b|\b(?:clean-?room|evaluation) runs? \d"),
     "private path": re.compile(r"\.\./benchmarks\b"),
+    # a citation of the private records repository: a dated decision path, or the phrase for where it lives. The
+    # word on its own is the product's own (AGENTS.md), so the rule is the citation, not the vocabulary.
+    "private record path": re.compile(
+        r"(?i)decisions/\d{4}-\d{2}-\d{2}-|\bgovernance\s+[`'\"]?main\b|\bgovernance decisions?\b"),
     "finding number": re.compile(r"\bR(?:[2-9]\d|\d{3})[a-d]?\b"),
     "work code": re.compile(
         r"\b(?:RC|FC|BC|BT|FR|MR|MU|RH|SM|NRUN|GRUN|EX|TX|DM|NP|CM|AF|CT|GD|IN|OW|SP|WD|SL|PC|FG|CW|ORM|RG|EH|GU"
@@ -73,6 +77,7 @@ def test_each_rule_fires_on_a_planted_line_and_spares_product_wording():
         "run number ": "seen in run-2",
         "finding number": "fixed for R108",
         "private path": "python3 run.py ../benchmarks/work/x",
+        "private record path": "see decisions/2026-12-13-x.md, and governance main, for why",
         "work code": "the FC1 step",
     }
     for name, line in planted.items():

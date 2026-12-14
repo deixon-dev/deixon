@@ -41,7 +41,7 @@ from pathlib import Path
 from .canonical import canonical_proposals, function_bodies
 from .rank import rank_items, render
 from ..driver.identity import resolve_decided_by, sign_line
-from ..errors import Refusal, RegistryFormatRefused, VersionImmutable
+from ..errors import GoldenStoreRefused, Refusal, RegistryFormatRefused, VersionImmutable, shown_path
 from ..gitexport import extract_tree
 from ..layout import DECISION_STATE, STATE, registry_for, state_dir
 from ..registry.folder import Registry, check_storable, locked_file
@@ -328,17 +328,24 @@ def _export_tree(repo: str, ref: str, dst: Path) -> Path:
     return dst
 
 
+def _claim_names(cfg_text: str) -> list[str]:
+    """The properties and invariants the cfg declares, read by the parser the checker reads.
+
+    One cfg parser for both readers: a claim the checker will check and a claim the review asks for
+    are the same list, so the plural ``PROPERTY`` keywords, a multi-line block and a trailing
+    comment need no second reader -- and a directive the parser cannot read is refused here (in
+    ``tla/cfg.py``) instead of becoming a property nobody is asked about."""
+    from ..tla.cfg import read_cfg
+    return read_cfg(cfg_text).declared()
+
+
 def property_claims(spec: Path, cfg: Path) -> list[dict]:
     """Each checked property in the cfg, with the English claim written in the
     comment block directly above its definition in the spec (empty when the
     author wrote none -- the review says so rather than inventing one)."""
     import re
     cfg_text = cfg.read_text(errors="replace") if cfg.exists() else ""
-    names: list[str] = []
-    for line in cfg_text.splitlines():
-        parts = line.replace("\\", " ").split()
-        if parts and parts[0] in ("INVARIANT", "INVARIANTS", "PROPERTY"):
-            names.extend(p for p in parts[1:] if p not in names)
+    names = list(dict.fromkeys(_claim_names(cfg_text)))
     lines = spec.read_text(errors="replace").splitlines() if spec.exists() else []
     claims = []
     for name in names:
@@ -465,7 +472,7 @@ def review(repo: str, ref: str, pkg: str, store: Path,
                 "refusing to accept without an English claim comment above the "
                 f"definition of: {', '.join(missing)}. The claim is what the "
                 "reviewer approves; add the comment to the spec and re-run review.")
-        data = json.loads(store.read_text()) if store.exists() else {
+        data = read_store(store) or {
             "version": 1, "ref": ref, "slices": {}, "properties": []}
         kept = [p for p in data.get("properties", [])
                 if (p["spec"], p["cfg"], p.get("lang", "tla"))
@@ -490,7 +497,7 @@ def review(repo: str, ref: str, pkg: str, store: Path,
             f"{d} {len(lists[d])}" + (f" (limit {limits[d]})" if limits.get(d) is not None else "")
             for d in DOMAINS))
     if decision != "accept" and store.exists():
-        lines.extend(dropped_lines(json.loads(store.read_text())))
+        lines.extend(dropped_lines(read_store(store)))
     return "\n".join(lines), records
 
 
@@ -558,6 +565,28 @@ def alloy_property_verdict(root: Path, pkg: str, model_name: str, check_name: st
     return f"refused:no check named {check_name} in {model_name}"
 
 
+def read_store(store: Path | str) -> dict:
+    """The golden store's record ({} when the file does not exist), or the store's own refusal.
+
+    One reader for every call that opens it: ``review``, ``approve`` and ``run`` then refuse an unreadable
+    store the same way, with ``GoldenStoreRefused`` naming the file, instead of one of them reaching the
+    tool boundary as a ``JSONDecodeError`` whose text carries a line and column and no store."""
+    store = Path(store)
+    if not store.exists():
+        return {}
+    try:
+        data = json.loads(store.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise GoldenStoreRefused(
+            f"the golden store {shown_path(store)} is not readable JSON ({type(exc).__name__}: {exc}): "
+            "it is written by golden_approve") from exc
+    if not isinstance(data, dict):
+        raise GoldenStoreRefused(
+            f"the golden store {shown_path(store)} is not a store: its top level is "
+            f"{type(data).__name__}, not an object")
+    return data
+
+
 def approve(repo: str, ref: str, pkg: str, store: Path,
             properties: list[tuple[str, str]] | None = None,
             alloy_properties: list[tuple[str, str]] | None = None,
@@ -567,8 +596,23 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
             drop_alloy_properties: list[tuple[str, str]] | None = None, cache: bool = True,
             drop_decided_by: dict | None = None, signer: dict | None = None) -> dict:
     """A drop needs ``drop_decided_by``, the person's
-    accepting elicitation record (``golden_approve`` asks them); each drop is logged in the store's ``dropped``."""
-    old = json.loads(store.read_text()) if store.exists() else {}
+    accepting elicitation record (``golden_approve`` asks them); each drop is logged in the store's ``dropped``.
+
+    Every read that can refuse happens before the first write: the registry (``registry_for``), its pointer
+    (``read_registry_store``: a LATEST that names no snapshot), the store's own bytes (``read_store``) and the
+    history's pointer the approval is appended to (``_history_pointer``: a LATEST that is not a number). A
+    malformed registry, store or pointer therefore refuses with nothing half-approved — no store file
+    rewritten, no ``<store>.history`` entry and no registry snapshot for a call that never happened."""
+    # the history's own pointer, read here before anything is written: it used to be found only by
+    # ``snapshot_file_history`` at the end, after the store had been rewritten and its limits with it, so a
+    # refusal that should have left the tree alone left it changed
+    _history_pointer(store.parent / (store.name + ".history"))
+    reg = registry_for(repo)
+    old = read_store(store)
+    if reg is not None:
+        # read for its refusal and nothing else: approve baselines the store file the caller named, but a
+        # LATEST pointing at a missing snapshot must refuse here rather than after the store is rewritten
+        read_registry_store(reg, pkg, store)
     # only a property ``review`` accepted may become a baseline; the
     # human read its claim there, so approve never mints one on its own.
     accepted = [(p["spec"], p["cfg"], p.get("lang", "tla")) for p in old.get("properties", [])]
@@ -636,7 +680,6 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
             **({"kept_by_person": old["kept_by_person"]} if old.get("kept_by_person") else {})}
     store.write_text(json.dumps(data, indent=1) + "\n")
     snapshot_file_history(store, data)
-    reg = registry_for(repo)
     if reg is not None:
         snapshot_registry(reg, repo, pkg, store, data, ref, drop, signer=signer)
     return data
@@ -649,12 +692,30 @@ def store_name(pkg: str, store: Path) -> str:
     return f"{base}__{Path(store).stem or 'golden'}"
 
 
+def _history_pointer(hdir: Path) -> int:
+    """The approval history's ``LATEST`` as a number: 0 only when no pointer stands there yet.
+
+    A pointer that is there and is not a number is refused, never read as zero: zero would let this
+    approval overwrite the record of one already written, and nothing downstream could tell a history
+    whose pointer is unreadable from one that has none."""
+    latest = hdir / "LATEST"
+    try:
+        return int(latest.read_text().strip())
+    except FileNotFoundError:
+        return 0
+    except ValueError:
+        raise RegistryFormatRefused(f"{hdir.name}/LATEST is not a number: repair it, or remove it and the "
+                                    "history it points at, before this approval is appended -- an approval "
+                                    "written over a pointer it cannot read loses the record it named") from None
+
+
 def snapshot_file_history(store: Path, data: dict) -> int:
     """Append this approval to ``<store>.history/`` (``<n>.json`` + LATEST). The tree file
     itself is untouched here (``approve`` rewrites it as always). Returns n."""
     hdir = store.parent / (store.name + ".history")
     hdir.mkdir(parents=True, exist_ok=True)
     with locked_file(hdir / ".lock"):
+        current = _history_pointer(hdir)   # read before anything is written: a refusal writes nothing
         best = 0
         for p in hdir.iterdir():
             if p.suffix == ".json" and p.stem.isdigit():
@@ -663,13 +724,8 @@ def snapshot_file_history(store: Path, data: dict) -> int:
         payload = dict(data)
         payload["n"] = n
         (hdir / f"{n}.json").write_text(json.dumps(payload, indent=1) + "\n")
-        latest = hdir / "LATEST"
-        try:
-            current = int(latest.read_text().strip())
-        except (OSError, ValueError):
-            current = 0
         if n > current:
-            latest.write_text(str(n) + "\n")
+            (hdir / "LATEST").write_text(str(n) + "\n")
         return n
 
 
@@ -733,7 +789,11 @@ def read_registry_store(reg: Registry, pkg: str, store: Path) -> dict:
     p = reg.root / "golden" / name / f"{n}.json"
     if not p.is_file():
         raise RegistryFormatRefused(f"golden/{name}/LATEST points at missing {n}.json")
-    return json.loads(p.read_text())
+    try:
+        return json.loads(p.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RegistryFormatRefused(
+            f"golden/{name}/{n}.json is not readable JSON ({type(exc).__name__}: {exc})") from exc
 
 
 def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
@@ -743,10 +803,9 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
     post-commit hook's: the store its parent committed)."""
     if registry and store is not None:
         reg = registry_for(repo)
-        golden = read_registry_store(reg, pkg, store) if reg is not None else (
-            json.loads(store.read_text()) if store.exists() else {})
+        golden = read_registry_store(reg, pkg, store) if reg is not None else read_store(store)
     else:
-        golden = json.loads(store.read_text()) if store is not None and store.exists() else {}
+        golden = read_store(store) if store is not None else {}
     # an unchanged <pkg> tree cannot change a slice, so neither revision
     # is exported or re-derived.
     tree = _pkg_tree(repo, base, pkg)

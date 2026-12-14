@@ -127,8 +127,11 @@ pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
 This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. The
-release wheel is the published 0.7.0 artifact: a wheel is not byte-reproducible here, so the release is the file
-built once and published, never rebuilt. `pip install deixon-engine` works too, but installs whatever the Python package
+release wheel is the published 0.7.0 artifact, built from the release's own commit with `SOURCE_DATE_EPOCH` fixed, so
+a rebuild of that commit with the same toolchain — the pinned `build`, `setuptools` and `wheel` in
+`.github/workflows/release-gate.yml` — is the same file. With other versions of those three it may not be: a wheel
+records its contents' timestamps and the packaging tool decides the rest, so a different toolchain is a different
+file, and `RELEASE-OK.json` names the digest of the one this release carries. `pip install deixon-engine` works too, but installs whatever the Python package
 index holds, which lags a fresh release (0.6.0 while 0.7.0 is the release). Clone
 the repository too for the guides:
 

@@ -64,6 +64,14 @@ def _path(root: str | Path) -> Path:
     return state_path(root, "asked.jsonl")
 
 
+def _named(root: str | Path, p: Path) -> str:
+    """A path as a refusal names it: relative to the tree it lives in, never a machine path."""
+    try:
+        return p.relative_to(Path(root)).as_posix()
+    except ValueError:
+        return p.name
+
+
 def _key(kind: str, about: dict) -> str:
     return kind + ":" + json.dumps(about, sort_keys=True)
 
@@ -83,18 +91,24 @@ def record_asked(root: str | Path, kind: str, about: dict, question: str, *, out
 
 
 def asked(root: str | Path) -> list[dict]:
-    """Every question asked, once each (its latest record), in the order first asked."""
+    """Every question asked, once each (its latest record), in the order first asked.
+
+    A line that is not JSON is refused, naming the file and the line: a question that was asked and
+    cannot be read would read as never having been asked, and the log is what says which questions
+    are still owed."""
+    from .errors import Refusal
     p = _path(root)
     if not p.exists():
         return []
     out: dict[str, dict] = {}
-    for line in p.read_text().splitlines():
+    for n, line in enumerate(p.read_text().splitlines(), 1):
         if not line.strip():
             continue
         try:
             r = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(root, p)} line {n} is not JSON ({exc}): a question asked must not "
+                          "vanish from the record") from exc
         k = _key(r.get("kind", ""), r.get("about") or {})
         first = out.get(k, {}).get("first_asked", r.get("at"))
         attempts = out.get(k, {}).get("attempts", 0) + 1

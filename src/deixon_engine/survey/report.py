@@ -99,15 +99,24 @@ def _depth_profile(models):
 
 
 def _cfg_names(cfg: Path) -> set[str]:
+    """The names a cfg beside a spec declares: none when it is not a TLC cfg this reader accepts.
+
+    A cfg nothing can read, or one that is another tool's own file sitting in the folder, declares no
+    obligation of this tree's. A cfg the caller names is still refused where it is named
+    (``load_cfg`` says which file and line)."""
     try:
         c = load_cfg(cfg)
-    except (OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError, Refusal):
         return set()
     return {n for n in [c.specification, c.init, c.next] + c.invariants + c.properties if n}
 
 
 def pair_cfgs(specs: list[Path]) -> tuple[dict[Path, list[Path]], list[Path]]:
-    """``spec_cfgs``, and the cfgs beside the specs that no module owns (not run)."""
+    """``spec_cfgs``, and the cfgs beside the specs that no module owns (not run).
+
+    A cfg beside a spec that is not a TLC cfg -- another tool's ``setup.cfg`` in the same folder, or
+    one the reader refuses -- is not paired and not reported as unpaired: it declares nothing about
+    this tree's modules, so the walk passes over it, as it passes over one it cannot read."""
     out: dict[Path, list[Path]] = {s: [] for s in specs}
     unpaired: list[Path] = []
     dirs = sorted({s.parent for s in specs})
@@ -118,7 +127,7 @@ def pair_cfgs(specs: list[Path]) -> tuple[dict[Path, list[Path]], list[Path]]:
         for cfg in sorted(d.glob("*.cfg")):
             try:
                 conf = load_cfg(cfg)
-            except (OSError, UnicodeDecodeError):
+            except (OSError, UnicodeDecodeError, Refusal):
                 continue
             owner = cfg_owner(cfg.name, modules, conf.spec)
             if owner is not None or conf.spec:

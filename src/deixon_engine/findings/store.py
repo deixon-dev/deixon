@@ -314,9 +314,24 @@ class DispositionLog:
         self.path = Path(path)
 
     def lines(self) -> list[dict]:
+        """Every ruling, in the order written.
+
+        A line that is not JSON is refused with the store's own ``Refused``, naming the file and the
+        line. It used to raise a bare ``JSONDecodeError``: the callers that read a ruling (``append``,
+        ``export_round``, the tool's ``except Refused``) could not tell a store that refused from a
+        crash."""
         if not self.path.exists():
             return []
-        return [json.loads(ln) for ln in self.path.read_text().splitlines() if ln.strip()]
+        out = []
+        for n, ln in enumerate(self.path.read_text().splitlines(), 1):
+            if not ln.strip():
+                continue
+            try:
+                out.append(json.loads(ln))
+            except ValueError as exc:
+                raise Refused(f"{self.path.name} line {n} is not JSON ({exc}): a ruling that cannot "
+                              "be read is refused, never dropped") from exc
+        return out
 
     def append(self, ruling: Mapping[str, Any]) -> dict:
         line = dict(ruling)

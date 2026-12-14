@@ -27,21 +27,38 @@ from . import facts as _facts
 from .gates import Admission, admit
 from .manifest import Manifest, ManifestError, path_for, sha256_file
 from .profile import PROFILE_PEER_KEX_RACE, Profile, get
+from ..errors import Refusal
+
+
+def _named(root: Path, p: Path) -> str:
+    """A path as a refusal names it: relative to the tree, so the message reads the same anywhere
+    and never quotes a machine path."""
+    try:
+        return p.relative_to(root).as_posix()
+    except ValueError:
+        return p.name
 
 
 def _confirmations(root: Path) -> list[dict]:
-    """The tree's recorded static confirmations, oldest first (``FindingLog``'s append-only file)."""
+    """The tree's recorded static confirmations, oldest first (``FindingLog``'s append-only file).
+
+    A line that is not JSON is refused, naming the file and the line: dropping it would make the
+    newest confirmation vanish from the record, and the gate that reads it would read an older one
+    or none. ``repro.FindingLog._read`` reads the same file and refuses the same line, so the two
+    readers of one log agree."""
     from ..layout import state_dir
     p = state_dir(Path(root)) / "confirmations.jsonl"
     if not p.exists():
         return []
     out = []
-    for line in p.read_text().splitlines():
-        if line.strip():
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+    for n, line in enumerate(p.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(Path(root), p)} line {n} is not JSON ({exc}): a confirmation that "
+                          "cannot be read is refused, never dropped") from exc
     return out
 
 
@@ -82,17 +99,24 @@ def _sink_location(conf: dict, sink: dict) -> str | None:
     return None
 
 
+def _manifest_conf(rec: dict, sink: dict) -> dict | None:
+    """A confirmation record as a manifest names it, when its fault site is the manifest's sink; else None."""
+    at = _sink_location(rec, sink)
+    if at is None:
+        return None
+    return {"id": rec.get("id"), "verdict": rec.get("verdict"), "at": at,
+            "confirm_kind": rec.get("kind"), "evidence": rec.get("evidence"),
+            "abort": rec.get("abort") or _abort_from(rec)}
+
+
 def confirmation_for(root: str | Path, module: str, sink: dict) -> dict | None:
     """The newest recorded confirmation of ``module`` whose fault site is ``sink``, as a manifest record."""
     for conf in reversed(_confirmations(Path(root))):
         if conf.get("subject") not in (module, Path(module).stem):
             continue
-        at = _sink_location(conf, sink)
-        if at is None:
-            continue
-        return {"id": conf.get("id"), "verdict": conf.get("verdict"), "at": at,
-                "confirm_kind": conf.get("kind"), "evidence": conf.get("evidence"),
-                "abort": conf.get("abort") or _abort_from(conf)}
+        got = _manifest_conf(conf, sink)
+        if got is not None:
+            return got
     return None
 
 
@@ -109,8 +133,13 @@ def _abort_from(conf: dict) -> str:
 
 def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor: str = "agent",
         profile: Profile = PROFILE_PEER_KEX_RACE, timeout: float = 300,
-        confirmation_id: str | None = None) -> dict:
-    """Answer, run, record and admit one slice. Returns the admission as the tool should show it."""
+        confirmation_id: str | None = None, confirmation: dict | None = None) -> dict:
+    """Answer, run, record and admit one slice. Returns the admission as the tool should show it.
+
+    ``confirmation`` is the call's own confirmation record, handed in rather than looked up: a caller that
+    reads the admission *before* it writes the record (``mcp/server._with_admission``) still admits against
+    it, and a refusal leaves no confirmation in the tree's log. When it is given the log is not consulted.
+    """
     root = Path(root)
     m = Manifest.load(root, name)
     m.validate_pins()
@@ -133,14 +162,13 @@ def run(root: str | Path, name: str, *, spec: str | Path, cfg: str | Path, actor
                  violated=r.violated, cfg=r.cfg, detail=r.detail, constant=r.constant, unread=r.unread)
 
     conf = None
-    if confirmation_id:
+    if confirmation is not None:
+        conf = _manifest_conf(confirmation, sink)
+    elif confirmation_id:
         from ..repro import FindingLog
         rec = FindingLog(root).confirmation(confirmation_id)
         if rec is not None:
-            at = _sink_location(rec, sink)
-            conf = {"id": rec.get("id"), "verdict": rec.get("verdict"), "at": at,
-                    "confirm_kind": rec.get("kind"), "evidence": rec.get("evidence"),
-                    "abort": _abort_from(rec)}
+            conf = _manifest_conf(rec, sink)
     else:
         conf = confirmation_for(root, (m.data.get("model") or {}).get("module") or Path(spec).stem, sink)
     if conf is not None:
@@ -170,25 +198,46 @@ def _as_dict(a: Admission, m: Manifest) -> dict:
                  "name a CWE, a severity or an exploit."),
     }
 
-def for_module(root: str | Path, spec: str | Path, cfg: str | Path) -> dict | None:
+def for_module(root: str | Path, spec: str | Path, cfg: str | Path,
+               confirmation: dict | None = None) -> dict | None:
     """The admission block for a spec, when a security manifest names it; ``None`` otherwise.
 
-    This is how the product's own path reaches the gates: ``confirm_counterexample`` calls it after the
-    confirmation is on record, so a slice's security verdict arrives with the temporal one, not instead of
-    it. A manifest beside a spec the manifest did not pin is refused, never re-pinned silently.
-    """
+    This is how the product's own path reaches the gates: ``confirm_counterexample`` calls it with the
+    confirmation that call produced, reads the block, and records the confirmation afterwards, so a slice's
+    security verdict arrives with the temporal one — and a refusal left no confirmation behind. A manifest
+    beside a spec the manifest did not pin is refused, never re-pinned silently.
+
+    A manifest that is not JSON is refused by name. It is refused for **every** spec in the tree, not
+    just the one it may pin: the module it pins is in the bytes nothing can read, so the one spec it
+    does pin cannot be told from the others, and skipping it would report that slice as having no
+    security admission when in fact its admission is unreadable -- the fail-open this class is about.
+    Every manifest is read before any of them is matched, so which spec is asked about, and which
+    manifest sorts first, cannot decide whether the malformed one is seen.
+    The caller ``mcp/server.py:_with_admission`` turns the refusal into the block's
+    ``SecurityManifestRefused`` entry, so a temporal verdict keeps its confirmation."""
     from ..layout import state_dir
     root = Path(root)
     d = state_dir(root) / "security"
     if not d.is_dir():
         return None
     stem = Path(spec).stem
+    manifests: list[tuple[Path, dict]] = []
     for p in sorted(d.glob("*.json")):
+        if not p.is_file():
+            continue                      # a folder named *.json is not a manifest, and pins nothing
         try:
             data = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
+        except OSError as exc:
+            raise Refusal(f"{_named(root, p)} cannot be read ({exc.strerror or type(exc).__name__}): a "
+                          "security manifest that cannot be read is refused, never skipped -- it may "
+                          "pin this module") from exc
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{_named(root, p)} is not JSON ({exc}): a security manifest that cannot be "
+                          "read is refused, never skipped -- it may pin this module") from exc
+        manifests.append((p, data))
+    for p, data in manifests:
         if (data.get("model") or {}).get("module") != stem:
             continue
-        return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample")
+        return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample",
+                   confirmation=confirmation)
     return None

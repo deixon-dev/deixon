@@ -1,0 +1,764 @@
+# The release gate: the status check a v* tag rule can require, and the receipt checked where a release is
+# assembled.
+#
+# What this file is. A local `pre-push` hook is a refusal an honest pusher meets: a fresh clone has no hooks,
+# `git push --no-verify` runs none, a hook runs on the pusher's machine, and a receipt is a JSON file anyone who can
+# write it can write. This workflow is the other refusal: it sets the commit status `release-gate / receipt` from a
+# verifier's verdict, and it cuts and publishes nothing without a receipt naming the commit and the wheel.
+#
+# What this file is not, said plainly because an earlier version of this header overclaimed it. No claim of
+# server-side enforcement is made here, and none holds today: the private repository's plan refuses rulesets, tag
+# protection and an environment's required reviewers, so until the repository is public:
+#
+#   * no rule stops a tag. A `v*` tag pushed by hand, from a clone with no hooks, with `--no-verify`, or beside a
+#     hand-written receipt is refused by this file's rules and by nothing that can enforce them. The tag rule that
+#     will refuse it is a settings task for the day the repository is public; until then a person reads this file
+#     and the status on the commit, and that is a rule the people who cut releases follow.
+#   * the `pypi` environment has no required reviewers today, so no approval is asked of anyone before a publish.
+#     Publishing is a person's decision taken as its own dispatch, not a mechanism that stops anyone.
+#   * anyone who can push a branch can edit this file on that branch. A gate a branch's own workflow sets is a claim
+#     about that branch: the rule is to read this file on the default branch, and the status it posts is the one a
+#     ruleset will read once there is a ruleset to read it.
+#
+# Three operations, one per dispatch, never two in one run:
+#
+#   gate      A push to release/**, and `workflow_dispatch` with `operation: gate`.
+#             Checks out the commit, builds the wheel FROM THAT COMMIT, takes RELEASE-OK.json from the release asset
+#             this dispatch names or from every release asset that carries one -- an asset on a release that already
+#             exists, and nothing from the checkout -- and runs tools/release/verify_receipt.py against the commit
+#             and the wheel this run built -- and, when the dispatch names a version, against that version. It then
+#             posts one commit status whose context is exactly
+#
+#                 release-gate / receipt
+#
+#             Green only when a receipt binds this commit and this wheel; pending while it runs, failing when
+#             anything refuses, so a green left by an earlier run cannot satisfy a rule after a later one failed.
+#
+#   cut       `workflow_dispatch` with `operation: cut` and `version` set.
+#             Refuses unless `release-gate / receipt` is already success on the commit, repeats the same
+#             verification against a wheel it builds, then creates the tag `v$VERSION` with its own `git/refs`
+#             call, creates the draft release under it with `gh release create --verify-tag --draft`, and uploads
+#             RELEASE-OK.json and the wheel to it.
+#
+#             The tag is created first, and this is a platform fact rather than a preference: GitHub does not
+#             create a **draft** release's tag. `gh release create --draft --target <commit>` leaves no
+#             `git/ref/tags/v*` behind at all until the release is published, so a draft made that way cannot be
+#             published (this file's `publish` reads that ref, and a 404 there ends the run with nothing
+#             published) and a rerun sees "no tag", decides the cut is new, and makes a **second draft** under the
+#             same tag name. One call that made both could not be checked either: `--verify-tag` is what refuses a
+#             draft with no tag under it, and it can only refuse what an earlier call made.
+#
+#             So: the tag is created once with `git/refs`, the draft is created under it with `--verify-tag`, and
+#             a cut that fails or is cancelled deletes the tag and the release **this run** created -- one
+#             variable each, so a resumed cut deletes nothing it found. A rerun against a tag and a draft that
+#             already exist is a resume: it uploads what it verified to the draft it found, creates nothing, and
+#             the tag it needs is already there.
+#
+#   publish   `workflow_dispatch` with `operation: publish` and `version` set.
+#             Runs under the `pypi` environment. Takes the release for `v$VERSION` from the list of releases -- drafts
+#             included, because the cut makes a draft and a published-only lookup can never find it -- refuses when
+#             more than one release carries the tag (with two drafts under one name there is no defined one for a
+#             receipt to belong to), downloads the receipt and the wheel from it by asset id, verifies the receipt
+#             against that wheel and the commit the tag names, and only then publishes. No dispatch both cuts and
+#             publishes: the two operations are told apart by their own input.
+#
+#   Any dispatch runs on a release branch (`refs/heads/release/*`) or a release tag (`refs/tags/v*`) and refuses
+#   every other ref: `workflow_dispatch` has no ref filter of its own, so the gate checks the ref before it verifies
+#   anything, and a refusal there posts failure on the commit like any other.
+#
+# Where the receipt comes from before the first cut. There is no honest receipt in the tree: a file committed in a
+# commit cannot name that commit, so a `receipt/RELEASE-OK.json` sitting in the checkout is refused rather than
+# trusted -- and because this workflow verifies the commit it checked out and no other, a receipt the tree can hold
+# always names a different commit and fails the comparison. A path the dispatcher names is not a source either: the
+# input names a path **in this checkout**, which is the commit being verified, so it carries the same defect as the
+# tracked file and the input is gone rather than kept and qualified. The only receipt before a cut is an asset on an
+# existing release -- an RELEASE-OK.json attached to a release that is already there, read by the
+# `receipt_asset_id` a dispatch names or by trying every release's asset in turn. Attaching one by hand is not a way
+# round that: the adopted release decision says CI cuts every release and no receipt is hand-attached, so a hand-made
+# carrier is a rule the people who run this follow and not a state this file can check. The bootstrap is therefore a
+# state, not a step: an existing release carries the receipt, or there is no cut. A first release, with no release
+# behind it to carry a receipt, is not cuttable by this workflow at all -- and the bootstrap is a limit of this plan.
+#
+# The draft a cut makes is a *draft*, and GitHub shows drafts only to a token with push access. That decides which
+# job may read which release: `gate` holds `contents: read`, so the release it reads the pre-cut receipt on is one
+# already **published** -- a published carrier -- and the draft the cut makes is read by `cut-release` and `publish`,
+# the two jobs that hold write. Giving `gate` write to see a draft would put the power to create releases on the job
+# that only posts the status a rule trusts; the published carrier costs nothing and keeps that job read-only.
+#
+# What the tests below encode, and why. These tests read this file, so on their own they can only see what it says;
+# the facts about GitHub they rest on are asserted against a stand-in `gh` instead. `tests/test_release_gate_ci.py`
+# runs the cut's resume step against a stub whose `git/ref/tags/v$VERSION` answers **404 while a draft carries the
+# tag** -- which is what GitHub does, because a draft's tag is created when the release is published -- and whose
+# release list shows the draft. A step that trusted the ref would see "no tag", plan a tag and a second draft, and
+# fail that test; a stub that answered the ref would have hidden exactly the defect this round removes. The same stub
+# measures the other half of the guard: every verify step is run with a verifier that refuses, and the step must exit
+# non-zero, so a step that swallows the verifier's exit -- `|| true`, an `exit 0` above the call, an `echo` of the
+# command instead of the command -- fails a test rather than passing one.
+#
+# The settings this depends on are repository settings, and no file here can make them. They are applied by hand,
+# and these are the ones a release depends on:
+#
+#   1. A tag ruleset on `v*` that blocks force-push and deletion and requires the status check
+#      `release-gate / receipt`, with that check's **source** set to GitHub Actions. Without the source any writer
+#      can post any context on any commit, and the rule is satisfied by a claim instead of by this workflow.
+#   2. An environment named `pypi`. Its required reviewers are a repository setting (Settings > Environments); the
+#      environment has no required reviewers today, so it asks nobody and a publish is the dispatcher's own act.
+#   3. A repository variable `RELEASE_SIGNERS`, the comma-separated named reviewers whose signature a receipt must
+#      carry. The two reviewer roles are `evaluator` and `release-reviewer`, and the value is
+#      `evaluator,release-reviewer` -- which is also what the verifier ships with, so an unset variable accepts a
+#      role's signature rather than refusing every receipt. Set it to override that default; set it and the default
+#      stops applying.
+#   4. A PyPI trusted publisher registered for **this file's name**, `release-gate.yml`, and the `pypi` environment.
+#      PyPI binds a trusted publisher to one workflow filename (and one environment), so a registration made for
+#      another workflow does not cover this one: publishing from here fails with no token and no registration.
+#
+# Linux only. Every action is pinned to a full commit SHA. The workflow token reads, except where a job says why:
+# `gate` sets a status, `cut-release` creates a tag and a release, `publish` adds to the release and asks PyPI for
+# the identity token. No secret is stored and none is passed.
+#
+# One wheel per commit holds for one toolchain, and the toolchain is pinned in `env` below. A wheel records its
+# contents' timestamps, so `SOURCE_DATE_EPOCH` from the commit is what makes two builds of one commit one file --
+# but only while `build`, `setuptools` and `wheel` are what they were: `python -m build` creates a fresh environment
+# and resolves `setuptools` afresh on every run, so the versions are pinned, installed, and handed to the isolated
+# build as a pip constraint file as well. A build with other versions is another toolchain, may produce another
+# digest, and the receipt then refuses that wheel: which is the honest outcome, not a reproducible one.
+
+name: release-gate
+
+on:
+  push:
+    # A release branch, by family: the gate is not a tag job. A tag push is the thing being prevented, so waiting
+    # for the tag would verify a release after the ref a ruleset reads already exists.
+    branches: ["release/**"]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: >-
+          What this dispatch does, one of them and never two: `gate` verifies a release branch's commit, `cut`
+          creates the draft release for `version`, `publish` publishes a cut release to PyPI.
+        type: choice
+        options:
+          - "gate"
+          - "cut"
+          - "publish"
+        default: "gate"
+      version:
+        description: >-
+          The version to cut or publish, without the v (e.g. 0.7.0). Empty on a gate run: the status belongs to the
+          commit, and a cut refuses unless it is green.
+        type: string
+        required: false
+        default: ""
+      receipt_asset_id:
+        description: >-
+          The id of an existing RELEASE-OK.json release asset, on a release that already exists. Empty: try every
+          release asset that carries one.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain the one-wheel-per-commit claim is made for, pinned rather than resolved (the header says why).
+  # Both build jobs install these three and hand the last two to the isolated build as a pip constraint file, so the
+  # environment `python -m build` would otherwise create from PyPI carries the same versions as the job.
+  PIN_BUILD: "build==1.2.2.post1"
+  PIN_SETUPTOOLS: "setuptools==80.9.0"
+  PIN_WHEEL: "wheel==0.45.1"
+
+concurrency:
+  # Never cancelled: a status half-written, or a publish killed mid-upload, is worse than a queued run. A cut and a
+  # gate for the same commit queue rather than replace each other.
+  group: "release-gate-${{ github.ref }}-${{ inputs.operation || 'gate' }}-${{ inputs.version }}"
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    # The job's name is the status context, spelled once: a rule that requires one name and a workflow that sets
+    # another is a rule satisfied by nothing, and the two drifting apart is the failure this pins.
+    name: release-gate / receipt
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      statuses: write   # the status this workflow exists to set
+    env:
+      # The one spelling of the context. `release-gate / receipt` is the name a tag rule requires, exactly.
+      STATUS_CONTEXT: "release-gate / receipt"
+      # Empty on a push; a version on a dispatch, which then binds the receipt to it as well as to the commit.
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Release gate — pending status for this commit
+        # First, so an earlier run's green stops satisfying the rule the moment this run starts judging the same
+        # commit: a status is the latest one per context, and a failure that never posts leaves the old green there.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+            -f state=pending -f context="$STATUS_CONTEXT" \
+            -f description="verifying the release receipt against this commit" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Release gate — a dispatch runs on a release branch or a release tag
+        # `workflow_dispatch` has no ref filter, so the ref is checked here: a cut dispatched from a feature branch
+        # would name a version whose commit no release branch ever gated. A release tag is the other allowed ref,
+        # because a publish is about a tag: by then the branch may have moved past the commit the tag names, and the
+        # publish job refuses any commit but that one.
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -eu
+          case "$GITHUB_REF" in
+            refs/heads/release/*|refs/tags/v*)
+              echo "dispatch ref $GITHUB_REF is a release branch or a release tag"
+              ;;
+            *)
+              echo "a dispatch runs on refs/heads/release/* or refs/tags/v*, and this one is $GITHUB_REF." >&2
+              echo "Merge the commit to its release branch and dispatch there: a cut names a release branch's commit." >&2
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
+      - name: Release gate — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # The receipt names the wheel's digest before the run that builds it, so one commit must build to one file.
+        # A wheel records its contents' timestamps; taking them from the commit -- a fact of the tag, the same on
+        # every runner and every rerun -- is what makes the digest predictable rather than a fact about the clock.
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Release gate — build the wheel from this commit
+        # The wheel the receipt is checked against is one this run built from the checked-out commit, with the pinned
+        # toolchain: a digest the pusher states is not a measurement, and a digest from another toolchain is not this
+        # commit's file.
+        run: |
+          set -eu
+          python -m pip install --disable-pip-version-check "$PIN_BUILD" "$PIN_SETUPTOOLS" "$PIN_WHEEL"
+          printf '%s\n' "$PIN_SETUPTOOLS" "$PIN_WHEEL" > "$RUNNER_TEMP/build-constraints.txt"
+          PIP_CONSTRAINT="$RUNNER_TEMP/build-constraints.txt" python -m build --wheel --outdir dist
+          ls -l dist
+      - name: Release gate — the receipt, by asset id or from the release that carries one
+        # Two ways in, both of them an asset on a release that already exists, and one rule out: whatever arrives is
+        # verified in the next step against this commit and the wheel above. Nothing is read from
+        # `receipt/RELEASE-OK.json` in the checkout and no input names a path there: a file in the tree cannot name
+        # its own commit, and a path a dispatch names is a path in this checkout, which is the commit being verified.
+        # The receipt before a cut is an asset on an existing release, or there is no cut.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECEIPT_ASSET_ID: ${{ inputs.receipt_asset_id }}
+        run: |
+          set -eu
+          mkdir -p receipt
+          if [ -n "${RECEIPT_ASSET_ID:-}" ]; then
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$RECEIPT_ASSET_ID" > receipt/RELEASE-OK.json
+            echo "downloaded RELEASE-OK.json (asset $RECEIPT_ASSET_ID)"
+          else
+            echo "no asset id named: every release's RELEASE-OK.json is a candidate, and the verifier decides"
+          fi
+      - name: Release gate — verify the receipt against this commit and this wheel
+        # verify_receipt.py takes nothing on trust from the receipt: the commit is $GITHUB_SHA, the wheel digest is
+        # measured from the wheel built above, the gates and their summaries are read, the ledger's ranked rows are
+        # counted, the signer must be one of the named reviewers this repository configures, and a receipt for
+        # another release number is refused when this dispatch names a version. Unset RELEASE_SIGNERS refuses
+        # every receipt, which is the safe direction.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+        run: |
+          set -eu
+          commit="$GITHUB_SHA"
+          wheels=$(ls dist/*.whl | wc -l | tr -d ' ')
+          test "$wheels" = "1" || { echo "expected one wheel from this build, found $wheels" >&2; exit 1; }
+          wheel=$(ls dist/*.whl)
+          echo "commit $commit"
+          echo "wheel  $wheel ($(sha256sum "$wheel"))"
+          mkdir -p receipt
+          check() {
+            if [ -n "${VERSION:-}" ]; then
+              python3 tools/release/verify_receipt.py "$1" \
+                --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+            else
+              python3 tools/release/verify_receipt.py "$1" \
+                --tag-commit "$commit" --wheel-file "$wheel"
+            fi
+          }
+          if [ -f receipt/RELEASE-OK.json ]; then
+            check receipt/RELEASE-OK.json
+            echo "the receipt verifies: $STATUS_CONTEXT is green for $commit"
+            exit 0
+          fi
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+                  --jq '.[] | .assets[] | select(.name == "RELEASE-OK.json") | .id' 2>/dev/null || true)
+          if [ -z "$ids" ]; then
+            echo "no release carries RELEASE-OK.json, so nothing certifies this commit." >&2
+            echo "The receipt is written by the release process's own command for this candidate and attached to a" >&2
+            echo "release that already exists, or named by this dispatch's receipt_asset_id. Until one is there," >&2
+            echo "this commit is a commit someone pushed: no green check, no cut." >&2
+            exit 1
+          fi
+          for id in $ids; do
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "receipt/candidate-$id.json"
+            if check "receipt/candidate-$id.json"; then
+              cp "receipt/candidate-$id.json" receipt/RELEASE-OK.json
+              echo "asset $id certifies $commit and the wheel this run built: $STATUS_CONTEXT is green"
+              exit 0
+            fi
+          done
+          echo "no release asset certifies $commit and the wheel this run built from it." >&2
+          exit 1
+      - name: Release gate — the status this commit is judged by
+        # `always()`, because the failing case is the one that must post: a refusal that posts nothing leaves an
+        # earlier green in place, and that green is what a tag rule would read. `success` only when the job's own
+        # verdict is success, so a step that is skipped, cancelled, times out or refuses posts failure.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+          VERDICT: ${{ job.status }}
+        run: |
+          set -eu
+          if [ "$VERDICT" = "success" ]; then
+            state=success
+            description="RELEASE-OK.json certifies this commit and the wheel built here"
+          else
+            state=failure
+            description="no verified RELEASE-OK.json for this commit ($VERDICT)"
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+            -f state="$state" -f context="$STATUS_CONTEXT" -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "$STATUS_CONTEXT is $state on $COMMIT"
+
+  cut-release:
+    name: release-gate / cut-release
+    needs: gate
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'cut' && inputs.version != ''
+    runs-on: ubuntu-latest
+    # Above the sum of the step limits below, so that a step which hangs fails *as a step* and the cleanup at the
+    # end still runs: a job the runner kills at this limit runs no further step at all, and a cut that vanished at
+    # the job's timeout would be a cut leaving a tag and a draft under it with nothing to remove them.
+    timeout-minutes: 90
+    permissions:
+      contents: write   # create the tag, the draft release and its assets
+      statuses: read    # read the gate's verdict on the commit before anything is created
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Cut release — the version is a bare version and nothing else
+        # `[0-9]*` is a prefix: it admits `0.7.0-py3`, whose tag would name a version no wheel has. The pattern is
+        # anchored to three numeric components -- the shape this project tags -- so no suffix can smuggle a wheel's
+        # python tag into a version, and the wheel's own version field is compared with it exactly further down.
+        timeout-minutes: 2
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          printf '%s' "$VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
+            echo "version must be a bare version such as 0.7.0, got '$VERSION'" >&2
+            exit 1
+          }
+      - name: Cut release — refuse unless the gate is green on this commit
+        # The refusal the whole workflow exists for. The gate's green is read from the commit's statuses, not from
+        # this run's history: a green set by an earlier run on the same commit is the same verdict, and a green set
+        # on another commit is no verdict at all. Nothing is created before this passes.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          # The context is the literal a rule names. It is compared with the status the `gate` job posts by the pin
+          # in tests/, because two spellings of one name is the failure this file is written to make visible.
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" \
+                    --jq '[.statuses[] | select(.context == "release-gate / receipt") | .state] | first // ""')
+          if [ "$state" != "success" ]; then
+            echo "commit $COMMIT has no green 'release-gate / receipt' status (state: ${state:-none})." >&2
+            echo "No tag, no release: run this workflow for that commit and let the gate verify the receipt." >&2
+            exit 1
+          fi
+          echo "the gate is green on $COMMIT: cutting v$VERSION"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
+      - name: Cut release — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # This job builds the wheel it cuts the release with, from the commit the tag will name: the same timestamp
+        # the gate's build used, so the wheel cut is the wheel gated.
+        timeout-minutes: 2
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Cut release — build the wheel from this commit
+        # The same pinned toolchain the gate built with: a wheel from another one is another file, and the receipt
+        # this job verified names the digest of this one.
+        timeout-minutes: 20
+        run: |
+          set -eu
+          python -m pip install --disable-pip-version-check "$PIN_BUILD" "$PIN_SETUPTOOLS" "$PIN_WHEEL"
+          printf '%s\n' "$PIN_SETUPTOOLS" "$PIN_WHEEL" > "$RUNNER_TEMP/build-constraints.txt"
+          PIP_CONSTRAINT="$RUNNER_TEMP/build-constraints.txt" python -m build --wheel --outdir dist
+          ls -l dist
+      - name: Cut release — the receipt, by asset id or from the release that carries one
+        # Both ways in are an asset on a release that already exists, and the rule out is the same one the gate
+        # states: nothing is read from `receipt/RELEASE-OK.json` in the checkout unless a step put it there, and no
+        # input names a path in this checkout, because that path is inside the commit being verified.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECEIPT_ASSET_ID: ${{ inputs.receipt_asset_id }}
+        run: |
+          set -eu
+          mkdir -p receipt
+          if [ -n "${RECEIPT_ASSET_ID:-}" ]; then
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$RECEIPT_ASSET_ID" > receipt/RELEASE-OK.json
+            echo "downloaded RELEASE-OK.json (asset $RECEIPT_ASSET_ID)"
+          else
+            echo "no asset id named: every release's RELEASE-OK.json is a candidate, and the verifier decides"
+          fi
+      - name: Cut release — verify the receipt against this commit, this wheel and this version
+        # The same check the gate makes, repeated on the artifact this job will tag, and bound to the version as
+        # well: a receipt for 0.6.0 does not certify a cut of 0.7.0. A receipt that verified in another run is not
+        # assumed to verify here: this run's wheel is measured, not the one that run built.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+        run: |
+          set -eu
+          commit="$GITHUB_SHA"
+          wheels=$(ls dist/*.whl | wc -l | tr -d ' ')
+          test "$wheels" = "1" || { echo "expected one wheel from this build, found $wheels" >&2; exit 1; }
+          wheel=$(ls dist/*.whl)
+          echo "commit $commit"
+          echo "wheel  $wheel ($(sha256sum "$wheel"))"
+          mkdir -p receipt
+          check() {
+            python3 tools/release/verify_receipt.py "$1" \
+              --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+          }
+          if [ -f receipt/RELEASE-OK.json ]; then
+            check receipt/RELEASE-OK.json
+            exit 0
+          fi
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+                  --jq '.[] | .assets[] | select(.name == "RELEASE-OK.json") | .id' 2>/dev/null || true)
+          if [ -z "$ids" ]; then
+            echo "no release carries RELEASE-OK.json, so nothing certifies this commit." >&2
+            exit 1
+          fi
+          for id in $ids; do
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "receipt/candidate-$id.json"
+            if check "receipt/candidate-$id.json"; then
+              cp "receipt/candidate-$id.json" receipt/RELEASE-OK.json
+              echo "asset $id certifies $commit, this wheel and version $VERSION"
+              exit 0
+            fi
+          done
+          echo "no release asset certifies $commit and the wheel this run built from it." >&2
+          exit 1
+      - name: Cut release — the wheel names the version being cut
+        # The wheel's version field, compared exactly: a substring test on `-$VERSION-` admits a wheel for
+        # `0.7.0-py3` beside a cut of `0.7.0`.
+        timeout-minutes: 2
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          wheel=$(ls dist/*.whl)
+          named=$(basename "$wheel" | cut -d- -f2)
+          if [ "$named" != "$VERSION" ]; then
+            echo "the wheel $wheel names version $named and this cut is $VERSION" >&2
+            exit 1
+          fi
+          echo "the wheel names $VERSION"
+      - name: Cut release — the tag and the draft this cut is about
+        # The release list -- not the tag ref -- says whether this cut is new. GitHub does not create a draft
+        # release's tag until the release is published, so a draft `gh release create --draft` made has no
+        # `git/ref/tags/v*` under it until then: a step that read only the ref would see "no tag" for the draft this
+        # workflow made last night, and plan a second draft under the same name. The ref is still read, for the one
+        # thing a release cannot say: whether the tag names another commit, which is never moved.
+        #
+        # More than one release carrying the tag is refused rather than `head -1`: with two drafts under one name
+        # there is no defined one for a receipt to belong to, and choosing is how a publish gets the other's wheel.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+                  --jq ".[] | select(.tag_name == \"v$VERSION\") | .id")
+          count=$(printf '%s' "$ids" | grep -c . || true)
+          if [ "$count" -gt 1 ]; then
+            echo "$count releases carry the tag v$VERSION, and nothing here can say which one the receipt is on." >&2
+            echo "Delete the ones that are not this cut's (gh release delete v$VERSION) and run the cut again." >&2
+            exit 1
+          fi
+          created_tag=0
+          created_release=0
+          tagged=""
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha')
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.type')" = "tag" ]; then
+              tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tagged" --jq '.object.sha')
+            fi
+            if [ "$tagged" != "$COMMIT" ]; then
+              echo "tag v$VERSION names $tagged and this run cuts $COMMIT: a release tag is never moved" >&2
+              exit 1
+            fi
+          fi
+          if [ "$count" = "0" ]; then
+            created_release=1
+            if [ -n "$tagged" ]; then
+              echo "tag v$VERSION is on $COMMIT with no release under it: creating the draft under that tag"
+            else
+              created_tag=1
+              echo "no tag and no release for v$VERSION: this run creates the tag first, then the draft"
+            fi
+          else
+            release=$(printf '%s' "$ids" | head -1)
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$release" --jq '.draft')" != "true" ]; then
+              echo "release $release for v$VERSION is published: there is nothing to cut, and a release tag is" >&2
+              echo "never moved. Cut the next version instead." >&2
+              exit 1
+            fi
+            if [ -z "$tagged" ]; then
+              target=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release" --jq '.target_commitish')
+              if [ "$target" != "$COMMIT" ]; then
+                echo "the draft for v$VERSION names $target and this run cuts $COMMIT: a draft is not adopted across" >&2
+                echo "commits. Delete it (gh release delete v$VERSION --draft) and cut the commit it names." >&2
+                exit 1
+              fi
+              # A draft with no tag under it is the shape the old one-call order left behind. The tag is the half
+              # that is missing, so this run makes it and the draft becomes publishable.
+              created_tag=1
+              echo "the draft for v$VERSION has no tag under it: creating the tag it needs, uploading to the draft"
+            elif [ -n "$(gh api "repos/$GITHUB_REPOSITORY/releases/$release" \
+                           --jq '.assets[] | select(.name == "RELEASE-OK.json") | .id' | head -1)" ]; then
+              echo "tag v$VERSION is on $COMMIT and its draft carries the receipt: resuming the cut, creating nothing"
+            else
+              echo "tag v$VERSION is on $COMMIT and its draft carries no receipt yet: uploading the one this run verified"
+            fi
+          fi
+          {
+            echo "CREATED_TAG=$created_tag"
+            echo "CREATED_RELEASE=$created_release"
+          } >> "$GITHUB_ENV"
+      - name: Cut release — create the tag, before the draft that needs it
+        # The call this file used to leave out, because `gh release create --draft` was assumed to make the tag. It
+        # does not: a draft's tag is created when the release is published, so the tag is made here, once, and the
+        # next step refuses (`--verify-tag`) if it is not there.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ "${CREATED_TAG:-0}" = "1" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/v$VERSION" -f sha="$COMMIT" >/dev/null
+            echo "tag v$VERSION created on $COMMIT"
+          else
+            echo "tag v$VERSION already exists and names $COMMIT: nothing created"
+          fi
+      - name: Cut release — create the draft release under that tag
+        # `--verify-tag`: the draft is created under the tag or not at all, so the two halves of a release cannot
+        # come apart in the direction that mattered -- a draft with nothing for publish to read a ref from.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ "${CREATED_RELEASE:-1}" = "1" ]; then
+            gh release create "v$VERSION" --draft --verify-tag --target "$COMMIT" \
+              --title "deixon $VERSION" \
+              --notes "Draft release. The wheel was built in run $GITHUB_RUN_ID and RELEASE-OK.json certifies that wheel and commit $COMMIT."
+            echo "draft release for v$VERSION created under the tag on $COMMIT"
+          else
+            echo "the draft for v$VERSION exists: uploading to it, creating nothing"
+          fi
+      - name: Cut release — upload RELEASE-OK.json and the wheel to the release
+        # The receipt is an asset of the release the tag names, by id, before anything publishes: the publish job
+        # downloads it from there, so an upload that did not happen is a publish that cannot verify.
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          gh release upload "v$VERSION" receipt/RELEASE-OK.json dist/*.whl \
+            -R "$GITHUB_REPOSITORY" --clobber
+          echo "release v$VERSION carries RELEASE-OK.json and the wheel this run built"
+      - name: "Cut release — the cleanup: a failed or cancelled cut leaves no tag and no draft behind"
+        # `cancelled()` as well as `failure()`: a cancelled job's steps are `failure() = false`, so a cleanup guarded
+        # on failure alone leaves the draft (and now the tag) behind for the next run to meet. What is deleted is
+        # what *this* run created, one variable for each half: a resumed cut created neither and is left alone, and
+        # a tag this run did not make is not this run's to delete. The job's own limit is above the sum of the step
+        # limits above, so a hang arrives here as a failed step rather than as a job the runner kills mid-cut.
+        if: failure() || cancelled()
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if [ "${CREATED_RELEASE:-0}" = "1" ]; then
+            gh release delete "v$VERSION" --yes || true
+            echo "deleted the draft release this run created for v$VERSION"
+          fi
+          if [ "${CREATED_TAG:-0}" = "1" ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/v$VERSION" || true
+            echo "deleted the tag v$VERSION this run created"
+          fi
+          if [ "${CREATED_RELEASE:-0}" != "1" ] && [ "${CREATED_TAG:-0}" != "1" ]; then
+            echo "this run created no tag and no release: nothing to delete"
+          fi
+      - name: Cut release — keep the wheel for anything that reads it
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: release-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    name: release-gate / publish
+    needs: gate
+    # Its own operation, never the cut's: one dispatch does one of them, so the person who cuts a draft and the
+    # person who publishes it are two acts and may be two people.
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' && inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The environment is where an approval would live. It has no required reviewers today, so nothing is asked
+    # here; the header says so, and the settings are applied by hand when the repository is public.
+    environment:
+      name: pypi
+      url: https://pypi.org/project/deixon-engine/
+    permissions:
+      contents: write   # read the release the receipt is on, and add the wheel to it
+      id-token: write   # PyPI trusted publishing: PyPI checks this workflow's identity, no token is stored
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish — SOURCE_DATE_EPOCH is the commit's own timestamp
+        # Nothing is built in this job: it publishes the wheel cut-release built and verified. The variable is
+        # pinned here as well so that any rebuild of this tag -- a rerun, a step added later -- produces the digest
+        # the release's receipt names, instead of a second wheel for one commit.
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Publish — the release for this version, draft or published
+        # The cut makes a *draft*, and `releases/tags/{tag}` answers for a published release only: a lookup by tag
+        # can never find the release this workflow made, so an honest release could not be published at all.
+        # Listing releases reads drafts too, and it still finds the release after a person publishes it. `latest`
+        # is the wrong question in the same way: it names the most recent published release, which after a draft is
+        # cut is the *previous* version -- the receipt and wheel of one release published under another's name.
+        #
+        # One release or none: two drafts under one tag name have no defined order, and `head -1` over them picks
+        # whichever the API listed first. That is a refusal, not a guess.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+                 --jq ".[] | select(.tag_name == \"v$VERSION\") | .id")
+          count=$(printf '%s' "$ids" | grep -c . || true)
+          if [ "$count" = "0" ]; then
+            echo "no release, draft or published, is named v$VERSION: there is nothing to publish." >&2
+            echo "A draft release carrying RELEASE-OK.json is what the cut leaves; run the cut first." >&2
+            exit 1
+          fi
+          if [ "$count" -gt 1 ]; then
+            echo "$count releases carry the tag v$VERSION, and nothing here can say which one to publish." >&2
+            echo "Delete the ones that are not this release's (gh release delete v$VERSION) and publish again." >&2
+            exit 1
+          fi
+          echo "RELEASE_ID=$ids" >> "$GITHUB_ENV"
+          echo "release $ids is named v$VERSION"
+      - name: Publish — the receipt and the wheel, from the release, by asset id
+        # By asset id from the release found above: this job cannot run before the cut uploaded them, because the
+        # upload is what it reads. A name in an asset list is not evidence; the step below verifies what came back.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          mkdir -p dist receipt
+          receipt_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                         --jq '.assets[] | select(.name == "RELEASE-OK.json") | .id' | head -1)
+          if [ -z "${receipt_id:-}" ]; then
+            echo "release v$VERSION carries no RELEASE-OK.json: nothing certifies what this job would publish." >&2
+            exit 1
+          fi
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$receipt_id" > receipt/RELEASE-OK.json
+          wheel_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                       --jq '.assets[] | select(.name | endswith(".whl")) | .id' | head -1)
+          wheel_name=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                         --jq '.assets[] | select(.name | endswith(".whl")) | .name' | head -1)
+          if [ -z "${wheel_id:-}" ] || [ -z "${wheel_name:-}" ]; then
+            echo "release v$VERSION carries no wheel: there is nothing to publish." >&2
+            exit 1
+          fi
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$wheel_id" > "dist/$wheel_name"
+          echo "downloaded RELEASE-OK.json (asset $receipt_id) and $wheel_name (asset $wheel_id)"
+      - name: Publish — the receipt verifies against the wheel this release carries
+        # The wheel is measured from the file the release carries, and the commit is the one the tag names -- which
+        # must be the commit this dispatch is on, or the receipt is being checked against a different release than
+        # the one being published. The version is bound too: a receipt for 0.6.0 refuses a publish of 0.7.0.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha')
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.type')" = "tag" ]; then
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$commit" --jq '.object.sha')
+          fi
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "tag v$VERSION names $commit and this dispatch is $GITHUB_SHA: dispatch from the tag's commit." >&2
+            exit 1
+          fi
+          wheels=$(ls dist/*.whl | wc -l | tr -d ' ')
+          test "$wheels" = "1" || { echo "expected one wheel from the release, found $wheels" >&2; exit 1; }
+          wheel=$(ls dist/*.whl)
+          echo "wheel $wheel ($(sha256sum "$wheel"))"
+          python3 tools/release/verify_receipt.py receipt/RELEASE-OK.json \
+            --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+      - name: Publish to PyPI
+        # PyPI first: a version on PyPI can never be replaced, so a re-run skips it rather than failing. The wheel
+        # is the one cut-release built and this job just verified a receipt against.
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
+        with:
+          packages-dir: dist/
+          skip-existing: true
+      - name: Publish — the release now carries what PyPI has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          gh release upload "v$VERSION" dist/*.whl -R "$GITHUB_REPOSITORY" --clobber
+          echo "release v$VERSION carries the wheel PyPI has and the receipt it was verified against"

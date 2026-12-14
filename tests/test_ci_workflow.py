@@ -581,8 +581,12 @@ def publish_path_problems(wf: dict) -> list[str]:
         problems.append("publish does not smoke the wheel in a fresh venv")
     if 'test "$PUBLISH_TAG" = "v$v"' not in runs:
         problems.append("publish does not check the tag against the package version")
-    if "gh release create" not in runs:
-        problems.append("publish does not create the GitHub release")
+    # The release must already exist, because it is where the receipt came from; the wheel is added to it. A
+    # publisher that creates the release instead publishes whatever the pusher's tag says with no receipt in hand.
+    if "gh release upload" not in runs:
+        problems.append("publish does not add the wheel to the release it verified")
+    if "gh release create" in runs:
+        problems.append("publish creates the GitHub release instead of publishing the one carrying the receipt")
     return problems
 
 
@@ -953,9 +957,9 @@ def _planted_publish_faults():
 
     wf = _load()
     for step in wf["jobs"]["publish"]["steps"]:
-        if "gh release create" in str(step.get("run", "")):
+        if "gh release upload" in str(step.get("run", "")):
             step["run"] = "echo nothing to do"
-    yield wf, "publish does not create the GitHub release"
+    yield wf, "publish does not add the wheel to the release it verified"
 
 
 def test_the_publish_path_checks_fire_on_planted_faults():
