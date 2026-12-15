@@ -28,13 +28,18 @@ written), revise or reject (nothing written).
 
 import functools
 import hashlib
+import importlib.util
+import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -120,17 +125,112 @@ def _engine_bytes(rel: str) -> bytes | None:
     return f.read_bytes() if f.is_file() else None
 
 
-def _engine_digest(files: list[str]) -> str:
+def _shim_root() -> Path | None:
+    """The directory ``dxshim`` is imported from: ``shims/python`` in a checkout, the installed package's
+    directory otherwise -- the path ``index.concurrency._gil`` puts on ``sys.path``.
+
+    A process that has not derived yet has not imported ``dxshim`` (``_gil`` imports it only when a
+    derivation first asks for the GIL rules), and a cache lookup must still hash the shim files an entry
+    recorded. So when the module is absent the directory is found without importing it: the checkout's
+    ``shims/python/dxshim`` or, in an installed wheel, the package's own location. A lookup therefore
+    never pays for the import it does not need."""
+    got = sys.modules.get("dxshim")
+    f = getattr(got, "__file__", None) if got is not None else None
+    if f:
+        return Path(f).resolve().parent
+    source = ENGINE.parents[1] / "shims" / "python" / "dxshim"
+    if (source / "__init__.py").is_file():
+        return source
+    try:
+        spec = importlib.util.find_spec("dxshim")
+    except (ImportError, ValueError, AttributeError):
+        return None
+    locs = getattr(spec, "submodule_search_locations", None) if spec is not None else None
+    return Path(next(iter(locs))).resolve() if locs else None
+
+
+def _loaded_shim_files() -> list[str]:
+    """Every ``dxshim`` module loaded in this process, named ``dxshim/<rel>``. ``index/concurrency`` imports it
+    on every Python derivation and opens no file for it, so it falls outside ``_loaded_engine_files`` and,
+    before this, outside the digest: an edited GIL rule could move a slice with an equal engine digest."""
+    root = _shim_root()
+    out = set()
+    for name, m in list(sys.modules.items()):
+        if name != "dxshim" and not name.startswith("dxshim."):
+            continue
+        f = getattr(m, "__file__", None)
+        if not f or not f.endswith(".py"):
+            continue
+        p = Path(f).resolve()
+        try:
+            rel = p.relative_to(root).as_posix() if root is not None else p.name
+        except ValueError:
+            rel = p.name
+        out.add("dxshim/" + rel)
+    return sorted(out)
+
+
+def _shim_bytes(rel: str) -> bytes | None:
+    """The bytes of a ``dxshim`` file as ``index/concurrency._gil`` would import them, or None if gone."""
+    root = _shim_root()
+    if root is None:
+        return None
+    f = root / rel[len("dxshim/"):]
+    return f.read_bytes() if f.is_file() else None
+
+
+#: the Go extractor's sources: ``index/go.py`` builds and runs the helper from them, and ``tools/`` is what
+#: ``_NOT_ENGINE`` keeps out of ``_data_files``, so no rule hashed them (the jar has one; Go had none).
+GO_SOURCES = ("go.mod", "go.sum")
+GO_SOURCE_DIR = "tools/go-extract"
+
+
+def _go_bytes(rel: str) -> bytes | None:
+    if rel == "DX_GO_EXTRACT":
+        p = os.environ.get("DX_GO_EXTRACT")
+        return Path(p).read_bytes() if p and Path(p).is_file() else None
+    return _engine_bytes(rel)
+
+
+def _go_sources() -> list[str]:
+    files = [f"{GO_SOURCE_DIR}/{f.name}" for f in (ENGINE / GO_SOURCE_DIR).glob("*.go")]
+    files += [f"{GO_SOURCE_DIR}/{n}" for n in GO_SOURCES if (ENGINE / GO_SOURCE_DIR / n).is_file()]
+    return ["DX_GO_EXTRACT"] * bool(os.environ.get("DX_GO_EXTRACT")) + sorted(files)
+
+
+@functools.lru_cache(maxsize=1)
+def _yaml_version() -> str:
+    """The YAML parser's version: ``catalogue`` parses ``meta_patterns.yaml`` with it on every derivation."""
+    from importlib import metadata
+    for dist in ("PyYAML", "pyyaml", "yaml"):
+        try:
+            return metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            continue
+    return "unknown"
+
+
+def _engine_digest(files: list[str], shims: list[str] | None = None) -> str:
     """Digest of the running engine's bytes for ``files`` plus its data files (hashing every
-    ``.py``). A cached result is reused only while the engine code it depends on is unchanged; a file
-    missing now counts as changed."""
+    ``.py``), the ``dxshim`` modules it ran, the Go extractor's sources when ``index/go.py`` is among
+    ``files``, and the YAML parser's version. A cached result is reused only while all of that is
+    unchanged; a file missing now counts as changed. ``shims`` is the producer's own list when a cache
+    entry records one, so a hit re-hashes the entry's shims and not this process's."""
     h = hashlib.sha256()
     for rel in sorted(set(files) | set(_data_files())):
         b = _engine_bytes(rel)
         h.update(rel.encode() + b"\0" + (b"\1" + b if b is not None else b"\2") + b"\0")
+    for rel in (shims if shims is not None else _loaded_shim_files()):
+        b = _shim_bytes(rel)
+        h.update(rel.encode() + b"\0" + (b"\1" + b if b is not None else b"\2") + b"\0")
     if "index/java.py" in files:            # a Java derivation ran the extractor jar, outside the engine's files
         from ..index.java import JAR
         h.update(b"jar\0" + (JAR.read_bytes() if JAR.is_file() else b"\2"))
+    if "index/go.py" in files:              # a Go derivation built and ran a helper from these
+        for rel in _go_sources():
+            b = _go_bytes(rel)
+            h.update(b"go\0" + rel.encode() + b"\0" + (b"\1" + b if b is not None else b"\2") + b"\0")
+    h.update(b"yaml\0" + _yaml_version().encode() + b"\0")
     return h.hexdigest()[:16]
 
 
@@ -142,42 +242,109 @@ def _lookup(directory: Path, stem: str) -> tuple[Path, dict] | None:
             files = d["engine_files"]
         except (OSError, ValueError, KeyError, TypeError):
             continue                              # damaged, or written before engine digests were recorded
-        if isinstance(files, list) and f.name == f"{stem}-{_engine_digest(files)}.json":
+        shims = d.get("shim_files")
+        if isinstance(files, list) and f.name == f"{stem}-{_engine_digest(files, shims)}.json":
             f.touch()
             return f, d
     return None
 
 
-def _store(directory: Path, stem: str, d: dict, keep: int) -> None:
+def _store(directory: Path, stem: str, d: dict, keep: int, produced: dict | None = None) -> str:
+    """Write ``d`` as this engine's entry for ``stem`` and return the engine digest it was filed under:
+    the digest of the files it records, so a caller can name the engine a stored result came from.
+    ``produced`` (a derivation's ``{interpreter, language}``) is recorded beside the engine files, so a
+    cache hit can name the producer rather than the process that read the entry."""
     files = _loaded_engine_files()
-    path = directory / f"{stem}-{_engine_digest(files)}.json"
+    shims = _loaded_shim_files()
+    engine = _engine_digest(files, shims)
+    path = directory / f"{stem}-{engine}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f"{path.name}.{os.getpid()}.part")
-    part.write_text(json.dumps({**d, "engine_files": files}))
+    part.write_text(json.dumps({**d, "engine_files": files, "shim_files": shims,
+                                **({"interpreter": produced.get("interpreter"),
+                                    "language": produced.get("language")} if produced else {})}))
     part.replace(path)
     for old in sorted(path.parent.glob("*.json"), key=lambda f: f.stat().st_mtime)[:-keep]:
         old.unlink(missing_ok=True)
+    return engine
+
+
+def _cache_dir(repo: str) -> Path | None:
+    gdir = _git(repo, "rev-parse", "--absolute-git-dir")
+    return Path(gdir.strip()) / "deixon-guard" / "cache" if gdir else None
+
+
+#: what a derivation was given and who derived it: the proposals, the canonical map, the producer's
+#: ``{engine, interpreter, language}``, the input's own name, and the cache entry that served or stored it.
+Derived = namedtuple("Derived", "proposals canonical produced name entry")
+
+
+def _producer(entry_name: str, entry: dict) -> dict:
+    """The producer's three fields, read from the entry that served the set: its ``engine`` is the digest in
+    the entry's own name (``_lookup`` re-hashed the entry to match it), and its ``interpreter`` and
+    ``language`` are the ones it recorded. An entry missing either is damaged and is derived again."""
+    engine = entry_name.rsplit("-", 1)[-1][: -len(".json")]
+    return {"engine": engine, "interpreter": entry["interpreter"], "language": entry["language"]}
+
+
+def _cache_stem(name: dict, interpreter: str) -> str | None:
+    """The derivation cache's stem: the input's name **and** the interpreter. A hit across two interpreters
+    would record a producer that did not produce the set (patches compile differently); with the interpreter
+    in the stem no entry can serve two, and the entry's old name shape is never matched again (``CACHE_KEEP``
+    evicts it)."""
+    return f"{name['input']}-{interpreter}" if name.get("input") else None
+
+
+def _derive_traced(repo: str, ref: str, pkg: str, dst: Path, cache: bool = True) -> Derived:
+    """``_derive`` and the values the store's record needs: what produced the set, the input it was given,
+    and the cache entry that served it. ``_derive`` stays a wrapper with its old return value, because
+    eleven test call sites unpack three values.
+
+    The derivation is stored under the input's name and the interpreter (``<input>-<interpreter>-<engine>``),
+    so one entry can never serve two interpreters; and an entry recording no ``interpreter`` or ``language``
+    is treated as damaged and derived again, because the record would otherwise have to name this process.
+    The engine digest and language on a fresh derivation are taken when the derivation finished -- before the
+    property checks import more modules."""
+    name = _input_name(repo, ref, pkg)
+    interpreter = _interpreter_key()
+    cdir = _cache_dir(repo) if cache and name["input"] else None
+    stem = _cache_stem(name, interpreter) if cdir is not None else None
+    if cdir is not None and (hit := _lookup(cdir, stem)) is not None:
+        try:
+            produced = _producer(hit[0].name, hit[1])
+            return Derived(hit[1]["proposals"], {tuple(k): v for k, v in hit[1]["canonical"]}, produced,
+                           name, hit[0])
+        except (KeyError, TypeError, IndexError):
+            pass                                  # damaged (no interpreter or language): derive it again
+    _export(repo, ref, dst)
+    props, _, idx = _propose(dst / pkg)
+    canon = canonical_proposals(props, function_bodies(dst / pkg, idx))
+    fresh = {"engine": None, "interpreter": interpreter,
+             "language": getattr(idx, "language", None) or "python"}
+    d = json.loads(json.dumps({"proposals": props, "canonical": [[list(k), v] for k, v in canon.items()]}))
+    if cdir is not None:
+        fresh["engine"] = _store(cdir, stem, d, CACHE_KEEP, fresh)
+        entry = cdir / f"{stem}-{fresh['engine']}.json"
+    else:
+        fresh["engine"] = _engine_digest(_loaded_engine_files())     # no entry: the digest at this moment
+        entry = None
+    return Derived(d["proposals"], {tuple(k): v for k, v in d["canonical"]}, fresh, name, entry)
 
 
 def _derive(repo: str, ref: str, pkg: str, dst: Path, cache: bool = True):
-    """Proposals and canonical form of <pkg> at ``ref``. A derivation is stored under the
-    package's git tree id and the digest of the engine code it ran, which together fix its result,
-    and reused by later runs. In the hook, a commit's base is the previous commit's head, so each commit
-    derives one revision, not two. Fresh and cached results go through the same JSON normalisation, so
-    they compare equal. Exports ``ref`` into ``dst`` only when it derives."""
-    tree = _pkg_tree(repo, ref, pkg) if cache else None
-    gdir = _git(repo, "rev-parse", "--absolute-git-dir") if tree else None
-    cdir = Path(gdir.strip()) / "deixon-guard" / "cache" if gdir else None
-    if cdir is not None and (hit := _lookup(cdir, tree)) is not None:
-        try:
-            return hit[1]["proposals"], {tuple(k): v for k, v in hit[1]["canonical"]}
-        except (KeyError, TypeError):
-            pass                                  # a damaged entry is derived again
-    props, canon = _canonical_at(repo, ref, pkg, dst)
-    d = json.loads(json.dumps({"proposals": props, "canonical": [[list(k), v] for k, v in canon.items()]}))
-    if cdir is not None:
-        _store(cdir, tree, d, CACHE_KEEP)
-    return d["proposals"], {tuple(k): v for k, v in d["canonical"]}
+    """Proposals, canonical form and the digest of the engine that produced them, for <pkg> at ``ref``. A
+    derivation is stored under the input's name (``_input_name``: the exported archive's members) and the
+    interpreter, and reused by later runs. In the hook, a commit's base is the previous commit's head, so
+    each commit derives one revision, not two. Fresh and cached results go through the same JSON
+    normalisation, so they compare equal. Exports ``ref`` into ``dst`` only when it derives.
+
+    The digest is that of the engine **the slices came from**: this process's loaded set when it derived
+    them, the entry's own recorded set when it was reused (which ``_lookup`` has already re-hashed as the
+    entry's filename), never the two swapped. A record made from a cache hit says what produced the set.
+    ``_derive_traced`` carries the rest of what a record needs; this keeps the three-value return that
+    eleven test call sites unpack."""
+    d = _derive_traced(repo, ref, pkg, dst, cache)
+    return d.proposals, d.canonical, d.produced["engine"]
 
 
 VERDICT_KEEP = 256  # property verdicts kept in <git dir>/deixon-guard/verdicts/
@@ -252,6 +419,371 @@ def _pkg_tree(repo: str, ref: str, pkg: str) -> str | None:
     """git's tree id for <pkg> at ``ref``: equal ids mean byte-identical trees."""
     out = _git(repo, "rev-parse", f"{ref}:{pkg.rstrip('/')}")
     return out.strip() if out else None
+
+
+INPUT_HEX = 32      # the input's name: 128 bits of the view's digest
+LINK_ROUNDS = 8     # an outward link chain deeper than this cannot be named ("link depth")
+
+
+def _archive(repo: str, ref: str, *pathspec: str) -> bytes | None:
+    """``git archive ref -- <pathspec>``: the bytes the derivation is given, attributes and all."""
+    r = subprocess.run(["git", "-C", repo, "archive", ref, *(["--", *pathspec] if pathspec else [])],
+                       capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+#: the tar typeflags that carry no member: pax global and extended headers, GNU long name and long link
+_META_TYPES = b"xgLK"
+
+
+def _tar_header(block: bytes) -> tuple[bytes, int] | None:
+    """``(typeflag, size)`` when ``block`` is a tar header (its checksum checks out), else ``None``."""
+    if len(block) < 512:
+        return None
+    try:
+        want = int(block[148:156].strip(b"\0 ") or b"0", 8)
+    except ValueError:
+        return None
+    if want != sum(block[:148]) + 32 * 8 + sum(block[156:]):     # the chksum field counts as spaces
+        return None
+    try:
+        size = int(block[124:136].strip(b"\0 ") or b"0", 8)
+    except ValueError:
+        return None
+    return block[156:157], size
+
+
+def _carries_no_member(blob: bytes) -> bool:
+    """Whether ``blob`` is a tar that holds **no member**, decided from its blocks: True for a tar whose blocks
+    are only metadata (``pax_global_header`` and its record) up to the end-of-archive block, or for no bytes at
+    all; it **raises** when the blocks are not a tar, or hold a member it cannot parse.
+
+    This is the difference between a name GONE and a name UNCHECKED. ``git archive`` exits 0 and writes exactly
+    that metadata-only archive when a pathspec matches nothing -- a wholly export-ignored package -- and
+    ``tarfile`` refuses to open it ("end of file header"), so the open's ``ReadError`` alone cannot tell that
+    case from a corrupt or truncated archive. An archive called "empty" that in fact failed turns a missing
+    piece of evidence into a name that never moves: that is the hole this decides against."""
+    i = 0
+    while i + 512 <= len(blob):
+        block = blob[i:i + 512]
+        if not block.strip(b"\0"):
+            return True                                  # the end-of-archive block: nothing above was a member
+        head = _tar_header(block)
+        if head is None:
+            raise tarfile.ReadError(f"not a tar header at byte {i}")
+        kind, size = head
+        if kind not in _META_TYPES:
+            raise tarfile.ReadError(f"an archive holding a member of type {kind!r} that cannot be read")
+        i += 512 + 512 * ((size + 511) // 512)            # a metadata header and the record it carries
+    return True                                          # no blocks at all, or only metadata
+
+
+def _members(blob: bytes) -> list[tuple[str, str, str, str]]:
+    """(path, kind, digest, link) per member of a ``git archive``: files by the sha256 of their content, a
+    symlink by the sha256 of its target (with the target kept for resolution), a directory by nothing. Mode,
+    owner, mtime and the pax header are left out on purpose: they carry the commit id and its time, and the
+    file mode moves with ``tar.umask``. Two exports of byte-identical trees differ in all of them.
+
+    An archive with **no member** is an empty member list, not an error: ``git archive`` exits 0 with a
+    metadata-only tar when a pathspec matches nothing (a wholly export-ignored package), and that is exactly the
+    "no name" case the caller must record rather than crash on. Any other archive that will not open **raises**
+    (``_carries_no_member`` decides which is which): a truncated or corrupt archive silently read as "no
+    members" gives the namer a name that cannot move, which is worse than saying it cannot take the name."""
+    out = []
+    try:
+        tf = tarfile.open(fileobj=io.BytesIO(blob))
+    except tarfile.ReadError:
+        if _carries_no_member(blob):
+            return out
+        raise
+    with tf:
+        for m in tf:
+            path = m.name.rstrip("/")
+            if not path:
+                continue
+            if m.issym():
+                out.append((path, "symlink", hashlib.sha256(m.linkname.encode()).hexdigest(), m.linkname))
+            elif m.isfile():
+                f = tf.extractfile(m)
+                out.append((path, "file", hashlib.sha256(f.read() if f else b"").hexdigest(), ""))
+            elif m.isdir():
+                out.append((path, "dir", "", ""))
+    return sorted(out)
+
+
+def _view(members) -> str:
+    """A digest of the archive's view: one member's path, kind and content (or link target) per line."""
+    h = hashlib.sha256()
+    for path, kind, digest, _ in members:
+        h.update(path.encode() + b"\0" + kind.encode() + b"\0" + digest.encode() + b"\0")
+    return h.hexdigest()[:INPUT_HEX]
+
+
+def _within(path: str, prefix: str) -> bool:
+    return not prefix or path == prefix or path.startswith(prefix + "/")
+
+
+def _prefix(pathspec: str) -> str:
+    """A ``git archive`` pathspec as the member paths it produces: ``./pkg``, ``pkg/`` and ``pkg`` all name
+    members under ``pkg/``; ``.`` names the whole tree. Git normalises the pathspec, the members do not carry
+    it, so comparing a member with the raw argument (``"./pkg"``) would put every member outside the package."""
+    p = posixpath.normpath(pathspec)
+    return "" if p == "." else p
+
+
+def _resolve(link: str, target: str) -> str | None:
+    """A symlink's target resolved against the link's own directory, as a path from the export root. ``None``
+    when it leaves the export root: ``extract_tree``'s data filter skips such a member, so it contributes
+    nothing (and the link itself stays in the view)."""
+    if target.startswith("/"):
+        return None
+    out = posixpath.normpath(posixpath.join(posixpath.dirname(link), target))
+    return None if out in (".", "..") or out.startswith("../") else out
+
+
+def _through_links(path: str, kinds: dict[str, tuple[str, str]]) -> str | None:
+    """The archive member ``path`` names, following any symlinked **directory component** on the way: a link
+    ``pkg/c.py -> ../dl/c.py`` with ``dl -> common`` reaches ``common/c.py`` when the export is extracted and
+    the derivation reads it, although ``dl/c.py`` is not itself a member. ``None`` when the path reaches no
+    member: a link that dangles in this archive (``export-ignore``) contributes nothing.
+
+    A **cycle** of directory symlinks (``dl -> dl2 -> dl``) is one more case of ``None``: the loop above turns
+    the path and returns nothing within ``LINK_ROUNDS``, so such a target is called dangling silently rather
+    than reported as the unnameable "link depth" a long chain gives. Harmless -- nothing can be extracted
+    through a cycle, so nothing is read through it -- and stated here because the two differ in the reason a
+    store would carry."""
+    for _ in range(LINK_ROUNDS):
+        if path in kinds:
+            return path
+        head = path.split("/")
+        for i in range(len(head) - 1, 0, -1):
+            prefix = "/".join(head[:i])
+            if prefix in kinds and kinds[prefix][0] == "symlink":
+                up = _resolve(prefix, kinds[prefix][1])
+                if up is None:
+                    return None
+                path = posixpath.normpath(posixpath.join(up, *head[i:]))
+                break
+        else:
+            return None                               # no member, and no symlinked directory above it
+    return None
+
+
+def _input_name(repo: str, ref: str, pkg: str) -> dict:
+    """The name of what the derivation is given: a digest of the **exported archive's members**, not a tree id.
+
+    The package's bytes reach the derivation in one place: ``_export`` runs ``git archive ref`` on the whole
+    ref and ``_propose`` indexes ``tmp/<pkg>``. A tree id is a name of a state one level up from that: it is
+    equal for two commits whose package holds a symlink out of it (the link's target changed, the link did
+    not), and equal across ``.gitattributes``, ``info/attributes``, ``export-subst``, ``core.autocrlf`` and
+    ``eol`` -- each of which moves the bytes the derivation reads. So the name is taken from the archive:
+    per member its path, kind and the sha256 of its content or of its link target, sorted by path. ``pkg="."``
+    is a valid pathspec, where ``rev-parse ref:.`` is not.
+
+    Returns ``{"input": <hex>|None, "why_unnamed": <reason>|None, "closure": [...]}``. A ``None`` name is
+    never cached and never compared (the check is fail-open); ``closure`` lists the paths outside ``<pkg>``
+    whose bytes are in ``input`` -- an outward symlink's target pulled in from the same whole-ref archive
+    ``_export`` extracts, because a closure read from separate limited archives disagrees with that view.
+
+    A ``None`` name is also what a failed read gets: an archive that cannot be fetched or cannot be parsed
+    leaves the name unnamed **with the reason**, never named from the part that came back. A name taken from
+    a partial read is a name that does not move when the bytes it is missing do, and the store would call the
+    input unchanged while the derivation reads something else."""
+    pathspec = pkg.rstrip("/") or "."
+    blob = _archive(repo, ref, pathspec)
+    if blob is None:
+        return {"input": None, "why_unnamed": f"git archive {ref} -- {pathspec} found nothing", "closure": []}
+    try:
+        members = _members(blob)
+    except tarfile.ReadError as exc:
+        return {"input": None, "why_unnamed": f"the archive of {pathspec} at {ref} is not readable: {exc}",
+                "closure": []}
+    if not members:
+        return {"input": None, "why_unnamed": f"{pathspec} is empty at {ref}", "closure": []}
+    prefix = _prefix(pathspec)                        # the member paths git actually produced, not the argument
+    targets = sorted({t for path, kind, _, link in members if kind == "symlink"
+                      for t in (_resolve(path, link),) if t and not _within(t, prefix)})
+    if not targets:                                   # nothing outside the package is read: no second archive
+        return {"input": _view(members), "why_unnamed": None, "closure": []}
+    whole_blob = _archive(repo, ref)                  # the whole ref: an outward target is a member of it
+    if whole_blob is None:
+        return {"input": None, "why_unnamed": f"git archive {ref} for the links out of {pathspec} found nothing",
+                "closure": []}
+    try:
+        whole = _members(whole_blob)
+    except tarfile.ReadError as exc:
+        return {"input": None, "why_unnamed": f"the archive of {ref} is not readable: {exc}", "closure": []}
+    kinds = {path: (kind, link) for path, kind, _, link in whole}
+    closure: set[str] = set()
+    queue = list(targets)
+    for _ in range(LINK_ROUNDS):
+        if not queue:
+            break
+        nxt = []
+        for t in queue:
+            t = _through_links(t, kinds)             # a target reached through a symlinked directory is a member
+            if t is None or t in closure:
+                continue                              # dangling in this archive (export-ignore): nothing read
+            closure.add(t)
+            kind, link = kinds[t]
+            if kind == "symlink" and (u := _resolve(t, link)) and u not in closure:
+                nxt.append(u)
+        queue = nxt
+    if queue:                                         # a chain too deep to resolve: unnameable, said so
+        return {"input": None, "why_unnamed": "link depth", "closure": []}
+    keep = [m for m in whole if _within(m[0], prefix) or any(_within(m[0], c) for c in closure)]
+    return {"input": _view(keep), "why_unnamed": None, "closure": sorted(closure)}
+
+
+#: the record's four fields: two records that agree on all four name the same input (D1, D2)
+RECORD_FIELDS = ("input", "engine", "interpreter", "language")
+
+#: the languages whose record is complete for that language's derivation inputs. Python's derivation runs in
+#: the interpreter the record names; a Java or Go derivation runs a JDK or a Go toolchain the record does not
+#: name, and a Node one is not established yet (T18's Node arm), so those write the store with a loud line
+#: instead of refusing. A language not listed here is in the loud class, including one added later.
+REFUSES_ON_MOVED = frozenset({"python"})
+
+
+def moved_class(language: str | None) -> str:
+    """Which class a language's derivation is in when its set moves while the record stands: ``refuses`` only
+    where the record is complete for that language's inputs, ``loud`` everywhere else -- including a language
+    added later, which must be loud by default, since refusing on an incomplete record refuses a
+    correctly-behaving user."""
+    return "refuses" if (language or "") in REFUSES_ON_MOVED else "loud"
+
+
+def derivation_record(name: dict, produced: dict) -> dict:
+    """The store's ``derivation`` object: the input's name, who produced the set, and -- when the name could
+    not be taken -- why, and which paths outside the package its bytes came from."""
+    rec = {"input": name.get("input"), "engine": produced.get("engine"),
+           "interpreter": produced.get("interpreter"), "language": produced.get("language")}
+    if name.get("why_unnamed"):
+        rec["why_unnamed"] = name["why_unnamed"]
+    if name.get("closure"):
+        rec["closure"] = list(name["closure"])
+    return rec
+
+
+class MovedSetRefused(ValueError):
+    """Approving from the derivation input the store already records came back with a different slice set.
+    The store's own record says the input did not move, so writing this set would make every later run
+    report changes that did not happen; ``golden_approve`` asks the person to accept it over the engine's
+    objection (``moved_set_decided_by``, bound to ``fp``), and only that yes writes it. Carries ``derivation``,
+    ``moved`` and ``fp`` so the question can name all three without parsing its own message."""
+
+    def __init__(self, message: str, derivation: dict, moved: list[dict], fp: str):
+        super().__init__(message)
+        self.derivation = derivation
+        self.moved = moved
+        self.fp = fp
+
+
+def moved_fp(derivation: dict, moved: list[dict]) -> str:
+    """The person's yes is bound to the record, the ids it was shown for **and each id's code hash**: a yes
+    for "C was added" is not a yes for a C that came back with different content, so a yes given for one moved
+    set cannot be spent on another. ``approve`` derives again and writes only if this comes back equal."""
+    return hashlib.sha256(json.dumps({"derivation": derivation, "moved": moved},
+                                     sort_keys=True).encode()).hexdigest()
+
+
+def moved_ids(moved: list[dict]) -> list[str]:
+    return [m["id"] for m in moved]
+
+
+def _moved_message(pkg: str, ref: str, record: dict, moved: list[dict], gone: bool, changed: bool = False) -> str:
+    """The refusal's words: a dilemma rather than a verdict, and only what is true. It names the record, the
+    count and the first five ids; it says what was **not** written and that the entry that served the set was
+    discarded; and it says the way out -- the person's yes -- and what that yes binds."""
+    ids = moved_ids(moved)
+    lead = ("the moved set changed since you were asked about it: it is not the set your yes covers, so it is "
+            "refused again without asking. " if changed else "")
+    return (f"refusing to approve: {lead}the derivation of {pkg} at {ref} has the input this store records "
+            f"(input {record.get('input')}, engine {record.get('engine')}, "
+            f"interpreter {record.get('interpreter')}), and {len(ids)} slice ids came back different "
+            f"(first five: {', '.join(ids[:5])}{' ...' if len(ids) > 5 else ''}). Either the derivation is not "
+            "a function of that input, or it reads something the record does not name (a third-party package "
+            "other than the ones the record hashes, the interpreter's patch level, a cache or global this "
+            "process carried between runs). Nothing was written to the store, its history, the registry, the "
+            "verdict cache or the approval receipt, and the cached derivation that served this set was "
+            f"{'discarded' if gone else 'not there'}. To accept the moved set, run golden_approve again and "
+            f"answer its question; your answer binds these {len(ids)} ids.")
+
+
+def _moved_slices(old: dict, canon: dict, record: dict | None) -> list[dict]:
+    """The slice ids that came back different from the store's, ``{id, kind, code_hash}`` sorted, when the store
+    and this run name the same input. Empty when the store records no input (approved before stores did, or
+    unnameable: not checked, never "checked and equal"), when the input itself moved (a changed archive view,
+    engine, interpreter or language may change a slice), or when nothing moved.
+
+    Three kinds, as the record's own vocabulary: an id **added**, an id **removed**, and an id whose content
+    **changed** while its id stood. The last one is a move: the store and this run hold the same slice and it is
+    not the same slice, so writing it silently is the phantom baseline this check exists to stop.
+
+    The **interpreter** is what the ids must not be read across: a derivation is interpreter-dependent by design
+    (T10), and two runs of one input under two interpreters can give equal ids and unequal hashes. That case is
+    handled one guard up -- ``RECORD_FIELDS`` holds ``interpreter`` and the comparison stops at an unequal
+    record, so a set produced under another interpreter is never compared with this one's. Below an *equal*
+    record, unequal hashes for one id are exactly what "changed" names.
+
+    Each entry carries one hash, the content that entry is about: for ``added`` and ``changed`` the set this
+    approval brought, for ``removed`` the hash the store held. The person's yes is bound to that content too
+    (``moved_fp``): a yes for an id added or changed with one hash is not spent on another.
+
+    A recorded **empty** slice map is a recorded outcome, not an absent one: a later non-empty set under an
+    equal record is a move."""
+    was, prev = old.get("slices") or {}, old.get("derivation") or {}
+    if not record or not record.get("input") or not prev.get("input"):
+        return []
+    if any(prev.get(f) != record.get(f) for f in RECORD_FIELDS):
+        return []
+    now = {"|".join(k): code_hash(v) for k, v in canon.items()}
+    out = []
+    for k in sorted(set(was) | set(now)):
+        if k not in now:
+            out.append({"id": k, "kind": "removed", "code_hash": (was.get(k) or {}).get("code_hash")})
+        elif k not in was:
+            out.append({"id": k, "kind": "added", "code_hash": now[k]})
+        elif (was.get(k) or {}).get("code_hash") != now[k]:
+            out.append({"id": k, "kind": "changed", "code_hash": now[k]})
+    return out
+
+
+def _forget_entry(entry: Path | None) -> bool:
+    """Remove every derivation-cache entry under the stem that **served** the set (``Derived.entry``): on a hit
+    the entry that was already there, on a fresh derivation the one this call stored. A refusal leaves no cached
+    copy of the set it refused, so a person who fixes the cause is not refused a second time by the same entry.
+
+    Removing only the served file is not enough. One call has either a hit or a fresh entry, never both, but a
+    second entry can stand under the same ``<input>-<interpreter>`` stem with another engine digest (another
+    loaded set, another producer), and ``_lookup`` accepts any entry whose own recorded files re-hash to its
+    name. That entry would serve the retry the same refused set. So every entry under the stem goes; a
+    concurrent reader of one of them loses one derivation, which is safe, and the cache is advisory."""
+    if entry is None:
+        return False
+    p = Path(entry)
+    if not p.is_file():
+        return False
+    stem = p.name.rsplit("-", 1)[0]
+    gone = False
+    for f in p.parent.glob(f"{stem}-*.json"):
+        f.unlink(missing_ok=True)
+        gone = True
+    return gone
+
+
+def _discard_when_the_set_changed(entry: Path | None) -> bool:
+    """The ``MovedSetChanged`` refusal's undo. It is the same discard as every other refusal's -- the set this
+    call just derived must not stay cached -- kept as its own name so the second refusal's cleanup is a place a
+    reader (and the break replay) can point at."""
+    return _forget_entry(entry)
+
+
+def _person_accepted(decided_by: dict | None) -> bool:
+    """The person's accepting elicitation record: the shape ``golden_approve`` asks with. An agent's dict --
+    a client name, an action with no request behind it -- is not a yes."""
+    return (isinstance(decided_by, dict) and decided_by.get("action") == "accept"
+            and bool(decided_by.get("request_id")))
 
 
 def _blobs(repo: str, ref: str) -> list[tuple[str, str]] | None:
@@ -515,6 +1047,42 @@ def dropped_lines(data: dict) -> list[str]:
             for d in data.get("dropped") or []]
 
 
+def accepted_lines(data: dict) -> list[str]:
+    """Every slice set a person accepted although its derivation input had not moved, and who accepted it.
+    Said on every run, so the exception stays visible instead of becoming the baseline nobody remembers
+    choosing."""
+    out = []
+    for a in data.get("accepted_moved") or []:
+        ids = moved_ids(a.get("moved") or []) if a.get("moved") and isinstance(a["moved"][0], dict) \
+            else list(a.get("moved") or [])
+        out.append(f"ACCEPTED OVER A MOVED SET at {a.get('at')}, approved by "
+                   f"{(a.get('decided_by') or {}).get('client') or 'unknown'}: {len(ids)} slice "
+                   f"id(s) moved with the input unchanged ({', '.join(ids[:5])}"
+                   f"{' ...' if len(ids) > 5 else ''})")
+    return out
+
+
+def noted_lines(data: dict) -> list[str]:
+    """Every moved set written for a language whose record is not complete for that derivation's inputs (Java,
+    Go, Node, and any language added later): nothing is refused there, so the line is what stops a phantom set
+    being adopted silently. Said on every later run, beside ``dropped``."""
+    out = []
+    for n in data.get("moved_noted") or []:
+        ids = moved_ids(n.get("moved") or [])
+        out.append(f"NOTED A MOVED SET at {n.get('at')} ({n.get('language') or 'unknown'}): {len(ids)} slice "
+                   f"id(s) came back different with the input unchanged ({', '.join(ids[:5])}"
+                   f"{' ...' if len(ids) > 5 else ''}). The record does not name every runtime that derivation "
+                   "runs, so this is noted, not refused.")
+    return out
+
+
+#: the store keys ``approve`` carries from the store it replaces. ``dropped``, ``accepted_moved`` and
+#: ``moved_noted`` accumulate (old entries kept, new ones appended); ``kept_by_person`` replaces. One home,
+#: so a key added later cannot be forgotten by the rebuild (v1 carried two and erased the acceptance log).
+_CARRIED = ("dropped", "kept_by_person", "accepted_moved", "moved_noted")
+_ACCUMULATING = ("dropped", "accepted_moved", "moved_noted")
+
+
 DOMAINS = ("temporal", "structural")
 
 
@@ -601,7 +1169,8 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
             structural_limit: int | None = None,
             drop_properties: list[tuple[str, str]] | None = None,
             drop_alloy_properties: list[tuple[str, str]] | None = None, cache: bool = True,
-            drop_decided_by: dict | None = None, signer: dict | None = None) -> dict:
+            drop_decided_by: dict | None = None, signer: dict | None = None,
+            moved_set_decided_by: dict | None = None) -> dict:
     """A drop needs ``drop_decided_by``, the person's
     accepting elicitation record (``golden_approve`` asks them); each drop is logged in the store's ``dropped``.
 
@@ -609,7 +1178,20 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
     (``read_registry_store``: a LATEST that names no snapshot), the store's own bytes (``read_store``) and the
     history's pointer the approval is appended to (``_history_pointer``: a LATEST that is not a number). A
     malformed registry, store or pointer therefore refuses with nothing half-approved — no store file
-    rewritten, no ``<store>.history`` entry and no registry snapshot for a call that never happened."""
+    rewritten, no ``<store>.history`` entry and no registry snapshot for a call that never happened.
+
+    The store records the derivation input too -- ``derivation: {input, engine, interpreter, language}``,
+    where ``input`` is a digest of the exported archive's members -- so a set says what produced it.
+    Re-approving one input with a different set is refused (``MovedSetRefused``) **for a language whose
+    record is complete for that derivation's inputs** (Python; ``REFUSES_ON_MOVED``), because the set becomes
+    the baseline every later run is measured against. Nothing is written then: not the store, its history,
+    the registry, the verdict cache or the workflow approval receipt (which is written last), and the
+    derivation-cache entry that served the set is removed, so a fixed cause is not refused twice.
+    ``moved_set_decided_by`` -- the person's accepting elicitation record, the shape a drop uses plus the
+    ``moved_fp`` the refusal printed -- writes the set anyway, deriving once more and writing only if the
+    ids come back with that same fingerprint; it is logged in the store's ``accepted_moved``. A language
+    outside ``REFUSES_ON_MOVED`` is written with ``moved_noted`` instead. A store with no ``derivation``, or
+    one whose input cannot be named, is not checked: absence never matches."""
     # the history's own pointer, read here before anything is written: it used to be found only by
     # ``snapshot_file_history`` at the end, after the store had been rewritten and its limits with it, so a
     # refusal that should have left the tree alone left it changed
@@ -640,17 +1222,34 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
     both = [f"{s}:{c}" for s, c, lang in drop if (s, c, lang) in passed]
     if both:
         raise ValueError(f"refusing to both approve and drop: {', '.join(both)}")
-    if drop and not (isinstance(drop_decided_by, dict) and drop_decided_by.get("action") == "accept"
-                     and drop_decided_by.get("request_id")):
+    if drop and not _person_accepted(drop_decided_by):
         raise ValueError(f"refusing to drop {', '.join(f'{s}:{c}' for s, c, _ in drop)} without the person's yes: "
                          "the property was accepted in golden_review, so only the person may stop it guarding "
                          "(golden_approve asks them by elicitation)")
-    from ..workflow.carry import carry_gate
+    from ..workflow.carry import carry_check
+    from ..workflow.active import write_approved
     kept = [k for k in accepted if k not in drop]
-    carry_gate(Path(repo) / pkg, Path(repo), kept)  # S5: specs-R carried/waived, or E0 stubs disposed/guarded
+    # S5's check without its write: the approval receipt is written last, so no refusal below leaves one
+    # behind for archive_specs_r to read as "golden approval recorded".
+    receipt = carry_check(Path(repo) / pkg, Path(repo), kept)
     with tempfile.TemporaryDirectory(prefix="golden-p5-") as tmp:
         root = Path(tmp) / "tree"
-        _, canon = _derive(repo, ref, pkg, root, cache)
+        derived = _derive_traced(repo, ref, pkg, root, cache)
+        canon, record = derived.canonical, derivation_record(derived.name, derived.produced)
+        language = record.get("language")
+        refuses = moved_class(language) == "refuses"
+        # directly after the derivation, before any solver runs and before any write: a refusal here must not
+        # pay for TLC or Alloy, nor leave a verdict, a store, a history entry or a receipt behind.
+        moved = _moved_slices(old, canon, record)
+        if moved and refuses:
+            fp = moved_fp(record, moved)
+            if not (_person_accepted(moved_set_decided_by) and (moved_set_decided_by or {}).get("moved_fp")):
+                gone = _forget_entry(derived.entry)
+                raise MovedSetRefused(_moved_message(pkg, ref, record, moved, gone), record, moved, fp)
+            if moved_set_decided_by.get("moved_fp") != fp:   # a yes for other ids is not this set's yes
+                gone = _discard_when_the_set_changed(derived.entry)
+                raise MovedSetRefused(_moved_message(pkg, ref, record, moved, gone, changed=True),
+                                      record, moved, fp)
         if kept and not root.exists():
             _export(repo, ref, root)          # the properties are checked on the tree itself
         sd = state_dir(root / pkg)
@@ -670,25 +1269,42 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
         for p in props:
             _store_verdict(_verdict_path(repo, p["spec"], p["cfg"], p["lang"], p["inputs"]),
                            p["spec"], p["cfg"], p["lang"], p["verdict_at_approve"])
+    now = datetime.now(timezone.utc).isoformat()
+    accepted_moved = list(old.get("accepted_moved") or [])
+    noted = list(old.get("moved_noted") or [])
+    accepted_fp = None
+    if moved and refuses:                         # the person's yes: written, and said on every later run
+        accepted_fp = moved_fp(record, moved)
+        accepted_moved.append({"at": now, "derivation": record, "moved": moved,
+                               "moved_fp": accepted_fp, "decided_by": moved_set_decided_by})
+    elif moved:                                   # a language the record does not fully name: said, not refused
+        noted.append({"at": now, "derivation": record, "moved": moved,
+                      "moved_fp": moved_fp(record, moved), "language": language})
     limits = dict(old.get("limits") or {})
     if temporal_limit is not None:
         limits["temporal"] = temporal_limit
     if structural_limit is not None:
         limits["structural"] = structural_limit
     check_limits({"properties": [], "limits": limits}, props)
-    dropped = list(old.get("dropped") or []) + [
-        {"spec": s, "cfg": c, "lang": lang, "at_ref": ref, "decided_by": drop_decided_by} for s, c, lang in drop]
-    data = {"version": 1, "ref": ref, "limits": limits,
+    data = {"version": 1, "ref": ref, "derivation": record, "limits": limits,
             "slices": {"|".join(k): {"code_hash": code_hash(v), "approved": True,
                                      "verdict": None}
                        for k, v in canon.items()},
-            "properties": props,
-            **({"dropped": dropped} if dropped else {}),
-            **({"kept_by_person": old["kept_by_person"]} if old.get("kept_by_person") else {})}
+            "properties": props}
+    accrued = {"dropped": list(old.get("dropped") or []) + [
+                   {"spec": s, "cfg": c, "lang": lang, "at_ref": ref, "decided_by": drop_decided_by}
+                   for s, c, lang in drop],
+               "accepted_moved": accepted_moved, "moved_noted": noted}
+    for key in _CARRIED:                          # one home: a carried key cannot be forgotten by the rebuild
+        value = accrued.get(key, old.get(key))
+        if value:
+            data[key] = value
     store.write_text(json.dumps(data, indent=1) + "\n")
     snapshot_file_history(store, data)
     if reg is not None:
-        snapshot_registry(reg, repo, pkg, store, data, ref, drop, signer=signer)
+        snapshot_registry(reg, repo, pkg, store, data, ref, drop, signer=signer, moved_accepted=accepted_fp)
+    if receipt is not None:                       # last: archive_specs_r reads it as the approval
+        write_approved(Path(repo) / pkg, receipt)
     return data
 
 
@@ -738,7 +1354,7 @@ def snapshot_file_history(store: Path, data: dict) -> int:
 
 def snapshot_registry(reg: Registry, repo: str, pkg: str, store: Path, data: dict,
                       ref: str, drop: list[tuple], tries: int = 100,
-                      signer: dict | None = None) -> int:
+                      signer: dict | None = None, moved_accepted: str | None = None) -> int:
     """Snapshot this approval into the registry: ``golden/<name>/<n>.json``,
     the decision-state copies, an ``approvals.jsonl`` line, and LATEST (advanced last, so it
     always points at a complete snapshot). The line names who decided (refused when
@@ -776,6 +1392,8 @@ def snapshot_registry(reg: Registry, repo: str, pkg: str, store: Path, data: dic
     line = {"store": name, "n": n, "ref": ref, "properties": data.get("properties", []),
             "drops": [{"spec": s, "cfg": c, "lang": lang} for s, c, lang in drop],
             "decided_by": decided, "at": datetime.now(timezone.utc).isoformat()}
+    if moved_accepted:                       # the ids the person's yes bound, in the registry's own log
+        line["moved_accepted"] = moved_accepted
     if signer is not None:
         line["signature"] = sign_line(signer["private_key"], line)
     reg.append_jsonl(("approvals.jsonl",), line)
@@ -813,10 +1431,14 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
         golden = read_registry_store(reg, pkg, store) if reg is not None else read_store(store)
     else:
         golden = read_store(store) if store is not None else {}
-    # an unchanged <pkg> tree cannot change a slice, so neither revision
-    # is exported or re-derived.
+    # an unchanged archive view of <pkg> cannot change a slice, so neither revision is exported or
+    # re-derived. The tree id is only the cheap prefilter here: equal trees are not equal views (a link's
+    # target, an attribute, a line-ending rule), so the name decides.
     tree = _pkg_tree(repo, base, pkg)
     same = tree is not None and tree == _pkg_tree(repo, head, pkg)
+    if same:
+        na, nh = _input_name(repo, base, pkg), _input_name(repo, head, pkg)
+        same = na["input"] is not None and na["input"] == nh["input"]
     head_blobs = _blobs(repo, head) if golden.get("properties") else None
     reused = checked = cached = 0
     with tempfile.TemporaryDirectory(prefix="golden-p5-") as tmp:
@@ -825,8 +1447,8 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
             pa = pb = []
             ca = cb = {}
         else:
-            pa, ca = _derive(repo, base, pkg, Path(tmp) / "base", cache)
-            pb, cb = _derive(repo, head, pkg, head_root, cache)
+            pa, ca, _ = _derive(repo, base, pkg, Path(tmp) / "base", cache)
+            pb, cb, _ = _derive(repo, head, pkg, head_root, cache)
         # curated properties in the store are re-confirmed against the head
         # tree: a property that did not confirm a defect at approval and
         # confirms one now is a blocking regression. One whose inputs are those
@@ -869,10 +1491,20 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
     report = render(f"{base}..{head}", items)
     if same:
         report += f"\n  (nothing under {pkg} changed in {base}..{head}: slices not re-derived)"
+    if golden and not golden.get("derivation"):   # absence is "not checked", and a reader must be told
+        report += ("\n  the store records no derivation input (approved before this engine recorded one): "
+                   "a set that moved with the tree unchanged cannot be told from a moved tree here.")
+    if golden.get("accepted_moved"):              # what the person accepted over the engine's objection
+        report += "\n" + "\n".join("  " + ln for ln in accepted_lines(golden))
+    if golden.get("moved_noted"):                 # moved sets written for a language the record cannot vouch for
+        report += "\n" + "\n".join("  " + ln for ln in noted_lines(golden))
     if golden.get("dropped"):                    # what no longer guards, said every run
         report += "\n" + "\n".join("  " + ln for ln in dropped_lines(golden))
     stats = {"items": len(items), "blocking": blocking, "cache_hits": hits,
              "slices": None if same else len(cb), "rederived": not same,
              "properties_reused": reused, "properties_checked": checked, "properties_cached": cached,
+             "derivation": golden.get("derivation"),
+             "accepted_moved": len(golden.get("accepted_moved") or []),
+             "moved_noted": len(golden.get("moved_noted") or []),
              "dropped": [f"{d['spec']}:{d['cfg']}" for d in golden.get("dropped") or []]}
     return (1 if (gate and blocking) else 0), report, stats

@@ -336,12 +336,25 @@ def _e0_gate(findings_root: str | Path, kept: list[tuple]) -> None:
 
 
 def carry_gate(pkgroot: str | Path, findings_root: str | Path, kept: list[tuple]) -> dict | None:
-    """S5's approve gate: with an active specs-R, every @req property must be carried
-    or waived, or ``golden_approve`` is refused; on pass the workflow approval receipt is
-    written for ``archive_specs_r``. Without an active specs-R (code mode, E0), every
-    recovered stub must be disposed and every accepted stub guarded (``_e0_gate``).
-    Raises ValueError, as the golden gates do."""
-    from .active import content_sha, load_active, write_approved
+    """S5's approve gate: ``carry_check`` and then its write. With an active specs-R, every @req property must
+    be carried or waived, or ``golden_approve`` is refused; on pass the workflow approval receipt is written
+    for ``archive_specs_r``. Without an active specs-R (code mode, E0), every recovered stub must be disposed
+    and every accepted stub guarded (``_e0_gate``). Raises ValueError, as the golden gates do.
+
+    ``approve`` calls ``carry_check`` and writes the receipt itself, last, so no later refusal leaves one
+    behind; this wrapper stays for the call sites that want both in one step."""
+    rec = carry_check(pkgroot, findings_root, kept)
+    if rec is None:
+        return None
+    from .active import write_approved
+    return write_approved(Path(pkgroot), rec)
+
+
+def carry_check(pkgroot: str | Path, findings_root: str | Path, kept: list[tuple]) -> dict | None:
+    """``carry_gate``'s refusals **without** its write: the record the receipt would carry, or None when there
+    is no active specs-R. It is cheap enough to run before the derivation, so the carry gate refuses before
+    anything expensive or anything durable has happened."""
+    from .active import content_sha, load_active
     pkgroot = Path(pkgroot)
     active = load_active(pkgroot)
     if active is None:
@@ -360,4 +373,4 @@ def carry_gate(pkgroot: str | Path, findings_root: str | Path, kept: list[tuple]
            "carried": carried, "waived": st["waived"]}
     import time
     rec["at"] = time.time()
-    return write_approved(pkgroot, rec)
+    return rec

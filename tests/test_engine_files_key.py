@@ -46,19 +46,28 @@ def test_a_change_to_loaded_code_a_data_file_or_a_missing_file_derives_again(tmp
         with monkeypatch.context() as m:
             _altered(m, rel, to)
             n = len(calls)
-            assert jit._derive(str(repo), "HEAD", "pkg", tmp_path / f"d{n}") == want
+            got = jit._derive(str(repo), "HEAD", "pkg", tmp_path / f"d{n}")
+            assert got[:2] == want[:2], rel                    # the same slices, derived again
+            assert got[2] == jit._engine_digest(LOADED) != want[2], rel   # ...by the engine that changed
             assert len(calls) == n + 1, rel
     assert jit._derive(str(repo), "HEAD", "pkg", tmp_path / "back") == want and len(calls) == 3   # hit again
 
 
 def test_an_entry_written_before_r180_is_never_reused(tmp_path, monkeypatch):
+    """An entry whose filename is not the digest of the engine files it records is never served. It must be
+    built under the name the cache actually looks for -- the input's digest and the interpreter -- or the glob
+    misses it and the test proves nothing."""
     repo = _repo(tmp_path, FIXED)
-    tree = jit._pkg_tree(str(repo), "HEAD", "pkg")
+    name = jit._input_name(str(repo), "HEAD", "pkg")
+    stem = jit._cache_stem(name, jit._interpreter_key())
     cache = Path(jit._git(str(repo), "rev-parse", "--absolute-git-dir").strip()) / "deixon-guard" / "cache"
     cache.mkdir(parents=True)
-    (cache / f"{tree}-0123456789abcdef.json").write_text(json.dumps({"proposals": ["old"], "canonical": []}))
+    decoy = cache / f"{stem}-0123456789abcdef.json"
+    decoy.write_text(json.dumps({"proposals": ["old"], "canonical": []}))
+    assert list(cache.glob(f"{stem}-*.json")) == [decoy], (
+        "the decoy is not under the name the cache looks for, so the test would pass by missing it")
     calls = _spy(monkeypatch, "_propose")
-    props, _ = jit._derive(str(repo), "HEAD", "pkg", tmp_path / "a")
+    props, _, _ = jit._derive(str(repo), "HEAD", "pkg", tmp_path / "a")
     assert len(calls) == 1 and props != ["old"]                           # derived, not the old entry
 
 

@@ -1136,6 +1136,8 @@ SPAWN_SITES = {
         (1, "git: a read, writes no temp"),
     ("guard/jit.py", "_export", "subprocess.run"):
         (1, "git archive into a dir the caller named: no temp of its own"),
+    ("guard/jit.py", "_archive", "subprocess.run"):
+        (1, "git archive to stdout, read in memory: the derivation's member list, writes no temp"),
     ("index/go.py", "helper", "subprocess.run"):
         (1, "go build: env=child_env(), GOTMPDIR so the toolchain writes in the run dir"),
     ("index/lean.py", "_ensure_build", "subprocess.run"):
@@ -1315,7 +1317,7 @@ def test_every_spawn_site_is_declared():
 
     declared = Counter({key: count for key, (count, _why) in SPAWN_SITES.items()})
     assert found == declared, (found - declared, declared - found)
-    assert sum(declared.values()) == 20
+    assert sum(declared.values()) == 21
     for key, (_count, why) in SPAWN_SITES.items():
         assert why.strip(), f"{key} is declared with no reason"
 

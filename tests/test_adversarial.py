@@ -1161,7 +1161,7 @@ GOLDEN_APPROVE_FUNNEL = ("        except Refusal as exc:\n"
                          "            # ``run_dir``/``run_dir_kept`` a store or a pointer nothing can read must "
                          "still name.\n"
                          "            return _refusal(exc)\n"
-                         "        return {\"slices\": len(d[\"slices\"]), \"ref\": d[\"ref\"],\n")
+                         "        return {\"slices\": len(d[\"slices\"]), \"ref\": d[\"ref\"], \"derivation\": d.get(\"derivation\"),\n")
 
 #: The branch and its body together: patching the condition alone leaves the ``elif`` indexing a key the
 #: mutation says may be absent, which measures a ``KeyError`` instead of the gate.
@@ -1340,7 +1340,7 @@ MUTATIONS: list[Mutation] = [
         module="deixon_engine.mcp.server",
         old=GOLDEN_APPROVE_FUNNEL,
         new=("        pass   # mutation: the export step's refusal leaves by the exception, not the body\n"
-             "        return {\"slices\": len(d[\"slices\"]), \"ref\": d[\"ref\"],\n"),
+             "        return {\"slices\": len(d[\"slices\"]), \"ref\": d[\"ref\"], \"derivation\": d.get(\"derivation\"),\n"),
         test="test_a_value_that_resolves_to_nothing_is_refused_by_name[golden_approve]",
         probe=probe_a_golden_approve_refusal_arrives_as_the_body,
         note="the same fifth tool of the defect: the snapshot step's refusal reaches the caller unmapped",

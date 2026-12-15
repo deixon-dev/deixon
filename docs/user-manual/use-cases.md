@@ -484,8 +484,21 @@ lives and whether to commit it).
    per-domain limit. `revise` and `reject` record nothing.
 2. **`golden_approve` — snapshot the approved revision.** It records every
    modelled slice's canonical hash at `ref`, plus every property accepted in
-   the store, each re-checked at `ref`. You do not need to list them again;
-   one you do pass must already be accepted through `golden_review`, or
+   the store, each re-checked at `ref`. It also records the input it derived
+   from: a digest of the exported archive's members (each path, its kind and the
+   hash of its bytes or of its link target, so an attribute, an `export-subst`
+   rule or a line-ending setting moves the name where the package's git tree id
+   would not), the digest of the engine files that produced the slices, the
+   interpreter and the language. Two approvals of one input must give the same
+   slices, so a store whose slices moved while its input did not is refused
+   rather than written, since that set would report phantom changes on every
+   later run. The check compares the four fields it records, and refuses only
+   for Python; for Java and Go (and Node, until its audit lands) the runtime the
+   derivation uses is not one of them, so a moved set is written and noted on
+   every later run. If you can name the difference and accept it,
+   `golden_approve` asks you; your yes covers exactly the ids it listed, and the
+   store records it, printed on every later run. You do not need to list properties
+   again; one you do pass must already be accepted through `golden_review`, or
    nothing is written. A property leaves the store only when you name
    it in `drop_properties` or `drop_alloy_properties`; one whose spec or model
    file is gone at `ref` is refused until you drop it. Use `temporal_limit` and `structural_limit` to set how many
@@ -503,15 +516,20 @@ makes the after-state the new golden.
 
 How long a run takes depends on what changed:
 - **Nothing under `pkg` changed:** no slice is re-derived, and the run is instant (well
-  under a second on a package deixon's own size).
+  under a second on a package deixon's own size). Its two archives are read to confirm
+  the package's bytes really are the same, which is a fraction of a second on a package
+  this size.
 - **Something under `pkg` changed:** each revision not already derived is derived once
-  and cached under the package's git tree id and the engine's digest. After each
-  commit, the hook derives only the new head, because its base is the previous commit's head.
+  and cached under the archive view's digest, the interpreter and the engine's digest.
+  After each commit, the hook derives only the new head, because its base is the
+  previous commit's head.
   On a package deixon's own size that is about 1.5 minutes. A run that must
-  derive both revisions takes about 3 minutes.
+  derive both revisions takes about 3 minutes. The first run after upgrading derives
+  once more, because the cache key changed.
 - **The engine itself changed** (as when deixon guards its own package): a cached
   derivation records the engine files it depends on, which are the engine modules loaded when it
-  was stored plus the engine's data files. It stays valid while those files are unchanged.
+  was stored, the engine's data files, the `dxshim` modules it ran, the Go extractor's
+  sources and the YAML parser's version. It stays valid while those are unchanged.
   An edit to engine code a derivation never loads keeps the base's derivation and skips
   most of the re-derivation cost.
 - **Properties:** a property whose inputs are those it was approved on reuses its approval

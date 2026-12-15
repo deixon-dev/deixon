@@ -776,6 +776,46 @@ def _paused_for_discussion(root, kind: str | None, about: dict, question: str, r
                     "never answer for the person"}
 
 
+async def _moved_set_yes(repo: str, store: str, pkg: str, refusal, ctx) -> tuple[dict | None, dict | None]:
+    """The person's yes for a slice set that moved while its derivation input did not: ``(their record,
+    None)`` when they accept it, ``(None, the answer to return)`` when they do not, cannot be asked, or
+    ask to discuss it. Reached only after ``approve`` refused, so nothing is written until a person says
+    yes. The question names the recorded input, the count, the first ids and the fingerprint of the whole
+    moved set -- a form has a length limit -- and says that a yes covers **all** the ids, not only the ones
+    shown; the answer returns the full list so it is in the transcript. The store records the acceptance,
+    bound to that fingerprint, so a yes given for other ids cannot be spent on this set."""
+    d = getattr(refusal, "derivation", None) or {}
+    moved = getattr(refusal, "moved", None) or []
+    ids = [m.get("id") if isinstance(m, dict) else m for m in moved]
+    fp = getattr(refusal, "fp", None) or ""
+    where = (f"input {str(d.get('input'))[:8]}, engine {d.get('engine')}, {d.get('interpreter')}"
+             if d else "the input this store records")
+    about = {"store": str(store), "pkg": pkg, "derivation": d or None, "moved_fp": fp or None}
+    shown = ", ".join(str(i)[:24] for i in ids[:2])           # a form shows at most 280 characters
+    question = (f"Store {pkg}'s slice set anyway? {where}: {len(ids)} slice ids differ "
+                f"({shown}{' ...' if len(ids) > 2 else ''}). Yes covers all {len(ids)} ids, "
+                f"fingerprint {fp[:12]}.")
+    why_not = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+    if why_not:
+        _ask_record(repo, "golden-moved-set", about, question, "refused", why_not)
+        return None, {"refused": "MovedSetNeedsThePerson",
+                      "reason": f"approving a moved slice set needs the person's yes, and they cannot be "
+                                f"asked: {why_not}", "recorded_as_open": True,
+                      "moved": ids, "moved_fp": fp}
+    _ask_record(repo, "golden-moved-set", about, question)
+    result = await elicit_text(ctx, question, YesNoAnswer)
+    if result.action == "discuss":
+        return None, {"status": "refused", "reason": result.reason, "moved": ids, "moved_fp": fp,
+                      **_paused_for_discussion(repo, "golden-moved-set", about, question, result, "golden_approve")}
+    if result.action != "accept":
+        _ask_record(repo, "golden-moved-set", about, question, "declined", result.reason)
+        return None, {"refused": "MovedSetNeedsThePerson", "reason": result.reason, "moved": ids, "moved_fp": fp}
+    if not result.data.yes:
+        return None, {"refused": "MovedSetNeedsThePerson", "reason": "the person said no",
+                      "moved": ids, "moved_fp": fp}
+    return {**_evidence(ctx, "accept"), "typed": result.typed}, None
+
+
 def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]:
     """Record the questions a tool that cannot reach the person would have asked, as open questions.
     ``confirm_deployment_model`` also calls this for the dimensions owed while unconfirmed.
@@ -2563,8 +2603,13 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         (files gone at ``ref`` are refused until dropped); drops need the person's yes by elicitation
         (no elicitation: refused, question open; their no: kept). Drops are logged; per-domain limits
         cap holdings. With a registry the approval names who decided; ``sign`` signs it
-        (DEIXON_DRIVER_KEY names the key file)."""
-        from ..guard.jit import alloy_claims, approve as _approve, property_claims
+        (DEIXON_DRIVER_KEY names the key file). It records and returns the derivation input it read
+        (``derivation``: the digest of the exported archive's members, the engine digest, the interpreter
+        and the language); a set that came back different under that same input is refused for a language
+        whose record is complete for that derivation's inputs (Python), unless the person accepts exactly
+        the ids it listed, asked here and bound to their fingerprint; for a language whose record is not
+        (Java, Go, Node) it is written and noted, in ``moved_noted`` and on every later run."""
+        from ..guard.jit import MovedSetRefused, alloy_claims, approve as _approve, property_claims
 
         def pairs(xs):
             return [tuple(x.split(":", 1)) for x in (xs or [])]
@@ -2620,6 +2665,24 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             d = _approve(repo, ref, pkg, Path(store), pairs(properties), pairs(alloy_properties),
                          temporal_limit, structural_limit, pairs(drop_properties),
                          pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer)
+        except MovedSetRefused as e:
+            asked = e.fp
+            yes, stopped = await _moved_set_yes(repo, store, pkg, e, ctx)
+            if stopped is not None:
+                return stopped
+            try:                          # the person's yes, bound to the ids they were shown
+                d = _approve(repo, ref, pkg, Path(store), pairs(properties), pairs(alloy_properties),
+                             temporal_limit, structural_limit, pairs(drop_properties),
+                             pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer,
+                             moved_set_decided_by={**yes, "moved_fp": asked})
+            except MovedSetRefused as again:      # the ids moved since the question: one question per call
+                return {"refused": "MovedSetChanged", "was": asked, "now": again.fp,
+                        "reason": "the moved set came back different from the one you were asked about: your "
+                                  "yes covers exactly the ids it listed, so this set is refused without asking "
+                                  "again",
+                        "moved": [m.get("id") if isinstance(m, dict) else m for m in again.moved]}
+            except ValueError as again:
+                return {"refused": "ApproveRefused", "reason": str(again)}
         except ValueError as e:
             return {"refused": "ApproveRefused", "reason": str(e)}
         except Refusal as exc:
@@ -2629,9 +2692,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             # floor's ``_refusal`` finds no run to close and answers the reason alone, dropping the
             # ``run_dir``/``run_dir_kept`` a store or a pointer nothing can read must still name.
             return _refusal(exc)
-        return {"slices": len(d["slices"]), "ref": d["ref"],
+        return {"slices": len(d["slices"]), "ref": d["ref"], "derivation": d.get("derivation"),
                 "properties": d["properties"], "limits": d.get("limits", {}),
-                **({"dropped": d["dropped"]} if d.get("dropped") else {})}
+                **({"dropped": d["dropped"]} if d.get("dropped") else {}),
+                **({"accepted_moved": d["accepted_moved"]} if d.get("accepted_moved") else {}),
+                **({"moved_noted": d["moved_noted"]} if d.get("moved_noted") else {})}
 
     @server.tool()
     @_needs_run("repo")
@@ -2644,7 +2709,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         Unchanged work is skipped: when nothing under ``pkg`` changed, no slice is re-derived
         (``stats.rederived`` false); a property whose inputs are those it was approved on reuses
         its approval verdict (``stats.properties_reused``). A TLA property's inputs include every
-        Python file in the repository, because its confirmation indexes the whole tree."""
+        Python file in the repository, because its confirmation indexes the whole tree. The store's
+        derivation input is reported in ``stats.derivation``; a store that records none (approved
+        before this engine recorded one) is not checked, and the report says so in one line rather
+        than reading as a check. A set a person accepted over a moved one is printed every run
+        (``ACCEPTED OVER A MOVED SET``), as is a moved set written for a language whose record cannot
+        vouch for its runtime (``NOTED A MOVED SET``)."""
         from ..guard.jit import run as _run
         from ..driver.decisions import require_golden_backed
         try:

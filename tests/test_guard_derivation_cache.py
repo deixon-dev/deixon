@@ -98,7 +98,7 @@ def test_a_different_engine_never_reuses_a_cached_derivation(tmp_path, monkeypat
     calls = _spy(monkeypatch, jit, "_propose")
     jit._derive(str(repo), "HEAD", "pkg", tmp_path / "b")
     assert calls == []                                       # same engine: hit
-    monkeypatch.setattr(jit, "_engine_digest", lambda files: "another-engine")
+    monkeypatch.setattr(jit, "_engine_digest", lambda files, shims=None: "another-engine")
     jit._derive(str(repo), "HEAD", "pkg", tmp_path / "c")
     assert len(calls) == 1                                   # another engine: derived again
 
