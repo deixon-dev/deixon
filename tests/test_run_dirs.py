@@ -11,8 +11,8 @@ and the sampler's gates on a fake measurement, because a real 1 GiB of scratch i
 Phase C adds the wiring and the census: the tool decorator that opens and closes a run and the funnel that
 reports where it went (§5.2, §5.13), the sweep that takes the ambient temp (§5.1), the graph's declared
 ceiling (§5.14), ``main()``'s reap and sampler (§5.17), the admission that reads ``stop_admissions``
-(§5.14) — and the three static lists, held against an AST scan of ``src/``: the 32 runtime ``tempfile``
-sites and their 30 prefixes (§5.9), the 22 visible spawn sites — 24 calls, two defs spawning twice — plus
+(§5.14) — and the three static lists, held against an AST scan of ``src/``: the 34 runtime ``tempfile``
+sites and their 31 prefixes (§5.9), the 23 visible spawn sites — 25 calls, two defs spawning twice — plus
 the one string-literal spawn (§5.20), and every ``threading.Thread`` (§5.17).
 """
 
@@ -1070,10 +1070,11 @@ _SPAWN_CALLS = {"subprocess.Popen", "subprocess.run", "subprocess.call", "subpro
                 "subprocess.check_call", "os.system", "os.popen"}
 _TEMP_CALLS = {"mkdtemp", "mkstemp", "TemporaryDirectory", "NamedTemporaryFile"}
 
-#: The 32 runtime ``tempfile`` call sites in ``src/``, by (file, def, prefix): the 37 calls that pass a
+#: The 34 runtime ``tempfile`` call sites in ``src/``, by (file, def, prefix): the 39 calls that pass a
 #: prefix or a dir, minus the 5 that pass ``dir=`` (those write where they are told, not in the temp:
 #: ``go.py:83``, ``rawcache.py:110``, ``folder.py:166,187`` and ``process.py``'s ``dxe-launcher-``).
-#: 30 distinct prefixes over 32 sites, because ``dxe-apalache-`` and ``golden-p5-`` are used twice.
+#: 31 distinct prefixes over 34 sites, because ``dxe-apalache-``, ``golden-p5-`` and ``dxe-review-`` are
+#: used twice.
 TEMP_SITES = {
     ("checker/alloy.py", "run_alloy_text", "dxe-als-"): 1,
     ("checker/apalache.py", "run_apalache", "dxe-apalache-"): 1,
@@ -1090,9 +1091,11 @@ TEMP_SITES = {
     ("confirm.py", "_whole_calls_kind_.check", "dxe-kind-"): 1,
     ("falsify.py", "run_variant", "dxe-var-"): 1,
     ("gates.py", "_run_apalache_path", "dxe-apalache-"): 1,
+    ("guard/composition_impact.py", "composition_impact", "dxe-review-"): 1,
     ("guard/hook.py", "fill_cache", "dxe-cache-"): 1,
     ("guard/hook.py", "parent_store", "dxe-golden-"): 1,
     ("guard/hook.py", "touched_section", "dxe-touched-"): 1,
+    ("guard/impact.py", "impact", "dxe-impact-"): 1,
     ("guard/jit.py", "approve", "golden-p5-"): 1,
     ("guard/jit.py", "review", "golden-review-"): 1,
     ("guard/jit.py", "run", "golden-p5-"): 1,
@@ -1114,10 +1117,11 @@ TEMP_SITES = {
 #: site could leave in the ambient temp, and it is named here so the equality below cannot hide it.
 _LAUNCHER_PREFIX = "dxe-launcher-"
 
-#: The 22 AST-visible spawn sites, by (file, def, callee), each with the reason it carries — the design's
+#: The 23 AST-visible spawn sites, by (file, def, callee), each with the reason it carries — the design's
 #: twenty sites plus the review's own two (``review/golden.py:_run``, and the ``git archive`` export beside
-#: ``review_git``'s ref read) and the hook's byte read of a store (``guard/hook.py:_git_bytes``) — and the
-#: supervisor's literal, which no scan sees and the lint below declares by name. 24 calls over the 22 sites,
+#: ``review_git``'s ref read), the hook's byte read of a store (``guard/hook.py:_git_bytes``) and the
+#: composition impact's export (``guard/composition_impact.py:_git_export``) — and the
+#: supervisor's literal, which no scan sees and the lint below declares by name. 25 calls over the 23 sites,
 #: because ``subprocess.run`` twice in one def is a count of two, so a third cannot hide behind the first two.
 SPAWN_SITES = {
     ("checker/process.py", "_run", "subprocess.Popen"):
@@ -1136,6 +1140,9 @@ SPAWN_SITES = {
         (1, "git archive into a dir the caller named: no temp of its own"),
     ("guard/hook.py", "_ps", "subprocess.run"):
         (1, "ps: the process table and a pid's state, so the budget can end the run's own children"),
+    ("guard/composition_impact.py", "_git_export", "subprocess.run"):
+        (1, "git archive --format=tar <ref>: the export itself, streaming the commit's tree into the dir the "
+            "caller named — git's own bytes, writes no temp of its own"),
     ("guard/jit.py", "_git", "subprocess.run"):
         (1, "git: a read, writes no temp"),
     ("guard/jit.py", "_export", "subprocess.run"):
@@ -1254,7 +1261,7 @@ def test_every_temp_prefix_is_in_the_swept_list():
     """A new temp prefix escaping the sweep fails here (§5.9, condition 6).
 
     The list the sweep walks (``process._TEMP_PREFIXES``) is held equal to the call sites: every prefix the
-    32 runtime ``tempfile`` sites pass must be swept, nothing else may be, and a new site — or a bare
+    34 runtime ``tempfile`` sites pass must be swept, nothing else may be, and a new site — or a bare
     ``mkdtemp()`` with no prefix at all, which no sweep could ever find — fails the scan."""
     from deixon_engine.checker import process as proc
 
@@ -1272,13 +1279,13 @@ def test_every_temp_prefix_is_in_the_swept_list():
         found[(rel, owner, prefix)] += 1
 
     assert found == Counter(TEMP_SITES), (found - Counter(TEMP_SITES), Counter(TEMP_SITES) - found)
-    assert sum(found.values()) == 32
+    assert sum(found.values()) == 34
     assert unprefixed == [], f"a temp site with no prefix the sweep could know: {unprefixed}"
 
     prefixes = {key[2] for key in found}
-    assert len(prefixes) == 30
+    assert len(prefixes) == 31
     assert set(proc._TEMP_PREFIXES) == prefixes | {_LAUNCHER_PREFIX}
-    assert len(proc._TEMP_PREFIXES) == 31
+    assert len(proc._TEMP_PREFIXES) == 32
 
 
 def test_the_sweep_takes_the_ambient_temp_not_the_run(pool, volume):
@@ -1314,8 +1321,8 @@ def test_the_sweep_takes_the_ambient_temp_not_the_run(pool, volume):
 def test_every_spawn_site_is_declared():
     """A child the engine spawns is declared, and the three that run product code carry the run env (§5.20).
 
-    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 24 declared call
-    sites, so a twenty-fifth anywhere in real code fails; the supervisor's own ``Popen`` inside the
+    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 25 declared call
+    sites, so a twenty-sixth anywhere in real code fails; the supervisor's own ``Popen`` inside the
     ``_SUPERVISOR`` string literal is asserted by name, because no AST scan can see it and it *is* the
     process that runs the checker; and a text scan for the exact spelling ``subprocess.Popen(`` equals five,
     which is the one spelling an AST scan misses inside a string."""
@@ -1327,7 +1334,7 @@ def test_every_spawn_site_is_declared():
 
     declared = Counter({key: count for key, (count, _why) in SPAWN_SITES.items()})
     assert found == declared, (found - declared, declared - found)
-    assert sum(declared.values()) == 24
+    assert sum(declared.values()) == 25
     for key, (_count, why) in SPAWN_SITES.items():
         assert why.strip(), f"{key} is declared with no reason"
 

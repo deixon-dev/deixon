@@ -58,9 +58,9 @@ Phase C wires the module into the engine, and each call site says which half it 
   checker's ``Popen``; ``_remove_stale_temp`` sweeps ``ambient_temp()``, never the run binding.
 - ``checker/graph.py:state_graph`` — the declared ceiling, registered before TLC starts.
 
-Three static lints hold the census: the prefix list against the 32 runtime ``tempfile`` sites, the spawn
-sites against 19 AST-visible calls plus the one string-literal spawn declared by name, and the thread list
-against every ``threading.Thread`` in ``src/``.
+Three static lints hold the census: the prefix list against the 34 runtime ``tempfile`` sites, the spawn
+sites against 25 AST-visible calls over 23 sites plus the one string-literal spawn declared by name, and
+the thread list against every ``threading.Thread`` in ``src/``.
 """
 
 from __future__ import annotations

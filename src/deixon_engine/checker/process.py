@@ -71,15 +71,15 @@ _launcher_dir: object = _UNSET
 _launcher_lock = threading.RLock()
 
 #: Temporary-folder names deixon creates; the start-up sweep removes only these, never a stranger's dir.
-#: One list, held equal to the call sites by ``test_every_temp_prefix_is_in_the_swept_list``: the 30
-#: ``prefix=`` values the 32 runtime ``tempfile`` sites in ``src/`` pass, plus ``dxe-launcher-``, which
+#: One list, held equal to the call sites by ``test_every_temp_prefix_is_in_the_swept_list``: the 31
+#: ``prefix=`` values the 34 runtime ``tempfile`` sites in ``src/`` pass, plus ``dxe-launcher-``, which
 #: belongs to the one ``dir=`` site (``_build_launcher``, which writes in the checker registry) and is here
 #: for a 0.6.0-era dir left in the ambient temp. A new prefix in ``src/`` fails that lint until it is added
 #: here, so the sweep cannot quietly stop reaching what the engine creates (§2.7).
 _TEMP_PREFIXES = (
     "dx-judge-", "dxe-als-", "dxe-apalache-", "dxe-assume-", "dxe-beh-", "dxe-bothsides-", "dxe-cache-",
-    "dxe-ctl-", "dxe-gold-", "dxe-golden-", "dxe-graph-", "dxe-guard-", "dxe-jreplay-", "dxe-jvm-",
-    "dxe-kind-", "dxe-launcher-", "dxe-loop-", "dxe-mod-", "dxe-order-", "dxe-pause-", "dxe-plat-",
+    "dxe-ctl-", "dxe-gold-", "dxe-golden-", "dxe-graph-", "dxe-guard-", "dxe-impact-", "dxe-jreplay-",
+    "dxe-jvm-", "dxe-kind-", "dxe-launcher-", "dxe-loop-", "dxe-mod-", "dxe-order-", "dxe-pause-", "dxe-plat-",
     "dxe-ref-", "dxe-replay-", "dxe-rev-", "dxe-review-", "dxe-step-", "dxe-tlc-", "dxe-touched-",
     "dxe-var-", "golden-p5-", "golden-review-",
 )
