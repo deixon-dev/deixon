@@ -11,11 +11,10 @@ bugs** (race conditions, deadlocks, lost updates, ordering violations,
 liveness failures) and **structural bugs** (missing guards, bad defaults,
 unchecked cross-component assumptions) in Python and Java code, by modelling
 small slices as formal specs — the agent writes the models, the checkers
-judge them — and running real model checkers (TLC for TLA+, Apalache as its
-SMT-backed second backend, the Alloy Analyzer) over them. You
-never read the specs: the tool reports **findings in the language of your
-code** — function names, states, and the interleaving or the configuration
-that breaks.
+judge them — and running real model checkers (TLC for TLA+, the Alloy Analyzer)
+over them. You never read the specs: the tool reports **findings in the
+language of your code** — function names, states, and the interleaving or
+the configuration that breaks.
 
 One workflow serves every change, entered at one of four entries and leaving
 through a golden copy. The stages run S1–S5 in order for the entry (a stage

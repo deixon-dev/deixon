@@ -8,6 +8,13 @@ own toolchain, point `DX_LEAN_EXTRACT` at the file, and the same tools read
 the elaborated rows ([Option D step 2](#option-d-step-2-elaborated-facts-you-export)).
 deixon does not run, offer or script that export.
 
+## Lean as the target, not the requirement
+
+deixon today reads Lean as a target language: the implementation under audit (facts, slices, skeletons, the
+trust-gap audit). When a Lean proof is written first and code is generated to meet it, the proof plays the role
+of the requirements or specification. deixon has no path today that consumes a Lean proof as the requirement and
+checks generated code against it; the "proved model vs shipped code" row below is the named drift gap.
+
 ## What a Lean proof doesn't cover
 
 A proof covers logic. It says nothing about trust markers, concurrency, foreign code, or the

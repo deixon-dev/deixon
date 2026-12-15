@@ -15,9 +15,9 @@ deixon has found two classes of hard-to-spot failures in open-source Python and 
 
 deixon is an MCP server, installed as a Python wheel, that works through your coding agent. It practises
 lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model
-checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness),
-**Apalache** as its symbolic second backend (SMT-backed, needs z3), and the **Alloy Analyzer** for structure
-(relations, data models, schema constraints). Every counterexample is checked step by step
+checkers judge them, within stated bounds: **TLC** (TLA+) for interleavings (concurrency, ordering, liveness) and
+the **Alloy Analyzer** for structure (relations, data models, schema constraints), with Apalache as a deeper TLA+
+backend for hard cases (see key-concepts). Every counterexample is checked step by step
 against the real code's source before it is called a bug: deixon never runs your code to reach a verdict. The one
 fresh-run exception is `model_derived_tests`: it runs code through an agent-written adapter, as guidance, not as a
 verdict (SECURITY.md names the legacy path that can still run a recorded call).
