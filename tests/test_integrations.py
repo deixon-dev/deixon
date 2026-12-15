@@ -1,5 +1,11 @@
 """Optional integrations: SDD detection/reading, Petra peer detection, choice record."""
 
+import importlib
+import importlib.util
+import itertools
+import sys
+from pathlib import Path
+
 import pytest
 
 from deixon_engine.errors import Refusal
@@ -382,3 +388,170 @@ def test_signals_ignore_how_files_and_bare_markers_keep_their_line(tmp_path):
     src = read_sdd_source(tmp_path / "specs", "spec-kit", tmp_path)
     assert src.scenarios == []
     assert src.open_questions == [{"file": "001-loft/spec.md", "text": "[NEEDS CLARIFICATION]"}]
+
+# ---------------------------------------------------------------- the replay rows
+
+
+def _probe_egm_doc_read_by_sections(egm_module, tmp_path: Path) -> None:
+    """An EGM design doc is read by its sections and classified, not as one unclassified prose blob."""
+    from deixon_engine.integrations.record import set_choice
+    root = tmp_path / "egm-sections"
+    root.mkdir(parents=True, exist_ok=True)
+    _write(root, "docs/designs/approvals.md", DESIGN)
+    set_choice(root, "egm", True, {"upstream": True})
+    out = egm_module.read_egm_source(root, "docs/designs/approvals.md")
+    secs = out.get("sections") or []
+    assert len(secs) >= 5, f"the EGM design doc was read as {len(secs)} block(s), not its sections"
+    by_head = {s["heading"]: s for s in secs}
+    goals = by_head.get("Goals") or {}
+    assert goals.get("class") == "what" and "one owner" in goals.get("text", ""), goals
+    rollout = by_head.get("Rollout notes") or {}
+    assert rollout.get("class") == "how", rollout
+    assert "Number the 'what' sections" in out.get("next", ""), out.get("next")
+
+
+def test_an_egm_design_doc_is_read_as_classified_sections_not_one_prose_blob(tmp_path):
+    from deixon_engine.integrations import egm as egm_module
+    _probe_egm_doc_read_by_sections(egm_module, tmp_path)
+
+
+_SDD_LAYOUTS = {
+    "spec-kit": ("specs", "001-loft/spec.md", "002-loft/spec.md"),
+    "kiro": (".kiro/specs", "001-loft/requirements.md", "002-loft/requirements.md"),
+    "openspec": ("openspec", "specs/001-loft/spec.md", "specs/002-loft/spec.md"),
+}
+
+
+def _sdd_read(root: Path, kind: str, first: str | None = None, second: str | None = None):
+    base_rel, first_rel, second_rel = _SDD_LAYOUTS[kind]
+    base = root / base_rel
+    if first is not None:
+        _write(base, first_rel, first)
+    if second is not None:
+        _write(base, second_rel, second)
+    return read_sdd_source(base, kind, root)
+
+
+def _assert_sdd_defect(kind: str, defect: str, root: Path) -> None:
+    if defect == "unclear-marker":
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n[NEEDS CLARIFICATION: oversize crates?]\n")
+        assert any(q.get("text") == "oversize crates?" for q in src.open_questions), \
+            f"{kind}: the unclear marker was missed: {src.open_questions}"
+    elif defect == "duplicate-fr":
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n", "FR-001 checkout charges.\n")
+        got = src.renumbered.get("FR-002")
+        assert got and got.get("old") == "FR-001" and got.get("file", "").endswith(
+            _SDD_LAYOUTS[kind][2]), f"{kind}: the duplicate FR id was missed: {src.renumbered}"
+    elif defect == "nfr-line":
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\nSC-001: p99 intake under 200ms.\n")
+        assert any("SC-001" in x.get("text", "") for x in src.nfr), \
+            f"{kind}: the NFR line was missed: {src.nfr}"
+    else:
+        raise AssertionError(f"unknown defect {defect}")
+
+
+def _assert_egm_defect(egm_module, defect: str, root: Path) -> None:
+    from deixon_engine.integrations.record import set_choice
+    set_choice(root, "egm", True, {"upstream": True})
+    if defect == "ambiguous-heading":
+        rel = "docs/designs/ambiguous.md"
+        _write(root, rel, "## Goals and implementation\nEvery expense has one owner.\n")
+        secs = egm_module.read_egm_source(root, rel).get("sections") or []
+        hit = next((s for s in secs if s.get("heading") == "Goals and implementation"), {})
+        assert hit.get("class") == "unsure", f"egm: the ambiguous heading was missed: {hit}"
+    elif defect == "how-section":
+        rel = "docs/designs/how.md"
+        _write(root, rel, "## Rollout notes\nWeekly.\n")
+        secs = egm_module.read_egm_source(root, rel).get("sections") or []
+        hit = next((s for s in secs if s.get("heading") == "Rollout notes"), {})
+        assert hit.get("class") == "how", f"egm: the how section was missed: {hit}"
+    elif defect == "over-cap-doc":
+        rel = "docs/designs/huge.md"
+        _write(root, rel, "# Huge\n" + "x" * 200_100 + "\n")
+        out = egm_module.read_egm_source(root, rel)
+        assert rel in out.get("omitted", []) and rel not in out.get("files", []), \
+            f"egm: the over-cap document was silently dropped: files={out.get('files')} omitted={out.get('omitted')}"
+    else:
+        raise AssertionError(f"unknown defect {defect}")
+
+
+def _probe_defect_missed_in_one_doc_kind(egm_module, tmp_path: Path) -> None:
+    """Three constructed defects are surfaced in each of the four document kinds (3 x 4 = 12 findings)."""
+    for kind in ("spec-kit", "kiro", "openspec"):
+        for defect in ("unclear-marker", "duplicate-fr", "nfr-line"):
+            root = tmp_path / f"{kind}-{defect}"
+            root.mkdir(parents=True, exist_ok=True)
+            _assert_sdd_defect(kind, defect, root)
+    for defect in ("ambiguous-heading", "how-section", "over-cap-doc"):
+        root = tmp_path / f"egm-{defect}"
+        root.mkdir(parents=True, exist_ok=True)
+        _assert_egm_defect(egm_module, defect, root)
+
+
+def test_three_defects_are_surfaced_in_each_of_four_document_kinds(tmp_path):
+    from deixon_engine.integrations import egm as egm_module
+    _probe_defect_missed_in_one_doc_kind(egm_module, tmp_path)
+
+
+#: Rule 12's replay: one row per audit row sharing this file. ``egm-doc-read-as-prose`` reads an EGM design
+#: doc as one unclassified prose blob; ``defect-missed-in-one-doc-kind`` forces an ambiguous heading to a
+#: class, so EGM misses its unclear-heading defect. Each anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "egm-doc-read-as-prose": {
+        "module": "deixon_engine.integrations.egm",
+        "old": ('        sections += [{"file": rel, "heading": h, "class": classify(h), "text": t} '
+                'for h, t in _sections(text)]\n'),
+        "new": ('        sections.append({"file": rel, "heading": "(prose)", "class": "unsure", "text": text})   '
+                '# mutation: the EGM design doc is read as one prose blob\n'),
+        "test": "test_an_egm_design_doc_is_read_as_classified_sections_not_one_prose_blob",
+        "probe": _probe_egm_doc_read_by_sections,
+    },
+    "defect-missed-in-one-doc-kind": {
+        "module": "deixon_engine.integrations.egm",
+        "old": '    return "how" if how and not what else "what" if what and not how else "unsure"\n',
+        "new": ('    return "how" if how else "what"   '
+                '# mutation: an ambiguous heading is forced to a class, so EGM misses the defect\n'),
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_defect_missed_in_one_doc_kind,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    """Each row's probe passes on the shipped module and fails with AssertionError on the patched copy."""
+    assert set(MUTATIONS) == {"egm-doc-read-as-prose", "defect-missed-in-one-doc-kind"}
+    from deixon_engine.integrations import egm as shipped
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](shipped, tmp_path / name / "healthy")
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, tmp_path / name / "mutant")
+        finally:
+            sys.modules.pop(mutant.__name__, None)

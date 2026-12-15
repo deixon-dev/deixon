@@ -6,7 +6,11 @@ threads ``a`` and ``b`` read ``x`` into a ghost, then write it back plus one; wh
 actions' ``@code`` tags, so one template gives every verdict. The ABBA template deadlocks two lock orders.
 """
 
+import importlib
+import importlib.util
+import itertools
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -263,3 +267,93 @@ def test_abba_deadlock_confirms(q, tmp_path):
     c = confirm_counterexample(q, run, spec, cfg)
     assert c.verdict == "confirmed" and c.evidence == "statically confirmed"
     assert any("Go memory model" in a for a in c.assumptions)
+
+# ---------------------------------------------------------------- the replay row
+
+
+def _probe_real_defect_confirmed(confirm_module, q, tmp_path):
+    """A real Go defect (the two-lock ABBA deadlock) is confirmed end to end and quotes its file:line."""
+    from deixon_engine.checker.tlc import run_tlc
+    from deixon_engine.confirm import ConfirmRefused
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    spec = tmp_path / "ABBA.tla"
+    spec.write_text(ABBA.format(name="ABBA", afirst="TakeAB", bfirst="TakeBA", afrag="muA.Lock()", aocc=1,
+                                asecond="muB.Lock()", aocc2=1, arel="muB.Unlock()", aocc3=1, bfrag="muB.Lock()",
+                                bocc=2, bsecond="muA.Lock()", bocc2=2, brel="muA.Unlock()", bocc3=2))
+    cfg = tmp_path / "ABBA.cfg"
+    cfg.write_text("INIT Init\nNEXT Next\nINVARIANT TypeOK\n")
+    run = run_tlc(spec, cfg)
+    assert run.outcome == "deadlock", run.message
+    try:
+        c = confirm_module.confirm_counterexample(q, run, spec, cfg)
+    except ConfirmRefused as exc:
+        raise AssertionError(f"a real Go defect was refused instead of confirmed: {exc}")
+    assert c.verdict == "confirmed" and c.evidence == "statically confirmed" and c.runtime == "go", \
+        (c.verdict, c.evidence, c.reasons)
+    loc = c.locations.get("GrabA1") or {}
+    assert loc.get("file") == "counter.go" and loc.get("line") == 56, loc
+    lines = (FIX / "counter.go").read_text().splitlines()
+    assert "muA.Lock()" in lines[55], lines[55]
+    reasons = [e.reason for e in c.effects] + [ch.reason for p in c.preemptions for ch in p.checks]
+    assert any("counter.go:57" in r and "counter.go:63" in r for r in reasons), reasons
+
+
+def test_a_real_go_defect_confirms_with_its_file_and_line_quote(q, tmp_path):
+    from deixon_engine import confirm_go
+    _probe_real_defect_confirmed(confirm_go, q, tmp_path)
+
+
+#: Rule 12's replay: the row makes a real Go defect a refusal only, so confirmation no longer answers the
+#: real defect. The anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "a-real-defect-confirmed-by-a-refusal-only": {
+        "module": "deixon_engine.confirm_go",
+        "old": ('    return confirm_through_queries(q, run, spec, cfg, subject=subject, pc_var=pc_var, lang="go", '
+                'memmodel=GMM,\n'
+                "                                   kind_note=\"not decided for Go: the whole-call re-check is Python's\")\n"),
+        "new": ('    from .confirm import ConfirmRefused\n'
+                '    raise ConfirmRefused("mutation: a real Go defect is refused instead of confirmed")\n'),
+        "test": "test_a_real_go_defect_confirms_with_its_file_and_line_quote",
+        "probe": _probe_real_defect_confirmed,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(q, tmp_path):
+    """The probe passes on the shipped module and fails with AssertionError on the patched copy."""
+    assert set(MUTATIONS) == {"a-real-defect-confirmed-by-a-refusal-only"}
+    from deixon_engine import confirm_go as shipped
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](shipped, q, tmp_path / name / "healthy")
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, q, tmp_path / name / "mutant")
+        finally:
+            sys.modules.pop(mutant.__name__, None)

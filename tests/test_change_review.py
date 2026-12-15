@@ -1,8 +1,10 @@
 """Change review — the stop rule, client re-checks, deployment changes, the edit gate."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,8 @@ from deixon_engine.review.diff import ReviewRefused, _review, gate_spec_edits, r
 from deixon_engine.skeleton.tla import generate
 
 FIX = Path(__file__).resolve().parent / "fixtures"
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
 
 SERVICE = "shop/inventory/service.py"
 INV = "shop/inventory/.deixon/Inventory.tla"
@@ -459,3 +463,121 @@ def test_review_ignores_identical_stale_siblings_with_no_changes(trees):
         (d / "Old_Iface.tla").write_text((d / "Inventory_Iface.tla").read_text())
     r = review(base, head, service="shop", profile="dev")
     assert r["modules"] == []
+
+# ---------------------------------------------------------------- the replay row
+
+_RUN_REVIEW = """import json, sys
+from deixon_engine.review.diff import review
+out = review(sys.argv[1], sys.argv[2], service="shop", profile="dev")
+print(json.dumps(out["touched_proposals"], sort_keys=True))
+"""
+
+
+def _touch_several_proposals(head: Path) -> None:
+    """Touch code behind ten proposals and drift two skeletons: classes to order and capped diffs to compare."""
+    _edit(head, "shop/orders/service.py",
+          '    if self.status == "reserved":\n            self.status = "paid"',
+          '    if self.status == "reserved":\n            self.status = "paid"\n            return True\n'
+          '        return False')
+    _edit(head, "shop/payments/service.py",
+          '    conn.execute("UPDATE orders SET status = \'paid\' WHERE id = ?", (order_id,))\n',
+          '    conn.execute("UPDATE orders SET status = \'paid\' WHERE id = ?", (order_id,))\n'
+          '    conn.execute("UPDATE payments SET amount = amount WHERE order_id = ?", (order_id,))\n')
+    _edit(head, "shop/inventory/service.py", "        with self._lock:\n", "        if True:\n")
+
+
+def _review_touched_across_seeds(src_root: Path, base: Path, head: Path, seeds=(0, 1, 2)):
+    """``review``'s touched proposal classes and skeleton diffs, one fresh interpreter per hash seed."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHASHSEED", "PYTHONPATH")}
+    env["PYTHONPATH"] = os.pathsep.join([str(src_root), str(ROOT / "shims" / "python")])
+    runs = []
+    for seed in seeds:
+        env["PYTHONHASHSEED"] = str(seed)
+        proc = subprocess.run([sys.executable, "-c", _RUN_REVIEW, str(base), str(head)],
+                              capture_output=True, text=True, env=env, timeout=300, cwd=ROOT)
+        assert proc.returncode == 0, f"review under PYTHONHASHSEED={seed} failed: {proc.stderr[-2000:]}"
+        runs.append((seed, json.loads(proc.stdout)))
+    return runs
+
+
+def _probe_review_classes_across_seeds(src_root: Path, base: Path, head: Path) -> None:
+    from deixon_engine.review.baseline import DIFF_CAP
+    runs = _review_touched_across_seeds(src_root, base, head)
+    first_seed, first = runs[0]
+    ids = [e["id"] for e in first.get("proposals") or []]
+    assert len(ids) >= 2, f"the fixture yields {len(ids)} touched proposal(s), not several classes"
+    drifted = [e for e in first["proposals"] if (e.get("skeleton") or {}).get("shape") == "drifted"]
+    assert drifted, "the fixture yields no drifted skeleton diff to compare"
+    for e in drifted:
+        diff = e["skeleton"]["diff"]
+        assert len(diff) <= DIFF_CAP + 1, f"the skeleton diff is not capped: {len(diff)} lines"
+        assert any(ln.startswith(("+", "-")) and not ln.startswith(("+++", "---")) for ln in diff), diff
+    for seed, got in runs[1:]:
+        assert got == first, (f"PYTHONHASHSEED={seed} gives another class order or capped diff than "
+                              f"PYTHONHASHSEED={first_seed}")
+
+
+def test_review_classes_and_capped_diff_are_identical_across_hash_seeds(tmp_path):
+    """The same pair reviewed in two interpreters keeps the same touched classes and capped diffs."""
+    base = tmp_path / "base"
+    shutil.copytree(FIX / "shop", base)
+    publish_interface(build_index(base), ("shop.inventory",), base / IFACE, module_spec=base / INV)
+    bind_client(base, "shop.inventory", "shop.notify+shop.orders")
+    bind_client(base, "shop.inventory", "shop.reports")
+    head = tmp_path / "head"
+    shutil.copytree(base, head)
+    _touch_several_proposals(head)
+    _probe_review_classes_across_seeds(SRC, base, head)
+
+
+#: Rule 12's replay: the row makes the touched proposal class order read the hash seed (the deterministic
+#: track_rank then id tie-break replaced by hash(id)). The anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "review-class-order-reads-the-hash-seed": {
+        "file": "deixon_engine/review/touched.py",
+        "old": ('    out.sort(key=lambda x: (x["status"] != "unscreened", _ORDER[x["how"]], x["track_rank"], '
+                'x["id"]))\n'),
+        "new": ('    out.sort(key=lambda x: (x["status"] != "unscreened", _ORDER[x["how"]], hash(x["id"])))   '
+                '# mutation: the class order reads the hash seed\n'),
+        "test": "test_review_classes_and_capped_diff_are_identical_across_hash_seeds",
+    },
+}
+
+
+def _overlay(tmp_path: Path, row: dict) -> Path:
+    """A copy of ``src`` of symlinks with the row's file rewritten: the real package, one patched module."""
+    source = ROOT / "src"
+    dst = tmp_path / "src"
+    for path in sorted(source.rglob("*")):
+        rel = path.relative_to(source)
+        target = dst / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(path)
+    path = dst / row["file"]
+    text = (source / row["file"]).read_text(encoding="utf-8")
+    assert text.count(row["old"]) == 1, f"{row['test']}: the row patches text that is not there exactly once"
+    path.unlink()
+    path.write_text(text.replace(row["old"], row["new"]), encoding="utf-8")
+    return dst
+
+
+def test_every_mutation_row_bites(tmp_path):
+    """The probe passes on the shipped src and fails with AssertionError on the patched overlay."""
+    assert set(MUTATIONS) == {"review-class-order-reads-the-hash-seed"}
+    base = tmp_path / "trees" / "base"
+    shutil.copytree(FIX / "shop", base)
+    publish_interface(build_index(base), ("shop.inventory",), base / IFACE, module_spec=base / INV)
+    bind_client(base, "shop.inventory", "shop.notify+shop.orders")
+    bind_client(base, "shop.inventory", "shop.reports")
+    head = tmp_path / "trees" / "head"
+    shutil.copytree(base, head)
+    _touch_several_proposals(head)
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        _probe_review_classes_across_seeds(SRC, base, head)
+        overlay = _overlay(tmp_path / name, row)
+        with pytest.raises(AssertionError):
+            _probe_review_classes_across_seeds(overlay, base, head)

@@ -8,7 +8,11 @@ function mismatches (windows are same-function, not vacuous). Needs the Lean too
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import itertools
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,9 +113,8 @@ def pkgdoc(pkg):
     return run_lean_exporter(pkg)
 
 
-def _confirmed(root: Path, doc: dict, spec: str = "Race"):
+def _confirmed_with(confirm_module, root: Path, doc: dict, spec: str = "Race"):
     from deixon_engine.compose.check import check_module_spec
-    from deixon_engine.confirm_lean import confirm_counterexample
     from deixon_engine.facts.raw import inputs_from_raw
     from deixon_engine.queries import LeanQueries
     from deixon_engine.skeleton.tla import require_classified, require_claims
@@ -121,7 +124,12 @@ def _confirmed(root: Path, doc: dict, spec: str = "Race"):
     require_claims(mod, cfg)
     v, run, _ = check_module_spec(inp.index, ("(default)",), mod, cfg, None, falsify=False)
     assert run.outcome == "invariant", run.outcome
-    return confirm_counterexample(LeanQueries(root, raw=doc), run, mod, cfg, subject=v.subject)
+    return confirm_module.confirm_counterexample(LeanQueries(root, raw=doc), run, mod, cfg, subject=v.subject)
+
+
+def _confirmed(root: Path, doc: dict, spec: str = "Race"):
+    from deixon_engine import confirm_lean
+    return _confirmed_with(confirm_lean, root, doc, spec)
 
 
 def test_lost_update_confirms(pkg, pkgdoc):
@@ -206,3 +214,87 @@ def test_a_join_deadlock_carries_its_assumption(qc, tmp_path):
     assert c.verdict == "confirmed"
     assert any("not necessarily at line" in a and "Confirm.awaitTask" in a
                for a in c.assumptions), c.assumptions
+
+# ---------------------------------------------------------------- the replay row
+
+
+def _probe_real_lean_defect_confirmed(confirm_module, pkg: Path, doc: dict):
+    """A real Lean defect (the Task/IO.Ref lost update) is confirmed end to end and quotes its file:line."""
+    from deixon_engine.confirm import ConfirmRefused
+    try:
+        conf = _confirmed_with(confirm_module, pkg, doc)
+    except ConfirmRefused as exc:
+        raise AssertionError(f"a real Lean defect was refused instead of confirmed: {exc}")
+    assert conf.verdict == "confirmed" and conf.evidence == "statically confirmed" and conf.runtime == "lean", \
+        (conf.verdict, conf.evidence, conf.reasons)
+    assert conf.violated == "NoLostUpdate", conf.violated
+    read = conf.locations.get("IncrRead") or {}
+    write = conf.locations.get("IncrWrite") or {}
+    assert read.get("file") == "Confirm.lean" and read.get("line") == 7, read
+    assert write.get("file") == "Confirm.lean" and write.get("line") == 8, write
+    lines = PKG.splitlines()
+    assert "let v ← r.get" in lines[read["line"] - 1], lines[read["line"] - 1]
+    assert "r.set (v + 1)" in lines[write["line"] - 1], lines[write["line"] - 1]
+    reasons = [e.reason for e in conf.effects] + [ch.reason for p in conf.preemptions for ch in p.checks]
+    assert any("Confirm.incr lines 8-8" in r for r in reasons), reasons
+
+
+def test_a_real_lean_defect_confirms_with_its_file_and_line_quote(pkg, pkgdoc):
+    from deixon_engine import confirm_lean
+    _probe_real_lean_defect_confirmed(confirm_lean, pkg, pkgdoc)
+
+
+#: Rule 12's replay: the row makes a real Lean defect a refusal only, so confirmation no longer answers the
+#: real defect. The anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "a-real-defect-confirmed-by-a-refusal-only": {
+        "module": "deixon_engine.confirm_lean",
+        "old": ('    return confirm_through_queries(q, run, spec, cfg, subject=subject, pc_var=pc_var, lang="lean", '
+                'memmodel=LMM,\n'
+                "                                   kind_note=\"not decided for Lean: the whole-call re-check is "
+                "Python's\")\n"),
+        "new": '    raise ConfirmRefused("mutation: a real Lean defect is refused instead of confirmed")\n',
+        "test": "test_a_real_lean_defect_confirms_with_its_file_and_line_quote",
+        "probe": _probe_real_lean_defect_confirmed,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(pkg, pkgdoc, tmp_path):
+    """The probe passes on the shipped module and fails with AssertionError on the patched copy."""
+    assert set(MUTATIONS) == {"a-real-defect-confirmed-by-a-refusal-only"}
+    from deixon_engine import confirm_lean as shipped
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](shipped, pkg, pkgdoc)
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, pkg, pkgdoc)
+        finally:
+            sys.modules.pop(mutant.__name__, None)

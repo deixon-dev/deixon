@@ -15,6 +15,7 @@ Covers two audit rows in this one file: rank 4 (``MUTATIONS[one-class-plant-remo
 from __future__ import annotations
 
 import itertools
+import json
 import sys
 import types
 from pathlib import Path
@@ -238,6 +239,12 @@ MUTATIONS = {
         'WORD_RE = re.compile(r"[A-Z][A-Za-z0-9_]*")',
         "test_one_bundle_plants_one_class_per_kind_and_redaction_removes_every_one",
     ),
+    "empty-bundle-renamed-anyway": (
+        "redact-module",
+        "                  if len(w) >= 2 and not w.isdigit() and w not in kw\n",
+        "                  if len(w) >= 1 and not w.isdigit() and w not in kw\n",
+        "test_a_bundle_with_nothing_to_redact_is_accepted_unchanged",
+    ),
 }
 
 _SERIAL = itertools.count()
@@ -278,16 +285,40 @@ def _mutant_redact_module(needle: str, replacement: str, workspace: Path):
     return module
 
 
+def _probe_empty(builders, redact_module, tmp_path: Path) -> None:
+    """The empty control against whichever builders/redactor are handed in: nothing is renamed and the spec keeps
+    its own bytes (apart from the one plumbing word the bundle carries). Raises AssertionError naming the fault."""
+    from deixon_engine.diagnostics.bundle import collect_bundle
+    proj = tmp_path / "plainproj"
+    (proj / "src").mkdir(parents=True)
+    (proj / "src" / "Spec.tla").write_text(builders.EMPTY_SPEC)
+    out = collect_bundle(str(proj), "Spec", "Init Next Spec TypeOK\n",
+                         [str(proj / "src" / "Spec.tla")])
+    bundle = Path(out["bundle"])
+    rep = redact_module.redact_bundle(bundle)
+    assert rep["clean"], rep
+    assert set(json.loads((bundle / "map.json").read_text())["map"]) <= {"error", "txt", "_q"}, \
+        "a bundle with nothing to redact was renamed anyway"
+    red = {p.name: p.read_text() for p in (bundle / "redacted").rglob("*") if p.is_file()}
+    assert red["Spec.tla"] == builders.EMPTY_SPEC.replace("_q", "v1"), \
+        "a bundle with nothing to redact had its spec bytes changed"
+    assert [t for n, t in red.items() if n != "Spec.tla"] == ["Init Next Spec TypeOK\n"]
+
+
 def test_each_mutation_reddens_the_test_it_names(tmp_path):
     """Both directions per row: the probe passes on the shipped code, and fails -- at the assertion naming
     the class -- once that row's one patch is applied in a copy."""
-    assert set(MUTATIONS) == {"one-class-plant-removed", "path-and-email-pattern-narrowed"}
+    assert set(MUTATIONS) == {"one-class-plant-removed", "path-and-email-pattern-narrowed",
+                              "empty-bundle-renamed-anyway"}
     healthy = types.SimpleNamespace(**{k: getattr(sys.modules[__name__], k) for k in
-                                       ("PLANTS", "EXPECTED_CLASSES", "FRAGMENTS",
+                                       ("PLANTS", "EXPECTED_CLASSES", "FRAGMENTS", "EMPTY_SPEC", "B",
                                         "_build_bundle", "_raw_blob", "_redacted_blob")})
     _probe_full(healthy, R, tmp_path / "healthy")
+    _probe_empty(healthy, R, tmp_path / "healthy-empty")
 
-    for name, (where, needle, replacement, _named) in sorted(MUTATIONS.items()):
+    for name, (where, needle, replacement, named) in sorted(MUTATIONS.items()):
+        probe = _probe_empty if named == "test_a_bundle_with_nothing_to_redact_is_accepted_unchanged" \
+            else _probe_full
         if where == "test-module":
             mutant = _mutant_test_module(needle, replacement)
             builders = mutant
@@ -296,7 +327,7 @@ def test_each_mutation_reddens_the_test_it_names(tmp_path):
             builders = healthy
             redact_module = _mutant_redact_module(needle, replacement, tmp_path / name)
         with pytest.raises(AssertionError) as caught:
-            _probe_full(builders, redact_module, tmp_path / name / "case")
+            probe(builders, redact_module, tmp_path / name / "case")
         detail = str(caught.value)
         assert detail, f"{name}: the probe failed without naming the class at fault"
         if where == "redact-module":

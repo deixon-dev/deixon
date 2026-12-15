@@ -4,9 +4,14 @@ The lint is a development tool over deixon's own
 skills; it never runs on a target project.
 """
 
+import importlib
+import importlib.util
+import itertools
 import re
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "dev"))
@@ -226,13 +231,18 @@ def _call_forms(text: str):
     return out
 
 
-def test_every_cited_tool_call_names_a_real_tool():
-    from deixon_engine.mcp.server import build_server
-    tools = frozenset(build_server(prerequisite_problems=[])._tool_manager._tools)
+def _cited_call_forms_reference_real_tools(server_module):
+    """Every backticked call-form in the skills names a tool the server builds or a classified non-tool."""
+    tools = frozenset(server_module.build_server(prerequisite_problems=[])._tool_manager._tools)
     for f in sorted(SKILLS.glob("*.md")):
         for no, name in _call_forms(f.read_text()):
             assert name in tools or name in NON_TOOL_CALLS, \
                 f"{f.name}:{no}: `{name}(` names no tool — fix the citation or classify it in NON_TOOL_CALLS"
+
+
+def test_every_cited_tool_call_names_a_real_tool():
+    from deixon_engine.mcp import server as server_module
+    _cited_call_forms_reference_real_tools(server_module)
 
 
 def _fenced_blocks(text: str, tag: str):
@@ -327,3 +337,59 @@ def test_refine_requirements_routes_sdd_signals():
     assert "Route the returned signals instead of numbering them" in text
     assert "model each scenario as a `@req`-tagged action for scenario acceptance" in text
     assert "carry each `nfr` line into the NFR pass" in text
+
+# ---------------------------------------------------------------- the replay rows
+
+#: Rule 12's replay row: renaming a tool in the server only leaves every skill that cites the old name
+#: pointing at a tool the server no longer registers. The anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "tool-renamed-in-the-server-only": {
+        "module": "deixon_engine.mcp.server",
+        "old": '    def lazy_check(base_root: str, head_root: str, budget: StrictInt = 3, '
+               'proposal: str | None = None) -> dict:\n',
+        "new": '    def lazy_check_v2(base_root: str, head_root: str, budget: StrictInt = 3, '
+               'proposal: str | None = None) -> dict:\n',
+        "test": "test_every_cited_tool_call_names_a_real_tool",
+        "probe": _cited_call_forms_reference_real_tools,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    """The probe passes on the shipped server and fails on the patched copy, at the citation it names."""
+    assert set(MUTATIONS) == {"tool-renamed-in-the-server-only"}
+    from deixon_engine.mcp import server as shipped
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](shipped)
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant)
+        finally:
+            sys.modules.pop(mutant.__name__, None)

@@ -1,8 +1,14 @@
 """The prose gate (check_report_draft): solver syntax never reaches the person, owed
 phrases are present, and quoted findings match the log."""
 
+import importlib
+import importlib.util
+import itertools
 import json
+import sys
 from pathlib import Path
+
+import pytest
 
 from deixon_engine.refine.begin import note_stateless
 from deixon_engine.mcp.server import build_server
@@ -93,3 +99,86 @@ def test_quoted_confirmation_must_resolve_with_matching_verdict(tmp_path):
                                "verdict": "confirmed"}])
     assert out["pass"] is False
     assert any("confirmation id" in r for r in out["reasons"])
+
+# ---------------------------------------------------------------- the replay row
+
+
+TUTORIAL_DIRTY = """# Tutorial: reading a verdict
+
+When a model checker reports an atom such as Expense$0, say what a user would see instead.
+"""
+
+TUTORIAL_CLEAN = """# Tutorial: reading a verdict
+
+When a model checker reports a failing property, say what a user would see instead.
+"""
+
+
+def _probe_tutorial_doc_is_checked_as_a_draft(prose_module, tmp_path: Path) -> None:
+    """A tutorial-shaped markdown draft is still checked: solver syntax in it fails, clean prose passes."""
+    root = tmp_path / "prose-tutorial"
+    root.mkdir(parents=True, exist_ok=True)
+    dirty = prose_module.check_draft(root, "finding", TUTORIAL_DIRTY)
+    assert dirty["pass"] is False, f"a tutorial-shaped draft leaked solver syntax unflagged: {dirty}"
+    assert any("Alloy atom" in r for r in dirty["reasons"]), dirty
+    clean = prose_module.check_draft(root, "finding", TUTORIAL_CLEAN)
+    assert clean == {"pass": True, "reasons": []}, clean
+
+
+def test_a_tutorial_shaped_draft_is_checked_as_a_draft(tmp_path):
+    from deixon_engine.review import prose as prose_module
+    _probe_tutorial_doc_is_checked_as_a_draft(prose_module, tmp_path)
+
+
+#: Rule 12's replay: the row treats a markdown doc starting with a heading as prose and skips the solver-syntax
+#: scan, so a tutorial-shaped draft carrying a leak passes. The anchor occurs exactly once in the shipped module.
+MUTATIONS = {
+    "egm-doc-read-as-prose": {
+        "module": "deixon_engine.review.prose",
+        "old": "        if re.search(pattern, text):\n",
+        "new": ("        if not text.lstrip().startswith(\"#\") and re.search(pattern, text):   "
+                "# mutation: a markdown doc is read as prose, not checked as a draft\n"),
+        "test": "test_a_tutorial_shaped_draft_is_checked_as_a_draft",
+        "probe": _probe_tutorial_doc_is_checked_as_a_draft,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    """The probe passes on the shipped module and fails with AssertionError on the patched copy."""
+    assert set(MUTATIONS) == {"egm-doc-read-as-prose"}
+    from deixon_engine.review import prose as shipped
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](shipped, tmp_path / name / "healthy")
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, tmp_path / name / "mutant")
+        finally:
+            sys.modules.pop(mutant.__name__, None)
