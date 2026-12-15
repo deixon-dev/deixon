@@ -467,14 +467,70 @@ def test_a_missing_binary_is_not_wrapped_and_still_refuses():
         process.run(["dxe-no-such-binary"], timeout=10)
 
 
-# -- rule 12: the suspended-child deadline row and its replay ----------------------------------------
+@needs_jdk
+def test_two_checkers_at_once_run_concurrently_and_both_give_their_verdicts(monkeypatch):
+    """A TLC run and an Alloy run started together overlap, and each returns its own verdict.
+
+    Both checkers register their child while the other is still running. A lock serialising the launch
+    path lets the first register only after the second finished, so its rendezvous times out."""
+    import threading
+    from deixon_engine.checker import alloy, tlc
+
+    clean = ROOT / "tests" / "fixtures" / "clean"
+    process.java()
+    process._launcher_classpath()
+    alloy._helper_classpath()
+    process._reap_once()
+
+    together = threading.Barrier(2, timeout=10)
+    serialised = []
+    real_register = process._register
+
+    def register(pid, timeout):
+        try:
+            together.wait()
+        except threading.BrokenBarrierError:
+            serialised.append(pid)
+        return real_register(pid, timeout)
+
+    monkeypatch.setattr(process, "_register", register)
+    out = {}
+    errors = []
+
+    def run_tlc():
+        try:
+            out["tlc"] = tlc.run_tlc(clean / "Reservation.tla", clean / "Reservation.cfg", timeout=120)
+        except BaseException as exc:
+            errors.append(exc)
+
+    def run_alloy():
+        try:
+            out["alloy"] = alloy.run_alloy(clean / "shipping.als", timeout=120)
+        except BaseException as exc:
+            errors.append(exc)
+
+    workers = [threading.Thread(target=run_tlc), threading.Thread(target=run_alloy)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=180)
+        assert not worker.is_alive(), "a checker did not finish"
+    assert errors == [], errors
+    assert serialised == [], f"the checkers were serialised instead of running together: {serialised}"
+    assert out["tlc"].outcome == "clean", out["tlc"]
+    assert not out["alloy"].timed_out, out["alloy"]
+    assert out["alloy"].by_label("UnpaidNeverShips").sat is False, out["alloy"].commands
+
+
+# -- rule 12: the checker-lifecycle rows and their replay ---------------------------------------------
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve()
 
 #: Rule 12's replay: (file under the engine package, exact old text, replacement, named test that must fail).
-#: The mutant adds a stopped-state check to the reaper, so a suspended child is skipped past its deadline;
-#: the shipped reaper kills it once both recorded clocks pass.
+#: One row adds a stopped-state check to the reaper, so a suspended child is skipped past its deadline; the
+#: other wraps every launch in a lock, so two concurrent checkers run one after the other. Each named test
+#: fails under its mutation and passes unpatched.
 MUTATIONS = {
     "deadline-ignores-a-suspended-child": (
         "checker/process.py",
@@ -496,12 +552,31 @@ MUTATIONS = {
         "        killed.append(pid)\n",
         "test_the_reaper_kills_a_suspended_child_once_both_clocks_pass",
     ),
+    "two-checkers-serialised-silently": (
+        "checker/process.py",
+        "def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,\n"
+        "         wrap: bool = True, foreign_jvm: bool = False) -> ProcessResult:\n"
+        "    _reap_once()\n",
+        "_CHECKER_LAUNCH_LOCK = threading.RLock()  # mutation: two checkers at once are serialised silently\n"
+        "\n"
+        "\n"
+        "def _run(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,\n"
+        "         wrap: bool = True, foreign_jvm: bool = False) -> ProcessResult:\n"
+        "    with _CHECKER_LAUNCH_LOCK:\n"
+        "        return _run_unlocked(cmd, timeout=timeout, cwd=cwd, wrap=wrap, foreign_jvm=foreign_jvm)\n"
+        "\n"
+        "\n"
+        "def _run_unlocked(cmd: list[str], *, timeout: float, cwd: str | os.PathLike | None,\n"
+        "                  wrap: bool = True, foreign_jvm: bool = False) -> ProcessResult:\n"
+        "    _reap_once()\n",
+        "test_two_checkers_at_once_run_concurrently_and_both_give_their_verdicts",
+    ),
 }
 
 
 def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
-    assert set(MUTATIONS) == {"deadline-ignores-a-suspended-child"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"deadline-ignores-a-suspended-child", "two-checkers-serialised-silently"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         source = (ROOT / "src" / "deixon_engine" / rel).read_text(encoding="utf-8")
         assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times in {rel}"
@@ -559,7 +634,7 @@ def _failing_assert(out: str) -> str:
 
 
 def test_mutations_replay(tmp_path):
-    """The row lets a suspended child outlive its deadline and fails its test; an unpatched copy passes."""
+    """Each row fails its named test; an unpatched copy passes every named test."""
     survived = []
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
@@ -568,10 +643,11 @@ def test_mutations_replay(tmp_path):
         print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
         if result.returncode == 0 or "1 failed" not in out:
             survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
-    control_name = next(iter(MUTATIONS.values()))[3]
-    control = _pytest(control_name, _mutant(tmp_path / "control", {}))
-    print(f"\n[mutation] control -> {control_name}: {_summary(control.stdout)}")
-    assert control.returncode == 0, (
-        f"the harness fails the control without any mutation: {_summary(control.stdout)}\n"
-        f"{control.stdout[-3000:]}\n{control.stderr[-2000:]}")
+    control = _mutant(tmp_path / "control", {})
+    for control_name in sorted({row[3] for row in MUTATIONS.values()}):
+        healthy = _pytest(control_name, control)
+        print(f"\n[mutation] control -> {control_name}: {_summary(healthy.stdout)}")
+        assert healthy.returncode == 0, (
+            f"the harness fails the control without any mutation: {_summary(healthy.stdout)}\n"
+            f"{healthy.stdout[-3000:]}\n{healthy.stderr[-2000:]}")
     assert survived == [], survived

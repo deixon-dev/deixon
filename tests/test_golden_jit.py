@@ -221,12 +221,49 @@ def test_changed_bytes_after_a_warm_cache_are_rederived_not_served_stale(tmp_pat
     assert "literal/identifier changed in function c.Counter.incr" in report, report
 
 
+def test_a_cache_hit_is_not_reported_as_rederived_and_a_clean_change_is_rederived(tmp_path, monkeypatch):
+    """A cache hit is not re-derived; a clean changed run is re-derived and does not reuse its property."""
+    repo = tmp_path
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "__init__.py").write_text("")
+    (repo / "pkg" / "c.py").write_text(textwrap.dedent(FIXED))
+    d = repo / "pkg" / ".deixon"
+    d.mkdir()
+    (d / "Counter.tla").write_text(textwrap.dedent(SPEC.replace(
+        "    NoLostUpdate ==",
+        "    \\* No lost update: when both threads finish, every increment is counted.\n"
+        "    NoLostUpdate ==")))
+    (d / "Counter.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\nINVARIANT NoLostUpdate\n")
+    for args in (("init", "-q"), ("add", "-A")):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    _commit(repo, "fixed")
+    store = repo / "golden.json"
+    props = [("Counter.tla", "Counter.cfg")]
+    monkeypatch.setattr(jit, "property_verdict", lambda *a, **k: "holds")
+    jit.review(str(repo), "HEAD", "pkg", store, props, "accept",
+               accept_decided_by={"action": "accept", "request_id": "t"})
+    jit.approve(str(repo), "HEAD", "pkg", store, props)
+    # an unchanged run is a cache hit and must not claim it re-derived the slices
+    code, _, stats = jit.run(str(repo), "HEAD", "HEAD", "pkg", store)
+    assert code == 0, stats
+    assert stats["rederived"] is False, stats
+    assert stats["properties_reused"] == 1, stats
+    # a harmless change still produces a clean result, but it is not a cache hit
+    (repo / "pkg" / "c.py").write_text(textwrap.dedent(FIXED) + "\n# a harmless comment\n")
+    _commit(repo, "benign")
+    code, report, stats = jit.run(str(repo), "HEAD~1", "HEAD", "pkg", store)
+    assert code == 0, report
+    assert stats["rederived"] is True, stats
+    assert stats["properties_reused"] == 0, stats
+    assert stats["properties_checked"] == 1, stats
+
+
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve()
 
 #: Rule 12's replay: (file under the engine package, exact old text, replacement, named test that must fail).
-#: Dropping the content digest from the input name leaves a changed package with the warm entry's name, so
-#: the stale derivation is served while the stats still report a re-derivation.
+#: One row drops the content digest from the input name, so a stale derivation is served; the other reports a
+#: cache hit as re-derived. Each named test fails under its mutation and passes unpatched.
 MUTATIONS = {
     "stale-cache-served-as-rederived": (
         "guard/jit.py",
@@ -235,12 +272,19 @@ MUTATIONS = {
         '# mutation: content is not part of the cache name\n',
         "test_changed_bytes_after_a_warm_cache_are_rederived_not_served_stale",
     ),
+    "cache-hit-reported-as-rederived": (
+        "guard/jit.py",
+        '             "slices": None if same else len(cb), "rederived": not same,\n',
+        '             "slices": None if same else len(cb), "rederived": True,  '
+        '# mutation: a cache hit is reported as rederived\n',
+        "test_a_cache_hit_is_not_reported_as_rederived_and_a_clean_change_is_rederived",
+    ),
 }
 
 
 def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
-    assert set(MUTATIONS) == {"stale-cache-served-as-rederived"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"stale-cache-served-as-rederived", "cache-hit-reported-as-rederived"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         source = (ROOT / "src" / "deixon_engine" / rel).read_text(encoding="utf-8")
         assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times in {rel}"
@@ -298,7 +342,7 @@ def _failing_assert(out: str) -> str:
 
 
 def test_mutations_replay(tmp_path):
-    """The row serves the stale derivation and fails its test; an unpatched copy passes the control first."""
+    """Each row fails its named test; an unpatched copy passes every named test."""
     survived = []
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
@@ -307,10 +351,11 @@ def test_mutations_replay(tmp_path):
         print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
         if result.returncode == 0 or "1 failed" not in out:
             survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
-    control_name = next(iter(MUTATIONS.values()))[3]
-    control = _pytest(control_name, _mutant(tmp_path / "control", {}))
-    print(f"\n[mutation] control -> {control_name}: {_summary(control.stdout)}")
-    assert control.returncode == 0, (
-        f"the harness fails the control without any mutation: {_summary(control.stdout)}\n"
-        f"{control.stdout[-3000:]}\n{control.stderr[-2000:]}")
+    control = _mutant(tmp_path / "control", {})
+    for control_name in sorted({row[3] for row in MUTATIONS.values()}):
+        healthy = _pytest(control_name, control)
+        print(f"\n[mutation] control -> {control_name}: {_summary(healthy.stdout)}")
+        assert healthy.returncode == 0, (
+            f"the harness fails the control without any mutation: {_summary(healthy.stdout)}\n"
+            f"{healthy.stdout[-3000:]}\n{healthy.stderr[-2000:]}")
     assert survived == [], survived
