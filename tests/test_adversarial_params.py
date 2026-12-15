@@ -12,7 +12,7 @@ schema's own ``pydantic`` model refuses rather than coerces (a number where a di
 ``True`` where a list is documented, ``{}`` where an int is documented). The oracle is the tool's
 documented contract: ``report_finding`` documents ``unit`` as "({path, function} or {req})",
 ``collect_issue_bundle`` documents ``spec_paths`` as a list of paths, and ``lazy_check``'s
-signature declares ``budget: int``. Each probe states that contract in words, then asserts the
+signature declares ``budget: StrictInt``. Each probe states that contract in words, then asserts the
 accessor refuses a value outside it *and* still reads the documented value — a schema that
 refused every value would pass the refusal half and fail the accepted half, so both directions are
 measured.
@@ -82,8 +82,8 @@ def probe_true_where_a_list_of_paths_is_documented_is_refused(module, roots) -> 
 
 
 def probe_a_dict_where_an_int_budget_is_documented_is_refused(module, roots) -> None:
-    """``lazy_check`` declares ``budget: int`` ("the first ``budget`` unscreened ones"): a dict is
-    not a count of anything, and the accessor refuses it by name. The documented int is the other
+    """``lazy_check`` declares ``budget: StrictInt`` ("the first ``budget`` unscreened ones"): a dict
+    is not a count of anything, and the accessor refuses it by name. The documented int is the other
     direction."""
     validate = _tools(module)["lazy_check"].fn_metadata.validate_arguments
     root = str(roots["tree"])
@@ -115,8 +115,8 @@ def test_true_where_a_list_of_paths_is_documented_is_refused(tmp_path):
 
 
 def test_a_dict_where_an_int_budget_is_documented_is_refused(tmp_path):
-    """``lazy_check`` declares ``budget: int``: a dict is not a count of anything, and the accessor
-    refuses it by name — while the documented int is still read."""
+    """``lazy_check`` declares ``budget: StrictInt``: a dict is not a count of anything, and the
+    accessor refuses it by name — while the documented int is still read."""
     probe_a_dict_where_an_int_budget_is_documented_is_refused(importlib.import_module(MODULE_NAME),
                                                               fixtures(tmp_path))
 
@@ -147,8 +147,8 @@ DICT_UNIT = "unit: dict | None = None"
 #: ``collect_issue_bundle``'s ``spec_paths`` loses its ``list[str]`` type: ``True`` is read as a list.
 LIST_PATHS = "spec_paths: list[str] | None = None"
 
-#: ``lazy_check``'s ``budget`` loses its ``int`` type: a dict is read as a count.
-INT_BUDGET = "budget: int = 3"
+#: ``lazy_check``'s ``budget`` loses its strict int type: a dict is read as a count.
+INT_BUDGET = "budget: StrictInt = 3"
 
 MUTATIONS: list[Mutation] = [
     Mutation(

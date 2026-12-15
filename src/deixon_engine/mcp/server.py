@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from mcp.server.mcpserver import Context, MCPServer
 
@@ -2176,7 +2176,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def hunt_symptoms(root: str, store: str, top: int = 10) -> dict:
+    def hunt_symptoms(root: str, store: str, top: StrictInt = 10) -> dict:
         """Survey a tree for temporal/structural symptoms, freeze the ranked slices as a baseline
         snapshot, and report counts plus the top slices. The offered initial run: no diff or
         intent needed, never blocks. Needs no checkers. Infrastructure, not a workflow
@@ -2266,8 +2266,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def mine_history(root: str, store: str | None = None, max_commits: int | None = None,
-                     top_idioms: int = 25) -> dict:
+    def mine_history(root: str, store: str | None = None, max_commits: StrictInt | None = None,
+                     top_idioms: StrictInt = 25) -> dict:
         """Mine a repo's fix history into bundle co-occurrence, trigger-idiom candidates,
         calibration inputs, and (with a store) a frozen baseline. Candidates only, never
         adoptions. Needs no checkers."""
@@ -2592,7 +2592,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run("repo")
     async def golden_approve(repo: str, pkg: str, store: str, ref: str = "HEAD",
                              properties: list[str] | None = None, alloy_properties: list[str] | None = None,
-                             temporal_limit: int | None = None, structural_limit: int | None = None,
+                             temporal_limit: StrictInt | None = None, structural_limit: StrictInt | None = None,
                              drop_properties: list[str] | None = None,
                              drop_alloy_properties: list[str] | None = None, sign: bool = False,
                              ctx: Context = None) -> dict:
@@ -2952,7 +2952,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def run_fresh_readers(root: str, model: str, requirements: str, readers: int = 2,
+    def run_fresh_readers(root: str, model: str, requirements: str, readers: StrictInt = 2,
                             formalize_variant: str = "carried-only") -> dict:
         """The engine runs the fresh readers. With an engine-run backend configured (a judge command in the
         server's environment — ``DEIXON_JUDGE_COMMAND``, e.g. ``claude -p`` (``DEIXON_READER_COMMAND`` still
@@ -2973,7 +2973,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     def read_thread_source(root: str, path: str, proposal: str | None = None,
-                            slice: str | dict | None = None, page: int | None = None) -> dict:
+                            slice: str | dict | None = None, page: StrictInt | None = None) -> dict:
         """Read one markdown thread file as a ledger of citations: rows, one per message, each with the id, date,
         author, byte range, own-text length, the first own line verbatim, its slice ids, ``repeats`` and
         ``later_same_words``, and the sentences of its own text that match the one fixed ``rejected`` vocabulary. No
@@ -4195,7 +4195,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @progress.tracked("propose_slices", progress.propose_slices_stages)
     @_needs_run()
-    def propose_slices(root: str, limit: int | None = 20, view: str = "evidence") -> dict:
+    def propose_slices(root: str, limit: StrictInt | None = 20, view: str = "evidence") -> dict:
         """Ranked slice proposals for the depth stage, read statically: race candidates and bug
         patterns weighted by git history, with docstring claims as hints. Each lists properties,
         state, functions, writers, modules, composition need, and person ``actions``. Saved to
@@ -4267,8 +4267,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    async def set_scan_policy(root: str, screen_slices: int | str | None = None, depth_fraction: float | None = None,
-                              depth_max: int | None = None, reserved_severity_slot: bool | None = None,
+    async def set_scan_policy(root: str, screen_slices: StrictInt | str | None = None, depth_fraction: float | None = None,
+                              depth_max: StrictInt | None = None, reserved_severity_slot: bool | None = None,
                               clear: list[str] | None = None, ctx: Context = None) -> dict:
         """Store the person's answer for a full scan in .deixon/policy.yaml (first_look), as the default the
         next scans use, including the commit guard and review_diff, which never ask. Ask the person in chat first:
@@ -4477,7 +4477,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def module_check(root: str, bundle: str, module: str, cfg: str, service: str | None = None,
                      profile: str | None = None, touched: list[str] | None = None,
-                     backend: str | None = None, apalache_length: int | None = None,
+                     backend: str | None = None, apalache_length: StrictInt | None = None,
                      apalache_timeout: float | None = None) -> dict:
         """Check a module spec under a deployment profile, against its neighbours' interfaces. A violated
         property or a deadlock comes with TLC's counterexample under ``trace``, one line per state. A clean
@@ -4829,7 +4829,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run("base_root")
-    def lazy_check(base_root: str, head_root: str, budget: int = 3, proposal: str | None = None) -> dict:
+    def lazy_check(base_root: str, head_root: str, budget: StrictInt = 3, proposal: str | None = None) -> dict:
         """The lazy check: for the slice proposals a change touches (base -> head, as review_diff's
         touched_proposals, which flags the proposals new with the change too), the first ``budget`` unscreened ones
         (or the named ``proposal``, any of the head tree's): a per-slice skeleton of
@@ -5187,7 +5187,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
-    def option_checklist(root: str, functions: list[str] | None = None, limit: int = 40) -> dict:
+    def option_checklist(root: str, functions: list[str] | None = None, limit: StrictInt = 40) -> dict:
         """F1, the options checklist: behaviour-changing options read statically -- keyword defaults of public entry
         points (constructors included), command-line flags (argparse, click), environment variables, settings
         constants -- that a branch test or a wait/timer in project code reads, each with its code default and
