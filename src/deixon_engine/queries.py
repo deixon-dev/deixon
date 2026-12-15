@@ -1052,7 +1052,28 @@ class GoQueries:
                 if c["status"] == "unresolved"]
 
     def is_lock(self, state: str) -> bool:
-        return state in self._locks
+        return self.lock_id(state) in self._locks
+
+    def lock_candidates(self, ref: str) -> set[str]:
+        """Every facts lock id a ``@code`` reference could name. None for a reference that is not a mutex, one for an
+        exact id, and the locks whose holder ends in the reference's holder. More than one is the case the
+        confirmation must call uncertain: the name does not say which lock the step means."""
+        if not ref.startswith("mutex:"):
+            return set()
+        if ref in self._locks:
+            return {ref}
+        holder = ref[len("mutex:"):]
+        return {lid for lid in self._locks
+                if lid.startswith("mutex:") and lid[len("mutex:"):].endswith("." + holder)}
+
+    def lock_id(self, ref: str) -> str:
+        """The facts' lock id a ``@code`` reference names. A Go mutex is named by its holder, and the facts keep the
+        package a struct field or package variable lives in (``mutex:lib.Pool.mu``); a ``mutex:<holder>`` written
+        without that prefix (``mutex:Pool.mu``, the form the skill documents) names the one lock id that ends in
+        ``.<holder>``. An id written in full is that lock, whatever else ends in its holder (``mutex:gate`` is not
+        ``mutex:other.gate``). Ambiguous (two such locks) or unknown: ``ref``."""
+        hits = self.lock_candidates(ref)
+        return hits.pop() if len(hits) == 1 else ref
 
     def window(self, segs: list[tuple[str, int, int]]) -> dict:
         """What the segments run, each (function, first line, line after the last): the states written

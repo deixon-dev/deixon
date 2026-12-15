@@ -606,7 +606,7 @@ def _cached_ctypes(code_index, module: str) -> set[str]:
 
 def lint_variable_kinds(mod: TlaModule, cfg: TlcConfig, *, code_index=None) -> list[Finding]:
     """Each VARIABLE is one kind at most (deixon_engine/skills/model-slice.md, "Classifying variables"): Python state
-    (``@code``), external state (``@external <call> ...``) or ghost (``@ghost``). An ``@external`` names at
+    (``@code``), external state (``@external <call> ...``), ghost (``@ghost``) or ``@unclassifiable: <why>``. An ``@external`` names at
     least one call, each a dotted identifier; with the code at hand (``code_index``), a name under a project
     package must resolve to a project function or method, or be ``<module>.<global>`` naming a ctypes foreign
     function that module binds at module level (``is_ctypes_target``: ``CFUNCTYPE(...)((name, lib))``,
@@ -626,12 +626,16 @@ def lint_variable_kinds(mod: TlaModule, cfg: TlcConfig, *, code_index=None) -> l
         line, tags = mod.declaration_tags.get(v, (None, None))
         where = f"line {line}" if line else ""
         if len(kinds) > 1:
-            tag = {"python-state": "@code", "external": "@external", "ghost": "@ghost"}
+            tag = {"python-state": "@code", "external": "@external", "ghost": "@ghost",
+                   "unclassifiable": "@unclassifiable"}
             found.append(Finding("TAG-KIND-CONFLICT", f"variable {v} is classified twice ({' and '.join(tag[k] for k in kinds)}); "
-                                 "a variable is exactly one of Python state (@code), external state (@external) or "
-                                 "checker-only bookkeeping (@ghost)", where))
+                                 "a variable is exactly one of Python state (@code), external state (@external), "
+                                 "checker-only bookkeeping (@ghost) or an @unclassifiable excuse", where))
         if tags is None:
             continue
+        if any(not why.strip() for why in tags.unclassifiable):
+            found.append(Finding("TAG-UNCLASSIFIABLE-EMPTY", f"variable {v}'s @unclassifiable gives no reason; say why "
+                                 "no tag form reaches its state, or classify it", where))
         for calls in tags.external:
             if not calls:
                 found.append(Finding("TAG-EXTERNAL-EMPTY", f"variable {v}'s @external names no call; name the client "

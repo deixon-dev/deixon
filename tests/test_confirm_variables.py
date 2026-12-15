@@ -317,7 +317,9 @@ def test_the_skeleton_marks_a_variable_it_cannot_tag_for_classification(tmp_path
     [v] = [v for v in mod.variables if v != "pc"]
     assert mod.variable_kinds()[v] == []
     block = text[text.index("VARIABLES"):text.index(f"    {v}")]
-    assert block.rstrip().endswith('classify this variable as Python state, external state or ghost '
+    assert block.rstrip().endswith('classify this variable as Python state, external state, ghost or unclassifiable: '
+                                   'a variable the code does not write is unclassifiable, with a reason (its verdict '
+                                   'is then uncertain), and never ghost, which is bookkeeping the spec itself keeps '
                                    '(deixon_engine/skills/model-slice.md, "Classifying variables")')
 
 
@@ -327,7 +329,7 @@ def test_the_skeleton_marks_a_variable_it_cannot_tag_for_classification(tmp_path
 TODO_SPEC = """---- MODULE Todo ----
 EXTENDS Naturals
 VARIABLES
-    \\* TODO(agent): classify this variable as Python state, external state or ghost
+    \\* TODO(agent): classify this variable as Python state, external state, ghost or unclassifiable: a variable the code does not write is unclassifiable, with a reason (its verdict is then uncertain), and never ghost, which is bookkeeping the spec itself keeps (deixon_engine/skills/model-slice.md, "Classifying variables")
     x
 Init == x = 0
 Next == x' = x + 1
@@ -360,7 +362,7 @@ def test_confirm_refuses_empty_excuse_and_ignores_handwritten(tmp_path):
     empty = TODO_SPEC.replace("    x\n", "    \\* @unclassifiable:\n    x\n")
     with pytest.raises(ClassificationRefused, match="\\bx\\b"):
         require_classified(_spec(tmp_path, empty))
-    handwritten = TODO_SPEC.replace("    \\* TODO(agent): classify this variable as Python state, external state or ghost\n", "")
+    handwritten = TODO_SPEC.replace("    \\* TODO(agent): classify this variable as Python state, external state, ghost or unclassifiable: a variable the code does not write is unclassifiable, with a reason (its verdict is then uncertain), and never ghost, which is bookkeeping the spec itself keeps (deixon_engine/skills/model-slice.md, \"Classifying variables\")\n", "")
     require_classified(_spec(tmp_path, handwritten))   # no TODO: grandfathered
 
 

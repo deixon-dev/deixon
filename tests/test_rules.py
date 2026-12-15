@@ -194,7 +194,7 @@ MUST_PAIRINGS = {
     ('model-slice', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
     ('model-slice', "Every thread's final `pc` label MUST be a terminal label"): ("exempt", 'unknown region yields uncertain, not refused'),
     ('model-slice', 'Its variables MUST be variables of the module spec'): ("checked_by", "deixon_engine.compose.interfaces.publish_interface"),
-    ('model-slice', 'MUST be classified as exactly one of three'): ("checked_by", "deixon_engine.skeleton.tla.require_classified"),
+    ('model-slice', 'MUST be classified as exactly one of four'): ("checked_by", "deixon_engine.skeleton.tla.require_classified"),
     ('model-slice', 'MUST say "branch conditions checked only in part"'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', 'MUST say so in those words'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('model-slice', 'The spec MUST model every function listed under `writers`'): ("checked_by", "deixon_engine.skeleton.tla.require_scope_covered"),
