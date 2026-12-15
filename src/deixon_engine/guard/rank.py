@@ -45,6 +45,7 @@ def rank_items(cd: dict, before_props: list[dict], after_props: list[dict],
         items.append({"tier": "warn", "state": list(k), "change": "new-slice",
                       "detail": "new slice in the after-state; no golden yet, "
                                 "review before it earns depth"})
+    details = cd.get("changed_details") or {}
     for k in cd.get("changed_keys", []):
         key = tuple(k)
         added = sorted(wa.get(key, set()) - wb.get(key, set()))
@@ -53,7 +54,8 @@ def rank_items(cd: dict, before_props: list[dict], after_props: list[dict],
                           "detail": f"new writer {', '.join(added)} writes this state"})
         else:
             items.append({"tier": "fyi", "state": list(k), "change": "drift",
-                          "detail": "modelled behaviour drifted (writers/readers changed shape)"})
+                          "detail": details.get("|".join(k))
+                          or "modelled behaviour drifted (writers/readers changed shape)"})
     for k in cd.get("vanished_keys", []):
         items.append({"tier": "fyi", "state": list(k), "change": "vanished-slice",
                       "detail": "slice present before, absent now"})

@@ -87,7 +87,10 @@ class _Shape(ast.NodeTransformer):
 def _norm_dump(node: ast.AST, shape: bool = False, keep_attrs: set | None = None) -> str:
     import copy
     tree = copy.deepcopy(node)
-    _Alpha(keep_attrs).visit(tree)
+    # The strict form (``shape=False``) keeps every attribute name: only the
+    # guarded state's own names are semantics under the shape id, while any
+    # attribute rename is a real change the strict id must see.
+    _Alpha(None if not shape else keep_attrs).visit(tree)
     if shape:
         _Shape().visit(tree)
     ast.fix_missing_locations(tree)
@@ -96,8 +99,9 @@ def _norm_dump(node: ast.AST, shape: bool = False, keep_attrs: set | None = None
 
 def canon_id(node: ast.AST, shape: bool = True, keep_attrs: set | None = None) -> str:
     """Rename/move-invariant id of one function body. ``shape`` (the default for
-    slice identity) also erases leaf literals; the strict form keeps them and is
-    what body-drift reporting compares. A Java body has its token form, as does a Go one."""
+    slice identity) also erases leaf literals and non-guarded attribute names;
+    the strict form (``shape=False``) keeps literals and every attribute name and
+    is what body-drift reporting compares. A Java body has its token form, as does a Go one."""
     if isinstance(node, jc.JavaBody):
         return jc.canon_id(node, shape=shape, keep_attrs=keep_attrs)
     if isinstance(node, gc.GoBody):
@@ -105,6 +109,19 @@ def canon_id(node: ast.AST, shape: bool = True, keep_attrs: set | None = None) -
     if isinstance(node, nc.NodeBody):
         return nc.canon_id(node, shape=shape, keep_attrs=keep_attrs)
     return hashlib.sha256(_norm_dump(node, shape=shape, keep_attrs=keep_attrs).encode()).hexdigest()[:16]
+
+
+def strict_id(node: ast.AST, keep_attrs: set | None = None) -> str:
+    """Literals- and identifier-sensitive id of one function body: the strict
+    identity kept beside the shape id in every canonical entry."""
+    return canon_id(node, shape=False, keep_attrs=keep_attrs)
+
+
+def _proposal_kinds(p: dict) -> list[str]:
+    """The proposal's kind/track: saved proposals name it ``track`` (older files
+    may say ``kind``); ``canonical_proposals`` reads this axis for the delta."""
+    kind = p.get("kind") or p.get("track")
+    return [kind] if kind is not None else []
 
 
 def state_attrs(props: list[dict]) -> set:
@@ -289,13 +306,24 @@ def function_bodies(root: Path, index) -> dict[str, ast.AST]:
     return out
 
 
+def entry_identity(entry: dict) -> dict:
+    """The hashed/compared part of a canonical entry: everything except the
+    display-only ``names`` map, so a pure function rename stays invariant."""
+    if not isinstance(entry, dict):
+        return entry
+    return {k: v for k, v in entry.items() if k != "names"}
+
+
 def canonical_proposals(props: list[dict], bodies: dict[str, ast.AST],
                         parent_bodies: dict[str, ast.AST] | None = None,
                         keep_attrs: set | None = None) -> dict:
-    """{state-key: {writers: {state: [canon ids]}, functions: [canon ids], kinds}}.
+    """{state-key: {writers, functions, kinds, strict_*}}.
 
-    Ids are shape-canonical (see ``canon_id``); with ``parent_bodies`` given,
-    extract-method absorption (``_id_map``) maps moved code to its parent id."""
+    Shape ids (``writers``/``functions``) are rename/move-invariant (see
+    ``canon_id``); every function also records its strict id beside them, so a
+    literal change or a non-guarded attribute rename moves the entry (and its
+    code hash) while the shape id stays put. With ``parent_bodies`` given,
+    extract-method absorption (``_id_map``) maps moved code to its parent shape id."""
     # Attribute names are kept literal only for the guarded state of the
     # proposal being identified: the same spelling (e.g. ``config``) can be
     # state for one slice and a helper-object field for another, so the keep
@@ -318,26 +346,97 @@ def canonical_proposals(props: list[dict], bodies: dict[str, ast.AST],
         memo[key] = out_id
         return out_id
 
+    def qid(name: str, keep) -> str:
+        key = ("strict", name, keep)
+        if key in memo:
+            return memo[key]
+        node = bodies.get(name)
+        out_id = f"ext:{name}" if node is None else strict_id(node, keep_attrs=set(keep))
+        memo[key] = out_id
+        return out_id
+
     out = {}
     for p in props:
         k = tuple(sorted(p.get("state") or ()))
         keep = frozenset(keep_attrs) if keep_attrs is not None else frozenset(
             s.rsplit(".", 1)[-1] for s in k)
-        entry = out.setdefault(k, {"writers": {}, "functions": set(), "kinds": set()})
-        entry["functions"] |= {cid(f, keep) for f in p.get("functions") or ()}
-        entry["kinds"].add(p.get("kind"))
+        entry = out.setdefault(k, {
+            "writers": {}, "functions": set(), "kinds": set(),
+            "strict_functions": set(), "strict_writers": {},
+            "strict_by_shape": {}, "names": {}})
+
+        def pair(name: str) -> tuple[str, str]:
+            sid, q = cid(name, keep), qid(name, keep)
+            entry["strict_by_shape"].setdefault(sid, set()).add(q)
+            entry["names"].setdefault(sid, set()).add(name)
+            return sid, q
+
+        entry["kinds"].update(_proposal_kinds(p))
+        for f in p.get("functions") or ():
+            sid, q = pair(f)
+            entry["functions"].add(sid)
+            entry["strict_functions"].add(q)
         for state, ws in (p.get("writers") or {}).items():
-            entry["writers"].setdefault(state, set()).update(cid(w, keep) for w in ws)
+            for w in ws:
+                sid, q = pair(w)
+                entry["writers"].setdefault(state, set()).add(sid)
+                entry["strict_writers"].setdefault(state, set()).add(q)
     return {k: {"writers": {s: sorted(v) for s, v in e["writers"].items()},
-                "functions": sorted(e["functions"]), "kinds": sorted(e["kinds"])}
+                "functions": sorted(e["functions"]),
+                "kinds": sorted(e["kinds"]),
+                "strict_functions": sorted(e["strict_functions"]),
+                "strict_writers": {s: sorted(v) for s, v in e["strict_writers"].items()},
+                "strict_by_shape": {s: sorted(v) for s, v in sorted(e["strict_by_shape"].items())},
+                "names": {s: sorted(v) for s, v in sorted(e["names"].items())}}
             for k, e in out.items()}
 
 
+def _shape_side(entry: dict) -> dict:
+    return {"writers": {s: sorted(v or ()) for s, v in (entry.get("writers") or {}).items()},
+            "functions": sorted(entry.get("functions") or ())}
+
+
+def _changed_detail(old: dict, new: dict) -> str:
+    """How one changed slice-key differs: shape change, strict-only drift, or kinds."""
+    old_shape, new_shape = _shape_side(old), _shape_side(new)
+    old_kinds, new_kinds = set(old.get("kinds") or ()), set(new.get("kinds") or ())
+    added, gone = sorted(new_kinds - old_kinds), sorted(old_kinds - new_kinds)
+    strict_ids: list[str] = []
+    strict_changed = False
+    if old_shape == new_shape:
+        old_map, new_map = old.get("strict_by_shape"), new.get("strict_by_shape")
+        if isinstance(old_map, dict) or isinstance(new_map, dict):
+            old_map, new_map = old_map or {}, new_map or {}
+            strict_ids = [sid for sid in sorted(set(old_map) | set(new_map))
+                          if sorted(old_map.get(sid, ())) != sorted(new_map.get(sid, ()))]
+            strict_changed = bool(strict_ids)
+        else:
+            strict_changed = (sorted(old.get("strict_functions") or ()) !=
+                              sorted(new.get("strict_functions") or ()) or
+                              old.get("strict_writers") != new.get("strict_writers"))
+    parts: list[str] = []
+    if old_shape != new_shape:
+        parts.append("shape changed: modelled behaviour drifted (writers/readers changed shape)")
+    elif strict_changed:
+        names: list[str] = []
+        for sid in strict_ids:
+            names += list((new.get("names") or {}).get(sid) or (old.get("names") or {}).get(sid) or ())
+        label = ", ".join(sorted(set(names))) or ", ".join(strict_ids) or "unknown"
+        parts.append(f"shape unchanged, literal/identifier changed in function {label}")
+    parts += [f"kind added: {k}" for k in added]
+    parts += [f"kind vanished: {k}" for k in gone]
+    return "; ".join(parts) or "modelled behaviour drifted (writers/readers changed shape)"
+
+
 def canonical_diff(parent: dict, fix: dict) -> dict:
-    """Diff two canonical proposal sets; same item vocabulary as the plain proposal diff."""
+    """Diff two canonical proposal sets; same item vocabulary as the plain proposal diff,
+    plus ``changed_details`` naming shape drift versus strict literal/identifier drift and kinds."""
     new = sorted(set(fix) - set(parent))
     vanished = sorted(set(parent) - set(fix))
-    changed = [k for k in set(parent) & set(fix) if parent[k] != fix[k]]
+    changed = [k for k in sorted(set(parent) & set(fix))
+               if entry_identity(parent[k]) != entry_identity(fix[k])]
+    details = {"|".join(k): _changed_detail(parent[k], fix[k]) for k in changed}
     return {"new": len(new), "vanished": len(vanished), "changed": len(changed),
             "blocking": 0, "fyi": len(new) + len(vanished) + len(changed),
-            "new_keys": [list(k) for k in new], "changed_keys": [list(k) for k in changed]}
+            "new_keys": [list(k) for k in new], "changed_keys": [list(k) for k in changed],
+            "changed_details": details}

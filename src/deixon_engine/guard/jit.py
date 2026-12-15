@@ -43,13 +43,46 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .canonical import canonical_proposals, function_bodies
+from .canonical import canonical_proposals, entry_identity, function_bodies
 from .rank import rank_items, render
 from ..driver.identity import resolve_decided_by, sign_line
 from ..errors import GoldenStoreRefused, Refusal, RegistryFormatRefused, VersionImmutable, shown_path
 from ..gitexport import extract_tree
 from ..layout import DECISION_STATE, STATE, registry_for, state_dir
 from ..registry.folder import Registry, check_storable, locked_file
+
+
+def _guard_proposals(d: dict) -> list[dict]:
+    """Every proposal track, normalised to the shape ``canonical_proposals`` reads
+    (``state``/``functions``/``writers`` lists and a ``track``)."""
+    from ..survey.slices import scored_of, sequential_of
+    out: list[dict] = []
+    tracks = (("scored", scored_of(d)),
+              ("pattern", d.get("pattern_proposals") or ()),
+              ("sequential", sequential_of(d)),
+              ("structural", d.get("structural_proposals") or ()))
+    for track, rows in tracks:
+        for p in rows or ():
+            if not isinstance(p, dict):
+                continue
+            q = dict(p)
+            state = q.get("state")
+            if isinstance(state, str):
+                state = [state]
+            q["state"] = list(state or ())
+            functions = q.get("functions")
+            if isinstance(functions, str):
+                functions = [functions]
+            q["functions"] = list(functions or ())
+            writers = q.get("writers")
+            if not isinstance(writers, dict):
+                writers = {}
+            q["writers"] = {str(s): [ws] if isinstance(ws, str) else list(ws or ())
+                            for s, ws in writers.items()}
+            if not q.get("track"):
+                q["track"] = track
+            out.append(q)
+    return out
 
 
 def _propose(root: Path):
@@ -68,8 +101,7 @@ def _propose(root: Path):
         from ..index.python import build_index
         idx = build_index(root)
         d = propose_slices(idx, root=str(root), answers=None).to_dict(limit=None)
-    from ..survey.slices import scored_of
-    props = scored_of(d) + (d.get("pattern_proposals") or [])
+    props = _guard_proposals(d)
     return props, _time.time() - t, idx
 
 
@@ -407,7 +439,9 @@ def _store_verdict(path: Path | None, spec: str, cfg: str, lang: str, verdict: s
 
 
 def code_hash(entry: dict) -> str:
-    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()[:16]
+    """A slice entry's content hash: the strict identity is part of the entry, so a
+    literal change or attribute rename moves this hash; display-only names do not."""
+    return hashlib.sha256(json.dumps(entry_identity(entry), sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _git(repo: str, *args: str) -> str | None:

@@ -39,7 +39,7 @@ from types import SimpleNamespace
 import pytest
 
 from deixon_engine.facts.contract import LANGUAGES
-from deixon_engine.guard import jit
+from deixon_engine.guard import canonical, jit
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -1755,6 +1755,79 @@ def test_golden_approve_asks_the_person_before_storing_a_moved_set(tmp_path, mon
     assert json.loads(store.read_text())["accepted_moved"][0]["decided_by"]["client"] == "scripted"
 
 
+# --------------------------------------------------------------------------- the three slice-compare fixes
+
+def test_a_literal_or_attribute_rename_moves_the_slice_hash_and_the_delta_names_the_function():
+    """Strict identity sits beside the shape id: a literal change or a non-guarded
+    attribute rename leaves the shape id alone, moves the entry's code_hash, and
+    the delta says which function changed; an operator change is a shape change."""
+    import ast
+    def body(src):
+        return ast.parse(src).body[0].body[0]
+    props = [{"state": ["pkg.m.C.val"], "functions": ["pkg.m.C.f"],
+              "writers": {"pkg.m.C.val": ["pkg.m.C.f"]}, "track": "scored"}]
+    key = ("pkg.m.C.val",)
+    base = canonical.canonical_proposals(props, {"pkg.m.C.f": body(
+        "class C:\n    def f(self):\n        self.val = self.aux + 1\n")})
+    lit = canonical.canonical_proposals(props, {"pkg.m.C.f": body(
+        "class C:\n    def f(self):\n        self.val = self.aux + 2\n")})
+    attr = canonical.canonical_proposals(props, {"pkg.m.C.f": body(
+        "class C:\n    def f(self):\n        self.val = self.other + 1\n")})
+    shape = canonical.canonical_proposals(props, {"pkg.m.C.f": body(
+        "class C:\n    def f(self):\n        self.val = self.aux * 1\n")})
+    entry = base[key]
+    assert entry["functions"] and entry["strict_functions"], (
+        "the canonical entry did not record both the shape id and the strict id")
+    assert entry["strict_by_shape"][entry["functions"][0]] == entry["strict_functions"], entry
+    for other, label in ((lit, "literal"), (attr, "attribute rename")):
+        assert other[key]["functions"] == entry["functions"], f"{label} changed the shape id"
+        assert other[key]["strict_functions"] != entry["strict_functions"], (
+            f"{label} changed no strict id")
+        assert jit.code_hash(other[key]) != jit.code_hash(entry), f"{label} change moved no slice hash"
+    detail = canonical.canonical_diff(base, lit)["changed_details"]["|".join(key)]
+    assert detail == "shape unchanged, literal/identifier changed in function pkg.m.C.f", detail
+    detail = canonical.canonical_diff(base, attr)["changed_details"]["|".join(key)]
+    assert detail == "shape unchanged, literal/identifier changed in function pkg.m.C.f", detail
+    assert shape[key]["functions"] != entry["functions"], "the operator change did not change the shape id"
+    detail = canonical.canonical_diff(base, shape)["changed_details"]["|".join(key)]
+    assert "shape changed" in detail, detail
+
+
+def test_structural_and_sequential_tracks_enter_the_canonical_set(tmp_path):
+    """The guard derives slices from every track, not only scored + pattern."""
+    root = tmp_path / "tree"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    shutil.copytree(REPO / "tests" / "fixtures" / "python" / "structural" / "shapes", root / "pkg" / "shapes")
+    shutil.copytree(REPO / "tests" / "fixtures" / "python" / "inittrack" / "lc", root / "pkg" / "lc")
+    props, _, idx = jit._propose(root)
+    tracks = {p.get("track") for p in props}
+    assert {"structural", "sequential"} <= tracks, (
+        f"the structural/sequential tracks were dropped before the canonical form: {sorted(tracks)}")
+    bodies = canonical.function_bodies(root, idx)
+    full = canonical.canonical_proposals(props, bodies)
+    old = canonical.canonical_proposals(
+        [p for p in props if p.get("track") in ("scored", "pattern")], bodies)
+    grown = set(full) - set(old)
+    for track in ("structural", "sequential"):
+        states = {tuple(sorted(p.get("state") or ())) for p in props if p.get("track") == track}
+        assert grown & states, f"the {track} track added no canonical key (grown {sorted(grown)})"
+
+
+def test_kinds_come_from_the_proposal_track_and_the_delta_names_an_added_kind():
+    """`track` is the proposal field that names the kind; the canonical kinds axis
+    and the delta read it, so a kind appears as 'kind added: ...'."""
+    key = ("pkg.m.C.x",)
+    old = canonical.canonical_proposals(
+        [{"state": ["pkg.m.C.x"], "functions": [], "writers": {}}], {})
+    new = canonical.canonical_proposals(
+        [{"state": ["pkg.m.C.x"], "functions": [], "writers": {}, "track": "race"}], {})
+    assert new[key]["kinds"] == ["race"], (
+        f"canonical_proposals did not read the proposal's track as its kind: {new[key]['kinds']}")
+    cd = canonical.canonical_diff(old, new)
+    assert cd["changed"] == 1 and cd["changed_details"]["|".join(key)] == "kind added: race", cd
+
+
 # --------------------------------------------------------------------------- the breaks, replayed
 
 # a canonical form that keeps whatever order a set iteration gave: the writer lists and the state tuple stop
@@ -2008,6 +2081,22 @@ SHIM_ROOT_BREAK = textwrap.dedent("""\
     """)
 
 
+def _strict_erased():
+    """The strict identity folded back into the shape id: literals and attribute names vanish again."""
+    return lambda node, keep_attrs=None: canonical.canon_id(node, keep_attrs=keep_attrs)
+
+
+def _only_scored_and_pattern_tracks():
+    """The guard proposer ignoring the structural and sequential tracks again."""
+    from deixon_engine.survey.slices import scored_of
+    return lambda d: scored_of(d) + (d.get("pattern_proposals") or [])
+
+
+def _kinds_read_only_the_old_kind_field():
+    """The kinds axis reading p.get('kind') only, which proposals never carry."""
+    return lambda p: [p["kind"]] if p.get("kind") else []
+
+
 def test_the_mutations_are_caught_by_the_tests_above(tmp_path, monkeypatch, tools):
     """Rule 12's replay: each break of a gate is driven through the fixture its guard uses, and the guard's own
     assertion must fail with the break applied. Every ``match`` below is an assertion of the driven test itself,
@@ -2231,6 +2320,24 @@ def test_the_mutations_are_caught_by_the_tests_above(tmp_path, monkeypatch, tool
         m.setattr(jit, "_moved_slices", _a_removed_id_loses_its_hash())
         with pytest.raises(AssertionError, match="a removed id does not carry the hash the store held"):
             test_every_moved_id_carries_the_code_hash_of_its_own_side(tmp_path / "removed-hash")
+
+    # 36. strict identity erased again: a literal change no longer moves the strict id or the slice hash
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "strict_id", _strict_erased())
+        with pytest.raises(AssertionError, match="literal changed no strict id"):
+            test_a_literal_or_attribute_rename_moves_the_slice_hash_and_the_delta_names_the_function()
+
+    # 37. structural/sequential tracks dropped again: the derived canonical set stops growing
+    with monkeypatch.context() as m:
+        m.setattr(jit, "_guard_proposals", _only_scored_and_pattern_tracks())
+        with pytest.raises(AssertionError, match="the structural/sequential tracks were dropped"):
+            test_structural_and_sequential_tracks_enter_the_canonical_set(tmp_path / "tracks")
+
+    # 38. kinds axis reads the absent `kind` field again: no kind added in the delta
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "_proposal_kinds", _kinds_read_only_the_old_kind_field())
+        with pytest.raises(AssertionError, match="did not read the proposal's track as its kind"):
+            test_kinds_come_from_the_proposal_track_and_the_delta_names_an_added_kind()
 
 
 # what the reads-audit probe execs before proposing: empty in the test, a read outside <pkg> in the replay

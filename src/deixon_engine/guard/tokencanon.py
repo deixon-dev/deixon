@@ -30,11 +30,12 @@ class TokenBody:
     tokens: tuple[tuple[str, str], ...]
 
 
-def normalize(toks, shape: bool, keep: set | None, names: dict | None = None) -> list[str]:
+def normalize(toks, shape: bool, keep: set | None, names: dict | None = None,
+              strict: bool = False) -> list[str]:
     names = {} if names is None else names
     out = []
     for k, t in toks:
-        if k == "id" and (keep is None or t not in keep):
+        if k == "id" and not strict and (keep is None or t not in keep):
             t = names.setdefault(t, f"v{len(names)}")
         elif k == "lit" and shape:
             t = "LIT"
@@ -44,7 +45,9 @@ def normalize(toks, shape: bool, keep: set | None, names: dict | None = None) ->
 
 def canon_id(body: TokenBody, shape: bool = True, keep_attrs: set | None = None) -> str:
     keep = keep_attrs if keep_attrs is not None else set()
-    return hashlib.sha256(" ".join(normalize(body.tokens, shape, keep)).encode()).hexdigest()[:16]
+    # ``shape=False`` is the strict identity: literals kept, and identifiers kept
+    # verbatim (a token body has no local/attribute distinction to rename apart).
+    return hashlib.sha256(" ".join(normalize(body.tokens, shape, keep, strict=not shape)).encode()).hexdigest()[:16]
 
 
 def split_statements(toks, *, terminator: str = ";", continue_after=(), do_while: bool = False,

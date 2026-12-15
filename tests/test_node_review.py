@@ -117,7 +117,7 @@ def test_golden_run_sees_a_node_change(tools, repo, tmp_path):
         "total = t + 1;", "total = t + 2;"))
     _git(repo, "commit", "-qam", "two")
     out = tools["golden_run"].fn(repo=str(repo), pkg="pkg", store=store, base="HEAD~1")
-    assert "no temporal or structural change" in out["report"]  # literal-only: shape-erased, silent
+    assert "shape unchanged, literal/identifier changed in function" in out["report"], out["report"]
 
 
 def test_golden_run_reports_node_body_drift(tools, repo, tmp_path):

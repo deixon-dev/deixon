@@ -193,8 +193,9 @@ def test_changed_head_reports_and_gate_stays_advisory_without_properties(tmp_pat
                         "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                         "GIT_COMMITTER_EMAIL": "t@t"})
     code, report, stats = jit.run(str(repo), "HEAD~1", "HEAD", "pkg", store, gate=True)
-    # literal-only change: canonical identity erases leaf literals, so this
-    # stays silent too — and with no curated properties nothing can block.
+    # literal-only change: the shape id stands, the strict id moves the slice
+    # hash and the delta names the function; with no curated property nothing blocks.
     assert code == 0 and stats["blocking"] == 0
-    # the package changed, so slices are re-derived, and every one is a cache hit
-    assert stats["rederived"] is True and stats["cache_hits"] == stats["slices"] > 0
+    assert "shape unchanged, literal/identifier changed in function" in report, report
+    # the package changed, so slices are re-derived, and the moved hash is not a cache hit
+    assert stats["rederived"] is True and stats["slices"] > 0 and stats["cache_hits"] == 0, stats
