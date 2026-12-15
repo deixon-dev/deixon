@@ -3079,6 +3079,26 @@ def test_a_malformed_manifest_on_disk_is_refused_before_the_six_are_read(tmp_pat
     assert after.of("statement") == []
 
 
+def test_a_malformed_manifest_never_reaches_an_admit(tmp_path, monkeypatch):
+    """The verdict path, not the parse path: ``admission.run`` validates the whole contract before it records
+    or admits, so a manifest with a wrong ``schema`` is refused and cannot reach ``admit`` at all. The stubbed
+    facts and controls keep the run cheap; the admission it would otherwise have scored is the point."""
+    m, spec, cfg = _runnable(tmp_path, monkeypatch)
+    m.data["schema"] = "not-this-manifests-schema"
+    m.save()
+    records = len(m.data["records"])
+    try:
+        out = admission_mod.run(m.root, "kex", spec=spec, cfg=cfg)
+    except ManifestError as refused:
+        assert "schema must be" in str(refused), str(refused)
+    else:
+        raise AssertionError(f"a malformed manifest reached an admit: {out.get('verdict')} "
+                             f"{out.get('passed')} of 6")
+    after = Manifest.load(m.root, "kex")
+    assert len(after.data["records"]) == records, "the refused run appended to the manifest"
+    assert after.of("statement") == []
+
+
 MALFORMED_IMPLEMENTERS = [
     {"seat": "implementer"},
     ["implementer"],
@@ -3311,6 +3331,35 @@ def _probe_both_independence_gates_refuse_a_malformed_implementer(module, contex
     assert g5.passed is False and "not a name but a dict" in g5.reason, (g5.passed, g5.reason)
     g6 = module.gate_g6(m, PROFILE_PEER_KEX_RACE)
     assert g6.passed is False and "not a name but a dict" in g6.reason, (g6.passed, g6.reason)
+
+
+def _probe_a_malformed_manifest_never_reaches_an_admit(module, context) -> None:
+    """The named test's assertion, run against ``security.admission``: the real module, or a mutant of it.
+
+    A manifest with a wrong ``schema`` is saved and driven through ``run``; the shipped module refuses it before
+    any record or admit, while the mutant skips the contract check and returns a security verdict."""
+    built = context.fixtures["manifest"](context.root)
+    built.data["schema"] = "not-this-manifests-schema"
+    built.save()
+    spec = built.root / "KexAssignWindow.tla"
+    cfg = built.root / "KexAssignWindow.cfg"
+    spec.write_text(MODEL)
+    cfg.write_text(CFG)
+    saved_read = module._facts.read
+    saved_run = module._controls.run
+    module._facts.read = lambda *a, **k: []
+    module._controls.run = lambda *a, **k: []
+    try:
+        try:
+            out = module.run(built.root, "kex", spec=spec, cfg=cfg)
+        except (ManifestError, module.ManifestError) as refused:
+            assert "schema must be" in str(refused), str(refused)
+            return
+        raise AssertionError(f"a malformed manifest reached an admit: {out.get('verdict')} "
+                             f"{out.get('passed')} of 6")
+    finally:
+        module._facts.read = saved_read
+        module._controls.run = saved_run
 
 
 ACCESSOR_COERCES = Mutation(
@@ -3909,8 +3958,21 @@ G2_PAIRS_A_FACT_WITH_ANOTHER_CLAUSE = Mutation(
 G2_MUTATIONS = [G2_SAYS_THE_CONSTANT_AGAIN, G2_ACCEPTS_A_PASS_THAT_QUOTES_NOTHING,
                 G2_PAIRS_A_FACT_WITH_ANOTHER_CLAUSE]
 
+MALFORMED_INPUT_REACHES_AN_ADMIT = Mutation(
+    name="malformed-input-reaches-an-admit",
+    target="admission",
+    old="    m = Manifest.load(root, name)\n    m.validate_pins()\n",
+    new="    m = Manifest.load(root, name)   # mutation: the contract check is skipped, so a malformed manifest "
+        "reaches admit\n",
+    test="test_a_malformed_manifest_never_reaches_an_admit",
+    probe=_probe_a_malformed_manifest_never_reaches_an_admit,
+    note="a manifest with a wrong schema is recorded and admitted instead of being refused on the verdict path",
+)
+
+MALFORMED_INPUT_MUTATIONS = [MALFORMED_INPUT_REACHES_AN_ADMIT]
+
 MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS,
-             *WORDING_MUTATIONS, *G2_MUTATIONS, *WITNESS_MUTATIONS]
+             *WORDING_MUTATIONS, *G2_MUTATIONS, *WITNESS_MUTATIONS, *MALFORMED_INPUT_MUTATIONS]
 
 
 def _definitions(source: str) -> set[str]:

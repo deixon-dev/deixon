@@ -1,7 +1,11 @@
 """Issue reporting: collect locally, redact, verify, approve, file — raw bytes never ship."""
+import importlib
+import importlib.util
 import inspect
+import itertools
 import json
 import re
+import sys
 import zipfile
 from pathlib import Path
 
@@ -515,3 +519,79 @@ def test_report_issue_skill_names_only_tools_and_parameters_the_server_has():
         params = set(inspect.signature(tools[name].fn).parameters)
         assert {a.strip() for a in args.split(",") if a.strip()} <= params
     assert "You MUST NOT decide for them" in text
+
+# ---------------------------------------------------------------- the replay rows
+
+
+def _assert_file_refuses_unmapped_token(github_module, tmp_path):
+    """A bundle carrying an identifier no rename map accounts for is refused at filing.
+
+    The bundle is approved over the changed digest first, so the scan is the gate under test and not the
+    approval digest; without the scan check the call gets as far as a zip preview or upload."""
+    b = _approved(tmp_path)
+    red = next((b / "redacted").glob("*.tla"))
+    red.write_text(red.read_text() + "\n\\* ZzqxUnmappedMarker\n")
+    B.record_review(b, "approve")
+    try:
+        out = github_module.file_issue(b, "o/r", "t", decision="file")
+    except IssueRefused as exc:
+        assert "not clean" in str(exc), f"refused for another reason: {exc}"
+        return
+    raise AssertionError(f"a bundle carrying an unmapped token was not refused at filing: {out}")
+
+
+def test_file_refuses_a_bundle_carrying_an_unmapped_token(tmp_path):
+    """A bundle carrying an identifier the map does not account for is refused at filing, not filed."""
+    _assert_file_refuses_unmapped_token(G, tmp_path)
+
+
+#: Rule 12's replay: the row patches the redaction scan gate in the filing path so a bundle whose scan is
+#: not clean gets as far as filing. The anchor must occur exactly once in the shipped module.
+MUTATIONS = {
+    "evaluation-state-files": {
+        "module": "deixon_engine.diagnostics.github",
+        "old": '    if not scan["clean"]:\n',
+        "new": '    if False:   # mutation: a bundle whose scan is not clean and carries a held-out token is filed\n',
+        "test": "test_file_refuses_a_bundle_carrying_an_unmapped_token",
+        "probe": _assert_file_refuses_unmapped_token,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    """``qualname``'s module with one textual patch, loaded under a unique in-package name."""
+    source = Path(importlib.import_module(qualname).__file__).read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    """Each row's probe passes on the shipped module and fails with AssertionError on the patched copy."""
+    assert set(MUTATIONS) == {"evaluation-state-files"}
+    for name, row in sorted(MUTATIONS.items()):
+        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        row["probe"](G, tmp_path / name / "healthy")
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, tmp_path / name / "mutant")
+        finally:
+            sys.modules.pop(mutant.__name__, None)

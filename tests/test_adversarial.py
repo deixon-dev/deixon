@@ -471,6 +471,32 @@ def test_a_reading_that_is_not_a_reading_is_refused(tmp_path):
     assert "JSON" in refused(answers[1], "ReadingRefused"), answers[1]
 
 
+def _manifest_pins() -> dict:
+    """The well-formed manifest field values the malformed-manifest case varies one field of."""
+    return dict(profile="peer-kex-race", owner="owner",
+                tree={"repo": "example/project", "sha": "a" * 40, "source_sha256": "b" * 64,
+                      "snapshot": "fixture.tar.gz"},
+                fix={"sha": "c" * 40, "match": "exact", "source": "upstream"},
+                actors={"entry": "fx.Session.receive", "publisher": "fx.Session.start",
+                        "writer": "fx.Session.write", "sink": "fx.Session.handle",
+                        "implementer": "implementer"},
+                model={"module": "Slice", "spec_sha256": "d" * 64})
+
+
+def test_a_manifest_with_a_non_integer_sink_line_is_refused(tmp_path):
+    """A manifest is a public input object: a sink line of the wrong type is refused by the contract
+    check with a typed error and a message naming it, while a well-formed manifest is accepted."""
+    from deixon_engine.security.manifest import Manifest, ManifestError
+    root = tmp_path / "manifest"
+    root.mkdir()
+    created = Manifest.create(root, "well-formed", sink={"file": "Session.java", "line": 10},
+                              **_manifest_pins())
+    assert created.data["sink"]["line"] == 10
+    with pytest.raises(ManifestError, match="sink needs a file and an integer line"):
+        Manifest.create(root, "malformed", sink={"file": "Session.java", "line": "ten"},
+                        **_manifest_pins())
+
+
 # ==================================================================================== family 2: fail-open
 
 
@@ -1075,6 +1101,21 @@ def probe_a_complete_report_passes_the_gate(module, roots: dict) -> None:
     assert answer["reasons"] == [], answer
 
 
+def probe_a_manifest_with_a_non_integer_sink_line_is_refused(module, roots: dict) -> None:
+    """test_a_manifest_with_a_non_integer_sink_line_is_refused: a sink line of another type is refused."""
+    root = roots["tree"] / "manifest-probe"
+    root.mkdir(parents=True, exist_ok=True)
+    module.Manifest.create(root, "well-formed", sink={"file": "Session.java", "line": 10},
+                           **_manifest_pins())
+    try:
+        module.Manifest.create(root, "malformed", sink={"file": "Session.java", "line": "ten"},
+                               **_manifest_pins())
+    except module.ManifestError as refused:
+        assert "sink needs a file and an integer line" in str(refused), str(refused)
+        return
+    raise AssertionError("a manifest with a non-integer sink line passed validate_pins")
+
+
 @dataclass(frozen=True)
 class Mutation:
     """One row: a textual patch over one module, and the probe that must fail under it."""
@@ -1172,6 +1213,10 @@ REPORT_TOUCHED = ("    if \"touched\" not in report:\n"
                   "                       \"one by id, introduced first\")\n")
 
 REPORT_PASS = "    return {\"pass\": not reasons, \"reasons\": reasons}\n"
+
+#: The manifest contract's sink-line type check: removing it lets a manifest whose ``line`` is not an integer
+#: pass ``validate_pins`` and be saved as a valid manifest.
+SINK_LINE_CHECK = ("        if not isinstance(sink.get(\"line\"), int) or not sink.get(\"file\"):\n")
 
 MUTATIONS: list[Mutation] = [
     Mutation(
@@ -1366,6 +1411,15 @@ MUTATIONS: list[Mutation] = [
         probe=probe_a_complete_report_passes_the_gate,
         note="the gate that cannot open is as blind as one that cannot close: the control's whole point",
     ),
+    Mutation(
+        name="manifest-type-check-removed",
+        module="deixon_engine.security.manifest",
+        old=SINK_LINE_CHECK,
+        new="        if False:   # mutation: a sink line of another type passes the manifest check\n",
+        test="test_a_manifest_with_a_non_integer_sink_line_is_refused",
+        probe=probe_a_manifest_with_a_non_integer_sink_line_is_refused,
+        note="a manifest whose sink line is not an integer passes the contract check and is saved as valid",
+    ),
 ]
 
 
@@ -1471,5 +1525,6 @@ def test_every_row_bites(tmp_path):
         "assumption-path-unresolved", "pin-feature-path-unresolved", "propose-slices-view-unfunnelled",
         "assumption-always-refused", "pin-always-refused", "golden-review-always-refused",
         "propose-slices-view-always-refused", "export-failure-raised", "golden-run-unfunnelled",
-        "golden-approve-unfunnelled", "report-touched-dropped", "report-gate-never-passes"]
+        "golden-approve-unfunnelled", "report-touched-dropped", "report-gate-never-passes",
+        "manifest-type-check-removed"]
     assert all(verdict.bit for verdict in verdicts), render(verdicts, only_unmeasured=True)

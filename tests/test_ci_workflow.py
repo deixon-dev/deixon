@@ -85,6 +85,8 @@ PUSH_NO_V_TAG = "ci.yml's push names no tag filter covering every v* tag"
 PUSH_NO_BRANCH = "ci.yml's push names tags and no branch, so a push to main does not reach the tier"
 PUSH_PATHS = "ci.yml's push filters by path, so a change it does not name reaches no tier"
 PUSH_NOT_FILTERS = "ci.yml's push is a value where a set of filters belongs, so what it admits is not read"
+#: A guard step or its job with ``continue-on-error: true``: a failed guard is reported and the workflow still passes.
+CONTINUE_ON_ERROR = "fast's guard step or job sets continue-on-error, so a failed guard still passes the job"
 #: The branch and the tags every claim about `fast`'s triggers is about, spelled once and matched as git would.
 MAIN = "main"
 #: The tags a `tags` filter must admit for "every `v*` tag" to be true, matched as git matches a glob: the current
@@ -267,6 +269,26 @@ def full_budget_problems(wf: dict) -> list[str]:
     return problems
 
 
+#: The timeout-minutes floor each CI job is asserted against as a number. ``full`` is also reported by
+#: ``full_budget_problems``; all four tiers are held here so a lowered fast, release or publish limit is caught
+#: by the same assertion as a lowered full one.
+TIER_TIMEOUTS = {"fast": 20, "full": 300, "release": 15, "publish": 30}
+
+
+def tier_timeout_problems(wf: dict) -> list[str]:
+    """Every job whose ``timeout-minutes`` is below its floor: fast 20, full 300, release 15, publish 30."""
+    problems = []
+    for name, needed in TIER_TIMEOUTS.items():
+        job = wf["jobs"].get(name)
+        if job is None:
+            problems.append(f"no {name} job")
+            continue
+        timeout = job.get("timeout-minutes") or 0
+        if timeout < needed:
+            problems.append(f"{name} timeout {timeout} minutes")
+    return problems
+
+
 class _Unreadable(Exception):
     """An `if` this does not parse, or one that ends before its expression does: reported, not waved through."""
 
@@ -434,6 +456,12 @@ def _guard_step(wf: dict) -> dict:
     return next(s for s in wf["jobs"]["fast"]["steps"] if FAST_TIER_GUARD in str(s.get("run", "")))
 
 
+def _continues_on_error(entry: dict) -> bool:
+    """Whether a step or job sets ``continue-on-error`` true: its failure does not fail the workflow."""
+    value = entry.get("continue-on-error")
+    return value is True or str(value).strip().lower() == "true"
+
+
 def _guard_commands(run: str) -> list[str]:
     """The commands of one `run:` script that name the guard, one per line.
 
@@ -538,6 +566,9 @@ def fast_tier_problems(wf: dict) -> list[str]:
     problems += [f"fast names {f}, which does not exist"
                  for f in sorted(set(_TEST_FILE.findall(named))) if not (WORKFLOW.parents[2] / f).is_file()]
     problems += _guard_step_problems(suites)
+    guard_steps = [s for s in job.get("steps", []) if FAST_TIER_GUARD in str(s.get("run", ""))]
+    if _continues_on_error(job) or any(_continues_on_error(s) for s in guard_steps):
+        problems.append(CONTINUE_ON_ERROR)
     return problems
 
 
@@ -604,6 +635,10 @@ def test_release_runs_only_for_a_tested_tag():
 
 def test_full_has_time_to_finish_on_a_small_runner():
     assert full_budget_problems(_load()) == []
+
+
+def test_each_tier_asserts_its_timeout_as_a_number():
+    assert tier_timeout_problems(_load()) == []
 
 
 def test_publish_is_token_free_and_limited_to_a_named_tag():
@@ -678,6 +713,13 @@ def test_the_full_budget_checks_fire_on_planted_faults():
     wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
                                    if "pytest" not in str(s.get("run", ""))]
     assert full_budget_problems(wf) == ["full runs no pytest"]
+
+
+def test_the_tier_timeout_checks_fire_on_planted_faults():
+    for name, minutes in (("fast", 19), ("full", 299), ("release", 14), ("publish", 29)):
+        wf = _load()
+        wf["jobs"][name]["timeout-minutes"] = minutes
+        assert tier_timeout_problems(wf) == [f"{name} timeout {minutes} minutes"]
 
 
 def _veiled(tail: str) -> dict:
@@ -757,6 +799,21 @@ def _on_shorthand(events) -> dict:
     """
     wf = _load()
     wf[True] = events
+    return wf
+
+
+def _guard_with_continue_on_error() -> dict:
+    """The shipped workflow with ``continue-on-error: true`` set on the guard's step."""
+    wf = _load()
+    _guard_step(wf)["continue-on-error"] = True
+    return wf
+
+
+def _timeouts_lowered() -> dict:
+    """The shipped workflow with the fast, release and publish timeout-minutes lowered by one."""
+    wf = _load()
+    for name in ("fast", "release", "publish"):
+        wf["jobs"][name]["timeout-minutes"] -= 1
     return wf
 
 
@@ -869,6 +926,9 @@ def _planted_fast_tier_faults():
     # `on: pull_request` drops every push. Neither is a mapping, and both are read rather than raised on.
     yield _on_shorthand("push"), NO_PULL_REQUEST
     yield _on_shorthand(["pull_request"]), NO_PUSH
+
+    # A guard step set `continue-on-error: true`: the guard runs, fails, and the job stays green.
+    yield _guard_with_continue_on_error(), CONTINUE_ON_ERROR
 
 
 def test_a_tail_that_re_raises_is_not_a_fault():
@@ -1004,6 +1064,8 @@ REPLAY = {
     "push-tags-only": lambda: _push_edited({"tags": ["v*"]}),
     "push-paths": lambda: _push_edited({"branches": [MAIN], "tags": ["v*"], "paths": ["src/**"]}),
     "push-not-filters": lambda: _push_edited(PLANT_PUSH_VALUE),
+    "continue-on-error-on-the-guard": lambda: _guard_with_continue_on_error(),
+    "tier-timeouts-lowered": lambda: _timeouts_lowered(),
 }
 
 #: Rule 12's replay: (the line that reports the fault, the same line with the report dropped, the planted workflow
@@ -1123,6 +1185,20 @@ MUTATIONS = {
     # a `push` written as a value: with it admitted as "no filters", nothing about what it admits is read.
     "push-value-not-read": (
         _trap("return [PUSH_NOT", "_FILTERS]"), "return []", "push-not-filters"),
+    # a step or its job marked `continue-on-error: true`: the guard fails and the job stays green; the row drops
+    # the reading, so the planted shape passes and the bypass is not reported.
+    "continue-on-error-on-the-leak-gate": (
+        _trap("    return value is True or str(value).strip().lower() ", '== "true"\n'),
+        "    return False\n",
+        "continue-on-error-on-the-guard",
+    ),
+    # fast, release and publish timeouts asserted as numbers: lowering each must redden the check; the row drops
+    # the comparison, so the lowered workflow passes and the numbers are not a gate.
+    "fast-release-publish-timeouts-unasserted": (
+        _trap("        if timeout < needed", ":\n"),
+        "        if False:   # mutation: a lowered tier timeout is not reported\n",
+        "tier-timeouts-lowered",
+    ),
 }
 
 #: The other direction: the shapes the pin must not report, and the line that decides each. A pin that reported
@@ -1180,14 +1256,22 @@ def _mutant(needle: str, replacement: str) -> types.ModuleType:
     return module
 
 
+#: Rows whose check is not ``fast_tier_problems``. The timeout row drives ``tier_timeout_problems``; every
+#: other row drives the fast tier's own check.
+ROW_CHECKS = {"fast-release-publish-timeouts-unasserted": "tier_timeout_problems"}
+
+
 @pytest.mark.parametrize("name", sorted(MUTATIONS))
 def test_each_mutation_flips_the_verdict_it_names(name):
     """The line is load-bearing: the shipped pin reports the planted workflow, and with that line gone it passes."""
     needle, replacement, fixture = MUTATIONS[name]
     wf = REPLAY[fixture]()
-    assert fast_tier_problems(wf) != [], f"{fixture} is not reported as the fault it is"
+    check_name = ROW_CHECKS.get(name, "fast_tier_problems")
+    check = globals()[check_name]
+    assert check(wf) != [], f"{fixture} is not reported as the fault it is"
     mutant = _mutant(needle, replacement)
-    assert mutant.fast_tier_problems(wf) == [], \
+    mutant_check = getattr(mutant, check_name)
+    assert mutant_check(wf) == [], \
         f"{name}: with {needle!r} disabled, {fixture} passes, so the mutation is not the trap"
 
 
