@@ -114,7 +114,7 @@ Every report line ends in an action. The common ones:
   so the default is used. Action: answer `set_scan_policy`'s question if you want the narrower scan.
 - `DROPPED Spec.tla:Spec.cfg ... it no longer guards` in the guard's output or `golden_review` —
   a property you accepted was dropped, with your approval. `golden_approve` asks before any drop.
-- The merge gate's `item 'I1': accepted-ungrounded by 'agent' with no record of the person's yes` —
+- The change gate's `item 'I1': accepted-ungrounded by 'agent' with no record of the person's yes` —
   an intent item was marked accepted, but not by you. Action: answer `accept_intent_item`'s
   question, or ground the item in a property.
 

@@ -6,11 +6,13 @@
 
 deixon (Ancient Greek **δεῖξον**, *"show!"*, said DAYK-son) is lightweight
 neurosymbolic verification and regression guarding for coding agents, over
-MCP. Model what you have, or what you plan to build: it finds **temporal
+MCP. Model what you have, or what you plan to build: it has found **temporal
 bugs** (race conditions, deadlocks, lost updates, ordering violations,
 liveness failures) and **structural bugs** (missing guards, bad defaults,
-unchecked cross-component assumptions) by generating formal specs from
-your code and running real model checkers (TLA+, Alloy) over them. You
+unchecked cross-component assumptions) in Python and Java code, by modelling
+small slices as formal specs — the agent writes the models, the checkers
+judge them — and running real model checkers (TLC for TLA+, Apalache as its
+SMT-backed second backend, the Alloy Analyzer) over them. You
 never read the specs: the tool reports **findings in the language of your
 code** — function names, states, and the interleaving or the configuration
 that breaks.
@@ -49,8 +51,9 @@ The four gates differ in what you bring; the experience inside is the same:
   Waiving a property, removing a seen requirement, and blessing a new
   golden all need that yes; an agent's say-so is refused.
 - **Nothing lands silently.** The post-commit hook reports and never gates;
-  the merge gate blocks only over human-curated properties — and CI does not
-  run it today. A change becomes the new golden only through your explicit step.
+  the review refuses only when an approved property newly confirms a defect,
+  and that refusal blocks neither a push nor a landing — CI runs neither today.
+  A change becomes the new golden only through your explicit step.
 
 ### The machinery all four share
 
@@ -373,7 +376,7 @@ uploads in a background thread; the request path reads the index." Touched
 slices: the index map, the upload counter, the shutdown flag. The
 `new-thread` bundle contributes: visibility (writes before join/publish),
 shutdown (thread joined before resource teardown — cf. the 1e/2f shape),
-and teardown ordering. Implementation detail the guardrails catch: the first
+and teardown ordering. Implementation detail the guardrails surface: the first
 draft publishes the index reference *before* the final batch is written
 (constructor-publishes-early shape); the gate's counterexample shows a
 request reading a half-built index. Fixed before merge.
@@ -392,7 +395,7 @@ register render hooks called during refresh." The `new-callback` bundle
 contributes re-entrancy ("a hook may call back into the renderer — is
 refresh re-entrant?"), registration lifetime ("hooks added/removed while a
 refresh is in flight"), and lock discipline ("the refresh lock is held
-during the callback — can the callback take it again?"). The gate catches
+during the callback — can the callback take it again?"). The gate models
 the plausible bug the author never considered: unregistering a hook from
 *inside* that hook while the dispatcher iterates the list.
 
@@ -418,7 +421,7 @@ Intent: "cache GET responses in-process." Touched slices: the cache map,
 TTL state, the invalidation hook. Guardrails: invalidation reaches every
 entry the write path affects (no stale survivors); concurrent
 read-while-invalidate returns old-or-new, never torn; memory bounded (the
-liveness cousin: unbounded growth is a slow leak). The gate catches the
+liveness cousin: unbounded growth is a slow leak). The gate models the
 classic: invalidation keyed by URL path while reads are keyed by path +
 query — one family of entries never invalidates.
 
@@ -451,8 +454,9 @@ nothing here blocks a push or a landing by itself.
    existing state, or a new slice appeared — a reviewer looks, and if
    the change is intended, approves it as the new golden baseline.
    `FYI`: drift worth recording, no action. `BLOCKING`: a curated
-   property that held before now confirms a violation — the merge
-   waits.
+   property that held before now confirms a violation — a finding to
+   reproduce, not yet a proven bug; the review refuses and nothing else
+   blocks.
 3. Silence is a result: renames and refactors that touch no modelled
    state produce "no temporal or structural change in modelled slices",
    so an empty report means something.
@@ -642,7 +646,7 @@ threads can both pass the check and both check out — the pool silently
 runs at twice its limit. This is the class of finding the guard exists to
 protect once curated: put the property "never more checked out than
 the limit" in the golden store, and any future PR that re-opens the
-window blocks instead of warning.
+window gets a refused review instead of a warning.
 
 **4c. Hypothetical: a deadlock hiding in a callback.** A progress
 tracker's `start_task` calls the caller-supplied `get_time` while holding
@@ -654,7 +658,7 @@ Modelled with the caller's lock as declared environment state, the
 model checker confirms the deadlock. As a PR guard, this is the
 "slice touched by a change to `start_task`" report: the changed
 writer set on the progress lock is the WARN, and the curated
-deadlock-freedom property is what would make it blocking.
+deadlock-freedom property is what would make it a BLOCKING finding at review.
 
 **4d. Hypothetical: the innocent-looking helper extraction.** A PR
 extracts a `release_if_owned()` helper used by three call sites. The

@@ -7,6 +7,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Actor step** — a step an outside party only starts, tagged `@actor <who>`: it draws no input question, and one confirmation covers every actor step.
 - **Alloy** — the structural checker: declares relations, asserts what must hold, answers with a breaking snapshot.
 - **Answers file** — `.deixon/answers.yaml`: answers written ahead of a run, for clients that cannot show forms. It counts only when it is the file the run began with, frozen by `begin_run`; scenarios accepted through it are listed in the done report, and the first-look report lists every answer it gave. A `questions:` section answers `ask_user` prompts by id.
+- **Apalache** — TLA+'s symbolic second backend (SMT-backed, needs z3): a bounded check used when TLC times out on annotated specs, or on data-heavy slices TLC cannot reach. Z3 is Apalache's solver, not a deixon checker.
 - **Arithmetic retry** — a Java proposer pattern: retries or back-offs between components that can repeat forever; fix with capped back-off, jitter, and deterministic tie-breaking.
 - **Bug** — a finding statically confirmed against the real code: each step of the counterexample checked against the source. deixon never runs your code to reach a verdict; the one fresh-run exception is `model_derived_tests`, which runs code through an agent-written adapter, as guidance (a legacy recorded-call replay can still re-run an old reproduction: see `SECURITY.md`). Nothing else earns the word.
 - **Census** — the cheap whole-tree structural scan: what exists, what looks risky, what the clone lacks.
@@ -26,10 +27,10 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Folded-in slice** — a chosen slice claimed covered by another slice's verdict (`folded_into`); the review falsifies the claim when it does not hold.
 - **Fresh reader** — an agent that never saw the drafting conversation and reads only the requirements, after EGM's Goldfish. Opt-in; its formal readings are judged by Alloy.
 - **Gap** — a rule whose trigger nothing else in the requirements causes; put to the person as a `gap` question, so the requirement says when it happens.
-- **Golden** — a pinned property that held. A later change breaking it is a regression by definition.
+- **Golden** — a property the person accepted (through review or carry-over) and that is pinned in the golden store; not a property deixon verified on its own. A later change breaking it is a regression by definition.
 - **Hand-back** — the judge backend that returns the brief to the person's agent, as today. The default; always available, no key needed.
 - **Intent grounding** — matching each intent-record item to the change: affected slices, fired bundles, and per-item evidence (`gate_change`). An "accepted-ungrounded" item counts only with the person's recorded yes; a blocked item BLOCKs. Not feature grounding.
-- **Intent item** — one claim in a change's intent record for the merge gate. "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
+- **Intent item** — one claim in a change's intent record for the change gate (`gate_change`). "Accepted-ungrounded" counts only with the person's recorded yes, which `accept_intent_item` asks for.
 - **Judge** — one narrow model judgement through a fixed prompt, schema, and bounded input, answered by the person's configured backend and recorded hash-keyed. A judge output is a proposal, never a verdict.
 - **Judge backend** — one way a judge call gets answered: hand-back (the default), command, or API.
 - **Mine history** — the fix-history miner (`mine_history` tool): co-occurrence, trigger-idiom candidates and calibration inputs from fix-like commits. Candidates only; a person reviews before anything is adopted.

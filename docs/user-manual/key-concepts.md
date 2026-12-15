@@ -241,11 +241,13 @@ complex deployment is beyond this tool's scope.
 
 ## Golden and change review
 
-A *golden* pins a property that held, so a later change breaking it is
-a regression by definition. `review_diff` (or the commit hook) diffs
+A *golden* is a property the person accepted (through review or
+carry-over), pinned in the golden store — not a property deixon verified on
+its own — so a later change breaking it is a regression by definition.
+`review_diff` (or the commit hook) diffs
 specs in plain words, re-checks both sides, and reports *restores*
 (broken before, holds now — the fix, confirmed) and *breaks* (held
-before, fails now — the regression, caught), plus drift and unmodelled
+before, fails now — the regression, reported), plus drift and unmodelled
 change. Properties reach the golden only through review (you accept
 each claim) and carry-over (each `@req` property holds and is
 falsifiable in specs-I); waivers need your yes, drops need it again. A
@@ -337,8 +339,8 @@ routes, and each is now closed:
 - **A scan setting** that reads less than the default (a smaller screen, fewer depth slices) counts only with the
   person's yes.
 - **A guard property** the person accepted is dropped only with their yes, and every drop is logged.
-- **An intent item** marked "accepted" passes the merge gate only with the person's recorded yes, which
-  `accept_intent_item` asks for.
+- **An intent item** marked "accepted" passes the change gate (`gate_change`) only with the person's recorded yes,
+  which `accept_intent_item` asks for.
 - **An untagged action** never reaches the checker: every action but a terminally named one
   (`Done` and completion PCs) must carry the `@code` function it models, so the review can
   attribute it and confirmation can locate it.

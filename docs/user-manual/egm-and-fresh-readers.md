@@ -49,7 +49,7 @@ restatements (which agree 2-of-3, stopping early): three to five runs. Or choose
 change the command, because it lives in the server's settings, not in a file the agent writes.
 
 What it cannot promise without a reader command: deixon cannot prove that a reader the agent started was really
-fresh. It catches the common slip, a reader that inherited our conversation, by a hidden marker. The final report
+fresh. It refuses the common slip, a reader that inherited our conversation, by a hidden marker. The final report
 then says the readings were "recorded, not proven fresh".
 
 ## Starting from an EGM design (upstream)

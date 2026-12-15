@@ -2190,7 +2190,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     async def accept_intent_item(intent_path: str, item: str, root: str | None = None,
                                  ctx: Context = None) -> dict:
         """Ask the person to accept one intent item without grounding, and record their answer in the intent file.
-        The merge gate (``gate_change``) counts an ``accepted-ungrounded`` item only with the person's
+        The change gate (``gate_change``) counts an ``accepted-ungrounded`` item only with the person's
         record this tool writes (``acceptance.decided_by``); one the agent marked itself BLOCKs. Their yes sets the
         item ``accepted-ungrounded`` with the record; their no sets it ``blocked``, saying so; with no elicitation
         possible, or a decline, nothing is written and the question stays open (``root``, default the intent
