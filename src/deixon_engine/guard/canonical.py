@@ -87,7 +87,8 @@ class _Shape(ast.NodeTransformer):
 def _norm_dump(node: ast.AST, shape: bool = False, keep_attrs: set | None = None) -> str:
     import copy
     tree = copy.deepcopy(node)
-    # The strict form (``shape=False``) keeps every attribute name: only the
+    # The strict form (``shape=False``) keeps literals and every attribute name
+    # while locals, arguments and keyword names are still alpha-renamed: only the
     # guarded state's own names are semantics under the shape id, while any
     # attribute rename is a real change the strict id must see.
     _Alpha(None if not shape else keep_attrs).visit(tree)
@@ -100,8 +101,10 @@ def _norm_dump(node: ast.AST, shape: bool = False, keep_attrs: set | None = None
 def canon_id(node: ast.AST, shape: bool = True, keep_attrs: set | None = None) -> str:
     """Rename/move-invariant id of one function body. ``shape`` (the default for
     slice identity) also erases leaf literals and non-guarded attribute names;
-    the strict form (``shape=False``) keeps literals and every attribute name and
-    is what body-drift reporting compares. A Java body has its token form, as does a Go one."""
+    the strict form (``shape=False``) is what body-drift reporting compares: in
+    Python it keeps literals and every attribute name while locals, arguments
+    and keyword names are still alpha-renamed; a Java, Go or Node body uses its
+    token form, whose strict id keeps literals and every identifier verbatim."""
     if isinstance(node, jc.JavaBody):
         return jc.canon_id(node, shape=shape, keep_attrs=keep_attrs)
     if isinstance(node, gc.GoBody):
@@ -112,8 +115,10 @@ def canon_id(node: ast.AST, shape: bool = True, keep_attrs: set | None = None) -
 
 
 def strict_id(node: ast.AST, keep_attrs: set | None = None) -> str:
-    """Literals- and identifier-sensitive id of one function body: the strict
-    identity kept beside the shape id in every canonical entry."""
+    """Strict identity of one function body, kept beside the shape id in every
+    canonical entry. Python keeps literals and every attribute name (locals,
+    arguments and keyword names are still alpha-renamed); Java/Go/Node token
+    strict ids keep literals and every identifier verbatim."""
     return canon_id(node, shape=False, keep_attrs=keep_attrs)
 
 
@@ -430,7 +435,8 @@ def _changed_detail(old: dict, new: dict) -> str:
 
 def canonical_diff(parent: dict, fix: dict) -> dict:
     """Diff two canonical proposal sets; same item vocabulary as the plain proposal diff,
-    plus ``changed_details`` naming shape drift versus strict literal/identifier drift and kinds."""
+    plus ``changed_details`` naming shape drift versus strict literal/attribute-rename drift
+    in Python (any identifier in Java/Go/Node) and kinds."""
     new = sorted(set(fix) - set(parent))
     vanished = sorted(set(parent) - set(fix))
     changed = [k for k in sorted(set(parent) & set(fix))

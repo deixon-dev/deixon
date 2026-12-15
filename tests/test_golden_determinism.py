@@ -1793,6 +1793,29 @@ def test_a_literal_or_attribute_rename_moves_the_slice_hash_and_the_delta_names_
     assert "shape changed" in detail, detail
 
 
+def test_a_python_local_rename_keeps_both_ids_while_an_attribute_rename_moves_the_strict_id():
+    """Python strict identity keeps literals and every attribute name, but locals, arguments and
+    keyword names are still alpha-renamed: a local rename leaves the shape and strict ids equal,
+    while an attribute rename moves the strict id and leaves the shape id alone."""
+    import ast
+
+    def body(src):
+        return ast.parse(src).body[0].body[0]
+
+    keep = {"val"}
+    base = body("class C:\n    def f(self, n):\n        t = self.val + n\n        self.seen = canon(t, mode=n)\n")
+    local = body("class C:\n    def f(self, m):\n        q = self.val + m\n        self.seen = canon(q, kind=m)\n")
+    attr = body("class C:\n    def f(self, n):\n        t = self.val + n\n        self.other = canon(t, mode=n)\n")
+    assert canonical.canon_id(base, keep_attrs=keep) == canonical.canon_id(local, keep_attrs=keep), (
+        "a Python local/argument/keyword rename moved the shape id")
+    assert canonical.strict_id(base, keep_attrs=keep) == canonical.strict_id(local, keep_attrs=keep), (
+        "a Python local/argument/keyword rename moved the strict id")
+    assert canonical.canon_id(base, keep_attrs=keep) == canonical.canon_id(attr, keep_attrs=keep), (
+        "an attribute rename moved the shape id")
+    assert canonical.strict_id(base, keep_attrs=keep) != canonical.strict_id(attr, keep_attrs=keep), (
+        "an attribute rename moved no strict id")
+
+
 def test_structural_and_sequential_tracks_enter_the_canonical_set(tmp_path):
     """The guard derives slices from every track, not only scored + pattern."""
     root = tmp_path / "tree"
@@ -2338,6 +2361,13 @@ def test_the_mutations_are_caught_by_the_tests_above(tmp_path, monkeypatch, tool
         m.setattr(canonical, "_proposal_kinds", _kinds_read_only_the_old_kind_field())
         with pytest.raises(AssertionError, match="did not read the proposal's track as its kind"):
             test_kinds_come_from_the_proposal_track_and_the_delta_names_an_added_kind()
+
+    # 39. attribute sensitivity erased from the strict id: the attribute arm of the Python
+    #     local-rename pin fails while its local arm still holds
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "strict_id", _strict_erased())
+        with pytest.raises(AssertionError, match="an attribute rename moved no strict id"):
+            test_a_python_local_rename_keeps_both_ids_while_an_attribute_rename_moves_the_strict_id()
 
 
 # what the reads-audit probe execs before proposing: empty in the test, a read outside <pkg> in the replay
