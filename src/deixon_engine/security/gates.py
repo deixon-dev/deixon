@@ -67,6 +67,18 @@ nothing in deixon appends a reviewer's reading or verdict, so the record is hand
 the refusal for a manifest with no review on record says so rather than implying a reviewer was asked and did
 not answer. G5 also keeps every problem it recorded: a pass is returned only when the list is empty, never for
 one accepted verdict beside a recorded self-review.
+
+**G2's pass says what it read.** Its reason was one fixed sentence: the reachability facts, and nothing from the
+records that answered them. So it printed the same words for a slice whose peer path was three resolved calls at one set
+of lines and for one whose path was two at another — the reason could not move when the evidence did, and a reader had
+no way to check a clause of it. The pass is now composed from the obligation records: each fact is named by its clause
+(``G2_FACT_CLAUSES``) and then quoted in the record's own words, which for the peer path is the callee names and the
+line each call is written on — the first hop is the entry function's declaring line rather than a call — for the
+transport is the registration the writer runs on and the publisher's silence after
+it, for the guard is the state and the line it is written on, and for the sink is the unguarded use at ``file:line``
+(``facts.from_inputs`` writes the location into that answer, since a line number alone cannot be found in a tree). What
+the gate refuses changed in one narrow place: a record that passes while quoting no evidence is refused with the fact it
+silences, because a pass with nothing behind it is exactly the case the old sentence covered up.
 """
 from __future__ import annotations
 
@@ -206,24 +218,53 @@ def gate_g1(m) -> Gate:
                      f"fix {fix.get('sha')[:12]} matches exactly")
 
 
+#: G2's four facts, as the gate's own pass reason names them.
+#:
+#: The pass used to be exactly these four clauses and nothing else, in one fixed sentence: it read the same for a slice
+#: whose peer path was three resolved calls at one set of lines and for one whose path was two at another, so a reader
+#: could not check a word of it and the printed reason could not move when the record did. Each clause is now followed by
+#: the evidence the record carries for that fact (``gate_g2``), which is the record's own text rather than a summary of
+#: it. The keys are the profile's obligation ids; an id this mapping does not name stands in as its own clause, so a
+#: fact added to a profile still reaches a reason rather than dropping out of one.
+G2_FACT_CLAUSES = {
+    "peer-origin": "the peer reaches the fault site over resolved calls",
+    "async-transport": "the writer runs on a completion listener, and nothing the publisher does after the "
+                       "registration is recorded as a wait",
+    "publish-before-assign": "a state the path to the fault site reads before the use is written on a line before "
+                             "the registration, and is not the field the fault line reads",
+    "null-sink": "the use is unguarded",
+}
+
+
+def _g2_clause(obligation_id: str) -> str:
+    """How G2's reason names one of the facts: the clause for its id, or the id itself when there is none."""
+    return G2_FACT_CLAUSES.get(obligation_id, obligation_id)
+
+
 def gate_g2(m, profile: Profile) -> Gate:
     latest: dict[str, dict] = {}
     for r in m.of("obligation"):
         latest[r.get("id")] = r
     missing = [o.id for o in profile.obligations if o.id not in latest]
     failed = [o.id for o in profile.obligations if o.id in latest and not latest[o.id].get("passed")]
-    if missing or failed:
+    # A pass is read for the fact behind it as well as for itself: a record that says "passed" and quotes nothing is
+    # the one shape this gate cannot report, because its whole job here is to say what it read.
+    quoted = {o.id: str(latest[o.id].get("evidence") or "").strip()
+              for o in profile.obligations if o.id in latest}
+    silent = [o.id for o in profile.obligations
+              if o.id in latest and latest[o.id].get("passed") and not quoted[o.id]]
+    if missing or failed or silent:
         parts = []
         if missing:
             parts.append(f"not answered: {', '.join(missing)}")
         for oid in failed:
             parts.append(f"{oid}: {latest[oid].get('missing') or 'failed'}")
+        for oid in silent:
+            parts.append(f"{_g2_clause(oid)}: the record passes and quotes no evidence for it, so this gate cannot "
+                         f"say what it checked")
         return Gate("G2", GATE_NAMES["G2"], False, "; ".join(parts))
     return Gate("G2", GATE_NAMES["G2"], True,
-                "the peer reaches the fault site over resolved calls; the writer runs on a completion listener, and "
-                "nothing the publisher does after the registration is recorded as a wait; a state the path to the "
-                "fault site reads before the use is written on a line before the registration, and is not the field "
-                "the fault line reads; the use is unguarded")
+                "; ".join(f"{_g2_clause(o.id)}: {quoted[o.id]}" for o in profile.obligations))
 
 
 def gate_g3(m, profile: Profile, *, root: str | Path | None, confirmation: dict | None = None) -> Gate:

@@ -179,6 +179,14 @@ def test_a_manifest_naming_the_slice_puts_the_admission_beside_the_temporal_verd
     assert "CWE-362" in a["claim"] and all(x in a["statement"] for x in PROFILE_PEER_KEX_RACE.limits)
     assert a["manifest"].endswith("kex.json") and "Six of six" in a["next_step"]
     assert sorted(out) == ["admission", "branch_conditions", "confirmation", "evidence", "verdict"]
+    # G2 says what it read, on this path too: the run appends the tree's own facts and the gate quotes them, the
+    # unguarded use at the file and line the extractor read it on. A fixed sentence could carry neither.
+    g2 = next(g for g in a["gates"] if g["id"] == "G2")
+    site = f"src/main/java/fx/KexSession.java:{line}"
+    assert g2["passed"] is True, g2
+    assert site in g2["reason"], g2["reason"]
+    assert "over resolved calls: messageReceived:" in g2["reason"], g2["reason"]
+    assert " -> decode:" in g2["reason"] and " -> handleKexMessage:" in g2["reason"], g2["reason"]
 
 
 def test_without_a_manifest_that_names_the_slice_there_is_no_admission_key(tmp_path):
