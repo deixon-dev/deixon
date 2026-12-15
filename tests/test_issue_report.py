@@ -4,7 +4,10 @@ import importlib.util
 import inspect
 import itertools
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -522,6 +525,8 @@ def test_report_issue_skill_names_only_tools_and_parameters_the_server_has():
 
 # ---------------------------------------------------------------- the replay rows
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def _assert_file_refuses_unmapped_token(github_module, tmp_path):
     """A bundle carrying an identifier no rename map accounts for is refused at filing.
@@ -545,8 +550,84 @@ def test_file_refuses_a_bundle_carrying_an_unmapped_token(tmp_path):
     _assert_file_refuses_unmapped_token(G, tmp_path)
 
 
-#: Rule 12's replay: the row patches the redaction scan gate in the filing path so a bundle whose scan is
-#: not clean gets as far as filing. The anchor must occur exactly once in the shipped module.
+#: The independent surviving-token oracle: literals written here, not read from the redactor's map.
+_SURVIVING_SCAN_TOKENS = ("AcmeCounter", "AcmeCount", "Limit", "Bump")
+
+
+def _assert_no_test_listed_token_survives(redact_module, tmp_path):
+    """The redacted tree carries none of the surviving-scan tokens written down in this file.
+
+    The oracle is the literal tuple above, never the redactor's own map: a redactor allowlist widened to
+    excuse every mined token keeps its own scan clean while those tokens survive verbatim."""
+    b, _ = _collect(tmp_path)
+    report = redact_module.redact_bundle(b)
+    assert report["clean"], f"the redactor's own scan is not clean: {report}"
+    red = b / "redacted"
+    files = [p for p in red.rglob("*") if p.is_file()]
+    blob = "\n".join([p.read_text() for p in files] + [p.name for p in files])
+    survived = [tok for tok in _SURVIVING_SCAN_TOKENS if re.search(r"\b" + re.escape(tok) + r"\b", blob)]
+    assert not survived, f"surviving-scan tokens remain in the redacted tree: {survived}"
+
+
+def test_no_token_from_the_tests_surviving_scan_remains(tmp_path):
+    """None of the test's own surviving-scan tokens remains in the redacted tree."""
+    _assert_no_test_listed_token_survives(R, tmp_path)
+
+
+_REDACT_IN_A_PROCESS = '''\
+import json, sys
+from pathlib import Path
+from deixon_engine.diagnostics import redact
+
+bundle = Path(sys.argv[1])
+report = redact.redact_bundle(bundle)
+red = bundle / "redacted"
+files = {p.relative_to(red).as_posix(): p.read_text(encoding="utf-8")
+         for p in sorted(red.rglob("*")) if p.is_file()}
+saved = json.loads((bundle / "map.json").read_text(encoding="utf-8"))
+print(json.dumps({"map": saved["map"], "files": files, "clean": report["clean"],
+                  "module": redact.__file__}, sort_keys=True))
+'''
+
+
+def _redact_in_a_process(src_root: Path, bundle: Path) -> dict:
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = os.pathsep.join([str(src_root), str(ROOT / "shims" / "python")])
+    proc = subprocess.run([sys.executable, "-B", "-c", _REDACT_IN_A_PROCESS, str(bundle)],
+                          capture_output=True, text=True, env=env, timeout=120)
+    assert proc.returncode == 0, f"redaction failed ({proc.returncode}):\n{proc.stderr[-2000:]}"
+    return json.loads(proc.stdout)
+
+
+def _probe_redaction_across_interpreters(src_root: Path, tmp_path: Path):
+    """The same bundle redacted in two fresh interpreters gives identical redacted bytes and ids."""
+    b, _ = _collect(tmp_path / "collect")
+    runs = []
+    for i in (0, 1):
+        copy = tmp_path / f"redact-{i}"
+        shutil.copytree(b, copy)
+        runs.append(_redact_in_a_process(src_root, copy))
+    first, second = runs
+    assert Path(first["module"]).resolve().parents[2] == src_root.resolve(), (
+        f"the child imported {first['module']}, not the source under test {src_root}")
+    assert first["clean"] and first["map"] and first["files"], (
+        f"the redaction fixture is empty or not clean: {first}")
+    assert (second["map"] == first["map"] and second["files"] == first["files"]), (
+        "the same bundle redacted in two interpreters differs: "
+        f"map {first['map']} vs {second['map']}")
+
+
+def test_redaction_is_identical_in_two_interpreters(tmp_path):
+    """One bundle redacted in two fresh interpreters keeps the same ids and redacted bytes."""
+    _probe_redaction_across_interpreters(ROOT / "src", tmp_path)
+
+
+#: Rule 12's replay: each row patches one anchor in a shipped module. ``evaluation-state-files`` disables the
+#: scan gate in the filing path so a bundle whose scan is not clean gets as far as filing;
+#: ``allowlist-widened-past-the-surviving-scan`` widens the redactor's allowlist to every mined token so the
+#: tokens survive while the redactor's own scan stays clean; ``counter-read-into-the-rename-map`` adds a
+#: process counter to the generated neutral name so two interpreters disagree. Every anchor must occur
+#: exactly once in the shipped module.
 MUTATIONS = {
     "evaluation-state-files": {
         "module": "deixon_engine.diagnostics.github",
@@ -554,6 +635,23 @@ MUTATIONS = {
         "new": '    if False:   # mutation: a bundle whose scan is not clean and carries a held-out token is filed\n',
         "test": "test_file_refuses_a_bundle_carrying_an_unmapped_token",
         "probe": _assert_file_refuses_unmapped_token,
+    },
+    "allowlist-widened-past-the-surviving-scan": {
+        "module": "deixon_engine.diagnostics.redact",
+        "old": '    mapping = make_map([t for t in mined if t not in allowlist], used, rename_map)\n',
+        "new": ('    allowlist = dict(allowlist, **{t: "mutation" for t in mined})   '
+                '# mutation: the allowlist is widened past the surviving scan\n'
+                '    mapping = make_map([t for t in mined if t not in allowlist], used, rename_map)\n'),
+        "test": "test_no_token_from_the_tests_surviving_scan_remains",
+        "probe": _assert_no_test_listed_token_survives,
+    },
+    "counter-read-into-the-rename-map": {
+        "file": "deixon_engine/diagnostics/redact.py",
+        "old": '        n = counters.get(prefix, 0) + 1\n',
+        "new": ('        n = counters.get(prefix, 0) + 1 + __import__("os").getpid()   '
+                '# mutation: a process counter read into the rename map\n'),
+        "test": "test_redaction_is_identical_in_two_interpreters",
+        "probe": _probe_redaction_across_interpreters,
     },
 }
 
@@ -583,12 +681,47 @@ def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path
     return module
 
 
+def _src_overlay(workspace: Path, row: dict) -> Path:
+    """A copy of ``src`` of symlinks with the row's file rewritten: the real package, one patched module."""
+    source = ROOT / "src"
+    dst = workspace / "src"
+    for path in sorted(source.rglob("*")):
+        rel = path.relative_to(source)
+        if "__pycache__" in rel.parts:
+            continue
+        target = dst / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(path)
+    path = dst / row["file"]
+    text = (source / row["file"]).read_text(encoding="utf-8")
+    assert text.count(row["old"]) == 1, f"the row patches {row['file']} {text.count(row['old'])} times, not once"
+    path.unlink()
+    path.write_text(text.replace(row["old"], row["new"], 1), encoding="utf-8")
+    return dst
+
+
 def test_every_mutation_row_bites(tmp_path):
     """Each row's probe passes on the shipped module and fails with AssertionError on the patched copy."""
-    assert set(MUTATIONS) == {"evaluation-state-files"}
+    expected = {
+        "evaluation-state-files",
+        "allowlist-widened-past-the-surviving-scan",
+        "counter-read-into-the-rename-map",
+    }
+    assert set(MUTATIONS) == expected
+    assert len(MUTATIONS) == 3
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
-        row["probe"](G, tmp_path / name / "healthy")
+        if "file" in row:
+            row["probe"](ROOT / "src", tmp_path / name / "healthy")
+            overlay = _src_overlay(tmp_path / name / "mutant", row)
+            with pytest.raises(AssertionError):
+                row["probe"](overlay, tmp_path / name / "mutant-run")
+            continue
+        healthy = importlib.import_module(row["module"])
+        row["probe"](healthy, tmp_path / name / "healthy")
         mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
         try:
             with pytest.raises(AssertionError):
