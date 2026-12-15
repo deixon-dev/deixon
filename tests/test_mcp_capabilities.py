@@ -8,6 +8,7 @@ session. Small by design: six tests, each one capability.
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -153,3 +154,155 @@ def test_server_never_requests_sampling(tmp_path):
                 await s.list_resources()
     _run(go())
     assert sampled == []
+
+
+def _engine_src() -> Path:
+    """The ``src`` directory of the engine package this test process imported."""
+    import deixon_engine
+    return Path(deixon_engine.__file__).parents[1]
+
+
+_TOOLS_LIST_SCRIPT = """\
+import asyncio
+import json
+from pathlib import Path
+
+import deixon_engine
+from deixon_engine.mcp.server import build_server
+
+
+async def main():
+    server = build_server(prerequisite_problems=[])
+    names = [tool.name for tool in await server.list_tools()]
+    print(json.dumps({"names": names, "src": str(Path(deixon_engine.__file__).parents[1])}))
+
+
+asyncio.run(main())
+"""
+
+
+def _tools_list_order(src: Path, seed: int) -> list[str]:
+    """The served tools/list order from one fresh interpreter with PYTHONHASHSEED=seed."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHASHSEED")}
+    env["PYTHONPATH"] = str(src)
+    env["PYTHONHASHSEED"] = str(seed)
+    env["DX_MEM_LIMIT_MB"] = "0"
+    proc = subprocess.run([sys.executable, "-c", _TOOLS_LIST_SCRIPT], cwd=str(ROOT), env=env,
+                          capture_output=True, text=True, timeout=180)
+    assert proc.returncode == 0, f"the listing child failed: {proc.stderr[-2000:]}"
+    got = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert Path(got["src"]).resolve() == src.resolve(), f"the child imported from {got['src']}, not {src}"
+    return got["names"]
+
+
+def _probe_tools_list_order(src: Path) -> None:
+    """The named test's assertion: two processes with different hash seeds serve the same tools/list order."""
+    first = _tools_list_order(src, 0)
+    second = _tools_list_order(src, 1)
+    assert first, "the server listed no tools"
+    assert first == second, (
+        f"tools/list order depends on the process: seed 0 starts {first[:5]}, seed 1 starts {second[:5]}")
+
+
+def test_tools_list_order_is_identical_in_two_processes():
+    """Two processes with different hash seeds serve tools/list in the same order (no set iteration order)."""
+    _probe_tools_list_order(_engine_src())
+
+
+HERE = Path(__file__).resolve()
+
+#: Rule 12's replay: (file under the engine package, exact old text, replacement, named test that must fail).
+#: Wrapping the server's list_tools to iterate a set of names makes the served tools/list order follow
+#: PYTHONHASHSEED, so two processes disagree on the listing order.
+MUTATIONS = {
+    "tools-list-sorted-by-a-set": (
+        "mcp/server.py",
+        "    server.tool = _refusing_tools(server.tool)\n",
+        "    server.tool = _refusing_tools(server.tool)\n"
+        "    _registered_tools = server.list_tools\n\n"
+        "    async def _list_tools_sorted_by_a_set():\n"
+        "        _tools = await _registered_tools()\n"
+        "        _by_name = {t.name: t for t in _tools}\n"
+        "        return [_by_name[n] for n in set(_by_name)]  # mutation: a set decides the order\n\n"
+        "    server.list_tools = _list_tools_sorted_by_a_set\n",
+        "test_tools_list_order_is_identical_in_two_processes",
+    ),
+}
+
+
+def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
+    assert set(MUTATIONS) == {"tools-list-sorted-by-a-set"}
+    assert len(MUTATIONS) == 1
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        source = (ROOT / "src" / "deixon_engine" / rel).read_text(encoding="utf-8")
+        assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """The row makes the listing order follow a set and fails its test; an unpatched copy passes the control."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control_name = next(iter(MUTATIONS.values()))[3]
+    control = _pytest(control_name, _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {control_name}: {_summary(control.stdout)}")
+    assert control.returncode == 0, (
+        f"the harness fails the control without any mutation: {_summary(control.stdout)}\n"
+        f"{control.stdout[-3000:]}\n{control.stderr[-2000:]}")
+    assert survived == [], survived

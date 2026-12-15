@@ -87,6 +87,21 @@ PUSH_PATHS = "ci.yml's push filters by path, so a change it does not name reache
 PUSH_NOT_FILTERS = "ci.yml's push is a value where a set of filters belongs, so what it admits is not read"
 #: A guard step or its job with ``continue-on-error: true``: a failed guard is reported and the workflow still passes.
 CONTINUE_ON_ERROR = "fast's guard step or job sets continue-on-error, so a failed guard still passes the job"
+#: The step that makes a missing toolchain fail the job instead of silently skipping its tests.
+SKIP_WOULD_BE_A_LIE = "a skip would be a lie"
+TOOLCHAIN_PRESENCE_MISSING = "full has no toolchain presence assertion step: a skipped test would pass"
+#: A shell command that reaches the network, reported when it appears in `fast` outside the two pinned, shipped
+#: fetches: the package install and the solver-jar mirror (whose bytes the engine checks against jars.yaml).
+_NETWORK_COMMAND = re.compile(
+    r"(?<![\w-])(?:curl|wget|gh\s+release\s+download|pip\s+download|pip3\s+download|"
+    r"pip\s+install|pip3\s+install|python\s+-m\s+pip\s+install|git\s+(?:clone|fetch|pull)|"
+    r"npm\s+install|go\s+(?:get|mod\s+download))\b")
+FAST_NETWORK_ALLOWED = {
+    "Install": "python -m pip install -e . pytest pytest-xdist setuptools wheel",
+    "Solver jars from the project mirror": (
+        'gh release download solvers-v1 -R "$GITHUB_REPOSITORY" -p tla2tools.jar '
+        '-D "$HOME/.cache/deixon/tools" --skip-existing'),
+}
 #: The branch and the tags every claim about `fast`'s triggers is about, spelled once and matched as git would.
 MAIN = "main"
 #: The tags a `tags` filter must admit for "every `v*` tag" to be true, matched as git matches a glob: the current
@@ -572,6 +587,49 @@ def fast_tier_problems(wf: dict) -> list[str]:
     return problems
 
 
+def toolchain_presence_problems(wf: dict) -> list[str]:
+    """The full job proves the Lean toolchain is present, so a skipped test cannot be counted as a pass.
+
+    The shipped step named "a skip would be a lie" runs ``lean --version`` and ``lake --version``; it must be
+    present, unconditional, not ``continue-on-error`` and must run both commands."""
+    job = wf["jobs"].get("full")
+    if job is None:
+        return ["no full job"]
+    step = next((s for s in job.get("steps", []) if SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))), None)
+    problems = []
+    if step is None:
+        problems.append(TOOLCHAIN_PRESENCE_MISSING)
+    else:
+        if step.get("if") is not None:
+            problems.append("full's toolchain presence step is conditional, so a skipped assertion passes")
+        if _continues_on_error(step):
+            problems.append("full's toolchain presence step sets continue-on-error, so a skipped assertion passes")
+        run = str(step.get("run", ""))
+        problems += [f"full's toolchain presence step does not run `{cmd}`"
+                     for cmd in ("lean --version", "lake --version") if cmd not in run]
+    return problems
+
+
+def fast_network_problems(wf: dict) -> list[str]:
+    """The fast tier's only network calls are its two pinned setup fetches; another download is reported.
+
+    The shipped exceptions are the package install and the solver-jar mirror in the step named for it; any
+    other command in the tier that reaches the network is a download added to the fast tier."""
+    job = wf["jobs"].get("fast")
+    if job is None:
+        return ["no fast job"]
+    problems = []
+    for step in job.get("steps", []):
+        expected = FAST_NETWORK_ALLOWED.get(str(step.get("name", "")))
+        for line in str(step.get("run", "")).splitlines():
+            if not _NETWORK_COMMAND.search(line):
+                continue
+            if expected is not None and " ".join(line.split()) == " ".join(expected.split()):
+                continue
+            problems.append(f"fast makes a network call it does not pin: `{line.strip()}`")
+    return problems
+
+
 def publish_path_problems(wf: dict) -> list[str]:
     """The manual publish path: no stored secret, an explicit dispatch input, and the release gate repeated."""
     job = wf["jobs"].get("publish")
@@ -659,6 +717,21 @@ def test_the_workflow_admits_every_event_the_tier_claims():
     no pull request, or in no push.
     """
     assert trigger_filter_problems(_load()) == []
+
+
+def test_the_full_suite_asserts_the_toolchain_it_skips_on():
+    """A skip is not a pass: the full job proves the Lean toolchain is present before running the suite."""
+    assert toolchain_presence_problems(_load()) == []
+
+
+def test_the_fast_tier_is_network_free_outside_its_pinned_fetches():
+    """The fast tier's only network calls are its two pinned setup fetches."""
+    assert fast_network_problems(_load()) == []
+
+
+def test_the_skip_and_network_checks_fire_on_planted_faults():
+    assert toolchain_presence_problems(_presence_step_removed()) == [TOOLCHAIN_PRESENCE_MISSING]
+    assert fast_network_problems(_fast_download_added()) != []
 
 
 def test_the_checks_fire_on_planted_faults():
@@ -814,6 +887,22 @@ def _timeouts_lowered() -> dict:
     wf = _load()
     for name in ("fast", "release", "publish"):
         wf["jobs"][name]["timeout-minutes"] -= 1
+    return wf
+
+
+def _presence_step_removed() -> dict:
+    """The shipped workflow with the "a skip would be a lie" presence assertion step removed."""
+    wf = _load()
+    wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
+                                   if SKIP_WOULD_BE_A_LIE not in str(s.get("name", ""))]
+    return wf
+
+
+def _fast_download_added() -> dict:
+    """The shipped workflow with an unpinned download added to the fast tier."""
+    wf = _load()
+    wf["jobs"]["fast"]["steps"].append(
+        {"name": "Fetch an unpinned archive", "run": "curl -fsSL https://example.com/tool.bin -o tool.bin"})
     return wf
 
 
@@ -1066,6 +1155,8 @@ REPLAY = {
     "push-not-filters": lambda: _push_edited(PLANT_PUSH_VALUE),
     "continue-on-error-on-the-guard": lambda: _guard_with_continue_on_error(),
     "tier-timeouts-lowered": lambda: _timeouts_lowered(),
+    "presence-step-removed": lambda: _presence_step_removed(),
+    "fast-download-added": lambda: _fast_download_added(),
 }
 
 #: Rule 12's replay: (the line that reports the fault, the same line with the report dropped, the planted workflow
@@ -1199,6 +1290,20 @@ MUTATIONS = {
         "        if False:   # mutation: a lowered tier timeout is not reported\n",
         "tier-timeouts-lowered",
     ),
+    # a skipped test counted as a pass: the "a skip would be a lie" presence assertion gone leaves the full job
+    # unable to prove the toolchain it skips on; dropping the report lets that workflow pass.
+    "skip-marker-counted-as-a-pass": (
+        _trap("        problems.append(", "TOOLCHAIN_PRESENCE_MISSING)\n"),
+        "        pass  # mutation: a missing presence assertion is counted as a pass\n",
+        "presence-step-removed",
+    ),
+    # a network call added to the fast tier: dropping the report lets an unpinned download into the tier.
+    "network-call-added-to-the-fast-tier": (
+        _trap("            problems.append(",
+              'f"fast makes a network call it does not pin: `{line.strip()}`")\n'),
+        "            pass  # mutation: a download added to the fast tier is not reported\n",
+        "fast-download-added",
+    ),
 }
 
 #: The other direction: the shapes the pin must not report, and the line that decides each. A pin that reported
@@ -1256,9 +1361,14 @@ def _mutant(needle: str, replacement: str) -> types.ModuleType:
     return module
 
 
-#: Rows whose check is not ``fast_tier_problems``. The timeout row drives ``tier_timeout_problems``; every
-#: other row drives the fast tier's own check.
-ROW_CHECKS = {"fast-release-publish-timeouts-unasserted": "tier_timeout_problems"}
+#: Rows whose check is not ``fast_tier_problems``. The timeout row drives ``tier_timeout_problems``, the skip row
+#: ``toolchain_presence_problems`` and the network row ``fast_network_problems``; every other row drives the fast
+#: tier's own check.
+ROW_CHECKS = {
+    "fast-release-publish-timeouts-unasserted": "tier_timeout_problems",
+    "skip-marker-counted-as-a-pass": "toolchain_presence_problems",
+    "network-call-added-to-the-fast-tier": "fast_network_problems",
+}
 
 
 @pytest.mark.parametrize("name", sorted(MUTATIONS))

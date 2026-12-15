@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 import zipfile
 from pathlib import Path
 
@@ -355,6 +356,37 @@ def test_the_reaper_needs_both_clocks(tmp_path, monkeypatch):
 
 
 @needs_posix
+def test_the_reaper_kills_a_suspended_child_once_both_clocks_pass(tmp_path, monkeypatch):
+    """A fake clock step and a SIGSTOP/SIGCONT: a suspended child still has a deadline.
+
+    The wall clock alone cannot expire a live checker, and a suspended child is not exempt from the deadline:
+    both clocks move past its recorded deadline while it is stopped, and the reaper must kill its group."""
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    proc = _start_tagger("dxe-reap-suspended")
+    try:
+        os.kill(proc.pid, signal.SIGSTOP)
+        _wpid, status = os.waitpid(proc.pid, os.WUNTRACED)
+        assert os.WIFSTOPPED(status), "the child did not stop"
+        clock = {"wall": 1000.0, "mono": 100.0}
+        monkeypatch.setattr(process, "time", types.SimpleNamespace(
+            time=lambda: clock["wall"], monotonic=lambda: clock["mono"]))
+        _record(registry, proc.pid, process._process_start(proc.pid), 2000.0, 1100.0)
+        assert process.reap_orphaned_checkers() == []
+        clock["wall"] = 3000.0        # an injected clock step: wall deadline past, monotonic not
+        assert process.reap_orphaned_checkers() == []
+        assert proc.poll() is None
+        clock["mono"] = 1200.0        # the monotonic deadline passes too, while the child is still suspended
+        assert process.reap_orphaned_checkers() == [proc.pid]
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        if proc.poll() is None:
+            os.kill(proc.pid, signal.SIGCONT)
+            proc.kill()
+            proc.wait()
+
+
+@needs_posix
 def test_the_reaper_removes_a_stale_temp_folder(tmp_path, monkeypatch):
     # the sweep's base is the *ambient* temp and never ``tempfile.gettempdir()``, which follows the run
     # binding (§2.7): pointing the ambient temp at the case's folder is what makes this the sweep's folder
@@ -433,3 +465,113 @@ def test_a_missing_binary_is_not_wrapped_and_still_refuses():
     assert not watched and argv == ["dxe-no-such-binary"]
     with pytest.raises(process.BackendUnavailable):
         process.run(["dxe-no-such-binary"], timeout=10)
+
+
+# -- rule 12: the suspended-child deadline row and its replay ----------------------------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
+
+#: Rule 12's replay: (file under the engine package, exact old text, replacement, named test that must fail).
+#: The mutant adds a stopped-state check to the reaper, so a suspended child is skipped past its deadline;
+#: the shipped reaper kills it once both recorded clocks pass.
+MUTATIONS = {
+    "deadline-ignores-a-suspended-child": (
+        "checker/process.py",
+        "        if start is None or _process_start(pid) != start:\n"
+        "            _unregister(path)\n"
+        "            continue\n"
+        "        _kill_group(pid)\n"
+        "        _unregister(path)\n"
+        "        killed.append(pid)\n",
+        "        if start is None or _process_start(pid) != start:\n"
+        "            _unregister(path)\n"
+        "            continue\n"
+        "        state = subprocess.run([\"ps\", \"-o\", \"stat=\", \"-p\", str(pid)],\n"
+        "                               capture_output=True, text=True).stdout\n"
+        "        if state.strip().startswith(\"T\"):\n"
+        "            continue   # mutation: the deadline ignores a suspended child\n"
+        "        _kill_group(pid)\n"
+        "        _unregister(path)\n"
+        "        killed.append(pid)\n",
+        "test_the_reaper_kills_a_suspended_child_once_both_clocks_pass",
+    ),
+}
+
+
+def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
+    assert set(MUTATIONS) == {"deadline-ignores-a-suspended-child"}
+    assert len(MUTATIONS) == 1
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        source = (ROOT / "src" / "deixon_engine" / rel).read_text(encoding="utf-8")
+        assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """The row lets a suspended child outlive its deadline and fails its test; an unpatched copy passes."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control_name = next(iter(MUTATIONS.values()))[3]
+    control = _pytest(control_name, _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {control_name}: {_summary(control.stdout)}")
+    assert control.returncode == 0, (
+        f"the harness fails the control without any mutation: {_summary(control.stdout)}\n"
+        f"{control.stdout[-3000:]}\n{control.stderr[-2000:]}")
+    assert survived == [], survived
