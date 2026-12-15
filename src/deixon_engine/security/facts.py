@@ -955,6 +955,57 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     return out
 
 
+def _close_calls(n: str, functions: dict) -> list[tuple]:
+    """Every close call the handler can reach: in its own body and in what its region reaches, in one order.
+
+    The list is built from the region **sorted**, so nothing downstream of it can inherit the set's iteration
+    order — which is what made this fact's witness move (see :func:`_close_call`).
+    """
+    out: list[tuple] = []
+    for f in sorted(_region(n, functions, depth=2)):
+        for c in functions[f].get("calls", []):
+            if (c.get("method") == "close" or "close(" in (c.get("text") or "")
+                    or c.get("method") == "closeNow"):
+                out.append((n, f, c.get("line"), (c.get("text") or "").strip()[:50]))
+    return out
+
+
+def _close_order(call: tuple, functions: dict) -> tuple:
+    """The order the candidates are read in: the smaller ``file:line`` first, with the call's text last.
+
+    The file, not the function's name, because the witness is a place a reader looks up; ``file`` then ``line``
+    is a total order over distinct places, so the choice is the same on every run and every interpreter. The
+    text is the tie-break for two calls recorded at one line (``a.close(); b.close();``), so not even that can
+    be decided by whichever the extractor happened to list first.
+    """
+    _n, f, line, text = call
+    return (str((functions.get(f) or {}).get("file") or ""), line if isinstance(line, int) else -1, text)
+
+
+def _close_call(n: str, functions: dict):
+    """The one close call the abort fact cites for the handler ``n``: a stable choice among the candidates.
+
+    **The finding this answers.** The candidate read was ``for f in _region(...)`` — and ``_region`` returns a
+    set. A real tree offers several candidates: the session's own ``close(true)`` inside ``exceptionCaught``,
+    and the ``close`` overrides that call resolves to, each of whose bodies makes a close call of its own. So
+    the first candidate reached was whichever Python's hash order met first, and the fact's evidence named a
+    different site on different runs — the handler's own close on one, an unrelated forwarder's override on the
+    next — while the fact itself stayed true. A witness that moves is not evidence: a reader cannot check a
+    claim whose location is decided by the interpreter's seed, and a record that prints one site while its own
+    README names another has said nothing.
+
+    Two rules pin the choice, and only the choice: the handler's **own** close call when the facts hold one,
+    because that is the session's own close path and the fact is about it; otherwise the smallest
+    ``file:line`` after a stable sort (:func:`_close_order`). Whether the handler reaches a close at all is
+    untouched, so the fact's pass/fail — and the gate's — is exactly what it was.
+    """
+    calls = _close_calls(n, functions)
+    if not calls:
+        return None
+    own = [c for c in calls if c[1] == n]
+    return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]
+
+
 def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE) -> ObligationResult:
     """Does the fault leave the handler and close the session? The facts, not the model, answer it."""
     functions = getattr(inputs.facts, "functions", None) or {}
@@ -975,16 +1026,8 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
     package = entry.rsplit(".", 1)[0].rsplit(".", 1)[-1]
     candidates = [n for n in functions if n.endswith(".exceptionCaught")]
 
-    def _close_call(n: str):
-        for f in _region(n, functions, depth=2):
-            for c in functions[f].get("calls", []):
-                if (c.get("method") == "close" or "close(" in (c.get("text") or "")
-                        or c.get("method") == "closeNow"):
-                    return (n, f, c.get("line"), (c.get("text") or "").strip()[:50])
-        return None
-
     # a handler in the session's own package that closes directly, before one that only hands the close on
-    hits = [(0 if package in n else 1, n, _close_call(n)) for n in candidates]
+    hits = [(0 if package in n else 1, n, _close_call(n, functions)) for n in candidates]
     hits = sorted([h for h in hits if h[2] is not None], key=lambda h: (h[0], h[1]))
     if hits:
         handler = hits[0][2]

@@ -141,6 +141,8 @@ from deixon_engine.security.profile import PROFILE_PEER_KEX_RACE, get
 from thread_mutations import Mutation, measure
 
 JAVA = shutil.which("java") is not None
+#: The one spelling of "this test reads the Java extractor's facts" in this file.
+requires_java = pytest.mark.skipif(not JAVA, reason="the Java extractor needs a JDK")
 
 # -- the Java fixture: one session, an inbound entry, a deferred completion listener -----------------
 # messageReceived -> decode -> handleKexMessage (the sink reads kex); doKexNegotiation publishes RUN and
@@ -361,7 +363,7 @@ public class KexHandler {
 """
 
 
-@pytest.mark.skipif(not JAVA, reason="the Java extractor needs a JDK")
+@requires_java
 def test_the_fixture_answers_the_reachability_obligations(tmp_path):
     root = tree(tmp_path)
     got = facts_mod.read(root, ACTORS, sink_line=sink_line(root))
@@ -374,7 +376,7 @@ def test_the_fixture_answers_the_reachability_obligations(tmp_path):
     assert by_id["abort-path"].passed is False
 
 
-@pytest.mark.skipif(not JAVA, reason="the Java extractor needs a JDK")
+@requires_java
 def test_a_handler_that_closes_the_session_answers_the_abort_fact(tmp_path):
     root = tree(tmp_path)
     (root / "src/main/java/fx/KexHandler.java").write_text(HANDLER)
@@ -383,7 +385,7 @@ def test_a_handler_that_closes_the_session_answers_the_abort_fact(tmp_path):
     assert "exceptionCaught" in by_id["abort-path"].evidence
 
 
-@pytest.mark.skipif(not JAVA, reason="the Java extractor needs a JDK")
+@requires_java
 def test_an_inline_assignment_has_no_async_transport(tmp_path):
     """Reverse the transport fact: assign in the publisher, not on a listener."""
     reversed_ = SESSION.replace("""        kexState.compareAndSet("DONE", "RUN");
@@ -397,7 +399,7 @@ def test_an_inline_assignment_has_no_async_transport(tmp_path):
     assert "not reached as a listener callback" in got["async-transport"].missing
 
 
-@pytest.mark.skipif(not JAVA, reason="the Java extractor needs a JDK")
+@requires_java
 def test_a_null_checked_sink_is_not_the_unguarded_read(tmp_path):
     """Reverse the guard fact: a null test before the use means the use is not the fault."""
     guarded = SESSION.replace("""        validateKexState();
@@ -409,6 +411,218 @@ def test_a_null_checked_sink_is_not_the_unguarded_read(tmp_path):
     got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["null-sink"].passed is False
     assert "null test" in got["null-sink"].missing
+
+
+# -- the abort fact's witness: one site on every run, and the session's own close when the facts hold it --------
+# The finding this section answers: G3's pass reason printed a *different* site on different runs while the
+# gate's pass/fail held still — one tree, one fact, three sites across three runs (an override of ``close`` in
+# one class, another override in the next, the handler's own ``close(true)`` when the hash order happened to
+# reach it). The record's own README names the truer site: the session's own handler closing on the fault path,
+# which the facts did contain. A witness that moves is not evidence: a reader cannot look up a location the
+# interpreter picks, and a fact whose reason names three places has named none.
+#
+# The cause was one line: ``facts.abort_path`` read its candidate close calls straight out of ``_region``, which
+# returns a *set*. A tree like this one offers several — the handler's own close, and the ``close`` overrides
+# that call resolves to, each of whose bodies makes a close call of its own — so the site was whichever
+# candidate Python's hash order met first, and the order changes with the process.
+#
+# The fixture below is that shape, in names of my own: ``KexSession.exceptionCaught`` closes the session with
+# ``close(true)``; ``close`` is defined in ``SessionBase`` (its body calls ``doClose``) and overridden by two
+# forwarders in the same package, each of whose bodies calls ``close`` again. Nothing here is the shipped
+# slice's tree; only its shape is.
+
+CLOSING_BASE = """package fx;
+
+public abstract class SessionBase {
+    public void close(boolean immediately) {
+        doClose(immediately);
+    }
+
+    protected void doClose(boolean immediately) {
+    }
+}
+"""
+
+CLOSING_FORWARD = """package fx;
+
+public class @NAME@ extends SessionBase {
+    @Override
+    public void close(boolean immediately) {
+        super.close(immediately);
+    }
+}
+"""
+
+CLOSING_SESSION = """package fx;
+
+public class KexSession extends SessionBase {
+    private Object kex;
+    private Object kexFuture = new Object();
+
+    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }
+
+    private void decode() throws Exception {
+        handleKexMessage();
+    }
+
+    protected void handleKexMessage() throws Exception {
+        kex.hashCode();
+    }
+
+    public void exceptionCaught(Throwable cause) {
+        close(true);
+    }
+}
+"""
+
+#: The same session, with the close handed on: the handler's own body makes no close call, so the fallback rule
+#: (the smallest ``file:line``) is the one that has to decide.
+CLOSING_SESSION_HANDOFF = CLOSING_SESSION.replace("""    public void exceptionCaught(Throwable cause) {
+        close(true);
+    }""", """    public void exceptionCaught(Throwable cause) {
+        closeThroughHelper(cause);
+    }
+
+    private void closeThroughHelper(Throwable cause) {
+        close(true);
+    }""")
+assert CLOSING_SESSION_HANDOFF != CLOSING_SESSION
+
+CLOSING_ENTRY = """package fx;
+
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Throwable e) {
+            session.exceptionCaught(e);
+        }
+    }
+}
+"""
+
+CLOSING_HANDLER = "fx.KexSession.exceptionCaught"
+
+
+def _closing_tree(tmp_path: Path, session: str = CLOSING_SESSION) -> Path:
+    """The witness fixture: one handler that closes, and three close calls its region can reach."""
+    root = tmp_path / "closing"
+    d = root / "src/main/java/fx"
+    d.mkdir(parents=True, exist_ok=True)
+    (root / "pom.xml").write_text("<project/>")
+    (d / "SessionBase.java").write_text(CLOSING_BASE)
+    (d / "KexForwardSupport.java").write_text(CLOSING_FORWARD.replace("@NAME@", "KexForwardSupport"))
+    (d / "AgentForwardSupport.java").write_text(CLOSING_FORWARD.replace("@NAME@", "AgentForwardSupport"))
+    (d / "KexSession.java").write_text(session)
+    (d / "KexHandler.java").write_text(CLOSING_ENTRY)
+    return root
+
+
+class _Pinned(set):
+    """A set whose iteration follows a pinned order: membership as the other obligations read it, order ours.
+
+    ``_region`` returns a real set, so its iteration order is the hash order the defect lived in. Handing the
+    same members back in a pinned order is the whole of what the shipped read depended on, made visible.
+    """
+
+    def __init__(self, order):
+        super().__init__(order)
+        self._order = tuple(order)
+
+    def __iter__(self):
+        return iter(self._order)
+
+
+def _close_sites(handler: str, functions: dict) -> list[tuple]:
+    """The close calls the handler's region offers, spelled out here rather than read from the fact's own helper.
+
+    The fixture's own check: the tree really does offer more than one site, and the handler's is or is not one
+    of them. Written against the region directly so the count means the same before and after the repair.
+    """
+    out = []
+    for f in sorted(facts_mod._region(handler, functions, depth=2)):
+        for c in functions[f].get("calls", []):
+            if (c.get("method") == "close" or "close(" in (c.get("text") or "")
+                    or c.get("method") == "closeNow"):
+                out.append((f, c.get("line")))
+    return out
+
+
+def _orders(members: list) -> list[list]:
+    """Every order these members can arrive in that puts a different one first: each rotation, and the reverse."""
+    return [members[at:] + members[:at] for at in range(len(members))] + [list(reversed(members))]
+
+
+def _abort_over_orders(root: Path, handler: str = CLOSING_HANDLER) -> list:
+    """The abort fact, read once per pinned order of the members its candidate read iterates."""
+    from deixon_engine.index.java import java_inputs
+    inputs = java_inputs(root)
+    functions = inputs.facts.functions
+    orders = _orders(sorted(facts_mod._region(handler, functions, depth=2)))
+    real_region = facts_mod._region
+    facts = []
+    try:
+        for order in orders:
+            facts_mod._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            facts.append(facts_mod.abort_path(inputs, ACTORS))
+    finally:
+        facts_mod._region = real_region
+    assert len(facts) == len(orders) and len(orders) >= 4, (len(facts), len(orders))
+    return facts
+
+
+@requires_java
+def test_the_abort_witness_is_the_sessions_own_close_whatever_order_the_candidates_arrive_in(tmp_path):
+    """The bite: the same facts read under every candidate order, and one witness — the handler's own close.
+
+    This is the finding's own measurement, made inside one process. The tree offers three candidate close calls
+    (the handler's ``close(true)`` and the two overrides it resolves to), and the shipped read returned whichever
+    the region's set met first: rotating the members is exactly that choice made by hand. A read that answers
+    with the set's order fails here — on the rotations whose first member is a forwarder's body, it names
+    ``KexForwardSupport.close`` or ``AgentForwardSupport.close`` instead of the session's own close.
+    """
+    root = _closing_tree(tmp_path)
+    from deixon_engine.index.java import java_inputs
+    candidates = _close_sites(CLOSING_HANDLER, java_inputs(root).facts.functions)
+    assert len(candidates) == 3, candidates                    # the tree really does offer more than one site
+    assert any(f == CLOSING_HANDLER for f, _line in candidates), candidates   # ... and one is the session's own
+
+    facts = _abort_over_orders(root)
+
+    assert all(f.passed is True for f in facts), [(f.passed, f.evidence) for f in facts]
+    witnesses = [f.evidence for f in facts]
+    assert len(set(witnesses)) == 1, witnesses                 # one fact, one site, whatever the order
+    assert "reaches close in KexSession.exceptionCaught at line" in witnesses[0], witnesses[0]
+    assert "'close(true)'" in witnesses[0], witnesses[0]
+    assert "KexHandler.messageReceived hands the throwable" in witnesses[0], witnesses[0]
+
+
+@requires_java
+def test_the_witness_is_the_smallest_file_line_when_the_handler_has_no_close_of_its_own(tmp_path):
+    """The other half of the rule, so the preference cannot become a licence to cite anything at hand.
+
+    The same tree with the close handed on to a helper: the handler's own body makes no close call, so the
+    preference has nothing to prefer and the fallback decides — the smallest ``file:line`` of the candidates
+    that are left, which is ``AgentForwardSupport.java:6``. Not the handler's file, and not the first candidate
+    the region lists: a rule that cannot be read off the arrival order is what this half pins.
+    """
+    root = _closing_tree(tmp_path, CLOSING_SESSION_HANDOFF)
+    from deixon_engine.index.java import java_inputs
+    functions = java_inputs(root).facts.functions
+    candidates = _close_sites(CLOSING_HANDLER, functions)
+    assert len(candidates) == 3, candidates
+    assert not [f for f, _line in candidates if f == CLOSING_HANDLER], candidates   # nothing of its own to prefer
+
+    facts = _abort_over_orders(root)
+
+    assert all(f.passed is True for f in facts), [(f.passed, f.evidence) for f in facts]
+    witnesses = [f.evidence for f in facts]
+    assert len(set(witnesses)) == 1, witnesses
+    assert "reaches close in AgentForwardSupport.close at line 6" in witnesses[0], witnesses[0]
+    assert "'super.close(immediately)'" in witnesses[0], witnesses[0]
 
 
 # -- a fact the tree cannot decide is a refusal, not a pass -----------------------------------------
@@ -3512,6 +3726,67 @@ STATEMENT_MUTATIONS = [SINK_LOCATION_BY_SUBSTRING, THE_RUN_WRITES_THE_STATEMENT,
                        G6_ACCEPTS_THE_RUNS_OWN_STATEMENT, CLAIM_DROPS_THE_LIMITS,
                        THE_TOOL_PRINTS_THE_SENTENCE_ALONE]
 
+# -- the sixth family: the abort witness's choice, replayed the same way ---------------------------
+# Two rows, one per half of the repair: the candidate read off the region's set again (the finding itself — a
+# different site per run), and the session's own close not preferred (a stable choice that is not the truer
+# site). The probe is the named test's own assertions against ``security.facts``, candidate orders and all, so
+# "the witness is read off a set again" is measured rather than written down.
+
+def _probe_the_abort_witness_does_not_move(module, context) -> None:
+    """The named test's own assertions against ``security.facts``: one witness under every candidate order.
+
+    The region's *members* are the module's own read of the fixture tree, unpatched; only the order they arrive
+    in is pinned, which is the whole of what the shipped candidate read depended on."""
+    from deixon_engine.index.java import java_inputs
+    root = _closing_tree(context.root)
+    inputs = java_inputs(root)
+    functions = inputs.facts.functions
+    orders = _orders(sorted(module._region(CLOSING_HANDLER, functions, depth=2)))
+    real_region = module._region
+    witnesses = []
+    try:
+        for order in orders:
+            module._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            fact = module.abort_path(inputs, ACTORS)
+            assert fact.passed is True, fact.evidence
+            witnesses.append(fact.evidence)
+    finally:
+        module._region = real_region
+    assert len(set(witnesses)) == 1, witnesses
+    assert "reaches close in KexSession.exceptionCaught at line" in witnesses[0], witnesses[0]
+    assert "'close(true)'" in witnesses[0], witnesses[0]
+
+
+THE_WITNESS_READ_OFF_A_SET = Mutation(
+    name="the abort witness taken from the region's set again (a different site per run — the finding)",
+    target="facts",
+    old=("    calls = _close_calls(n, functions)\n"
+         "    if not calls:\n"
+         "        return None\n"
+         "    own = [c for c in calls if c[1] == n]\n"
+         "    return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]\n"),
+    new=("    for f in _region(n, functions, depth=2):\n"
+         '        for c in functions[f].get("calls", []):\n'
+         '            if (c.get("method") == "close" or "close(" in (c.get("text") or "")\n'
+         '                    or c.get("method") == "closeNow"):\n'
+         '                return (n, f, c.get("line"), (c.get("text") or "").strip()[:50])\n'
+         "    return None\n"),
+    test="test_the_abort_witness_is_the_sessions_own_close_whatever_order_the_candidates_arrive_in",
+    probe=_probe_the_abort_witness_does_not_move,
+)
+
+THE_SESSIONS_OWN_CLOSE_NOT_PREFERRED = Mutation(
+    name="a stable choice that is not the session's own close (the handler's own site not preferred)",
+    target="facts",
+    old=("    own = [c for c in calls if c[1] == n]\n"
+         "    return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]\n"),
+    new="    return sorted(calls, key=lambda c: _close_order(c, functions))[0]\n",
+    test="test_the_abort_witness_is_the_sessions_own_close_whatever_order_the_candidates_arrive_in",
+    probe=_probe_the_abort_witness_does_not_move,
+)
+
+WITNESS_MUTATIONS = [THE_WITNESS_READ_OFF_A_SET, THE_SESSIONS_OWN_CLOSE_NOT_PREFERRED]
+
 GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED]
 
 # The two limits whose wording changed, one row each: the row puts the replaced words back in ``security/profile.py``
@@ -3635,7 +3910,7 @@ G2_MUTATIONS = [G2_SAYS_THE_CONSTANT_AGAIN, G2_ACCEPTS_A_PASS_THAT_QUOTES_NOTHIN
                 G2_PAIRS_A_FACT_WITH_ANOTHER_CLAUSE]
 
 MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS,
-             *WORDING_MUTATIONS, *G2_MUTATIONS]
+             *WORDING_MUTATIONS, *G2_MUTATIONS, *WITNESS_MUTATIONS]
 
 
 def _definitions(source: str) -> set[str]:
