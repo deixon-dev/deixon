@@ -70,7 +70,7 @@ def _pkg_root(tree: Path, pkg: str) -> Path:
 def _rel(path: Path, root: Path) -> str:
     """A deterministic, repository-relative name (never an absolute temporary path)."""
     try:
-        return path.relative_to(root).as_posix()
+        return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return f"{path.parent.name}/{path.name}"
 
@@ -78,7 +78,8 @@ def _rel(path: Path, root: Path) -> str:
 def _scrub(exc: BaseException, roots: list[tuple[str, Path]]) -> str:
     text = f"{type(exc).__name__}: {exc}"
     for label, root in roots:
-        text = text.replace(str(root), f"<{label}>")
+        for form in (str(root), str(Path(root).resolve())):
+            text = text.replace(form, f"<{label}>")
     return text
 
 
@@ -108,8 +109,8 @@ def impact(repo: str, base: str, head: str, pkg: str, *, store: str | Path | Non
     """Coverage and declared-link impact of ``base..head`` for ``pkg`` (module docstring)."""
     unavailable: list[str] = []
     with tempfile.TemporaryDirectory(prefix="dxe-impact-") as tmp:
-        base_root = Path(tmp) / "base"
-        head_root = Path(tmp) / "head"
+        base_root = Path(tmp).resolve() / "base"
+        head_root = Path(tmp).resolve() / "head"
         roots = [("base", base_root), ("head", head_root)]
         try:
             _export(str(repo), base, base_root)

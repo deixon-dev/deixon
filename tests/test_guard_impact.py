@@ -226,6 +226,7 @@ def test_shop_tree_reports_needs_composition_and_companion_groups(tmp_path):
     assert "needs_composition across modules" in joined
     assert "companion group with" in joined
     assert "published interface shop.inventory" in joined
+    assert "spec shop/inventory/.deixon/Inventory.tla binds function" in joined
     assert all("(link: " in line for line in out["impact"]["lines"])
 
 
