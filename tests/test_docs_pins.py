@@ -9,7 +9,10 @@ of its own outside this list, so no test could see it. Both are guarded here:
 PINNED_FILES holds every file with a pin (the walkthrough was the one missing),
 and the prose that names the current release is read as a claim, not as history.
 """
+import importlib.util
+import itertools
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,6 +104,106 @@ def test_tool_count_matches_server():
         assert n == live, f"{name} says {n} tools, server has {live}"
 
 
+
+# ---------------------------------------------------------------- tool schema defaults and the release version
+
+TOOL_DEFAULTS = {
+    ('alloy_check', 'mode'): 'requirements',
+    ('alloy_check', 'profile'): 'none',
+    ('begin_run', 'fresh'): False,
+    ('collect_issue_bundle', 'note'): '',
+    ('concurrency_facts', 'detail'): False,
+    ('file_issue', 'body_extra'): '',
+    ('file_issue', 'repo'): 'deixon-dev/deixon',
+    ('file_issue', 'title'): '',
+    ('generate_alloy_skeleton', 'write'): False,
+    ('generate_skeleton', 'write'): False,
+    ('golden_approve', 'ref'): 'HEAD',
+    ('golden_approve', 'sign'): False,
+    ('golden_review', 'ref'): 'HEAD',
+    ('golden_run', 'gate'): False,
+    ('golden_run', 'head'): 'HEAD',
+    ('hunt_symptoms', 'top'): 10,
+    ('judge_setup', 'action'): 'status',
+    ('lazy_check', 'budget'): 3,
+    ('mine_history', 'top_idioms'): 25,
+    ('nfr_questions', 'language'): 'python',
+    ('nfr_questions', 'profile'): 'default',
+    ('nfr_questions', 'service'): 'system',
+    ('option_checklist', 'limit'): 40,
+    ('propose_deployment_model', 'questions'): True,
+    ('propose_slices', 'limit'): 20,
+    ('propose_slices', 'view'): 'evidence',
+    ('read_sdd_source', 'proposals'): False,
+    ('report_finding', 'catalogue'): '',
+    ('report_finding', 'direction'): 'none',
+    ('report_finding', 'profile'): 'none',
+    ('report_finding', 'property'): '',
+    ('report_finding', 'round'): 'r1',
+    ('report_finding', 'status'): '',
+    ('report_finding', 'subject'): '',
+    ('report_finding', 'title'): '',
+    ('review_commits', 'subdir'): '',
+    ('run_fresh_readers', 'formalize_variant'): 'carried-only',
+    ('run_fresh_readers', 'readers'): 2,
+    ('tla_check', 'profile'): 'none',
+    ('tutorial_spec', 'side_by_side'): False,
+    ('verify_issue_repro', 'raw_cfg'): '',
+    ('verify_issue_repro', 'raw_spec'): '',
+    ('verify_issue_repro', 'reason'): '',
+    ('verify_issue_repro', 'redacted_cfg'): '',
+    ('verify_issue_repro', 'redacted_spec'): '',
+    ('verify_issue_repro', 'timeout'): 120,
+}
+
+
+def _tool_default_problems(server_module) -> list[str]:
+    """Every non-null schema default matches its pinned literal, and no default appears without a pin."""
+    live = {}
+    for tool_name, tool in sorted(server_module.build_server(prerequisite_problems=[])._tool_manager._tools.items()):
+        for param, schema in sorted((tool.parameters.get("properties") or {}).items()):
+            if "default" in schema and schema["default"] is not None:
+                live[(tool_name, param)] = schema["default"]
+    problems = []
+    added = sorted(set(live) - set(TOOL_DEFAULTS))
+    gone = sorted(set(TOOL_DEFAULTS) - set(live))
+    if added:
+        problems.append(f"schema defaults with no pinned literal: {added}")
+    if gone:
+        problems.append(f"pinned defaults no longer in the schema: {gone}")
+    for key in sorted(set(live) & set(TOOL_DEFAULTS)):
+        pin, got = TOOL_DEFAULTS[key], live[key]
+        if type(got) is not type(pin) or got != pin:
+            problems.append(f"{key[0]}.{key[1]} default moved from {pin!r} to {got!r}")
+    return problems
+
+
+def test_tool_schema_defaults_match_pinned_literals():
+    from deixon_engine.mcp import server as server_module
+    problems = _tool_default_problems(server_module)
+    assert problems == [], problems[0]
+
+
+PYPROJECT = ROOT / "pyproject.toml"
+
+
+def _version_tag_problems(pyproject_path) -> list[str]:
+    import tomllib
+
+    data = tomllib.loads(Path(pyproject_path).read_text(encoding="utf-8"))
+    version = str((data.get("project") or {}).get("version") or "")
+    if not version:
+        return ["pyproject.toml names no project version"]
+    if f"v{version}" != LATEST_TAG:
+        return [f"pyproject version {version!r} does not match the release tag {LATEST_TAG}"]
+    return []
+
+
+def test_pyproject_version_matches_latest_tag():
+    problems = _version_tag_problems(PYPROJECT)
+    assert problems == [], problems[0]
+
+
 # ---------------------------------------------------------------- the solver jar pin and its replay
 
 JARS = ROOT / "src" / "deixon_engine" / "tools" / "jars.yaml"
@@ -147,38 +250,105 @@ def test_jar_version_pin_agrees_with_its_url_and_ci_cache_key():
     assert problems == [], problems[0]
 
 
+def _assert_jar_pin_holds(jars_path):
+    problems = _jar_pin_problems(jars_path, WORKFLOW)
+    assert problems == [], problems[0]
+
+
+_SERIAL = itertools.count()
+
+
+def _load_mutant_server(source_text, workspace):
+    unique = f"deixon_engine.mcp._docs_pins_mutant_{next(_SERIAL)}"
+    folder = Path(workspace) / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source_text, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def _probe_jar_pin(row, source_text, workspace):
+    mutant = Path(workspace) / "jars.yaml"
+    mutant.write_text(source_text, encoding="utf-8")
+    _assert_jar_pin_holds(mutant)
+
+
+def _probe_tool_defaults(row, source_text, workspace):
+    module = _load_mutant_server(source_text, workspace)
+    try:
+        problems = _tool_default_problems(module)
+        assert problems == [], problems[0]
+    finally:
+        sys.modules.pop(module.__name__, None)
+
+
+def _probe_version_tag(row, source_text, workspace):
+    mutant = Path(workspace) / "pyproject.toml"
+    mutant.write_text(source_text, encoding="utf-8")
+    problems = _version_tag_problems(mutant)
+    assert problems == [], problems[0]
+
+
 MUTATIONS = {
     "jar-version-moved-under-the-ci-cache-key": {
         "rel": "src/deixon_engine/tools/jars.yaml",
         "old": "  version: TLC v1.8.0\n",
         "new": "  version: TLC v1.8.1\n",
         "test": "test_jar_version_pin_agrees_with_its_url_and_ci_cache_key",
+        "probe": _probe_jar_pin,
+    },
+    "a-tool-default-moved": {
+        "rel": "src/deixon_engine/mcp/server.py",
+        "old": "    def lazy_check(base_root: str, head_root: str, budget: StrictInt = 3, proposal: str | None = None) -> dict:\n",
+        "new": "    def lazy_check(base_root: str, head_root: str, budget: StrictInt = 4, proposal: str | None = None) -> dict:   # mutation: a tool schema default moved\n",
+        "test": "test_tool_schema_defaults_match_pinned_literals",
+        "probe": _probe_tool_defaults,
+    },
+    "version-bumped-without-a-tag": {
+        "rel": "pyproject.toml",
+        "old": 'version = "0.7.0"\n',
+        "new": 'version = "0.7.1"\n',
+        "test": "test_pyproject_version_matches_latest_tag",
+        "probe": _probe_version_tag,
     },
 }
 
 
-def _assert_jar_pin_holds(jars_path):
-    problems = _jar_pin_problems(jars_path, WORKFLOW)
-    assert problems == [], problems[0]
-
-
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"jar-version-moved-under-the-ci-cache-key"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {
+        "jar-version-moved-under-the-ci-cache-key",
+        "a-tool-default-moved",
+        "version-bumped-without-a-tag",
+    }
+    assert len(MUTATIONS) == 3
     for name, row in MUTATIONS.items():
         text = (ROOT / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
         assert row["new"] != row["old"], name
         assert callable(globals().get(row["test"])), (name, row["test"])
+        assert callable(row["probe"]), name
 
 
 def test_mutation_row_bites(tmp_path):
     for name, row in MUTATIONS.items():
-        _assert_jar_pin_holds(JARS)
         text = (ROOT / row["rel"]).read_text()
         assert text.count(row["old"]) == 1
-        mutant = tmp_path / name / "jars.yaml"
-        mutant.parent.mkdir(parents=True, exist_ok=True)
-        mutant.write_text(text.replace(row["old"], row["new"], 1))
+        healthy = tmp_path / name / "healthy"
+        healthy.mkdir(parents=True, exist_ok=True)
+        row["probe"](row, text, healthy)
+        mutant = tmp_path / name / "mutant"
+        mutant.mkdir(parents=True, exist_ok=True)
+        patched = text.replace(row["old"], row["new"], 1)
+        assert patched != text
         with pytest.raises(AssertionError):
-            _assert_jar_pin_holds(mutant)
+            row["probe"](row, patched, mutant)

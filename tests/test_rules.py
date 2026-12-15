@@ -4,6 +4,7 @@
 
 import ast
 import shutil
+import types
 from pathlib import Path
 
 import pytest
@@ -303,6 +304,32 @@ def test_every_skill_must_is_paired_or_exempt():
     assert problems == [], problems[0]
 
 
+#: Every MUST-bearing skill unit the pairing mapper covers. Pinned so a unit the mapper stops seeing is a count
+#: mismatch even when all the units it still sees are correctly paired.
+SKILL_MUST_UNIT_COUNT = 62
+
+
+def _mapper_covers_every_unit(skills_dir, pairings) -> list[str]:
+    problems = _must_pairing_problems(skills_dir, pairings)
+    counted = 0
+    for stem in sorted(p.stem for p in Path(skills_dir).glob("*.md")):
+        entries = {s: v for (sk, s), v in pairings.items() if sk == stem}
+        for unit, n_must in _units(stem, skills_dir):
+            if not n_must or DEFINITIONAL in _norm(unit).lower():
+                continue
+            counted += 1
+            if not any(s in _norm(unit) for s in entries):
+                problems.append(f"{stem}: unit left out of the mapper: {_norm(unit)[:90]!r}")
+    if counted != SKILL_MUST_UNIT_COUNT:
+        problems.append(f"the mapper counted {counted} MUST units, pinned {SKILL_MUST_UNIT_COUNT}")
+    return problems
+
+
+def test_every_skill_unit_is_counted_and_mapped():
+    problems = _mapper_covers_every_unit(SKILLS, MUST_PAIRINGS)
+    assert problems == [], problems[0]
+
+
 def _resolve(dotted):
     import importlib
     parts = dotted.split(".")
@@ -472,7 +499,33 @@ MUTATIONS = {
         "test": "test_every_skill_must_is_paired_or_exempt",
         "probe": "_must_pairing_problems",
     },
+    "must-pairing-table-hand-edited": {
+        "rel": "tests/test_rules.py",
+        "old": "    ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): (\"checked_by\", \"deixon_engine.workflow.resolution.workflow_done\"),\n",
+        "new": "",
+        "test": "test_every_skill_must_is_paired_or_exempt",
+        "probe": "test_every_skill_must_is_paired_or_exempt",
+    },
+    "skill-unit-left-out-of-the-mapper": {
+        "rel": "tests/test_rules.py",
+        "old": "    return [(u, len(re.findall(r\"\\bMUST\\b\", u))) for u in units]\n",
+        "new": "    return [(u, len(re.findall(r\"\\bMUST\\b\", u))) for u in units][:-1]   # mutation: one unit per skill left out of the mapper\n",
+        "test": "test_every_skill_unit_is_counted_and_mapped",
+        "probe": "test_every_skill_unit_is_counted_and_mapped",
+    },
 }
+
+
+HERE = Path(__file__).resolve()
+
+
+def _mutant_rule_module(needle, replacement):
+    source = HERE.read_text()
+    assert source.count(needle) == 1, f"the mutation's line is gone or ambiguous: {needle!r}"
+    module = types.ModuleType("rules_mutant")
+    module.__file__ = str(HERE)
+    exec(compile(source.replace(needle, replacement, 1), module.__file__, "exec"), module.__dict__)
+    return module
 
 
 def _assert_must_pairing_holds(skills_dir):
@@ -481,17 +534,29 @@ def _assert_must_pairing_holds(skills_dir):
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"must-sentence-added-with-no-pairing"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {
+        "must-sentence-added-with-no-pairing",
+        "must-pairing-table-hand-edited",
+        "skill-unit-left-out-of-the-mapper",
+    }
+    assert len(MUTATIONS) == 3
     for name, row in MUTATIONS.items():
-        text = (SRC / row["rel"]).read_text()
+        path = ROOT / row["rel"] if row["rel"].startswith("tests/") else SRC / row["rel"]
+        text = path.read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
         assert row["new"] != row["old"], name
         assert callable(globals().get(row["test"])), (name, row["test"])
+        assert callable(globals().get(row["probe"])), (name, row["probe"])
 
 
 def test_mutation_row_bites(tmp_path):
     for name, row in MUTATIONS.items():
+        if row["rel"].startswith("tests/"):
+            globals()[row["test"]]()
+            mutant = _mutant_rule_module(row["old"], row["new"])
+            with pytest.raises(AssertionError):
+                getattr(mutant, row["test"])()
+            continue
         _assert_must_pairing_holds(SKILLS)
         dst = tmp_path / name / "skills"
         shutil.copytree(SKILLS, dst)

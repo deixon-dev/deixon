@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib.util
+import itertools
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,9 +29,20 @@ def _with_client(fn):
     return asyncio.run(go())
 
 
+def _served_skill_problems(names, shipped, skills_dir_name) -> list[str]:
+    problems = []
+    if names != shipped:
+        problems.append(f"served skills {names} != shipped {shipped}")
+    if len(shipped) < 9:
+        problems.append(f"fewer than 9 skills shipped: {shipped}")
+    if skills_dir_name != "skills":
+        problems.append(f"skills dir is named {skills_dir_name!r}, not 'skills'")
+    return problems
+
+
 def test_every_shipped_skill_is_served_and_nothing_else():
-    assert skill_names() == SHIPPED and len(SHIPPED) >= 9
-    assert SKILLS_DIR.name == "skills"
+    problems = _served_skill_problems(skill_names(), SHIPPED, SKILLS_DIR.name)
+    assert problems == [], problems[0]
 
 
 def test_the_server_sends_instructions_naming_the_first_skill_and_the_plain_words_rule():
@@ -157,6 +171,12 @@ MUTATIONS = {
         "new": "Goal: learn what the person is doing here with one question, then disappear behind a person's\n",
         "test": "test_each_skill_text_matches_its_pinned_sha256",
     },
+    "skill-unit-left-out-of-the-mapper": {
+        "rel": "mcp/skills.py",
+        "old": '    return sorted(p.stem for p in SKILLS_DIR.glob("*.md"))\n',
+        "new": '    return sorted(p.stem for p in SKILLS_DIR.glob("*.md"))[:-1]   # mutation: one skill unit left out of the mapper\n',
+        "test": "test_every_shipped_skill_is_served_and_nothing_else",
+    },
 }
 
 
@@ -165,9 +185,38 @@ def _assert_skill_pins_hold(skills_dir):
     assert problems == [], problems[0]
 
 
+_SERIAL = itertools.count()
+
+
+def _mutant_skills_module(source_text, workspace):
+    package = Path(workspace) / "deixon_engine"
+    folder = package / "mcp"
+    folder.mkdir(parents=True, exist_ok=True)
+    skills_link = package / "skills"
+    if not skills_link.exists():
+        skills_link.symlink_to(SKILLS_DIR)
+    unique = f"deixon_engine.mcp._skills_mutant_{next(_SERIAL)}"
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source_text, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"skill-text-edited-under-a-fixed-pin"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {
+        "skill-text-edited-under-a-fixed-pin",
+        "skill-unit-left-out-of-the-mapper",
+    }
+    assert len(MUTATIONS) == 2
     for name, row in MUTATIONS.items():
         text = (Path(__file__).resolve().parents[1] / "src" / "deixon_engine" / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
@@ -177,6 +226,24 @@ def test_mutations_are_rows_with_unique_anchors_and_named_tests():
 
 def test_mutation_row_bites(tmp_path):
     for name, row in MUTATIONS.items():
+        source = (Path(__file__).resolve().parents[1] / "src" / "deixon_engine" / row["rel"]).read_text()
+        assert source.count(row["old"]) == 1
+        if not row["rel"].startswith("skills/"):
+            globals()[row["test"]]()
+            healthy = _mutant_skills_module(source, tmp_path / name / "healthy")
+            try:
+                problems = _served_skill_problems(healthy.skill_names(), SHIPPED, healthy.SKILLS_DIR.name)
+                assert problems == [], problems[0]
+            finally:
+                sys.modules.pop(healthy.__name__, None)
+            mutant = _mutant_skills_module(source.replace(row["old"], row["new"], 1), tmp_path / name / "mutant")
+            try:
+                with pytest.raises(AssertionError):
+                    problems = _served_skill_problems(mutant.skill_names(), SHIPPED, mutant.SKILLS_DIR.name)
+                    assert problems == [], problems[0]
+            finally:
+                sys.modules.pop(mutant.__name__, None)
+            continue
         _assert_skill_pins_hold(SKILLS_DIR)
         dst = tmp_path / name / "skills"
         shutil.copytree(SKILLS_DIR, dst)
