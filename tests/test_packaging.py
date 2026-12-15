@@ -10,10 +10,15 @@ catalogue.
 
 from __future__ import annotations
 
+import hashlib
+import os
+import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -100,3 +105,92 @@ def test_package_version_matches_pyproject():
 
     declared = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     assert deixon_engine.__version__ == declared
+
+
+# ---------------------------------------------------------------- reproducible rebuild and replay
+
+
+def _commit_epoch() -> str:
+    r = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip().isdigit(), r.stderr
+    return r.stdout.strip()
+
+
+def _wheel_sha(root: Path, dest: Path, epoch: str | None = None) -> str:
+    dest.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "SOURCE_DATE_EPOCH": _commit_epoch() if epoch is None else epoch}
+    r = subprocess.run([sys.executable, "-m", "pip", "wheel", ".", "--no-deps",
+                        "--no-build-isolation", "-w", str(dest), "-q"],
+                       cwd=root, capture_output=True, text=True, timeout=300, env=env)
+    assert r.returncode == 0, r.stderr[-2000:]
+    wheels = sorted(dest.glob("*.whl"))
+    assert len(wheels) == 1, wheels
+    return hashlib.sha256(wheels[0].read_bytes()).hexdigest()
+
+
+def test_two_wheels_of_the_same_tree_are_one_file(tmp_path):
+    epoch = _commit_epoch()
+    first = _wheel_sha(ROOT, tmp_path / "first", epoch)
+    second = _wheel_sha(ROOT, tmp_path / "second", epoch)
+    assert first == second, f"two builds of the same commit differ: {first} != {second}"
+
+
+def _assert_rebuild_matches(root: Path, work: Path, epoch: str) -> None:
+    first = _wheel_sha(root, work / "first", epoch)
+    second = _wheel_sha(root, work / "second", epoch)
+    assert first == second, f"two builds of the same tree differ: {first} != {second}"
+
+
+def _copy_build_tree(dst: Path) -> Path:
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("pyproject.toml", "README.md"):
+        shutil.copy2(ROOT / name, dst / name)
+    shutil.copytree(ROOT / "src", dst / "src",
+                    ignore=shutil.ignore_patterns("__pycache__", ".deixon", "*.egg-info"))
+    shutil.copytree(ROOT / "shims", dst / "shims", ignore=shutil.ignore_patterns("__pycache__"))
+    return dst
+
+
+MUTATIONS = {
+    "wheel-rebuild-embeds-a-timestamp": {
+        "patches": [
+            ("pyproject.toml",
+             'name = "deixon-engine"\nversion = "0.7.0"\n',
+             'name = "deixon-engine"\ndynamic = ["version"]\n'),
+            ("pyproject.toml",
+             "[tool.setuptools.packages.find]\n",
+             '[tool.setuptools.dynamic]\nversion = {attr = "deixon_engine.__version__"}\n\n'
+             "[tool.setuptools.packages.find]\n"),
+            ("src/deixon_engine/__init__.py",
+             '__version__ = "0.7.0"\n',
+             '__version__ = "0.7." + str(__import__("time").time_ns())   '
+             '# mutation: each wheel build embeds the clock\n'),
+        ],
+        "test": "test_two_wheels_of_the_same_tree_are_one_file",
+    },
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"wheel-rebuild-embeds-a-timestamp"}
+    assert len(MUTATIONS) == 1
+    for name, row in MUTATIONS.items():
+        for rel, old, new in row["patches"]:
+            text = (ROOT / rel).read_text()
+            assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+            assert new != old, name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def test_mutation_row_bites(tmp_path):
+    epoch = _commit_epoch()
+    for name, row in MUTATIONS.items():
+        _assert_rebuild_matches(ROOT, tmp_path / name / "healthy", epoch)
+        tree = _copy_build_tree(tmp_path / name / "tree")
+        for rel, old, new in row["patches"]:
+            target = tree / rel
+            text = target.read_text()
+            assert text.count(old) == 1
+            target.write_text(text.replace(old, new, 1))
+        with pytest.raises(AssertionError):
+            _assert_rebuild_matches(tree, tmp_path / name / "mutant", epoch)

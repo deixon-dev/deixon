@@ -22,7 +22,7 @@ where a complete report's verdict for the same commit already stands, and its ``
 parent was not read rather than printing the dash a root commit prints.
 
 The installed text carries the budget and starts the run with no terminal. ``tests/guard_budget_mutations.py``
-replays the six ways this gate can be removed, so the claims here cannot rot into prose.
+replays the ways this gate can be removed, so the claims here cannot rot into prose.
 """
 
 import contextlib
@@ -293,10 +293,12 @@ def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_
     clobber test's, each at its own assert."""
     repo = budget_repo(tmp_path)
     fixtures = {"repo": repo, "sha": _sha(repo), "budget": BUDGET, "spin": 3.0, "child_sleep": 3.0,
-                "short_sleep": 0.3, "bound": 6.0, "lock_hold": 6.0, "lock_bound": 5.0}
+                "short_sleep": 0.3, "bound": 6.0, "lock_hold": 6.0, "lock_bound": 5.0,
+                "root": tmp_path / "measure"}
     verdicts = measure_all(MUTATIONS, tmp_path / "measure", fixtures)
     assert [v.row.name for v in verdicts] == ["budget-never-armed", "budget-arm-first",
                                              "over-budget-unhandled", "lock-wait-outside-the-budget",
                                              "queue-clobbers-a-complete-report",
-                                             "queue-stopped-parent-reads-as-root"]
+                                             "queue-stopped-parent-reads-as-root",
+                                             "reaper-reads-the-wall-clock-only"]
     assert all(v.bit for v in verdicts), render(verdicts, only_unmeasured=True)

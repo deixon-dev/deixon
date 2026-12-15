@@ -3,7 +3,10 @@
 """
 
 import ast
+import shutil
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "deixon_engine"
@@ -239,10 +242,10 @@ MUST_PAIRINGS = {
 }
 
 
-def _units(stem):
+def _units(stem, skills_dir=None):
     """(unit_text, must_count) per list item or paragraph outside fences."""
     import re
-    lines = (SKILLS / f"{stem}.md").read_text().splitlines()
+    lines = (Path(skills_dir or SKILLS) / f"{stem}.md").read_text().splitlines()
     units, cur, in_fence = [], [], False
     def flush():
         if cur:
@@ -264,28 +267,40 @@ def _norm(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def test_every_skill_must_is_paired_or_exempt():
+def _must_pairing_problems(skills_dir, pairings) -> list[str]:
     import re
-    skills = sorted(p.stem for p in SKILLS.glob("*.md"))
-    assert skills, "no skills found"
+    skills = sorted(p.stem for p in Path(skills_dir).glob("*.md"))
+    problems = []
+    if not skills:
+        problems.append("no skills found")
     for stem in skills:
-        text = (SKILLS / f"{stem}.md").read_text()
+        text = (Path(skills_dir) / f"{stem}.md").read_text()
         norm = _norm(re.sub(r"```.*?```", "", text, flags=re.S))
-        entries = {s: v for (sk, s), v in MUST_PAIRINGS.items() if sk == stem}
+        entries = {s: v for (sk, s), v in pairings.items() if sk == stem}
         for snippet in entries:
-            assert norm.count(snippet) == 1, f"{stem}: snippet matches {norm.count(snippet)}x: {snippet[:60]!r}"
-        for unit, n_must in _units(stem):
+            if norm.count(snippet) != 1:
+                problems.append(f"{stem}: snippet matches {norm.count(snippet)}x: {snippet[:60]!r}")
+        for unit, n_must in _units(stem, skills_dir):
             if not n_must or DEFINITIONAL in _norm(unit).lower():
                 continue
             unorm = _norm(unit)
             hits = [s for s in entries if s in unorm]
-            assert len(hits) == n_must, f"{stem}: {n_must} MUST(s) but {len(hits)} entries match in: {unorm[:90]!r}"
+            if len(hits) != n_must:
+                problems.append(f"{stem}: {n_must} MUST(s) but {len(hits)} entries match in: {unorm[:90]!r}")
+                continue
             for s in hits:
                 want_checked = entries[s][0] in ("checked_by", "unexpressible")
                 marked_checked = re.search(r"\*\*checked\*\*", unit, re.I) is not None
                 marked_no = re.search(r"\*\*no check", unit, re.I) is not None
                 ok = marked_checked if want_checked else marked_no
-                assert ok, f"{stem}: no {'checked' if want_checked else 'no-check'} marker for {s[:60]!r}"
+                if not ok:
+                    problems.append(f"{stem}: no {'checked' if want_checked else 'no-check'} marker for {s[:60]!r}")
+    return problems
+
+
+def test_every_skill_must_is_paired_or_exempt():
+    problems = _must_pairing_problems(SKILLS, MUST_PAIRINGS)
+    assert problems == [], problems[0]
 
 
 def _resolve(dotted):
@@ -442,3 +457,47 @@ def test_every_pairing_points_at_real_enforcement():
             pass      # ValueError through a tested caller that surfaces refusal
         else:
             raise AssertionError(f"{stem}: {payload} neither raises a refusal nor a tested path")
+
+
+# ---------------------------------------------------------------- rule 12: mutation rows and replay
+
+MUTATIONS = {
+    "must-sentence-added-with-no-pairing": {
+        "rel": "skills/start.md",
+        "old": ("- Never ask the person to read TLA+ or Alloy. Never paste spec syntax into a question,\n"
+                "  a report, or chat. The tools refuse it in forms; you refuse it everywhere else.\n"),
+        "new": ("- Never ask the person to read TLA+ or Alloy. Never paste spec syntax into a question,\n"
+                "  a report, or chat. The tools refuse it in forms; you refuse it everywhere else.\n"
+                "  You MUST read the skill before acting.\n"),
+        "test": "test_every_skill_must_is_paired_or_exempt",
+        "probe": "_must_pairing_problems",
+    },
+}
+
+
+def _assert_must_pairing_holds(skills_dir):
+    problems = _must_pairing_problems(skills_dir, MUST_PAIRINGS)
+    assert problems == [], problems[0]
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"must-sentence-added-with-no-pairing"}
+    assert len(MUTATIONS) == 1
+    for name, row in MUTATIONS.items():
+        text = (SRC / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
+        assert row["new"] != row["old"], name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def test_mutation_row_bites(tmp_path):
+    for name, row in MUTATIONS.items():
+        _assert_must_pairing_holds(SKILLS)
+        dst = tmp_path / name / "skills"
+        shutil.copytree(SKILLS, dst)
+        target = dst / Path(row["rel"]).name
+        text = target.read_text()
+        assert text.count(row["old"]) == 1
+        target.write_text(text.replace(row["old"], row["new"], 1))
+        with pytest.raises(AssertionError):
+            _assert_must_pairing_holds(dst)

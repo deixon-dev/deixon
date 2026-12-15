@@ -4,7 +4,9 @@ prompt per skill, and the read_skill tool, all from the wheel's skills folder.""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -107,3 +109,80 @@ def test_begin_runs_routes_point_at_a_served_skill():
 def test_read_skill_stays_when_checkers_are_missing():
     gated = build_server(prerequisite_problems=["Java 17 or later is required"])._tool_manager._tools
     assert "read_skill" in gated and "clone_boundary_report" not in gated
+
+
+# ---------------------------------------------------------------- the literal skill pins and replay
+
+SKILL_PINS = {
+    "alloy-authoring": "1dc25b4678a25962ecd2721d343d5440bb74a14176682bc9b8358a63662af41f",
+    "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
+    "change-guard": "4fbb2f75b1c4dc3856da3d8bf5f547d27b201a8042fdc9647de59d47bb3931bc",
+    "first-look": "16d4daae236d1020eeeeadc91f5f0838c1d56a7e24b23c6cd7e0e526805e4803",
+    "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
+    "model-slice": "77d72ad149dd3f861e06eb1eac529ef2378780de33c88a1603ad489ab1208030",
+    "refine-requirements": "c1c6d7aecde2b77598b748ae65acb430c5653dcd28895fbd540cbec52f743165",
+    "report-issue": "b32a292b2790009beeb347e02d2114f1a90386890578f7a984909eb4d2774580",
+    "review-diff": "80cff50b4f16954a35131f14226169dfd99ad7fa11c22da150cff83e5f6f74c9",
+    "start": "f8b3a20736da63a71756b4bb07d532f21480877d52eac4bf650506a4371ee45b",
+    "workflow": "616a20075f6fff2bb892f483e009326d87744b203778c101b520aa18c0ad75f0",
+}
+
+
+def _skill_pin_problems(skills_dir) -> list[str]:
+    root = Path(skills_dir)
+    problems = []
+    shipped = sorted(p.stem for p in root.glob("*.md"))
+    if shipped != sorted(SKILL_PINS):
+        problems.append(f"shipped skills {shipped} != pinned {sorted(SKILL_PINS)}")
+    for name, pin in sorted(SKILL_PINS.items()):
+        p = root / f"{name}.md"
+        if not p.is_file():
+            problems.append(f"missing skill file: {name}")
+            continue
+        got = hashlib.sha256(p.read_text(encoding="utf-8").encode()).hexdigest()
+        if got != pin:
+            problems.append(f"{name}: text digest {got} != pinned {pin}")
+    return problems
+
+
+def test_each_skill_text_matches_its_pinned_sha256():
+    problems = _skill_pin_problems(SKILLS_DIR)
+    assert problems == [], problems[0]
+
+
+MUTATIONS = {
+    "skill-text-edited-under-a-fixed-pin": {
+        "rel": "skills/start.md",
+        "old": "Goal: learn what the person is doing here with one question, then disappear behind the\n",
+        "new": "Goal: learn what the person is doing here with one question, then disappear behind a person's\n",
+        "test": "test_each_skill_text_matches_its_pinned_sha256",
+    },
+}
+
+
+def _assert_skill_pins_hold(skills_dir):
+    problems = _skill_pin_problems(skills_dir)
+    assert problems == [], problems[0]
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"skill-text-edited-under-a-fixed-pin"}
+    assert len(MUTATIONS) == 1
+    for name, row in MUTATIONS.items():
+        text = (Path(__file__).resolve().parents[1] / "src" / "deixon_engine" / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
+        assert row["new"] != row["old"], name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def test_mutation_row_bites(tmp_path):
+    for name, row in MUTATIONS.items():
+        _assert_skill_pins_hold(SKILLS_DIR)
+        dst = tmp_path / name / "skills"
+        shutil.copytree(SKILLS_DIR, dst)
+        target = dst / Path(row["rel"]).name
+        text = target.read_text()
+        assert text.count(row["old"]) == 1
+        target.write_text(text.replace(row["old"], row["new"], 1))
+        with pytest.raises(AssertionError):
+            _assert_skill_pins_hold(dst)

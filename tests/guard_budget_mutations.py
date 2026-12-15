@@ -338,6 +338,7 @@ class Mutation:
     probe: Callable
     expect: tuple[str, ...] = ("AssertionError", "OverBudget")
     note: str = ""
+    module: str = MODULE
 
 
 @dataclass
@@ -382,6 +383,57 @@ QUEUED_REPORT_CLOBBERS = (
 #: The parent line: a run the budget stopped in the queue never read the parent, unlike a root commit.
 PARENT_SAID = "            f\"commit:  {commit}\", f\"parent:  {_parent_line(parent, queued)}\", f\"package: {pkg}\",\n"
 PARENT_AS_ROOT = "            f\"commit:  {commit}\", f\"parent:  {parent or '-'}\", f\"package: {pkg}\",\n"
+
+REAPER_BOTH_CLOCKS = (
+    "        if now_wall < deadline:\n"
+    "            continue\n"
+    "        if isinstance(deadline_mono, (int, float)) and now_mono < float(deadline_mono):\n"
+    "            continue\n")
+REAPER_WALL_ONLY = (
+    "        if now_wall < deadline:\n"
+    "            continue\n"
+    "        # mutation: the reaper reads the wall clock only\n")
+
+
+def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
+    """The reaper needs both clocks: wall past and monotonic future keeps a live checker alive; both past kills."""
+    import json
+    import os
+    import signal
+
+    root = Path(fixtures["root"]) / f"reaper-{next(_SERIAL)}"
+    registry = root / "registry"
+    registry.mkdir(parents=True, exist_ok=True)
+    previous = os.environ.get("DEIXON_CHECKER_REGISTRY")
+    os.environ["DEIXON_CHECKER_REGISTRY"] = str(registry)
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", "dxe-reap-both"],
+                            start_new_session=True)
+    try:
+        start = module._process_start(proc.pid)
+
+        def record(deadline, deadline_mono):
+            (registry / f"{proc.pid}.json").write_text(json.dumps(
+                {"pid": proc.pid, "start": start, "deadline": deadline,
+                 "deadline_mono": deadline_mono}))
+
+        record(time.time() - 1, time.monotonic() + 3600)
+        killed = module.reap_orphaned_checkers()
+        assert killed == [], f"the reaper killed a live checker on the wall clock alone: {killed}"
+        time.sleep(0.2)
+        assert proc.poll() is None, "the reaper killed a live checker before its monotonic deadline"
+        record(time.time() - 1, time.monotonic() - 1)
+        killed = module.reap_orphaned_checkers()
+        assert killed == [proc.pid], f"the reaper did not kill past both deadlines: {killed}"
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if previous is None:
+            os.environ.pop("DEIXON_CHECKER_REGISTRY", None)
+        else:
+            os.environ["DEIXON_CHECKER_REGISTRY"] = previous
+
 
 MUTATIONS: list[Mutation] = [
     Mutation(
@@ -434,21 +486,31 @@ MUTATIONS: list[Mutation] = [
         note="the parent line falls back to the dash a root commit prints, so a run stopped in the queue "
              "reads as \"this commit has no parent\"",
     ),
+    Mutation(
+        name="reaper-reads-the-wall-clock-only",
+        old=REAPER_BOTH_CLOCKS,
+        new=REAPER_WALL_ONLY,
+        test="test_the_reaper_needs_both_clocks",
+        probe=probe_the_reaper_reads_both_clocks,
+        module="deixon_engine.checker.process",
+        note="the monotonic deadline dropped: a wall-clock step or a suspend makes the reaper kill a live "
+             "checker",
+    ),
 ]
 
 
 # ------------------------------------------------------------------------------------- measuring a row
 
-def source_of() -> str:
+def source_of(module: str = MODULE) -> str:
     """The live source of the module the rows patch."""
-    spec = importlib.util.find_spec(MODULE)
+    spec = importlib.util.find_spec(module)
     return Path(spec.origin).read_text(encoding="utf-8")
 
 
-def load(source: str, workspace: Path):
+def load(source: str, workspace: Path, module: str = MODULE):
     """Import ``source`` as the module, under a unique name inside its own package, so its relative imports
     resolve exactly as the real module's do and nothing reloads the real one."""
-    package, _dot, leaf = MODULE.rpartition(".")
+    package, _dot, leaf = module.rpartition(".")
     unique = f"{package}._{leaf}_mutant_{next(_SERIAL)}"
     folder = workspace / "modules"
     folder.mkdir(parents=True, exist_ok=True)
@@ -481,12 +543,12 @@ def _call(probe, module, fixtures) -> BaseException | None:
 
 def measure(row: Mutation, workspace: Path, fixtures: dict) -> Verdict:
     """One row, both directions: the probe must pass on the shipped source and fail on the patched one."""
-    source = source_of()
+    source = source_of(row.module)
     matches = source.count(row.old)
     if matches != 1:
-        return Verdict(row, False, f"the patch matches the module's source {matches} times, not once")
+        return Verdict(row, False, f"the patch matches {row.module}'s source {matches} times, not once")
 
-    healthy = load(source, workspace)
+    healthy = load(source, workspace, row.module)
     try:
         raised = _call(row.probe, healthy, fixtures)
     finally:
@@ -495,7 +557,7 @@ def measure(row: Mutation, workspace: Path, fixtures: dict) -> Verdict:
         return Verdict(row, False, f"the probe does not pass on the healthy build: "
                                    f"{type(raised).__name__}: {raised}")
 
-    mutant = load(source.replace(row.old, row.new), workspace)
+    mutant = load(source.replace(row.old, row.new), workspace, row.module)
     try:
         raised = _call(row.probe, mutant, fixtures)
     finally:

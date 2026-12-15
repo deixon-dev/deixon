@@ -997,6 +997,11 @@ GOLDEN_MUTATIONS = {
         '        args["store"] = str(staged) if staged is not None else NO_STORE',
         '        args["store"] = str(staged) if staged is not None else None',
         "test_a_run_whose_store_names_nothing_makes_no_golden_claim"),
+    "wrapper-swallows-the-refusal": (
+        "guard/hook.py",
+        "        raise HookRefused(str(exc)) from exc\n",
+        '        raise HookRefused("refused") from exc   # mutation: the wrapper drops the caller\'s refusal text\n',
+        "test_install_writes_the_pointer_and_refuses_to_overwrite_a_store"),
 }
 
 

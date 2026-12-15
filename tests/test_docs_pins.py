@@ -12,6 +12,8 @@ and the prose that names the current release is read as a claim, not as history.
 import re
 from pathlib import Path
 
+import pytest
+
 from deixon_engine.mcp.server import build_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,3 +99,86 @@ def test_tool_count_matches_server():
     assert hits, "no tool-count mention found"
     for name, n in hits:
         assert n == live, f"{name} says {n} tools, server has {live}"
+
+
+# ---------------------------------------------------------------- the solver jar pin and its replay
+
+JARS = ROOT / "src" / "deixon_engine" / "tools" / "jars.yaml"
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _jar_pin_problems(jars_path, workflow_path) -> list[str]:
+    import yaml
+
+    jars = yaml.safe_load(Path(jars_path).read_text())
+    problems = []
+    for name, entry in sorted((jars or {}).items()):
+        if not isinstance(entry, dict):
+            problems.append(f"{name}: not a mapping")
+            continue
+        version = str(entry.get("version") or "")
+        url = str(entry.get("url") or "")
+        m = re.search(r"/v(\d+\.\d+\.\d+)/", url)
+        if not m:
+            problems.append(f"{name}: url names no version: {url}")
+        elif m.group(1) not in version:
+            problems.append(f"{name}: version {version!r} does not match url {url}")
+        sha = str(entry.get("sha256") or "")
+        if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+            problems.append(f"{name}: sha256 is not 64 hex characters")
+    wf = yaml.safe_load(Path(workflow_path).read_text())
+    cache_steps = 0
+    for job_name, job in sorted((wf.get("jobs") or {}).items()):
+        for step in (job or {}).get("steps") or []:
+            if str(step.get("uses") or "").startswith("actions/cache"):
+                with_ = step.get("with") or {}
+                if str(with_.get("path") or "") == "~/.cache/deixon/tools":
+                    cache_steps += 1
+                    key = str(with_.get("key") or "")
+                    if "hashFiles('src/deixon_engine/tools/jars.yaml')" not in key:
+                        problems.append(f"{job_name}: solver jar cache key {key!r} does not hash jars.yaml")
+    if cache_steps == 0:
+        problems.append("the workflow has no solver jar cache step")
+    return problems
+
+
+def test_jar_version_pin_agrees_with_its_url_and_ci_cache_key():
+    problems = _jar_pin_problems(JARS, WORKFLOW)
+    assert problems == [], problems[0]
+
+
+MUTATIONS = {
+    "jar-version-moved-under-the-ci-cache-key": {
+        "rel": "src/deixon_engine/tools/jars.yaml",
+        "old": "  version: TLC v1.8.0\n",
+        "new": "  version: TLC v1.8.1\n",
+        "test": "test_jar_version_pin_agrees_with_its_url_and_ci_cache_key",
+    },
+}
+
+
+def _assert_jar_pin_holds(jars_path):
+    problems = _jar_pin_problems(jars_path, WORKFLOW)
+    assert problems == [], problems[0]
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"jar-version-moved-under-the-ci-cache-key"}
+    assert len(MUTATIONS) == 1
+    for name, row in MUTATIONS.items():
+        text = (ROOT / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
+        assert row["new"] != row["old"], name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def test_mutation_row_bites(tmp_path):
+    for name, row in MUTATIONS.items():
+        _assert_jar_pin_holds(JARS)
+        text = (ROOT / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1
+        mutant = tmp_path / name / "jars.yaml"
+        mutant.parent.mkdir(parents=True, exist_ok=True)
+        mutant.write_text(text.replace(row["old"], row["new"], 1))
+        with pytest.raises(AssertionError):
+            _assert_jar_pin_holds(mutant)
