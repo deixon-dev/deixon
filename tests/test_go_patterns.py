@@ -107,3 +107,53 @@ def test_identity_resolves_same_function_allocs(raw):
 def test_identity_never_guesses(raw):
     ident = channel_identity(raw)
     assert all(v is None or v.split(":")[0] in ("alloc", "param", "field") for v in ident.values())
+
+
+# ------------------------------------------------------------------------- rule 12: the mutation row and replay
+
+#: The Go detector row named for this file: deleting the double-close rule in a copy of the detector module
+#: must redden its positive test on the same extracted fixture.
+MUTATIONS = {
+    "double-close-rule-deleted": (
+        "    for func_key, ops in sorted(by_key.items()):\n"
+        "        if len(ops) < 2:\n"
+        "            continue\n",
+        "    for func_key, ops in sorted(by_key.items()):\n"
+        "        if True:  # mutation: the double-close rule is deleted\n"
+        "            continue\n",
+        "test_double_close_fires_and_close_once_is_quiet",
+    ),
+}
+
+
+def _load_mutant(source: str):
+    name = "deixon_engine.facts._go_patterns_mutant_replay"
+    mutant = types.ModuleType(name)
+    mutant.__package__ = "deixon_engine.facts"
+    sys.modules[name] = mutant
+    try:
+        exec(compile(source, str(SRC) + " (mutant)", "exec"), mutant.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return mutant
+
+
+def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
+    assert set(MUTATIONS) == {"double-close-rule-deleted"}
+    assert len(MUTATIONS) == 1
+    for name, (old, new, test_name) in MUTATIONS.items():
+        text = SRC.read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def test_mutations_replay(raw):
+    """The row's named test passes on the shipped detector and fails on the patched copy."""
+    for name, (old, new, test_name) in MUTATIONS.items():
+        source = SRC.read_text()
+        healthy = {(p.kind, p.function): p for p in go_patterns(raw, FIX)}
+        globals()[test_name](healthy)
+        mutant = _load_mutant(source.replace(old, new, 1))
+        with pytest.raises(AssertionError):
+            globals()[test_name]({(p.kind, p.function): p for p in mutant.go_patterns(raw, FIX)})

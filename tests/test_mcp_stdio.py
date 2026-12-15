@@ -12,21 +12,29 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
 FIX = ROOT / "tests" / "fixtures" / "shop"
 
 pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1", reason="opt-out for constrained runners")
+
+
+def _default_src() -> Path:
+    """The engine source used unless a caller names another: the replay subprocess sets its mutant here."""
+    return Path(os.environ.get("DX_MCP_STDIO_SRC", str(ROOT / "src")))
 
 
 def _session(src: Path | None = None):
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
+    src = Path(src) if src is not None else _default_src()
     params = StdioServerParameters(command=sys.executable, args=["-m", "deixon_engine.mcp"],
                                    env={**os.environ, "PYTHONPATH": str(src or ROOT / "src"),
                                         "DX_MEM_LIMIT_MB": "0"},
@@ -118,53 +126,7 @@ def _probe_refusal_is_a_body(src: Path, tmp_path: Path) -> None:
 def test_a_refusal_reaches_the_caller_as_a_body_over_stdio(tmp_path):
     """One refusal class over a real stdio session: the JSON-RPC result is the refusal body, with no
     transport error and no traceback. Dropping the server's refusal floor turns it into an execution error."""
-    _probe_refusal_is_a_body(ROOT / "src", tmp_path / "healthy")
-
-
-# -- break-verification: each row patches a copy of src and the named test's probe must fail ------------
-
-#: name -> the patch, the file it patches and the test it breaks. The row drops the refusal floor the server
-#: installs at its tool registrar; a refusal raised by a handler then leaves as a protocol error instead of
-#: the ``{"refused": ...}`` body a caller can branch on.
-MUTATIONS = {
-    "refusal-not-mapped-to-protocol-error": {
-        "file": "deixon_engine/mcp/server.py",
-        "old": "    server.tool = _refusing_tools(server.tool)\n",
-        "new": "    pass   # mutation: the refusal floor is not installed, so a refusal leaves as a protocol "
-               "error\n",
-        "test": "test_a_refusal_reaches_the_caller_as_a_body_over_stdio",
-    },
-}
-
-
-def _overlay(tmp_path: Path, row: dict) -> Path:
-    """A copy of ``src`` of symlinks with the row's file rewritten: the real package, one patched module."""
-    source = ROOT / "src"
-    dst = tmp_path / "src"
-    for path in sorted(source.rglob("*")):
-        rel = path.relative_to(source)
-        target = dst / rel
-        if path.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.symlink_to(path)
-    path = dst / row["file"]
-    text = (source / row["file"]).read_text(encoding="utf-8")
-    assert text.count(row["old"]) == 1, f"{row['test']}: the row patches text that is not there exactly once"
-    path.unlink()
-    path.write_text(text.replace(row["old"], row["new"]), encoding="utf-8")
-    return dst
-
-
-def test_every_mutation_row_bites(tmp_path):
-    """Each row's named probe passes on the shipped src and fails with AssertionError on the patched copy."""
-    for name, row in MUTATIONS.items():
-        assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
-        _probe_refusal_is_a_body(ROOT / "src", tmp_path / name / "healthy")
-        overlay = _overlay(tmp_path / name, row)
-        with pytest.raises(AssertionError):
-            _probe_refusal_is_a_body(overlay, tmp_path / name / "mutant")
+    _probe_refusal_is_a_body(_default_src(), tmp_path / "healthy")
 
 
 async def _both_eras():
@@ -198,3 +160,132 @@ def test_missing_backends_withhold_checking_tools():
     gated = set(build_server(prerequisite_problems=["Java 17 or later is required"])._tool_manager._tools)
     assert gated < full and gated <= ALWAYS_AVAILABLE_TOOLS | {"prerequisites"}
     assert "clone_boundary_report" not in gated and "open_questions" in gated
+
+
+def _probe_refusal_names_its_class(src: Path, tmp_path: Path) -> None:
+    """The named test's assertion: refusals over the protocol name their own class, never a traceback."""
+    import shutil
+
+    from deixon_engine.refine.begin import note_stateless
+    work = tmp_path / "refuse"
+    shutil.copytree(FIX, work)
+    note_stateless(str(work), "stdio refusal test runs outside a run")
+    out = _run(_call_once(src, "read_skill", {"name": "no-such-skill"}))
+    assert not out.is_error
+    body = json.loads(out.content[0].text)
+    assert body["refused"] == "UnknownSkill" and "no skill named" in body["reason"], body
+    state = work / ".deixon" / "stateless.json"
+    state.unlink()
+    state.mkdir()
+    out = _run(_call_once(src, "note_stateless", {"root": str(work), "reason": "refusal probe"}))
+    assert not out.is_error
+    body = json.loads(out.content[0].text)
+    assert body["refused"] == "OperationRefused" and "note_stateless" in body["reason"], body
+
+
+def test_stdio_refusal_names_the_refusal_class(tmp_path):
+    """A refusal through the protocol is the caller's body naming its own class, never a traceback."""
+    _probe_refusal_names_its_class(_default_src(), tmp_path / "healthy")
+
+
+# ------------------------------------------------------------------- rule 12: mutation rows and replay
+
+#: name -> (file relative to deixon_engine, old anchor, replacement, named probe test). The first row drops
+#: the refusal floor the server installs at its tool registrar, so a refusal leaves as a protocol error;
+#: the second replaces the refusal class mapper entry, so every refusal body is named ``Refusal``.
+MUTATIONS = {
+    "refusal-not-mapped-to-protocol-error": (
+        "mcp/server.py",
+        "    server.tool = _refusing_tools(server.tool)\n",
+        "    pass   # mutation: the refusal floor is not installed, so a refusal leaves as a protocol error\n",
+        "test_a_refusal_reaches_the_caller_as_a_body_over_stdio",
+    ),
+    "refusal-class-mapper-entry-removed": (
+        "mcp/server.py",
+        '    out = {"refused": type(exc).__name__, "reason": str(exc)}\n',
+        '    out = {"refused": "Refusal", "reason": str(exc)}  # mutation: the refusal class mapper entry is removed\n',
+        "test_stdio_refusal_names_the_refusal_class",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {
+        "refusal-not-mapped-to-protocol-error",
+        "refusal-class-mapper-entry-removed",
+    }
+    assert len(MUTATIONS) == 2
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    env["DX_MCP_STDIO_SRC"] = str(mutant)
+
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control first."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {' or '.join(row[3] for row in MUTATIONS.values())}: "
+          f"{_summary(control.stdout)}")
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived

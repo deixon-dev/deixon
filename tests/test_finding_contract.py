@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
 
 import pytest
 
@@ -747,3 +751,133 @@ def enc_small_ok(enc: C.Encoding, budget: int) -> bool:
     assert probe.refused is None
     assert probe.probes == enc.probes == budget
     return probe.path == []
+
+
+# ------------------------------------------------------------------- §1.5: two-process finding identity and the replay
+
+PROBE_SCRIPT = r"""
+import json, sys, tempfile
+from pathlib import Path
+from deixon_engine.findings import contract as C, report as R, run as RUN, store as S
+src = "def f0():\n    pass\n\n\ndef f1():\n    pass\n\n\ndef f2():\n    pass\n\n\ndef f3():\n    pass\n\n\ndef f4():\n    pass\n\n\ndef f5():\n    pass\n"
+records = [C.mint_record(mode="code", kind="wait-without-predicate-loop",
+                         unit={"path": "m.py", "function": f"f{i}", "text_digest": C.text_digest(src, f"f{i}")},
+                         basis="read", locator=C.no_locator("read")) for i in range(6)]
+with tempfile.TemporaryDirectory() as d:
+    store = S.Store(Path(d) / "store")
+    report = RUN.Run(store, "r1").produce_round(records, diff=R.Diff.of([]), head=R.MappingHead(),
+                                               language="Python")
+    print(json.dumps({
+        "records": store.round_record("r1")["records"],
+        "export": [r["fingerprint"] for r in store.export_records("r1")],
+        "render": report.render(),
+    }, sort_keys=True))
+"""
+
+
+def _findings_run(seed: int) -> dict:
+    env = {**os.environ, "PYTHONHASHSEED": str(seed)}
+    engine_src = os.environ.get("DX_FINDINGS_SRC") or str(Path(C.__file__).resolve().parents[2])
+    env["PYTHONPATH"] = engine_src
+    proc = subprocess.run([sys.executable, "-c", PROBE_SCRIPT], capture_output=True, text=True, env=env,
+                          cwd=ROOT, timeout=300)
+    assert proc.returncode == 0, f"PYTHONHASHSEED={seed} failed:\n{proc.stderr[-2000:]}"
+    return json.loads(proc.stdout)
+
+
+def test_finding_ids_and_order_are_the_same_in_two_processes():
+    """The same tree in two interpreters gives identical slice ids, finding ids and rendered rows."""
+    first = _findings_run(0)
+    assert first["records"] and first["export"] and first["render"]
+    for seed in (1, 2):
+        assert _findings_run(seed) == first, f"PYTHONHASHSEED={seed} changes the finding ids or their order"
+
+
+# ------------------------------------------------------------------- rule 12: mutation rows and replay
+
+MUTATIONS = {
+    "finding-id-sorted-by-set-iteration": (
+        "findings/report.py",
+        '                            "records": sorted(by_fp)})\n',
+        '                            "records": list(set(by_fp))})  # mutation: finding ids sorted by set iteration\n',
+        "test_finding_ids_and_order_are_the_same_in_two_processes",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"finding-id-sorted-by-set-iteration"}
+    assert len(MUTATIONS) == 1
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    env["DX_FINDINGS_SRC"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control first."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {' or '.join(row[3] for row in MUTATIONS.values())}: "
+          f"{_summary(control.stdout)}")
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived

@@ -32,10 +32,14 @@ false claim), so the author either writes a documented form or adds an ``ALLOWED
 reviewed prose that must still match, so an entry cannot outlive its line.
 """
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
 
 EXCEPTION = ("model_derived_tests", "agent-written adapter", "guidance")
 ENTRY_PAGES = (
@@ -83,6 +87,23 @@ _CONTEXT = re.compile(r"(?i)\b(?:deixon|the tool|the engine|the server|static-on
 #: (path, substring): a legitimate line the phrase list would otherwise flag.
 #: Each entry must still match, so an exemption cannot outlive its line.
 ALLOWED: dict[str, tuple[str, ...]] = {}
+
+_PERCENT = re.compile(r"\b\d+(?:\.\d+)?\s*%")
+_INTERVAL = re.compile(
+    r"(?i)(?:\bCI\b|\bconfidence interval\b|\binterval\b|"
+    r"\d+(?:\.\d+)?\s*[\u2013\u2014-]\s*\d+(?:\.\d+)?\s*%)"
+)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def percentage_violations(text: str) -> list[str]:
+    """Sentences that quote a percentage with no interval beside it; it does not check for a denominator N."""
+    flat = re.sub(r"\s+", " ", text).strip()
+    if not flat:
+        return []
+    return [s for s in _SENTENCE.split(flat)
+            if _PERCENT.search(s) and not _INTERVAL.search(s)]
+
 
 _ABBREV = re.compile(r"(?i)\b(?:e\.g|i\.e|etc|cf|vs)\.(?=\s|$|[,;)])")
 _PROTECT = "\u2024"
@@ -268,3 +289,119 @@ def test_allowed_suppresses_a_legitimate_line():
     line = "deixon never runs your code."
     assert violations("d.md", line)
     assert violations("d.md", line, allowed={"d.md": ("never runs your code",)}) == []
+
+
+def test_a_percentage_without_an_interval_is_flagged():
+    planted = "deixon finds 90% of defects in tested code."
+    assert percentage_violations(planted) == [planted]
+    allowed = "deixon finds 90% (95% CI 80-95) of defects in tested code."
+    assert percentage_violations(allowed) == []
+    assert percentage_violations("a fixture with no rate wording.") == []
+
+
+# ------------------------------------------------------------------- rule 12: mutation rows and replay
+
+MUTATIONS = {
+    "percentage-with-no-interval-unflagged": (
+        "tests/test_claim_wording.py",
+        '    return [s for s in _SENTENCE.split(flat)\n'
+        '            if _PERCENT.search(s) and not _INTERVAL.search(s)]\n',
+        '    return [s for s in _SENTENCE.split(flat)\n'
+        '            if False and _PERCENT.search(s) and not _INTERVAL.search(s)]  '
+        '# mutation: a percentage with no interval is unflagged\n',
+        "test_a_percentage_without_an_interval_is_flagged",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"percentage-with-no-interval-unflagged"}
+    assert len(MUTATIONS) == 1
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A copy of the engine under ``dest``, symlinked to the worktree's with only ``patches`` differing.
+
+    Patching a repository file outside ``src/deixon_engine`` (this test module's own helper) copies that
+    file to the same relative place under ``dest`` and replaces its one anchor there.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    engine = {}
+    for rel, (old, new) in patches.items():
+        if rel.startswith("src/deixon_engine/"):
+            engine[rel.removeprefix("src/deixon_engine/")] = (old, new)
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = (ROOT / rel).read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        target.write_text(text.replace(old, new, 1))
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", engine)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control first."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        mutant = _mutant(tmp_path / name, {rel: (old, new)})
+        path = mutant / rel if not rel.startswith("src/deixon_engine/") else HERE
+        result = _pytest(test_name, mutant, path=path)
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {' or '.join(row[3] for row in MUTATIONS.values())}: "
+          f"{_summary(control.stdout)}")
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived

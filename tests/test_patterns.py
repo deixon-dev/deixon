@@ -633,6 +633,9 @@ MUTANTS = {
     "cleanup: receiver alone pairs": (
         'elif subj["recv"] and recv == subj["recv"] and (not mine or not refs or (mine & refs)):',
         'elif subj["recv"] and recv == subj["recv"]:'),
+    "lock-order-cycle-detector-removed": (
+        "    out = d.waits() + d.closures() + d.cleanup() + d.lock_cycles() + d.callbacks_under_lock() + d.own_joins() \\\n",
+        "    out = d.waits() + d.closures() + d.cleanup() + d.callbacks_under_lock() + d.own_joins() \\\n"),
     # 4. interprocedural acquisitions: without the call edges, the Bank cycle disappears
     "lock order: no call edges": ("                if not held or status.startswith((\"arg:\", \"drain:\")):\n                    continue\n                for g in targets:",
                                   "                if True:\n                    continue\n                for g in targets:"),
@@ -865,6 +868,18 @@ def test_reverting_a_fix_reddens_its_named_test(label, index):
     mutant = load_mutant(source.replace(old, new))
     with pytest.raises(AssertionError):
         globals()[named](mutant.bug_patterns(index))
+
+
+def test_lock_order_cycle_detector_removed_reddens_its_named_test(index):
+    """The row deletes the lock-order-cycle detector; the named positive test must pass healthy and fail patched."""
+    label = "lock-order-cycle-detector-removed"
+    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 50
+    old, new = MUTANTS[label]
+    source = SRC.read_text()
+    assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"
+    test_exactly_the_positives(load_mutant(source).bug_patterns(index))
+    with pytest.raises(AssertionError):
+        test_exactly_the_positives(load_mutant(source.replace(old, new)).bug_patterns(index))
 
 
 def test_unmutated_copy_passes(index):

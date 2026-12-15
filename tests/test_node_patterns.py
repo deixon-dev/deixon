@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from pathlib import Path
 
 import pytest
 
+from deixon_engine.facts import node_patterns as node_mod
 from deixon_engine.facts.node_patterns import _callee_key, node_patterns
 from deixon_engine.index.node_extract import extract_tree
 
 FIX = Path(__file__).parent / "fixtures" / "node" / "patterns"
+SRC = Path(node_mod.__file__)
 
 
 @pytest.fixture(scope="module")
@@ -122,3 +126,51 @@ def test_node_arm_wires_all_three_kinds(raw):
     pats = inputs_from_raw(raw, FIX).patterns
     assert {p.kind for p in pats} == {
         "listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive"}
+
+
+# ------------------------------------------------------------------------- rule 12: the mutation row and replay
+
+#: The Node detector row named for this file: deleting the listener-removed-unevenly rule in a copy of the
+#: detector module must redden its positive test on the same extracted fixture.
+MUTATIONS = {
+    "listener-removed-unevenly-rule-deleted": (
+        "        if len(handlers) < 2 or key in cleared or key in unattributed:\n"
+        "            continue\n",
+        "        if True:  # mutation: the listener-removed-unevenly rule is deleted\n"
+        "            continue\n",
+        "test_uneven_removal_fires_and_balanced_is_quiet",
+    ),
+}
+
+
+def _load_mutant(source: str):
+    name = "deixon_engine.facts._node_patterns_mutant_replay"
+    mutant = types.ModuleType(name)
+    mutant.__package__ = "deixon_engine.facts"
+    sys.modules[name] = mutant
+    try:
+        exec(compile(source, str(SRC) + " (mutant)", "exec"), mutant.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return mutant
+
+
+def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
+    assert set(MUTATIONS) == {"listener-removed-unevenly-rule-deleted"}
+    assert len(MUTATIONS) == 1
+    for name, (old, new, test_name) in MUTATIONS.items():
+        text = SRC.read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def test_mutations_replay(raw):
+    """The row's named test passes on the shipped detector and fails on the patched copy."""
+    for name, (old, new, test_name) in MUTATIONS.items():
+        source = SRC.read_text()
+        healthy = {(p.kind, p.function): p for p in node_patterns(raw)}
+        globals()[test_name](healthy)
+        mutant = _load_mutant(source.replace(old, new, 1))
+        with pytest.raises(AssertionError):
+            globals()[test_name]({(p.kind, p.function): p for p in mutant.node_patterns(raw)})
