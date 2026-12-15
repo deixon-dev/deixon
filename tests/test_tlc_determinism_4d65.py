@@ -5,8 +5,17 @@ gave different schedules, ids and, for some, verdicts (uncertain vs confirmed). 
 worker and a fresh metadir; the remaining cause was TLC's fingerprint polynomial (``-fp``), which it picks at random
 on every run. Single-worker BFS makes a safety trace independent of it, but the liveness checker's search for a
 violating cycle is not: the lasso it reports changed with the polynomial. Every command line the engine builds now
-carries ``-workers 1 -fp 0 -seed 0`` (``checker.tlc.DETERMINISM``)."""
+carries ``-workers 1 -fp 0 -seed 0`` (``checker.tlc.DETERMINISM``).
 
+The equality cases run each TLC invocation in a fresh Python interpreter under its own ``PYTHONHASHSEED``, so a
+hash-order leak in the Python half of the confirmation id is visible and not hidden by reusing one process."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +26,8 @@ from deixon_engine.checker import tlc as tlc_mod
 from deixon_engine.checker.process import ProcessResult
 from deixon_engine.errors import SpecError
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "deixon_engine"
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src" / "deixon_engine"
 
 # a fair spec that never settles: many cycles violate the property, and which lasso TLC reports depends on the
 # fingerprint polynomial (measured: -fp 0..10, 50, 100 gave 7 distinct traces)
@@ -36,26 +46,64 @@ Settles == <>[](x = 0 /\\ y = 0)
 """
 LASSO_CFG = "SPECIFICATION Spec\nPROPERTY Settles\n"
 
+RUN_TLC_IN_A_PROCESS = """\
+import json, sys, warnings
+warnings.filterwarnings("ignore")
+sys.path.insert(0, sys.argv[1])
+from deixon_engine.checker.tlc import run_tlc
+run = run_tlc(sys.argv[2], sys.argv[3], timeout=120)
+trace = [[s.index, s.action, list(s.args), sorted(s.values.items())] for s in run.trace]
+print(json.dumps({"outcome": run.outcome, "violated": run.violated, "trace": trace,
+                  "back_to_state": run.back_to_state,
+                  "pinned": "with fp 0 and seed 0" in run.raw.stdout}, sort_keys=True))
+"""
 
-def _trace(run):
-    return [(s.index, s.action, s.args, tuple(sorted(s.values.items()))) for s in run.trace], run.back_to_state
+GRAPH_IN_A_PROCESS = """\
+import json, sys, warnings
+warnings.filterwarnings("ignore")
+sys.path.insert(0, sys.argv[1])
+from deixon_engine.checker import graph as graph_mod
+g = graph_mod.state_graph(sys.argv[2], sys.argv[3], timeout=120)
+print(json.dumps({"text": g.text, "initial": g.initial, "edges": g.edges}, sort_keys=True))
+"""
+
+
+def _python_env(seed: int) -> dict:
+    return {**os.environ, "PYTHONHASHSEED": str(seed),
+            "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT / "shims" / "python")])}
+
+
+def _in_a_process(script: str, args: list[str], seed: int) -> dict:
+    env = _python_env(seed)
+    run = subprocess.run([sys.executable, "-B", "-c", script, *args], capture_output=True, text=True,
+                         env=env, timeout=600)
+    assert run.returncode == 0, run.stderr[-2000:]
+    return json.loads(run.stdout.strip().splitlines()[-1])
+
+
+def _trace(record: dict):
+    return [(s[0], s[1], tuple(s[2]), tuple(tuple(kv) for kv in s[3])) for s in record["trace"]], \
+        record["back_to_state"]
 
 
 def test_a_liveness_counterexample_is_the_same_on_every_run(tmp_path):
     m, c = write_tla(tmp_path, "Lasso", LASSO, LASSO_CFG)
-    runs = [tlc_mod.run_tlc(m, c, timeout=120) for _ in range(6)]
-    assert {r.outcome for r in runs} == {"property"} and {r.violated for r in runs} == {"Settles"}
-    assert all(r.trace for r in runs)
+    runs = [_in_a_process(RUN_TLC_IN_A_PROCESS, [str(ROOT / "src"), str(m), str(c)], seed)
+            for seed in range(6)]
+    assert {r["outcome"] for r in runs} == {"property"} and {r["violated"] for r in runs} == {"Settles"}
+    assert all(r["trace"] for r in runs)
     first = _trace(runs[0])
-    assert all(_trace(r) == first for r in runs[1:]), [len(r.trace) for r in runs]
-    assert "with fp 0 and seed 0" in runs[0].raw.stdout
+    assert all(_trace(r) == first for r in runs[1:]), [len(r["trace"]) for r in runs]
+    assert runs[0]["pinned"]
 
 
 def test_the_state_graph_names_its_states_the_same_on_every_run(tmp_path):
     """The dot dump names each state by its fingerprint: with a random polynomial the names changed per run."""
     m, c = write_tla(tmp_path, "Lasso", LASSO, LASSO_CFG)
-    g1, g2 = graph_mod.state_graph(m, c, timeout=120), graph_mod.state_graph(m, c, timeout=120)
-    assert g1.text == g2.text and g1.initial == g2.initial and g1.edges == g2.edges
+    first = _in_a_process(GRAPH_IN_A_PROCESS, [str(ROOT / "src"), str(m), str(c)], 0)
+    second = _in_a_process(GRAPH_IN_A_PROCESS, [str(ROOT / "src"), str(m), str(c)], 1)
+    assert first["text"] and first["initial"] and first["edges"], "the fixture produced no state graph"
+    assert first == second
 
 
 def _capture(monkeypatch):
