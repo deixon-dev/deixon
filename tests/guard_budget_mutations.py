@@ -14,17 +14,19 @@ How a row is measured (``measure``):
 * the patched source is imported the same way and the probe must raise -- an ``AssertionError`` from the
   probe, or the module's own ``OverBudget`` where the row leaves that exception unhandled. Either is a bite.
 
-The fixtures are shared, not copied: ``budget_repo``, the guard and review stand-ins, ``spin`` and ``alive``
-live here and the test module imports them, so a probe and its test cannot drift onto two different fixtures.
-The one deliberate difference is the *size* of the stand-ins. The test's guard spins for 30 s and its review
-child sleeps for 600 s -- what the real run looks like beside a 2 s budget. The probe's spin and child sleep
-for a few seconds, because a row that never arms the timer has to make the probe **fail**, and a probe that
-waited 600 s for its child would hang instead.
+The fixtures are shared, not copied: ``budget_repo``, the guard and review stand-ins, ``spin``, ``alive``,
+``lock_is_held`` and ``hold_the_lock`` live here and the test module imports them, so a probe and its test
+cannot drift onto two different fixtures. The one deliberate difference is the *size* of the stand-ins.
+The test's guard spins for 30 s, its review child sleeps for 600 s and its lock holder holds for 16 s --
+what the real run looks like beside a 2 s budget. The probe's spin and child sleep for a few seconds, and
+its holder for 6 s, because a row that never arms the timer has to make the probe **fail**, and a probe
+that waited 600 s for its child would hang instead.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import importlib.util
 import itertools
 import os
@@ -99,6 +101,77 @@ def alive(pid: int) -> bool:
     return r.stdout.strip() != "" and not r.stdout.strip().startswith("Z")
 
 
+# The lock, in another process. A run holds ``deixon-guard/.lock`` for as long as its phases take, so
+# a holder that holds it for ``seconds`` of its own work is what a second commit's run queues behind.
+
+HOLDER = """
+import sys, time
+from deixon_engine.guard import hook, jit
+
+repo, pkg, store, sha, seconds, body, done = sys.argv[1:8]
+
+def stand_in(*a, **k):
+    end = time.monotonic() + float(seconds)
+    while time.monotonic() < end:           # the holder's own work: it holds the lock while it burns this
+        pass
+    return None, body, {"modules": 0}
+
+jit.run = stand_in
+hook.run(repo, pkg, store, sha, review=False, budget_seconds=600)
+open(done, "w").write("the holder finished its own run")
+"""
+
+# The holder is started through a launcher that exits at once, so the holder is a *sibling* of the run
+# that queues behind it, not its child: ``hook.end_children`` ends the run's descendants, and the field's
+# queue is three processes started by git, none of them below another.
+LAUNCH = """
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c", sys.argv[1], *sys.argv[2:]], stdin=subprocess.DEVNULL,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+"""
+
+
+def lock_is_held(path: Path) -> bool:
+    """Whether another process holds ``path``: a non-blocking try that fails means the lock is someone
+    else's, so a run that waited never took it, never broke it and never released it."""
+    with open(path, "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return False
+
+
+def hold_the_lock(lock: Path, repo: Path, sha: str, seconds: float, done: Path,
+                  body: str = "the holder's own verdict", timeout: float = 60.0) -> None:
+    """Take ``lock`` in another process, as an overlapping commit's run does, and hold it for ``seconds``
+    of that run's own work; ``done`` is written when the holder finishes its run. Returns once the lock
+    is actually held, so a caller's timing starts from a real queue."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+        p for p in (src, os.environ.get("PYTHONPATH", "")) if p)}
+    subprocess.run([sys.executable, "-c", LAUNCH, HOLDER, str(repo), "pkg", "golden.json", sha,
+                    str(seconds), body, str(done)], check=True, env=env, timeout=timeout)
+    end = time.time() + timeout
+    while time.time() < end:
+        if lock_is_held(lock):
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"no holder took the lock within {timeout:g}s")
+
+
+def wait_for_file(path: Path, seconds: float) -> bool:
+    """Whether ``path`` appeared within ``seconds``: the holder's own run finished, or it did not."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if path.exists():
+            return True
+        time.sleep(0.02)
+    return path.exists()
+
+
 # ------------------------------------------------------------------------------------- the rows and their probe
 
 def probe_the_deadline_ends_the_run(module, fixtures: dict) -> None:
@@ -153,6 +226,107 @@ def probe_the_deadline_ends_the_run(module, fixtures: dict) -> None:
     assert not alive(child.pid), "the review child is still running after the run returned"
 
 
+def probe_the_lock_wait_is_inside_the_budget(module, fixtures: dict) -> None:
+    """Test 3's assertions against whichever module is handed in: a run queued behind the guard lock is
+    ended by its own budget -- it returns inside the budget, its one report says it stopped waiting in
+    phase ``waiting for the guard lock`` with ``finished: nothing``, and it runs none of its phases --
+    and the holder it queued behind is untouched, still holding the lock when the run returns and still
+    finishing its own run afterwards."""
+    from deixon_engine.guard import jit
+    from deixon_engine.mcp import headless
+
+    repo, sha, budget = fixtures["repo"], fixtures["sha"], fixtures["budget"]
+    lock = module.report_dir(str(repo)) / ".lock"
+    done = repo.parent / f"holder-{next(_SERIAL)}.done"
+    hold_the_lock(lock, repo, sha, fixtures["lock_hold"], done)
+    real = (jit.run, headless.call_tool)
+    spawned: list = []
+    try:
+        jit.run, headless.call_tool = quick_guard(), review_child(spawned, fixtures["short_sleep"])
+        t0, c0 = time.time(), time.process_time()
+        report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
+        elapsed, cpu = time.time() - t0, time.process_time() - c0
+
+        assert elapsed < fixtures["lock_bound"], (
+            f"the queue is outside the budget: the run returned after {elapsed:.1f}s on a {budget}s "
+            f"budget, behind a holder that holds for {fixtures['lock_hold']:g}s")
+        assert lock_is_held(lock), "the holder's lock was gone when the run returned: it was not queued"
+        assert "in phase 'waiting for the guard lock'" in report, report
+        assert "finished: nothing" in report, report
+        assert "stats: -" in report, "no verdict was reached, so there is nothing to write but '-'"
+        assert spawned == [], "the run started a child after the budget had already ended it"
+        assert cpu < 0.5, f"the waiter burned {cpu:.1f}s of CPU: it was not waiting on a lock"
+    finally:
+        jit.run, headless.call_tool = real
+        for child in spawned:
+            with contextlib.suppress(Exception):
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+        wait_for_file(done, fixtures["lock_hold"] + 30)   # the holder's own run ends, however this probe did
+    assert done.exists(), "the holder never finished its own run"
+
+
+def probe_a_queue_stopped_run_leaves_a_complete_report_alone(module, fixtures: dict) -> None:
+    """The clobber test's assertions against whichever module is handed in: behind the lock, with a
+    complete report already on disk for the same commit (and that commit ``HEAD``, so ``latest.txt`` holds
+    it too), a run the budget stops in the queue leaves the complete report byte-identical, writes its own
+    cut report to ``<sha12>.queued.txt``, prints a ``parent:`` line that says the parent was not read, and
+    leaves ``latest.txt`` alone.
+
+    Its own repository, not the shared fixture's: it needs a commit whose parent has a parent, so the
+    holder's own run has work to do while it holds the lock, and a commit after it to be ``HEAD``."""
+    from test_guard_hook import _commit_file, _sha
+
+    base = fixtures["repo"].parent / f"clobber-{next(_SERIAL)}"
+    repo = budget_repo(base)
+    _commit_file(repo, "pkg/box.py", "def step(n):\n    return n + 3\n")
+    sha = _sha(repo)
+    held = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD^"], capture_output=True,
+                          text=True, check=True).stdout.strip()
+    out = module.report_dir(str(repo))
+    out.mkdir(parents=True, exist_ok=True)
+    complete = out / f"{sha[:12]}.txt"
+    earlier = (f"commit:  {sha}\nparent:  {held}\npackage: pkg\n\n"
+               f"no temporal or structural change in modelled slices\n\nstats: {{\"modules\": 0}}\n")
+    complete.write_text(earlier)
+    (out / "latest.txt").write_text(earlier)
+
+    from deixon_engine.guard import jit
+    from deixon_engine.mcp import headless
+
+    done = base / f"holder-{next(_SERIAL)}.done"
+    hold_the_lock(out / ".lock", repo, held, fixtures["lock_hold"], done)
+    real = (jit.run, headless.call_tool)
+    spawned: list = []
+    try:
+        jit.run, headless.call_tool = quick_guard(), review_child(spawned, fixtures["short_sleep"])
+        t0 = time.time()
+        path = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=fixtures["budget"])
+        elapsed = time.time() - t0
+
+        assert elapsed < fixtures["lock_bound"], (
+            f"the queue is outside the budget: the run returned after {elapsed:.1f}s on a "
+            f"{fixtures['budget']}s budget")
+        assert complete.read_text() == earlier, (
+            "a run stopped in the queue wrote its no-verdict report over the commit's complete report")
+        assert path == out / f"{sha[:12]}.queued.txt", f"the cut report landed at {path}"
+        cut = path.read_text()
+        assert "in phase 'waiting for the guard lock'" in cut, cut
+        assert "parent:  not read (the run stopped waiting for the lock)" in cut, cut
+        assert "parent:  -" not in cut, "the cut report prints a root commit's parent token"
+        assert (out / "latest.txt").read_text() == earlier, "a queue-stopped run repointed latest.txt"
+        assert spawned == [], "the run started a child after the budget had already ended it"
+    finally:
+        jit.run, headless.call_tool = real
+        for child in spawned:
+            with contextlib.suppress(Exception):
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+        wait_for_file(done, fixtures["lock_hold"] + 30)   # the holder's own run ends, however this probe did
+
+
 @dataclass(frozen=True)
 class Mutation:
     """One row of the table: a textual patch over the module, and the probe that must fail under it."""
@@ -178,7 +352,36 @@ class Verdict:
 ARMED = "            signal.setitimer(signal.ITIMER_REAL, self.seconds)      # the box: one run, one deadline\n"
 HANDLED = ("        except OverBudget:\n"
            "            end_children()                        # the review server goes with the run, not after it\n")
+QUEUED_INSIDE = (
+    "            with deadline:                        # the box covers the queue and every phase, index work included\n"
+    "                deadline.at(\"waiting for the guard lock\")\n"
+    "                fcntl.flock(lock, fcntl.LOCK_EX)  # overlapping commits queue here, inside the budget\n"
+    "                locked = True\n"
+    "                deadline.at(\"guard\")\n")
+QUEUED_OUTSIDE = (
+    "            fcntl.flock(lock, fcntl.LOCK_EX)      # overlapping commits queue here, outside the budget\n"
+    "            locked = True\n"
+    "            with deadline:                        # the box covers the phases, not the queue\n"
+    "                deadline.at(\"guard\")\n")
 ORPHAN_TEST = "test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child"
+QUEUE_TEST = "test_a_run_queued_behind_the_guard_lock_is_ended_by_its_own_budget"
+CLOBBER_TEST = "test_a_queue_stopped_run_never_overwrites_a_complete_report"
+
+#: The cut report's own name, and the ``latest.txt`` line that must not follow it -- the pair that keeps a
+#: stopped run's "no verdict" off a complete report for the same commit. Reverted together, as they shipped.
+QUEUED_REPORT_NAMED = (
+    "        path = out / f\"{commit[:12]}.{'queued.txt' if queued else 'txt'}\"\n"
+    "        path.write_text(text)\n"
+    "        # a run for an older commit leaves latest alone; so does a queue-stopped one: it would put a\n"
+    "        # \"no verdict\" where a complete report for this commit already stands\n"
+    "        if not queued and _git(repo, \"rev-parse\", \"HEAD\") == commit:\n")
+QUEUED_REPORT_CLOBBERS = (
+    "        path = out / f\"{commit[:12]}.txt\"\n"
+    "        path.write_text(text)\n"
+    "        if _git(repo, \"rev-parse\", \"HEAD\") == commit:\n")
+#: The parent line: a run the budget stopped in the queue never read the parent, unlike a root commit.
+PARENT_SAID = "            f\"commit:  {commit}\", f\"parent:  {_parent_line(parent, queued)}\", f\"package: {pkg}\",\n"
+PARENT_AS_ROOT = "            f\"commit:  {commit}\", f\"parent:  {parent or '-'}\", f\"package: {pkg}\",\n"
 
 MUTATIONS: list[Mutation] = [
     Mutation(
@@ -203,6 +406,33 @@ MUTATIONS: list[Mutation] = [
         test=ORPHAN_TEST,
         probe=probe_the_deadline_ends_the_run,
         note="the deadline still fires, but nothing turns it into a report: the run raises instead",
+    ),
+    Mutation(
+        name="lock-wait-outside-the-budget",
+        old=QUEUED_INSIDE,
+        new=QUEUED_OUTSIDE,
+        test=QUEUE_TEST,
+        probe=probe_the_lock_wait_is_inside_the_budget,
+        note="the queue for the lock taken before the deadline is armed: the clock starts once the run holds "
+             "the lock, so a run that waits 16 s behind another on a 2 s budget reports 2 s",
+    ),
+    Mutation(
+        name="queue-clobbers-a-complete-report",
+        old=QUEUED_REPORT_NAMED,
+        new=QUEUED_REPORT_CLOBBERS,
+        test=CLOBBER_TEST,
+        probe=probe_a_queue_stopped_run_leaves_a_complete_report_alone,
+        note="the cut report written under the commit's own name, and latest.txt repointed for HEAD: a run "
+             "that never got the lock replaces a complete report's verdict with its own no-verdict",
+    ),
+    Mutation(
+        name="queue-stopped-parent-reads-as-root",
+        old=PARENT_SAID,
+        new=PARENT_AS_ROOT,
+        test=CLOBBER_TEST,
+        probe=probe_a_queue_stopped_run_leaves_a_complete_report_alone,
+        note="the parent line falls back to the dash a root commit prints, so a run stopped in the queue "
+             "reads as \"this commit has no parent\"",
     ),
 ]
 

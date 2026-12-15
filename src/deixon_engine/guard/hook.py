@@ -67,17 +67,33 @@ from that commit against the receipt. The hook is the local, early answer; the s
 ``<git dir>/deixon-guard/<sha12>.txt``, and to ``latest.txt`` when that commit is still ``HEAD``. Runs
 queue on a lock. Whatever happens (a first commit, no store, a guard error), ``run`` writes a
 report saying so and returns normally. It never re-approves: making a change the new golden is
-the person's step (deixon_engine/skills/change-guard.md).
+the person's step (deixon_engine/skills/change-guard.md). The one exception to the name: a run the
+budget stopped while it was still queued writes ``<sha12>.queued.txt`` and leaves ``latest.txt``
+alone, because its "no verdict" must never replace the verdict a complete report holds for that
+commit, nor stand in ``latest.txt`` as that commit's report.
 
 One run carries a wall-clock budget (``--budget``, default 1800 s), armed here with
 ``signal.setitimer``: ``SIGALRM`` interleaves between bytecodes, so it reaches the pure-Python index
-and survey work that a socket or subprocess timeout cannot. A run that passes its budget is ended,
-its children are ended with it, and it still writes its report -- saying which phase it was cut in
-and what had finished -- and exits 0, because the guard's value is the verdict and a report that
-says it was stopped is worth more than silence. The default is 1800 s, not 900: a cold run of this
-repository has been measured at about 19 minutes, so 900 s would truncate an honest run. ``run`` also
-makes itself its own process group, so a deadline outside it (a wrapper's ``timeout``) can end the
-review server with it: ``kill -- -PGID``, never just the wrapper.
+and survey work that a socket or subprocess timeout cannot. It is armed *before* the run queues for
+the lock, so the wait is inside the budget as well: three hooks can queue, and the one at the back
+waits the two in front of it at 0% CPU, which is time the run spent and its own clock must count. A
+run that passes its budget is ended, its children are ended with it, and it still writes its report
+-- saying which phase it was cut in and what had finished, ``waiting for the guard lock`` and
+``finished: nothing`` when it never got the lock at all -- and exits 0, because the guard's value is
+the verdict and a report that says it was stopped is worth more than silence. The default is 1800 s,
+not 900: a cold run of this repository has been measured at about 19 minutes, so 900 s would truncate
+an honest run.
+
+What that costs, at those two numbers: this repository's cold run is about 1140 s and the shipped
+budget is 1800 s, so a queue of three cold runs no longer ends with three verdicts. The first holds
+the lock for ~1140 s; the second reaches the lock with ~660 s of its budget left and is cut short of
+its own ~1140 s; the third waits behind ~2280 s of the two ahead -- longer than its whole budget --
+so it is stopped in the queue and ends with no verdict at all, where before this change it waited
+the queue out at 0% CPU and had its verdict at about 3420 s, late. Each is the price of the clock
+counting the queue; a run that does not wait for the lock is unaffected.
+
+``run`` also makes itself its own process group, so a deadline outside it (a wrapper's
+``timeout``) can end the review server with it: ``kill -- -PGID``, never just the wrapper.
 
 The report also names the slice proposals the commit touches
 (``review/touched.py``, in every track, unscreened first), when ``<pkg>`` changed; a flag is not a finding.
@@ -882,19 +898,34 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
         service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
         budget_seconds: float = DEFAULT_BUDGET) -> Path:
     """One run for one commit, inside its wall-clock budget. A run the budget ends still writes its
-    report -- the deadline's line names the phase it cut and what finished -- and returns normally."""
+    report -- the deadline's line names the phase it cut and what finished -- and returns normally.
+
+    The budget covers the wait for the lock as well as the work. The deadline is armed *before*
+    ``flock``, so a run that queues behind another one is ended by its own clock instead of waiting out
+    the holder's hold: time spent queued is the run's time, whether or not it has a core to burn. A run
+    the budget ends while it is still queued writes one report saying it stopped in phase ``waiting for
+    the guard lock`` with ``finished: nothing``, runs none of its phases, and never touches the lock the
+    holder still owns. That report is ``<sha12>.queued.txt``, not the commit's own ``<sha12>.txt``, and
+    ``latest.txt`` is left as it was: a run that never looked at the commit has no verdict to put where a
+    complete report's verdict for the same commit already sits. Its ``parent:`` line says the parent was
+    not read, not ``-``, which is what a root commit prints."""
     out = report_dir(repo)
     out.mkdir(parents=True, exist_ok=True)
+    started = time.strftime("%Y-%m-%d %H:%M:%S")
+    parent = stats = body = flags = examined = seconds = t1 = t2 = again = None
+    t0 = None
+    locked = False                                # whether this run ever got the lock, so it looked at the commit
+    deadline = Deadline(budget_seconds)
     with open(out / ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)          # overlapping commits queue here
-        started, t0 = time.strftime("%Y-%m-%d %H:%M:%S"), time.time()
-        parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
-        store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
-        stats = body = flags = examined = seconds = t1 = t2 = again = None
-        deadline = Deadline(budget_seconds)
         try:
-            with deadline:                        # the box covers every phase, index work included
+            with deadline:                        # the box covers the queue and every phase, index work included
+                deadline.at("waiting for the guard lock")
+                fcntl.flock(lock, fcntl.LOCK_EX)  # overlapping commits queue here, inside the budget
+                locked = True
                 deadline.at("guard")
+                t0 = time.time()
+                parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
+                store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
                 if parent is None:
                     body = f"{commit[:12]} has no parent: nothing to compare."
                 elif not store_path.exists():
@@ -935,8 +966,9 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
             end_children()                        # the review server goes with the run, not after it
         if again is not None:
             flags += "\n  updated with the commit's own proposals:\n" + again
+        queued = not locked                       # stopped in the queue: it never read the commit, so no verdict
         text = "\n".join([
-            f"commit:  {commit}", f"parent:  {parent or '-'}", f"package: {pkg}",
+            f"commit:  {commit}", f"parent:  {_parent_line(parent, queued)}", f"package: {pkg}",
             f"started: {started}", f"seconds: {_seconds(seconds)}", ""]
             + ([deadline.stopped, ""] if deadline.cut else [])
             + [_body(body, deadline), "",
@@ -945,14 +977,26 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                f"touched seconds: {_seconds(None if t1 is None else time.time() - t1)}", "",
                "E3 review:", examined or _cut_section(deadline, "E3 review"),
                f"review seconds: {_seconds(None if t2 is None else time.time() - t2)}", ""])
-        (out / f"{commit[:12]}.txt").write_text(text)
-        if _git(repo, "rev-parse", "HEAD") == commit:   # a run for an older commit leaves latest alone
+        path = out / f"{commit[:12]}.{'queued.txt' if queued else 'txt'}"
+        path.write_text(text)
+        # a run for an older commit leaves latest alone; so does a queue-stopped one: it would put a
+        # "no verdict" where a complete report for this commit already stands
+        if not queued and _git(repo, "rev-parse", "HEAD") == commit:
             (out / "latest.txt").write_text(text)
-    return out / f"{commit[:12]}.txt"
+    return path
 
 
 def _seconds(value: float | None) -> str:
     return "-" if value is None else f"{value:.2f}"
+
+
+def _parent_line(parent: str | None, queued: bool) -> str:
+    """The report's ``parent:`` value. ``-`` means the commit has no parent (a root commit); a run the
+    budget stopped in the queue never read the parent at all, and says so, because the same token there
+    would read as a first commit."""
+    if parent is not None:
+        return parent
+    return "not read (the run stopped waiting for the lock)" if queued else "-"
 
 
 def _body(body: str | None, deadline: Deadline) -> str:
