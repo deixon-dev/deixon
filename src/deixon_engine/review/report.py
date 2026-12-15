@@ -118,7 +118,37 @@ def check_report(review_output: dict, report: dict) -> dict:
                                                  key=lambda o: o != "introduced"):
             reasons.append("touched lists a touched proposal before an introduced one: "
                            "introduced first")
+    reasons += _golden_reasons(review_output, report)
     return {"pass": not reasons, "reasons": reasons}
+
+
+def _golden_reasons(review_output: dict, report: dict) -> list[str]:
+    """The golden block's one obligation: every item names a sentence, and a sentence quoting the approval's claim
+    quotes it. The block's own note is the review's opening line, so an agent cannot report a withheld claim as a
+    clean change without saying what it withheld."""
+    block = review_output.get("golden") or {}
+    want = {i["id"]: i for i in block.get("items") or [] if i.get("id")}
+    got, reasons = {}, []
+    for e in report.get("golden") or []:
+        if not isinstance(e, dict) or not e.get("id"):
+            reasons.append("a golden entry names no item id")
+            continue
+        if e["id"] in got:
+            reasons.append(f"{e['id']}: golden item reported twice")
+        got[e["id"]] = e
+    for k in sorted(want):
+        if k not in got:
+            reasons.append(f"{k}: golden item with no sentence")
+    for k in sorted(got):
+        if k not in want:
+            reasons.append(f"{k}: sentence for a golden item the review does not list")
+    for k in sorted(set(want) & set(got)):
+        sentence = str(got[k].get("sentence") or "")
+        if not sentence.strip():
+            reasons.append(f"{k}: empty sentence")
+        elif want[k].get("claim") and want[k]["claim"] not in sentence:
+            reasons.append(f"{k}: sentence does not quote the approved claim")
+    return reasons
 
 
 def report_template(review_output: dict) -> dict:
@@ -134,15 +164,22 @@ def report_template(review_output: dict) -> dict:
                         "effect": e.get("effect"), "sentence": "",
                         "scenario": ((e.get("counterexample") or {}).get("scenario") or "")}
                        for e in review_output.get("implications", [])],
-            "touched": [{"id": p.get("id")} for p in known + unknown]}
+            "touched": [{"id": p.get("id")} for p in known + unknown],
+            "golden": [{"id": i.get("id"), "sentence": ""}
+                       for i in (review_output.get("golden") or {}).get("items") or []],
+            "golden_note": (review_output.get("golden") or {}).get("note") or ""}
 
 
 def check_review_report(base_root: str | Path, head_root: str | Path, service: str,
-                        report: dict, profile: str | None = None) -> dict:
+                        report: dict, profile: str | None = None,
+                        store: str | Path | None = None) -> dict:
     """The gate: re-run the review from the roots and check the report against it. A
-    passing report is recorded against the review, which ``unpassed`` then covers."""
+    passing report is recorded against the review, which ``unpassed`` then covers.
+
+    ``store``: the golden store the recorded review was made with. Without it the re-run resolves what the tree
+    registers, so a review made with another store would be re-checked against a different one — and disagree."""
     from .diff import review
-    out = review(base_root, head_root, service=service, profile=profile)
+    out = review(base_root, head_root, service=service, profile=profile, store=store)
     checked = check_report(out, report)
     checked["reviewed"] = {"breaks": out.get("breaks", []), "restores": out.get("restores", [])}
     if checked["pass"]:

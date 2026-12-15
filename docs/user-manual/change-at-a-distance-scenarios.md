@@ -55,7 +55,7 @@ source.
 
 ## What deixon does with a change
 
-Reviewing a change, `review_diff(base, head, service)` and the lazy check (`src/deixon_engine/skills/review-diff.md`) do the following:
+Reviewing a change, `review_diff(base, head, service, store)` and the lazy check (`src/deixon_engine/skills/review-diff.md`) do the following:
 
 1. **Touched proposals.** The slice proposals of the head tree that the change reaches. Each says how:
    - **"writes its state":** a changed function writes the slice's state;

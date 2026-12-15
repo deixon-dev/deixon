@@ -353,7 +353,7 @@ ARMED = "            signal.setitimer(signal.ITIMER_REAL, self.seconds)      # t
 HANDLED = ("        except OverBudget:\n"
            "            end_children()                        # the review server goes with the run, not after it\n")
 QUEUED_INSIDE = (
-    "            with deadline:                        # the box covers the queue and every phase, index work included\n"
+    "            with deadline, contextlib.ExitStack() as stores:   # the box covers the queue and every phase, index work included\n"
     "                deadline.at(\"waiting for the guard lock\")\n"
     "                fcntl.flock(lock, fcntl.LOCK_EX)  # overlapping commits queue here, inside the budget\n"
     "                locked = True\n"
@@ -361,7 +361,7 @@ QUEUED_INSIDE = (
 QUEUED_OUTSIDE = (
     "            fcntl.flock(lock, fcntl.LOCK_EX)      # overlapping commits queue here, outside the budget\n"
     "            locked = True\n"
-    "            with deadline:                        # the box covers the phases, not the queue\n"
+    "            with deadline, contextlib.ExitStack() as stores:   # the box covers the phases, not the queue\n"
     "                deadline.at(\"guard\")\n")
 ORPHAN_TEST = "test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child"
 QUEUE_TEST = "test_a_run_queued_behind_the_guard_lock_is_ended_by_its_own_budget"

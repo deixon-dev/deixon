@@ -12,8 +12,8 @@ Phase C adds the wiring and the census: the tool decorator that opens and closes
 reports where it went (§5.2, §5.13), the sweep that takes the ambient temp (§5.1), the graph's declared
 ceiling (§5.14), ``main()``'s reap and sampler (§5.17), the admission that reads ``stop_admissions``
 (§5.14) — and the three static lists, held against an AST scan of ``src/``: the 32 runtime ``tempfile``
-sites and their 30 prefixes (§5.9), the 19 visible spawn sites plus the one string-literal spawn (§5.20),
-and every ``threading.Thread`` (§5.17).
+sites and their 30 prefixes (§5.9), the 22 visible spawn sites — 24 calls, two defs spawning twice — plus
+the one string-literal spawn (§5.20), and every ``threading.Thread`` (§5.17).
 """
 
 from __future__ import annotations
@@ -1114,9 +1114,11 @@ TEMP_SITES = {
 #: site could leave in the ambient temp, and it is named here so the equality below cannot hide it.
 _LAUNCHER_PREFIX = "dxe-launcher-"
 
-#: The 19 AST-visible spawn sites, by (file, def, callee), each with the reason it carries — the design's
-#: twenty minus the supervisor's literal, which no scan sees and the lint below declares by name.
-#: ``subprocess.run`` twice in one def is a count of two, so a third cannot hide behind the first two.
+#: The 22 AST-visible spawn sites, by (file, def, callee), each with the reason it carries — the design's
+#: twenty sites plus the review's own two (``review/golden.py:_run``, and the ``git archive`` export beside
+#: ``review_git``'s ref read) and the hook's byte read of a store (``guard/hook.py:_git_bytes``) — and the
+#: supervisor's literal, which no scan sees and the lint below declares by name. 24 calls over the 22 sites,
+#: because ``subprocess.run`` twice in one def is a count of two, so a third cannot hide behind the first two.
 SPAWN_SITES = {
     ("checker/process.py", "_run", "subprocess.Popen"):
         (1, "the checker child: env=child_env(), launched(pgid), the run's temp"),
@@ -1128,6 +1130,8 @@ SPAWN_SITES = {
         (2, "git config reads twice: no temp of its own"),
     ("guard/hook.py", "_git", "subprocess.run"):
         (1, "git: a read, writes no temp"),
+    ("guard/hook.py", "_git_bytes", "subprocess.run"):
+        (1, "git show <ref>:<store> as bytes: the store's own bytes for the digest, a read that writes no temp"),
     ("guard/hook.py", "_export", "subprocess.run"):
         (1, "git archive into a dir the caller named: no temp of its own"),
     ("guard/hook.py", "_ps", "subprocess.run"):
@@ -1149,7 +1153,13 @@ SPAWN_SITES = {
     ("review/bothsides.py", "_export", "subprocess.run"):
         (1, "git archive into a dir the caller named: no temp of its own"),
     ("review/diff.py", "review_git", "subprocess.run"):
-        (1, "git: a read, writes no temp"),
+        (2, "git rev-parse --verify <ref>^{commit}: which commit the export is, a read that writes no temp; "
+            "git archive --format=tar <ref>: the export itself, streaming the commit's tree into the temp dir "
+            "the caller named — git's own bytes, and no git library is a dependency here"),
+    ("review/golden.py", "_run", "subprocess.run"):
+        (1, "git rev-parse, merge-base --is-ancestor and rev-list --count: the store's ancestry and slice "
+            "identity, three reads that write no temp — the git binary is the only git there is here, and a "
+            "repository without it is an answer ((None, '')) rather than a crash"),
     ("survey/census.py", "_git", "subprocess.run"):
         (1, "git: a read, writes no temp"),
     ("survey/hunt.py", "git_commit", "subprocess.run"):
@@ -1304,8 +1314,8 @@ def test_the_sweep_takes_the_ambient_temp_not_the_run(pool, volume):
 def test_every_spawn_site_is_declared():
     """A child the engine spawns is declared, and the three that run product code carry the run env (§5.20).
 
-    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 20 declared call
-    sites, so a twenty-first anywhere in real code fails; the supervisor's own ``Popen`` inside the
+    Three assertions over one list — the design's (a), (b) and (c): the AST scan equals the 24 declared call
+    sites, so a twenty-fifth anywhere in real code fails; the supervisor's own ``Popen`` inside the
     ``_SUPERVISOR`` string literal is asserted by name, because no AST scan can see it and it *is* the
     process that runs the checker; and a text scan for the exact spelling ``subprocess.Popen(`` equals five,
     which is the one spelling an AST scan misses inside a string."""
@@ -1317,7 +1327,7 @@ def test_every_spawn_site_is_declared():
 
     declared = Counter({key: count for key, (count, _why) in SPAWN_SITES.items()})
     assert found == declared, (found - declared, declared - found)
-    assert sum(declared.values()) == 21
+    assert sum(declared.values()) == 24
     for key, (_count, why) in SPAWN_SITES.items():
         assert why.strip(), f"{key} is declared with no reason"
 

@@ -123,6 +123,7 @@ import traceback
 from pathlib import Path
 
 from ..errors import Refusal
+from .pointer import PointerRefused, register_store
 
 MARKER = "# deixon advisory guard"   # a substring of older hooks' marker too, so they stay recognised
 
@@ -284,6 +285,23 @@ def end_children(grace: float = CHILD_GRACE) -> list[int]:
 def _git(repo: str, *args: str) -> str | None:
     r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _git_bytes(repo: str, *args: str) -> bytes | None:
+    """One git read as the bytes git holds, with no text round-trip: no newline translation, nothing stripped.
+
+    A store's digest is taken over exactly the bytes it is made of, so the copy staged from the parent's commit has to
+    be the blob itself -- ``sha256`` of this equals ``sha256(git show <ref>:<store>)`` -- and not a text read, which
+    loses the trailing newline approval writes and turns a CRLF checkout's endings into LF: the digest would then name
+    a file the commit never held."""
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def _store_text(data: bytes | None) -> str | None:
+    """A git read of a store as text, for the store's own JSON rules (``store_changes``). The bytes are staged as they
+    are; only this reading of them is text."""
+    return None if data is None else data.decode("utf-8", "replace")
 
 
 def hook_path(repo: str, name: str = "post-commit") -> Path:
@@ -516,6 +534,13 @@ def install(repo: str, pkg: str, store: str, python: str | None = None, review: 
     if stranded is not None:
         raise HookRefused(f"{path}: {stranded!r} ends the shell above where the guard block goes, so the block would "
                           f"be installed and never run; move that line, or merge the guard in by hand")
+    # the install is the registration: every consumer (the review's golden block, the pre-push gate, the golden_*
+    # tools) reads this one pointer instead of carrying its own copy of the path. It is written before the hook, so
+    # a registration that refuses (a store already at the pointer's path) leaves nothing half-installed.
+    try:
+        register_store(repo, pkg, store)
+    except PointerRefused as exc:
+        raise HookRefused(str(exc)) from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_hook(path, above + block + below)
     path.chmod(0o755)
@@ -918,7 +943,9 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
     deadline = Deadline(budget_seconds)
     with open(out / ".lock", "w") as lock:
         try:
-            with deadline:                        # the box covers the queue and every phase, index work included
+            # the exit stack keeps the parent's staged store alive across both halves: the guard judges it, and the
+            # review must judge those same bytes, so it is closed only when the run is done with them
+            with deadline, contextlib.ExitStack() as stores:   # the box covers the queue and every phase, index work included
                 deadline.at("waiting for the guard lock")
                 fcntl.flock(lock, fcntl.LOCK_EX)  # overlapping commits queue here, inside the budget
                 locked = True
@@ -926,6 +953,7 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                 t0 = time.time()
                 parent = _git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1")
                 store_path = Path(store) if Path(store).is_absolute() else Path(repo) / store
+                judged = None                        # the store bytes the guard judges; the review judges the same
                 if parent is None:
                     body = f"{commit[:12]} has no parent: nothing to compare."
                 elif not store_path.exists():
@@ -934,9 +962,10 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                 else:
                     try:
                         from .jit import run as guard
-                        with parent_store(repo, store_path, parent, commit) as (judged, notes):   # the parent's store
-                            # registry=False: judge the commit's tree file, never the registry's LATEST
-                            _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
+                        # the parent's committed store, kept open for the review half (:E3 review below)
+                        judged, notes = stores.enter_context(parent_store(repo, store_path, parent, commit))
+                        # registry=False: judge the commit's tree file, never the registry's LATEST
+                        _, body, stats = guard(repo, parent, commit, pkg, judged, gate=False, registry=False)
                         if notes:
                             body = "\n".join(notes) + "\n\n" + body
                     except Exception:                    # advisory: an error is reported, never raised
@@ -950,8 +979,11 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                 deadline.done("touched proposals")
                 t2 = time.time()
                 deadline.at("E3 review")
-                examined = (review_section(repo, parent, commit, out, service, review_timeout) if review
-                            else "  off (installed with --no-review)")
+                # the guard's bytes, not the working copy's: a commit that changes the tracked store would otherwise
+                # have the two halves of this one report answer the same question differently (the store the guard
+                # judged says BLOCKING, the working copy's says "nothing here can refuse this change")
+                examined = (review_section(repo, parent, commit, out, service, review_timeout, store=judged)
+                            if review else "  off (installed with --no-review)")
                 deadline.done("E3 review")
                 deadline.at("proposals cache")
                 own = fill_cache(repo, pkg, commit)  # after the report's sections, for the next commit
@@ -1043,14 +1075,18 @@ def store_changes(old_text: str | None, new_text: str | None) -> list[str]:
 @contextlib.contextmanager
 def parent_store(repo: str, store_path: Path, parent: str, commit: str):
     """The store to judge ``commit`` against -- the one its parent committed -- and the notes for the report.
-    A store git does not track is read from the working copy (as before), and the note says so."""
+
+    The copy staged here is the parent's blob byte for byte: it comes from git as bytes, with no text round-trip, so
+    the digest the review records over it equals ``sha256(git show <parent>:<store>)`` and a person re-checking the
+    review later hashes the same bytes it was made with. A store git does not track is read from the working copy (as
+    before), and the note says so."""
     import tempfile
     try:
         rel = store_path.resolve().relative_to(Path(repo).resolve()).as_posix()
     except ValueError:
         rel = None
-    old = _git(repo, "show", f"{parent}:{rel}") if rel else None
-    new = _git(repo, "show", f"{commit}:{rel}") if rel else None
+    old = _git_bytes(repo, "show", f"{parent}:{rel}") if rel else None
+    new = _git_bytes(repo, "show", f"{commit}:{rel}") if rel else None
     if old is None:
         note = ("golden store new in this commit: judged against it as committed" if new is not None else
                 "golden store not tracked by git: read from the working copy (the parent's cannot be read)")
@@ -1058,8 +1094,8 @@ def parent_store(repo: str, store_path: Path, parent: str, commit: str):
         return
     with tempfile.TemporaryDirectory(prefix="dxe-golden-") as tmp:
         p = Path(tmp) / store_path.name
-        p.write_text(old)
-        yield p, store_changes(old, new)
+        p.write_bytes(old)                        # the blob's own bytes: what the digest names
+        yield p, store_changes(_store_text(old), _store_text(new))
 
 
 TOUCHED_SHOWN = 10
@@ -1184,6 +1220,8 @@ def _review_lines(res: dict, name: str) -> list[str]:
     restores = res.get("restores") or []
     lines = [f"  {len(mods)} module(s) re-checked under profile {res.get('profile', 'none')}, "
              f"{len(breaks)} broken, {len(restores)} restored (advisory: nothing gated)"]
+    from ..review.golden import render as render_golden
+    lines += [f"  {ln}" for ln in render_golden(res.get("golden") or {})]
     for label, items in (("broken", breaks), ("restored", restores)):
         for p in items[:REVIEW_SHOWN]:
             lines.append(f"  - {label}: {p}")
@@ -1227,11 +1265,40 @@ def drift_line(repo: str, res: dict, ref: str | None = None) -> str | None:
         return f"  skeleton drift queue unavailable: {type(e).__name__}: {e}"
 
 
+def stage_store(repo: str, out: Path, store: str | Path | None = None) -> Path | None:
+    """A byte-identical copy of the golden store the guard judged, under ``<git dir>/deixon-guard/golden.json``.
+
+    Two reasons, both binding: a review reads only the repository it reviews, and a recorded review can be re-checked
+    later with the exact bytes it was made with — the review's ``golden.digest`` is the sha256 of these bytes, and on
+    the hook's path the bytes handed in are the parent's committed blob as git holds it (``parent_store``), so
+    ``sha256(git show <parent>:<store>)`` is that same digest. Nothing verifies or reads the digest back today: it
+    names the bytes for a person, and no tool takes it as an input. None when there is no store to stage. The bytes
+    staged are the ones handed in, never a lookup of its own: staging the registered pointer where the guard judged the
+    parent's committed store is how the two halves of one report came to disagree (``review_section``).
+    """
+    src = Path(store) if store else None
+    try:
+        if src is None or not src.is_file():
+            return None
+        dest = Path(out) / "golden.json"
+        dest.write_bytes(src.read_bytes())
+        return dest
+    except OSError:
+        return None
+
+
 def review_section(repo: str, parent: str | None, commit: str, out: Path,
-                   service: str | None = None, timeout: int = REVIEW_TIMEOUT) -> str:
+                   service: str | None = None, timeout: int = REVIEW_TIMEOUT,
+                   store: str | Path | None = None) -> str:
     """E3: the report's change-review section for ``parent..commit``. Never raises:
     the review runs ``review_commits`` in a subprocess with a timeout, and the full
-    JSON lands beside the report. ``DEIXON_REVIEW=0`` skips it for one run."""
+    JSON lands beside the report. ``DEIXON_REVIEW=0`` skips it for one run. ``store`` is the golden store
+    the guard half judged — the parent's committed bytes, never the working copy's — and the review gets a
+    byte-identical staged copy of *that*, so the two halves of this one report cannot answer the same
+    question differently. ``None`` means the guard half judged no store, and the review is told exactly that
+    (``review.golden.NO_STORE``): it reads no registered pointer and makes no golden claim. ``None`` is never
+    handed to the review itself, where it would mean "resolve the pointer" and let the review half claim a
+    baseline the guard half never saw."""
     import os
     if os.environ.get("DEIXON_REVIEW") == "0":
         return "  off (DEIXON_REVIEW=0)"
@@ -1248,7 +1315,12 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         note_stateless(root, "post-commit hook one-shot review")
     try:
         from ..mcp.headless import HeadlessError, HeadlessTimeout, call_tool
+        from ..review.golden import NO_STORE
         args = {"repo": root, "base_ref": parent, "head_ref": commit, "service": svc}
+        staged = stage_store(root, out, store)
+        # never left open: the review judges the guard half's own bytes, or is told outright that no store was judged.
+        # A review resolving the pointer for itself is the second claim this one report must not carry.
+        args["store"] = str(staged) if staged is not None else NO_STORE
         try:
             res = call_tool("review_commits", args, timeout=max(1, int(timeout or REVIEW_TIMEOUT)))
         except HeadlessTimeout:

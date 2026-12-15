@@ -248,7 +248,10 @@ specs in plain words, re-checks both sides, and reports *restores*
 before, fails now — the regression, caught), plus drift and unmodelled
 change. Properties reach the golden only through review (you accept
 each claim) and carry-over (each `@req` property holds and is
-falsifiable in specs-I); waivers need your yes, drops need it again.
+falsifiable in specs-I); waivers need your yes, drops need it again. A
+property you approved that newly confirms a defect refuses the review,
+quoting the claim and the counterexample: the hook stays advisory, and the
+review is where an approved property answers for a change.
 
 Example: a golden property guards a list that must only change under its
 lock; a change removing `synchronized` flips it to `BLOCKING — held before this
