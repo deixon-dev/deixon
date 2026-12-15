@@ -156,6 +156,42 @@ def test_points_within_resolves_through_node_ranges():
     assert resolve_point(classes, "counter.ts", "this.n += by", within="counter.Counter.bump") == 14
 
 
+def _probe_real_node_defect_confirmed(confirm_module, q, tmp_path):
+    """A real Node defect (the lost update across an await) is confirmed end to end and quotes its file:line."""
+    from deixon_engine.checker.tlc import run_tlc
+    from deixon_engine.confirm import ConfirmRefused
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    atag = "\\* @code counter.bump\n\\* @at counter.js: const t = total within counter.bump"
+    btag = "\\* @code counter.bump\n\\* @at counter.js: total = t + 1 within counter.bump"
+    spec = tmp_path / "RealDefect.tla"
+    spec.write_text(TEMPLATE.format(name="RealDefect", xtag="\\* @code counter.total", atag=atag, btag=btag))
+    cfg = tmp_path / "RealDefect.cfg"
+    cfg.write_text("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT NoLostUpdate\n")
+    run = run_tlc(spec, cfg)
+    assert run.outcome == "invariant", run.message
+    try:
+        c = confirm_module.confirm_counterexample(q, run, spec, cfg)
+    except ConfirmRefused as exc:
+        raise AssertionError(f"a real Node defect was refused instead of confirmed: {exc}")
+    assert c.verdict == "confirmed" and c.evidence == "statically confirmed" and c.runtime == "node", \
+        (c.verdict, c.evidence, c.reasons)
+    assert c.violated == "NoLostUpdate", c.violated
+    read = c.locations.get("ReadA") or {}
+    write = c.locations.get("WriteB") or {}
+    assert read.get("file") == "counter.js" and read.get("line") == 4, read
+    assert write.get("file") == "counter.js" and write.get("line") == 6, write
+    lines = (FIX / "counter.js").read_text().splitlines()
+    assert "const t = total;" in lines[read["line"] - 1], lines[read["line"] - 1]
+    assert "total = t + 1;" in lines[write["line"] - 1], lines[write["line"] - 1]
+    reasons = [e.reason for e in c.effects] + [ch.reason for p in c.preemptions for ch in p.checks]
+    assert any("counter.js" in r for r in reasons), reasons
+
+
+def test_a_real_node_defect_confirms_with_its_file_and_line_quote(q, tmp_path):
+    from deixon_engine import confirm_node
+    _probe_real_node_defect_confirmed(confirm_node, q, tmp_path)
+
+
 def test_a_clean_run_refuses_as_no_counterexample(q, tmp_path):
     """The Node degradation contract: a run with no counterexample is refused, not turned into an answer."""
     from deixon_engine.checker.tlc import run_tlc
@@ -187,12 +223,26 @@ MUTATIONS = {
         '    from .confirm import ConfirmRefused, Confirmation  # mutation: the node refusal is turned into an answer\n    try:\n        out = confirm_through_queries(q, run, spec, cfg, subject=subject, pc_var=pc_var, lang="node", memmodel=NMM,\n                                      kind_note="not decided for Node: the whole-call re-check is Python\'s")\n    except ConfirmRefused as exc:\n        out = Confirmation(id="node-refusal-answer", subject=subject or "node", violated=None, outcome="clean",\n                           runtime="node", verdict="uncertain", reasons=[str(exc)], schedule=[], locations={},\n                           preemptions=[], effects=[], variables=[], assumptions=[], uncertain=[str(exc)],\n                           depends_on=[], by_runtime={"node": "uncertain"}, not_checked=[], evidence="model-level")\n',
         "test_a_clean_run_refuses_as_no_counterexample",
     ),
+    "a-real-defect-confirmed-by-a-refusal-only": (
+        "confirm_node.py",
+        'def confirm_counterexample(q: CodeQueries, run, spec: str | Path, cfg: str | Path, *, subject: str | None = None,\n'
+        '                           pc_var: str = "pc") -> Confirmation:\n'
+        '    """The Node entry: the shared query-driven confirmation with Node\'s tag, memory model and kind note."""\n'
+        '    out = confirm_through_queries(q, run, spec, cfg, subject=subject, pc_var=pc_var, lang="node", memmodel=NMM,\n'
+        '                                  kind_note="not decided for Node: the whole-call re-check is Python\'s")\n',
+        'def confirm_counterexample(q: CodeQueries, run, spec: str | Path, cfg: str | Path, *, subject: str | None = None,\n'
+        '                           pc_var: str = "pc") -> Confirmation:\n'
+        '    """The Node entry: the shared query-driven confirmation with Node\'s tag, memory model and kind note."""\n'
+        '    from .confirm import ConfirmRefused  # mutation: a real Node defect is refused instead of confirmed\n'
+        '    raise ConfirmRefused("mutation: a real Node defect is refused instead of confirmed")\n',
+        "test_a_real_node_defect_confirms_with_its_file_and_line_quote",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"node-refusal-turned-into-an-answer"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"node-refusal-turned-into-an-answer", "a-real-defect-confirmed-by-a-refusal-only"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

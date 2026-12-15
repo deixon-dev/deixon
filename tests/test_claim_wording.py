@@ -299,6 +299,14 @@ def test_a_percentage_without_an_interval_is_flagged():
     assert percentage_violations("a fixture with no rate wording.") == []
 
 
+def test_a_rate_with_no_provenance_is_flagged():
+    planted = "deixon catches 40% of races in the fixture."
+    assert percentage_violations(planted) == [planted]
+    sourced = "deixon catches 40% (95% CI 30-50) of races in the fixture."
+    assert percentage_violations(sourced) == []
+    assert percentage_violations("a fixture with no rate wording.") == []
+
+
 # ------------------------------------------------------------------- rule 12: mutation rows and replay
 
 MUTATIONS = {
@@ -311,12 +319,19 @@ MUTATIONS = {
         '# mutation: a percentage with no interval is unflagged\n',
         "test_a_percentage_without_an_interval_is_flagged",
     ),
+    "rate-with-no-provenance-unflagged": (
+        "tests/test_claim_wording.py",
+        '_PERCENT = re.compile(r"\\b\\d+(?:\\.\\d+)?\\s*%")\n',
+        '_PERCENT = re.compile(r"\\b\\d+(?:\\.\\d+)?\\s*percent\\b")  '
+        '# mutation: a rate with no provenance is unflagged\n',
+        "test_a_rate_with_no_provenance_is_flagged",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"percentage-with-no-interval-unflagged"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"percentage-with-no-interval-unflagged", "rate-with-no-provenance-unflagged"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

@@ -188,11 +188,47 @@ def test_stdio_refusal_names_the_refusal_class(tmp_path):
     _probe_refusal_names_its_class(_default_src(), tmp_path / "healthy")
 
 
+async def _call_many(src: Path, calls: list[tuple[str, dict]]):
+    make_client, ClientSession = _session(src)
+    async with make_client as (read, write):
+        async with ClientSession(read, write) as s:
+            await s.initialize()
+            out = []
+            for tool, arguments in calls:
+                out.append(await s.call_tool(tool, arguments))
+            return out
+
+
+def _probe_schema_type_check_refuses_wrong_types(src: Path, tmp_path: Path) -> None:
+    """The named test's assertion: a wrong-typed parameter is refused by the tool's schema over the protocol."""
+    root = tmp_path / "tree"
+    root.mkdir(parents=True, exist_ok=True)
+    cases = (
+        ("report_finding", {"root": str(root), "mode": "code", "unit": 1e9, "basis": "read"},
+         "unit", "dictionary"),
+        ("collect_issue_bundle", {"root": str(root), "tool": "tla_check", "error": "x", "spec_paths": True},
+         "spec_paths", "list"),
+        ("lazy_check", {"base_root": str(root), "head_root": str(root), "budget": {}}, "budget", "integer"),
+    )
+    outs = _run(_call_many(src, [(tool, args) for tool, args, _, _ in cases]))
+    for (tool, _, field_name, kind), out in zip(cases, outs):
+        text = "".join(getattr(block, "text", "") for block in (out.content or []))
+        assert out.is_error, f"{tool} accepted a wrong-typed {field_name}: {text}"
+        assert "validation error" in text and field_name in text and kind in text, \
+            f"{tool}'s wrong-typed {field_name} did not fail the schema check: {text}"
+
+
+def test_stdio_schema_type_check_refuses_wrong_type_parameters(tmp_path):
+    """One call per wrong-type parameter reaches the caller as the schema's protocol error, not a read."""
+    _probe_schema_type_check_refuses_wrong_types(_default_src(), tmp_path / "healthy")
+
+
 # ------------------------------------------------------------------- rule 12: mutation rows and replay
 
 #: name -> (file relative to deixon_engine, old anchor, replacement, named probe test). The first row drops
 #: the refusal floor the server installs at its tool registrar, so a refusal leaves as a protocol error;
-#: the second replaces the refusal class mapper entry, so every refusal body is named ``Refusal``.
+#: the second replaces the refusal class mapper entry, so every refusal body is named ``Refusal``; the
+#: third drops the strict int type from ``lazy_check``'s budget so a wrong-typed value is read.
 MUTATIONS = {
     "refusal-not-mapped-to-protocol-error": (
         "mcp/server.py",
@@ -206,6 +242,13 @@ MUTATIONS = {
         '    out = {"refused": "Refusal", "reason": str(exc)}  # mutation: the refusal class mapper entry is removed\n',
         "test_stdio_refusal_names_the_refusal_class",
     ),
+    "schema-type-check-dropped": (
+        "mcp/server.py",
+        "    def lazy_check(base_root: str, head_root: str, budget: StrictInt = 3, proposal: str | None = None) -> dict:\n",
+        "    def lazy_check(base_root: str, head_root: str, budget = 3, proposal: str | None = None) -> dict:  "
+        "# mutation: the schema type check is dropped, so a wrong-typed budget is read\n",
+        "test_stdio_schema_type_check_refuses_wrong_type_parameters",
+    ),
 }
 
 
@@ -213,8 +256,9 @@ def test_mutations_are_rows_with_unique_anchors_and_named_tests():
     assert set(MUTATIONS) == {
         "refusal-not-mapped-to-protocol-error",
         "refusal-class-mapper-entry-removed",
+        "schema-type-check-dropped",
     }
-    assert len(MUTATIONS) == 2
+    assert len(MUTATIONS) == 3
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

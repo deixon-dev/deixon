@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -199,6 +200,8 @@ def test_finding_enums_are_closed():
 
 def test_no_host_path_and_no_clock():
     record = confirmed_code()
+    assert refusal_of(record, language="Python") == []
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", json.dumps(record)), record
     host = copy.deepcopy(record)
     # built from parts so the literal host path never sits in this file (the leak check is right to refuse it)
     host["unit"]["path"] = "/" + "Users" + "/someone/tree/svc/worker.py"
@@ -802,12 +805,26 @@ MUTATIONS = {
         '                            "records": list(set(by_fp))})  # mutation: finding ids sorted by set iteration\n',
         "test_finding_ids_and_order_are_the_same_in_two_processes",
     ),
+    "a-clock-read-into-the-record": (
+        "findings/contract.py",
+        '    record["fingerprint"] = finding_fingerprint(record)\n'
+        '    record["shape"] = finding_shape(record)\n'
+        '    return record\n',
+        '    if isinstance(record.get("witness"), dict):  # mutation: a clock read into the record\n'
+        '        import time\n'
+        '        record["witness"] = dict(record["witness"], scope={**record["witness"].get("scope", {}),\n'
+        '                                   "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})\n'
+        '    record["fingerprint"] = finding_fingerprint(record)\n'
+        '    record["shape"] = finding_shape(record)\n'
+        '    return record\n',
+        "test_no_host_path_and_no_clock",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"finding-id-sorted-by-set-iteration"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"finding-id-sorted-by-set-iteration", "a-clock-read-into-the-record"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
