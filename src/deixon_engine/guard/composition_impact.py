@@ -32,6 +32,7 @@ from ..errors import Refusal
 from ..gitexport import extract_tree
 from ..index.python import bundle_name
 from ..index.tree import tree_index
+from ..layout import STATE, state_dir, tree_state_path
 from ..survey.coverage import module_specs, spec_code_refs
 from ..tla.text import load_module, read_module
 from ..trace.points import resolve_point
@@ -72,7 +73,7 @@ def _skip_path(rel: Path) -> bool:
         return True
     parts = rel.parts
     for i, part in enumerate(parts[:-1]):
-        if part == ".deixon" and parts[i + 1] in ("interfaces", "assumed"):
+        if part == STATE and parts[i + 1] in ("interfaces", "assumed"):
             return True
     return False
 
@@ -105,10 +106,10 @@ def _root_candidates(tree_root: Path, pkg: str) -> list[Path]:
 def _check_root(tree_root: Path, pkg: str) -> Path:
     """The tree root ``check_composition`` reads published interfaces under."""
     for candidate in _root_candidates(tree_root, pkg):
-        if (candidate / ".deixon" / "interfaces").is_dir():
+        if tree_state_path(candidate, "interfaces").is_dir():
             return candidate
     for candidate in _root_candidates(tree_root, pkg):
-        if (candidate / ".deixon").is_dir():
+        if state_dir(candidate).is_dir():
             return candidate
     return tree_root
 
@@ -188,9 +189,9 @@ def _discover_compositions(tree_root: Path, check_root: Path, index,
     name published interfaces (and platform modules), with its cfg beside it when one exists."""
     published = {i["module"] for i in interfaces}
     module_files = set(_module_spec_bundles(index))
-    interface_dirs = [check_root / ".deixon" / "interfaces"]
+    interface_dirs = [tree_state_path(check_root, "interfaces")]
     if check_root != tree_root:
-        interface_dirs.append(tree_root / ".deixon" / "interfaces")
+        interface_dirs.append(tree_state_path(tree_root, "interfaces"))
     out = []
     for path in sorted(tree_root.rglob("*.tla"), key=lambda p: p.as_posix()):
         rel = path.relative_to(tree_root)
@@ -201,7 +202,7 @@ def _discover_compositions(tree_root: Path, check_root: Path, index,
         if any(_is_under(path, d) for d in interface_dirs):
             continue
         parts = rel.parts
-        if ".deixon" in parts[:-1] and "compositions" not in parts and "features" not in parts:
+        if STATE in parts[:-1] and "compositions" not in parts and "features" not in parts:
             continue
         try:
             mod = read_module(path.read_text(errors="replace"), path)
@@ -238,16 +239,16 @@ def _module_spec_candidates(tree_root: Path, check_root: Path, index,
                 continue
     comp_paths = {c["path"].resolve() for c in compositions}
     interface_paths = {i["path"].resolve() for i in interfaces}
-    interface_dirs = [check_root / ".deixon" / "interfaces"]
+    interface_dirs = [tree_state_path(check_root, "interfaces")]
     if check_root != tree_root:
-        interface_dirs.append(tree_root / ".deixon" / "interfaces")
+        interface_dirs.append(tree_state_path(tree_root, "interfaces"))
     for path in sorted(tree_root.rglob("*.tla"), key=lambda p: p.as_posix()):
         rel = path.relative_to(tree_root)
         if _skip_path(rel) or path.resolve() in comp_paths or path.resolve() in interface_paths:
             continue
         if any(_is_under(path, d) for d in interface_dirs):
             continue
-        if ".deixon" in rel.parts[:-1]:
+        if STATE in rel.parts[:-1]:
             continue
         if not path.with_suffix(".cfg").is_file():
             continue
