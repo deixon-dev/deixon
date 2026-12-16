@@ -326,22 +326,34 @@ def test_the_same_diff_reviewed_twice_gives_the_same_review(trees):
 
 # ---------------------------------------------------------------- the gate
 
-def test_an_edit_the_diff_does_not_justify_refuses_the_review(trees):
+def test_a_spec_only_body_edit_is_classified_not_refused(trees):
+    """A body-only edit to an existing hand-written element is a spec-only change: the review
+    re-checks both sides and reports the plain-words diff, rather than refusing the edit just
+    because none of the element's @code symbols moved in the code diff."""
     base, head = trees
     _edit(head, "shop/orders/.deixon/Orders.tla", '''Place(o) == /\\ status[o] = "new"''',
           '''Place(o) == /\\ status[o] \\in {"new", "rejected"}''')
+    r = review(base, head, service="shop", profile="dev")
+    inv = "shop/orders/.deixon/Orders.tla"
+    mod = next(m for m in r["modules"] if inv in m["specs"])
+    assert mod["checks"][inv]["outcome"] == "clean" and mod["base_checks"][inv]["outcome"] == "clean"
+    assert any("action Place no longer requires: status[o] = \"new\"" in s for s in mod["specs"][inv]), \
+        mod["specs"][inv]
+    assert r["touched"]["symbols"] == [] and r["breaks"] == [] and r["restores"] == []
+
+
+def test_an_unjustified_code_retarget_refuses_the_inner_review(trees):
+    """Rule 2 still refuses an element whose @code symbols change without touched code: the
+    spec-only allowance is for a body edit, not for re-targeting the element to other code."""
+    base, head = trees
+    _edit(head, "shop/orders/.deixon/Orders.tla",
+          '''\\* @code shop.orders.service.place_order
+Place(o) == /\\ status[o] = "new"''',
+          '''\\* @code shop.orders.service.cancel_order
+Place(o) == /\\ status[o] = "new" /\\ TRUE''')
     with pytest.raises(ReviewRefused) as exc:
-        review(base, head, service="shop", profile="dev")
-    assert "Place changed, but none of its @code symbols (shop.orders.service.place_order)" in str(exc.value)
-
-
-def test_an_unjustified_edit_refuses_the_inner_review(trees):
-    """Rule 2: ``_review`` raises ReviewRefused (also covered through ``review`` above)."""
-    base, head = trees
-    _edit(head, "shop/orders/.deixon/Orders.tla", '''Place(o) == /\\ status[o] = "new"''',
-          '''Place(o) == /\\ status[o] \\in {"new", "rejected"}''')
-    with pytest.raises(ReviewRefused):
         _review(base, head, service="shop", profile="dev")
+    assert "Place changed its @code symbols" in str(exc.value)
 
 
 def test_a_hand_edited_generated_element_is_refused(trees):

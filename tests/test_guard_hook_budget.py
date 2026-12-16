@@ -26,10 +26,12 @@ replays the ways this gate can be removed, so the claims here cannot rot into pr
 """
 
 import contextlib
+import fcntl
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -37,15 +39,21 @@ import pytest
 
 from deixon_engine.guard import hook, jit
 from deixon_engine.mcp import headless
-from guard_budget_mutations import MUTATIONS, alive, budget_repo, heavy_guard, hold_the_lock, lock_is_held, \
-    measure_all, quick_guard, render, review_child, wait_for_file
+from guard_budget_mutations import FakeClock, FakeFcntl, FakeSignal, MUTATIONS, alive, budget_repo, \
+    fake_heavy_guard, fake_quick_guard, fake_review_child, lock_is_held, measure_all, render, start_lock_holder
 from test_guard_hook import BOX_CODE2, _commit_file, _race_repo, _sha, _spec_repo, _store
 
-BUDGET = 2                       # seconds: the deadline every budget test arms
-GUARD_SPIN = 30                  # what the heavy guard stand-in would burn without a deadline
-CHILD_SLEEP = 600                # the review child's stand-in: far past any budget here
-LOCK_HOLD = 16                   # what the lock holder holds for: past the 15 s the field showed
-LOCK_BOUND = BUDGET + 4          # what a queued run may take: its budget and a small grace
+BUDGET = 2                       # seconds: the injected clock's budget every budget test arms
+CHILD_LIFE = 600                 # the review child's stand-in: spawned, never waited on, reaped by the deadline
+
+
+def _fake_clock(monkeypatch):
+    """Install an injected clock and its signal timer on the hook module; no wall-clock timer is armed."""
+    clock = FakeClock()
+    fake_signal = FakeSignal(clock)
+    monkeypatch.setattr(hook, "time", clock)
+    monkeypatch.setattr(hook, "signal", fake_signal)
+    return clock, fake_signal
 
 
 # --------------------------------------------------------------------------------------------- 1. the exit
@@ -54,16 +62,15 @@ def test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child(
     repo = budget_repo(tmp_path)
     sha = _sha(repo)
     spawned: list = []
+    clock, _fake_signal = _fake_clock(monkeypatch)
 
-    # (a) cut in the guard: the run returns, and its report names the budget and the phase it cut without
-    #     presenting a verdict it never reached.
-    monkeypatch.setattr(jit, "run", heavy_guard(GUARD_SPIN))
-    monkeypatch.setattr(headless, "call_tool", review_child(spawned, CHILD_SLEEP))
-    t0 = time.time()
+    # (a) cut in the guard: the injected clock reaches the budget, the deadline fires there, and the report
+    #     names the budget and the phase it cut without presenting a verdict it never reached.
+    monkeypatch.setattr(jit, "run", fake_heavy_guard(clock, BUDGET))
+    monkeypatch.setattr(headless, "call_tool", fake_review_child(clock, spawned, CHILD_LIFE, 0))
     report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
-    elapsed = time.time() - t0
-    assert elapsed < 6, f"the budget did not bound the run: it took {elapsed:.1f}s"
     assert "budget:  stopped after" in report, report                        # the budget is named
+    assert f"stopped after {BUDGET:.2f}s" in report, report                   # the marker read the injected clock
     assert f"(the run's budget is {BUDGET}s)" in report, report
     assert "in phase 'guard'" in report, report                             # the phase it cut
     assert "finished: nothing" in report, report
@@ -73,12 +80,12 @@ def test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child(
     assert spawned == [], "the run started its review child after the deadline had already ended it"
 
     # (b) cut in the review, with its server child running: the child is not left behind
-    monkeypatch.setattr(jit, "run", quick_guard())
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
     monkeypatch.setenv("DEIXON_TOUCHED", "0")     # a fixed shape for the phases that come before the review
-    t0 = time.time()
+    monkeypatch.setattr(headless, "call_tool",
+                        fake_review_child(clock, spawned, CHILD_LIFE, BUDGET - 0.05))
     report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
-    elapsed = time.time() - t0
-    assert elapsed < 6, f"the budget did not bound the run: it took {elapsed:.1f}s"
+    assert f"stopped after {BUDGET:.2f}s" in report, report
     assert "in phase 'E3 review'" in report, report
     assert "finished: guard, touched proposals" in report, report
     assert 'stats: {"modules": 0}' in report, report      # the verdict that did finish is kept
@@ -95,10 +102,10 @@ def test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child(
     assert text.count(" &\n") == 1 and "nohup" in text, text
     assert text.rstrip().endswith("exit 0"), text
 
-
 # --------------------------------------------------------------------------------------- 2. the ordinary run
 
-def test_a_live_commit_still_gets_its_whole_verdict_and_no_deadline_line(tmp_path):
+def test_a_live_commit_still_gets_its_whole_verdict_and_no_deadline_line(tmp_path, monkeypatch):
+    _fake_clock(monkeypatch)                                              # no real timer for the default budget
     repo = _spec_repo(tmp_path)
     _store(repo)
     _commit_file(repo, "pkg/box.py", BOX_CODE2)
@@ -189,10 +196,10 @@ def test_the_run_leads_its_own_process_group_so_a_group_kill_takes_its_child(tmp
 
 def test_a_run_queued_behind_the_guard_lock_is_ended_by_its_own_budget(tmp_path, monkeypatch):
     """A run waits at 0% CPU while another process holds ``deixon-guard/.lock``, so that wait is the run's
-    own time and its budget must end it. On a 2 s budget behind a 16 s holder the run comes back in about
-    2 s, its one report says it stopped in phase 'waiting for the guard lock' with 'finished: nothing', it
-    runs none of its phases -- and the holder, another process's run, is not disturbed: it still holds the
-    lock when the waiter returns, and still writes its own verdict afterwards.
+    own time and its budget must end it. The clock is injected and advanced while the run is blocked on the
+    lock: the deadline fires in phase 'waiting for the guard lock' with 'finished: nothing', the run runs
+    none of its phases -- and the holder, another process's run, is not disturbed: it still holds the lock
+    when the waiter returns, and still writes its own verdict afterwards.
 
     The holder is a sibling, not the waiter's child: git starts each hook itself, and a run's cleanup ends
     its own descendants (``hook.end_children``), never another run."""
@@ -200,41 +207,49 @@ def test_a_run_queued_behind_the_guard_lock_is_ended_by_its_own_budget(tmp_path,
     sha = _sha(repo)
     out = hook.report_dir(str(repo))
     report_path = out / f"{sha[:12]}.txt"
-    done = tmp_path / "holder.done"
-    hold_the_lock(out / ".lock", repo, sha, LOCK_HOLD, done)      # another process's run holds the lock
+    holder = start_lock_holder(repo, sha, out / ".lock")   # another process's run really holds the lock
+    clock, fake_signal = _fake_clock(monkeypatch)
+    attempted = threading.Event()
+    monkeypatch.setattr(hook, "fcntl", FakeFcntl(fcntl, attempted.set))
     spawned: list = []
-    monkeypatch.setattr(jit, "run", heavy_guard(GUARD_SPIN))
-    monkeypatch.setattr(headless, "call_tool", review_child(spawned, CHILD_SLEEP))
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+    monkeypatch.setattr(headless, "call_tool", fake_review_child(clock, spawned, CHILD_LIFE, 0))
 
-    t0, c0 = time.time(), time.process_time()
-    report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
-    elapsed, cpu = time.time() - t0, time.process_time() - c0
+    def driver():
+        if not attempted.wait(timeout=30):
+            return
+        if fake_signal.due is None:
+            holder.release()
+            return
+        clock.advance(BUDGET)
 
-    # (a) the wait is inside the clock: the run answers to its budget, not to the holder's hold
-    assert elapsed < LOCK_BOUND, (
-        f"the queue is outside the budget: the run returned after {elapsed:.1f}s on a {BUDGET}s budget, "
-        f"behind a holder that holds for {LOCK_HOLD}s")
-    assert cpu < 0.5, f"the waiter burned {cpu:.1f}s of CPU: it was not queued on a lock"
+    worker = threading.Thread(target=driver, daemon=True)
+    worker.start()
+    try:
+        report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
 
-    # (b) it really was queued, and it was the clock that ended it: the holder still owns the lock
-    assert lock_is_held(out / ".lock"), "the holder's lock was gone: the waiter took it or broke it"
+        # (a) the clock fires the deadline in the queue: the report names the wait and the injected elapsed
+        assert "budget:  stopped after" in report, report
+        assert f"stopped after {BUDGET:.2f}s" in report, report
+        assert f"(the run's budget is {BUDGET}s)" in report, report
+        assert "in phase 'waiting for the guard lock'" in report, report
+        assert "finished: nothing" in report, report
+        assert "so this commit has no verdict" in report, "a run that never got the lock claimed a verdict"
+        assert "stats: -" in report, "no verdict was reached, so there is nothing to write but '-'"
+        assert "touched proposals:" in report and "E3 review:" in report, "the shape stays greppable"
+        assert spawned == [], "the run ran its phases after the budget had ended it"
 
-    # (c) one report, naming the wait, claiming no finished phase and no verdict
-    assert "budget:  stopped after" in report, report
-    assert f"(the run's budget is {BUDGET}s)" in report, report
-    assert "in phase 'waiting for the guard lock'" in report, report
-    assert "finished: nothing" in report, report
-    assert "so this commit has no verdict" in report, "a run that never got the lock claimed a verdict"
-    assert "stats: -" in report, "no verdict was reached, so there is nothing to write but '-'"
-    assert "touched proposals:" in report and "E3 review:" in report, "the shape stays greppable"
-    assert spawned == [], "the run ran its phases after the budget had ended it"
+        # (b) it really was queued, and it was the clock that ended it: the holder still owns the lock
+        assert lock_is_held(out / ".lock"), "the holder's lock was gone: the waiter took it or broke it"
+    finally:
+        worker.join(timeout=10)
+        holder.release()                                 # the holder's own run finishes, however this test did
 
-    # (d) the holder is unaffected: its own run finishes, with its own verdict and no deadline line
-    assert wait_for_file(done, LOCK_HOLD + 20), "the holder never finished its own run"
+    # (c) the holder is unaffected: its own run finishes, with its own verdict and no deadline line
+    assert holder.done.exists(), "the holder never finished its own run"
     held = report_path.read_text()
     assert "the holder's own verdict" in held, held
     assert "budget" not in held, "the holder's own run was cut: the waiter disturbed it"
-
 
 def test_a_queue_stopped_run_never_overwrites_a_complete_report(tmp_path, monkeypatch):
     """The regression the queue bought: a run stopped waiting for the lock never read the commit, so its
@@ -255,35 +270,47 @@ def test_a_queue_stopped_run_never_overwrites_a_complete_report(tmp_path, monkey
                f"no temporal or structural change in modelled slices\n\nstats: {{\"modules\": 0}}\n")
     complete.write_text(earlier)
     (out / "latest.txt").write_text(earlier)        # this commit is HEAD: the complete report is the latest one
-    done = tmp_path / "holder.done"
-    hold_the_lock(out / ".lock", repo, held, LOCK_HOLD, done)     # another process's run holds the lock
+    holder = start_lock_holder(repo, held, out / ".lock")
+    clock, fake_signal = _fake_clock(monkeypatch)
+    attempted = threading.Event()
+    monkeypatch.setattr(hook, "fcntl", FakeFcntl(fcntl, attempted.set))
     spawned: list = []
-    monkeypatch.setattr(jit, "run", heavy_guard(GUARD_SPIN))
-    monkeypatch.setattr(headless, "call_tool", review_child(spawned, CHILD_SLEEP))
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+    monkeypatch.setattr(headless, "call_tool", fake_review_child(clock, spawned, CHILD_LIFE, 0))
 
-    t0 = time.time()
-    path = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET)
-    elapsed = time.time() - t0
-    assert elapsed < LOCK_BOUND, f"the run was not queued: it took {elapsed:.1f}s"
+    def driver():
+        if not attempted.wait(timeout=30):
+            return
+        if fake_signal.due is None:
+            holder.release()
+            return
+        clock.advance(BUDGET)
 
-    # (a) the complete report for this commit is untouched, byte for byte
-    assert complete.read_text() == earlier, (
-        "a run stopped in the queue wrote its no-verdict report over the commit's complete report")
-    # (b) its own report has a name of its own, and says what stopped it
-    assert path == out / f"{sha[:12]}.queued.txt", f"the cut report landed at {path}"
-    cut = path.read_text()
-    assert "in phase 'waiting for the guard lock'" in cut, cut
-    assert "finished: nothing" in cut, cut
-    assert "so this commit has no verdict" in cut, cut
-    # (c) the parent line says it was not read, because '-' there is a root commit's token
-    assert "parent:  not read (the run stopped waiting for the lock)" in cut, cut
-    assert "parent:  -" not in cut, cut
-    # (d) latest.txt still holds the complete report, not the stopped run's
-    assert (out / "latest.txt").read_text() == earlier, "a queue-stopped run repointed latest.txt"
+    worker = threading.Thread(target=driver, daemon=True)
+    worker.start()
+    try:
+        path = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET)
 
-    assert spawned == [], "the run ran its phases after the budget had ended it"
-    assert wait_for_file(done, LOCK_HOLD + 20), "the holder never finished its own run"
-
+        # (a) the complete report for this commit is untouched, byte for byte
+        assert complete.read_text() == earlier, (
+            "a run stopped in the queue wrote its no-verdict report over the commit's complete report")
+        # (b) its own report has a name of its own, and says what stopped it
+        assert path == out / f"{sha[:12]}.queued.txt", f"the cut report landed at {path}"
+        cut = path.read_text()
+        assert f"stopped after {BUDGET:.2f}s" in cut, cut
+        assert "in phase 'waiting for the guard lock'" in cut, cut
+        assert "finished: nothing" in cut, cut
+        assert "so this commit has no verdict" in cut, cut
+        # (c) the parent line says it was not read, because '-' there is a root commit's token
+        assert "parent:  not read (the run stopped waiting for the lock)" in cut, cut
+        assert "parent:  -" not in cut, cut
+        # (d) latest.txt still holds the complete report, not the stopped run's
+        assert (out / "latest.txt").read_text() == earlier, "a queue-stopped run repointed latest.txt"
+        assert spawned == [], "the run ran its phases after the budget had ended it"
+    finally:
+        worker.join(timeout=10)
+        holder.release()
+    assert holder.done.exists(), "the holder never finished its own run"
 
 # ----------------------------------------------------------------------------------- 4. the injected clock
 
@@ -360,8 +387,7 @@ def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_
     name with ``latest.txt`` left alone, and a ``parent:`` line that says the parent was not read -- the
     clobber test's, each at its own assert."""
     repo = budget_repo(tmp_path)
-    fixtures = {"repo": repo, "sha": _sha(repo), "budget": BUDGET, "spin": 3.0, "child_sleep": 3.0,
-                "short_sleep": 0.3, "bound": 6.0, "lock_hold": 6.0, "lock_bound": 5.0,
+    fixtures = {"repo": repo, "sha": _sha(repo), "budget": BUDGET, "child_sleep": 60, "short_sleep": 1,
                 "root": tmp_path / "measure"}
     verdicts = measure_all(MUTATIONS, tmp_path / "measure", fixtures)
     assert [v.row.name for v in verdicts] == ["budget-never-armed", "budget-arm-first",

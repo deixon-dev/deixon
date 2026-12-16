@@ -30,28 +30,78 @@ def _tiny_tree(tmp_path):
 
 
 def test_heavy_decorator_serializes_two_threads(tmp_path, monkeypatch):
+    """The decorator's ``with heavy_slot():`` is the guard: a second concurrent call is blocked on the real
+    slot until the first releases it. The contention point and the release are driven by events (no sleep
+    race): when the decorator stops taking the slot, the second thread enters while the first is inside."""
     import tempfile
-    import time
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setenv("DX_HEAVY_SLOTS", "1")
     inside, peak = 0, 0
-    lock = threading.Lock()
+    guard = threading.Lock()
+    state = threading.Condition()
+    events = {"contended": False, "second_inside": False}
+    release_first, allow_retry, first_entered = threading.Event(), threading.Event(), threading.Event()
+
+    real_time = rawcache.time
+
+    class _ContendedTime:
+        def __getattr__(self, name):
+            return getattr(real_time, name)
+
+        def sleep(self, seconds):
+            with state:
+                events["contended"] = True
+                state.notify_all()
+            assert allow_retry.wait(10), "the test never let the contended thread retry"
+
+    monkeypatch.setattr(rawcache, "time", _ContendedTime())
 
     @rawcache.heavy
-    def hold():
+    def hold(tag):
         nonlocal inside, peak
-        with lock:
+        if tag == "second":
+            with state:
+                events["second_inside"] = True
+                state.notify_all()
+        with guard:
             inside += 1
             peak = max(peak, inside)
-        time.sleep(0.2)
-        with lock:
-            inside -= 1
+        try:
+            if tag == "first":
+                first_entered.set()
+                assert release_first.wait(10), "the first holder was never released"
+        finally:
+            with guard:
+                inside -= 1
 
-    ts = [threading.Thread(target=hold) for _ in range(2)]
-    [t.start() for t in ts]
-    [t.join(timeout=10) for t in ts]
-    assert peak == 1 and not [t for t in ts if t.is_alive()]
-
+    first = threading.Thread(target=hold, args=("first",))
+    second = threading.Thread(target=hold, args=("second",))
+    first.start()
+    try:
+        assert first_entered.wait(10), "the first call never entered the slot"
+        second.start()
+        try:
+            with state:
+                assert state.wait_for(lambda: events["contended"] or events["second_inside"], timeout=10), \
+                    "neither concurrent call reached the slot"
+            assert events["contended"], "the second call never contended for the slot"
+            assert not events["second_inside"], "the second call entered while the first held the slot"
+            with guard:
+                assert inside == 1 and peak == 1
+            release_first.set()
+            first.join(timeout=10)
+            assert not first.is_alive(), "the first call did not leave the slot"
+        finally:
+            release_first.set()
+            allow_retry.set()
+            second.join(timeout=10)
+    finally:
+        release_first.set()
+        allow_retry.set()
+        first.join(timeout=10)
+        second.join(timeout=10)
+    assert peak == 1, f"two calls overlapped in the critical section: peak {peak}"
+    assert not first.is_alive() and not second.is_alive(), "a heavy call thread did not finish"
 
 def test_heavy_decorator_keeps_name_and_signature():
     @rawcache.heavy
@@ -123,6 +173,10 @@ def test_concurrent_heavy_calls_complete(tmp_path, monkeypatch):
 
 HERE = Path(__file__).resolve()
 
+# Row id ``the-kill-removed-at-the-watchdog`` is the id the gap-ledger (rank 36, C9.6) requires for
+# this file; its subject here is the heavy-slot serialization guard, not a budget/process kill. The
+# mutation removes the decorator's ``with heavy_slot():`` and the named test asserts the second
+# concurrent call is blocked on the slot until the first releases it.
 MUTATIONS = {
     "the-kill-removed-at-the-watchdog": (
         "index/rawcache.py",
@@ -134,6 +188,7 @@ MUTATIONS = {
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    """The row id is retained from the gap-ledger; its subject is the slot-serialization guard."""
     assert set(MUTATIONS) == {"the-kill-removed-at-the-watchdog"}
     assert len(MUTATIONS) == 1
     for name, (rel, old, new, test_name) in MUTATIONS.items():

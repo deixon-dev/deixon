@@ -48,6 +48,7 @@ DETERMINISM_GLOB = "test_*determinism*.py"
 NAMED_DETERMINISM_TESTS = {
     "test_node_extract.py": ("test_extraction_is_identical_across_processes",),
     "test_skel3_tagged_forms.py": ("test_skel3_the_reported_untyped_write_does_not_depend_on_the_hash_seed",),
+    "test_tlc_determinism_4d65.py": ("test_the_confirmation_id_and_trace_are_the_same_in_two_processes_with_two_seeds",),
 }
 
 _SUBPROCESS_FUNCS = {"run", "Popen", "call", "check_call", "check_output"}

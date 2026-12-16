@@ -30,8 +30,10 @@ import fcntl
 import importlib.util
 import itertools
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +76,127 @@ def review_child(spawned: list, seconds: float):
         child = subprocess.Popen(["sleep", str(seconds)])
         spawned.append(child)
         child.wait()
+        return {"modules": [], "breaks": [], "restores": [], "profile": None}
+    return call_tool
+
+
+class FakeClock:
+    """An injected clock: the tests advance monotonic time explicitly; nothing sleeps on the wall clock.
+
+    ``advance`` moves monotonic time only, so code that reads wall time instead gets a still wall and its
+    marker or budget arithmetic is visibly wrong. ``sleep`` is virtual too, so a cleanup loop advances the
+    same clock instead of blocking the test process."""
+
+    def __init__(self, wall: float = 1_700_000_000.0, mono: float = 100.0):
+        self.wall = float(wall)
+        self.mono = float(mono)
+        self.timer: "FakeSignal | None" = None
+
+    def time(self) -> float:
+        return self.wall
+
+    def monotonic(self) -> float:
+        return self.mono
+
+    def strftime(self, *args, **kwargs) -> str:
+        return "2026-01-01 00:00:00"
+
+    def sleep(self, seconds: float) -> None:
+        self.wall += float(seconds)
+        self.mono += float(seconds)
+        self._fire()
+
+    def advance(self, seconds: float) -> None:
+        self.mono += float(seconds)
+        self._fire()
+
+    def _fire(self) -> None:
+        if self.timer is not None:
+            self.timer.fire_if_due()
+
+
+class FakeSignal:
+    """A ``signal`` module stand-in: real handlers, timers recorded against a :class:`FakeClock`.
+
+    ``signal.signal`` delegates so the deadline installs a real SIGALRM handler; ``setitimer`` records the
+    deadline against the fake clock instead of arming a real timer. When the fake clock crosses it, the
+    handler is invoked directly in the main thread, or delivered with ``os.kill`` from a driver thread
+    (the queue test) so a blocked ``flock`` is interrupted exactly as the real clock interrupts it."""
+
+    def __init__(self, clock: FakeClock):
+        self.clock = clock
+        self.real = signal
+        self.due: tuple[float, int] | None = None
+        clock.timer = self
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def signal(self, signum, handler):
+        return self.real.signal(signum, handler)
+
+    def setitimer(self, which, seconds, interval=0.0):
+        if which != self.real.ITIMER_REAL:
+            return self.real.setitimer(which, seconds, interval)
+        if seconds and seconds > 0:
+            self.due = (self.clock.mono + float(seconds), self.real.SIGALRM)
+        else:
+            self.due = None
+        return (0.0, 0.0)
+
+    def fire_if_due(self) -> None:
+        if self.due is None or self.clock.mono < self.due[0]:
+            return
+        _due, signum = self.due
+        self.due = None
+        if threading.current_thread() is threading.main_thread():
+            handler = self.real.getsignal(signum)
+            if callable(handler):
+                handler(signum, None)
+        else:
+            os.kill(os.getpid(), signum)
+
+
+class FakeFcntl:
+    """A ``fcntl`` module stand-in that announces the lock attempt before delegating the real ``flock``."""
+
+    def __init__(self, real, on_flock):
+        self._real = real
+        self._on_flock = on_flock
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def flock(self, fd, op):
+        if op & self._real.LOCK_EX:
+            self._on_flock()
+        return self._real.flock(fd, op)
+
+
+def fake_heavy_guard(clock: FakeClock, seconds: float):
+    """A guard that burns the injected clock, not CPU: crossing the budget fires the deadline, and a source
+    with no timer armed returns the ordinary body so the probe's budget-marker assertion fails."""
+    def guard(*a, **k):
+        clock.advance(seconds)
+        return None, "no temporal or structural change in modelled slices", None
+    return guard
+
+
+def fake_quick_guard(clock: FakeClock, spins: float = 0.05):
+    """A guard that finishes inside the fake budget: it advances the clock a little and returns its stats."""
+    def guard(*a, **k):
+        clock.advance(spins)
+        return None, "no temporal or structural change in modelled slices", {"modules": 0}
+    return guard
+
+
+def fake_review_child(clock: FakeClock, spawned: list, seconds: float, advance: float):
+    """A review that spawns a real long-lived child, then advances the injected clock. When the clock reaches
+    the deadline the run is cut and its real child is reaped; no timer leaves the child for the finally."""
+    def call_tool(tool, args, timeout=300, python=None):
+        child = subprocess.Popen(["sleep", str(seconds)])
+        spawned.append(child)
+        clock.advance(advance)
         return {"modules": [], "breaks": [], "restores": [], "profile": None}
     return call_tool
 
@@ -162,6 +285,93 @@ def hold_the_lock(lock: Path, repo: Path, sha: str, seconds: float, done: Path,
     raise AssertionError(f"no holder took the lock within {timeout:g}s")
 
 
+HOLDER_FIFO = """
+import os, sys, time
+from deixon_engine.guard import hook, jit
+
+repo, pkg, store, sha, body, ready, release, finish, done = sys.argv[1:10]
+
+def write_fifo(path, data):
+    fd = os.open(path, os.O_WRONLY)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+def read_fifo(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return os.read(fd, 4096)
+    finally:
+        os.close(fd)
+
+def stand_in(*a, **k):
+    write_fifo(ready, b"held")
+    read_fifo(release)
+    return None, body, {"modules": 0}
+
+jit.run = stand_in
+hook.run(repo, pkg, store, sha, review=False, budget_seconds=600)
+open(done, "w").write("the holder finished its own run")
+write_fifo(finish, b"done")
+"""
+
+
+class LockHolder:
+    """A real sibling process holding ``deixon-guard/.lock`` until the test releases it through a FIFO: the
+    lock is really held (no sleeping holder), and the handshake has no polling sleep."""
+
+    def __init__(self, release: Path, finish: Path, done: Path):
+        self.release_path = release
+        self.finish_path = finish
+        self.done = done
+        self._lock = threading.Lock()
+        self._released = False
+        self._result: bytes | None = None
+
+    def release(self) -> bytes | None:
+        with self._lock:
+            if self._released:
+                return self._result
+            self._released = True
+            fd = os.open(self.release_path, os.O_WRONLY)
+            try:
+                os.write(fd, b"go")
+            finally:
+                os.close(fd)
+            fd = os.open(self.finish_path, os.O_RDONLY)
+            try:
+                self._result = os.read(fd, 64)
+            finally:
+                os.close(fd)
+            return self._result
+
+
+def start_lock_holder(repo: Path, sha: str, lock: Path,
+                      body: str = "the holder's own verdict") -> LockHolder:
+    """Start the sibling holder, wait until it really owns ``lock``, and return its release handle."""
+    base = Path(repo).parent / f"holder-{next(_SERIAL)}"
+    base.mkdir(parents=True, exist_ok=True)
+    ready, release, finish = base / "ready", base / "release", base / "finish"
+    for path in (ready, release, finish):
+        os.mkfifo(path)
+    done = base / "done"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+        p for p in (src, os.environ.get("PYTHONPATH", "")) if p)}
+    subprocess.run([sys.executable, "-c", LAUNCH, HOLDER_FIFO, str(repo), "pkg", "golden.json", sha,
+                    body, str(ready), str(release), str(finish), str(done)],
+                   check=True, env=env, timeout=60)
+    fd = os.open(ready, os.O_RDONLY)
+    try:
+        token = os.read(fd, 64)
+    finally:
+        os.close(fd)
+    assert token == b"held", f"the holder never took the lock: {token!r}"
+    return LockHolder(release, finish, done)
+
+
 def wait_for_file(path: Path, seconds: float) -> bool:
     """Whether ``path`` appeared within ``seconds``: the holder's own run finished, or it did not."""
     end = time.time() + seconds
@@ -175,107 +385,118 @@ def wait_for_file(path: Path, seconds: float) -> bool:
 # ------------------------------------------------------------------------------------- the rows and their probe
 
 def probe_the_deadline_ends_the_run(module, fixtures: dict) -> None:
-    """Test 1's assertions against whichever module is handed in: a run the deadline ends reports the budget
-    and the phase it cut, keeps what finished, and leaves no child of it running."""
+    """Test 1's assertions against whichever module is handed in, under an injected clock: a run the
+    deadline ends reports the budget and the phase it cut, keeps what finished, and leaves no child of it
+    running; the marker's elapsed is the injected clock's, not the wall's."""
     from deixon_engine.guard import jit
     from deixon_engine.mcp import headless
 
     repo, sha, budget = fixtures["repo"], fixtures["sha"], fixtures["budget"]
+    clock = FakeClock()
+    fake_signal = FakeSignal(clock)
+    saved = (module.time, module.signal)
+    module.time, module.signal = clock, fake_signal
     real = (jit.run, headless.call_tool)
     spawned: list = []
     try:
         # (a) cut in the guard
-        jit.run, headless.call_tool = (heavy_guard(fixtures["spin"]),
-                                       review_child(spawned, fixtures["child_sleep"]))
-        t0 = time.time()
+        jit.run = fake_heavy_guard(clock, budget)
+        headless.call_tool = fake_review_child(clock, spawned, fixtures.get("child_sleep", 60), 0)
         report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
-        elapsed = time.time() - t0
         assert "budget:  stopped after" in report, "the report does not say the run was stopped"
+        assert f"stopped after {budget:.2f}s" in report, "the deadline marker did not read the injected clock"
         assert f"(the run's budget is {budget}s)" in report, "the report does not name the budget"
         assert "in phase 'guard'" in report, "the report does not name the phase the deadline cut"
         assert "finished: nothing" in report, "the report claims work that did not finish"
         assert "the guard did not finish" in report, "the report reads as a verdict it never reached"
         assert "stats: -" in report, "no verdict was reached, so there is nothing to write but '-'"
         assert spawned == [], "the run started a child after the deadline had already ended it"
-        assert elapsed < fixtures["bound"], f"the budget did not bound the run: it took {elapsed:.1f}s"
 
         # (b) cut in the review, with its server child running
-        jit.run, headless.call_tool = (quick_guard(), review_child(spawned, fixtures["child_sleep"]))
+        jit.run = fake_quick_guard(clock, 0.05)
+        headless.call_tool = fake_review_child(clock, spawned, fixtures.get("child_sleep", 60), budget - 0.05)
         os.environ["DEIXON_TOUCHED"] = "0"          # a fixed shape for the phases before the review
         try:
-            t0 = time.time()
             report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
-            elapsed = time.time() - t0
         finally:
             del os.environ["DEIXON_TOUCHED"]
-        assert elapsed < fixtures["bound"], f"the budget did not bound the run: it took {elapsed:.1f}s"
+        assert f"stopped after {budget:.2f}s" in report, "the review cut did not read the injected clock"
         assert "in phase 'E3 review'" in report, "the report does not name the phase the deadline cut"
         assert "finished: guard, touched proposals" in report, "what finished is not in the report"
         assert 'stats: {"modules": 0}' in report, "the verdict that did finish was lost"
         assert len(spawned) == 1, f"the review child was not started: {spawned}"
     finally:
+        module.time, module.signal = saved
         jit.run, headless.call_tool = real
         for child in spawned:
             with contextlib.suppress(Exception):
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=5)
-
     child = spawned[0]
     assert child.wait(timeout=10) in (-15, -9), f"the deadline did not kill the child: {child.returncode}"
     assert not alive(child.pid), "the review child is still running after the run returned"
 
 
 def probe_the_lock_wait_is_inside_the_budget(module, fixtures: dict) -> None:
-    """Test 3's assertions against whichever module is handed in: a run queued behind the guard lock is
-    ended by its own budget -- it returns inside the budget, its one report says it stopped waiting in
-    phase ``waiting for the guard lock`` with ``finished: nothing``, and it runs none of its phases --
-    and the holder it queued behind is untouched, still holding the lock when the run returns and still
-    finishing its own run afterwards."""
+    """Test 3's assertions against whichever module is handed in, under an injected clock: a run queued
+    behind the guard lock is ended by its own budget -- it returns with the report naming the wait, runs
+    none of its phases, and the holder it queued behind is untouched. The lock is really held by a sibling
+    process; the clock is the injected one and advances while the run is blocked on the lock."""
     from deixon_engine.guard import jit
     from deixon_engine.mcp import headless
 
     repo, sha, budget = fixtures["repo"], fixtures["sha"], fixtures["budget"]
     lock = module.report_dir(str(repo)) / ".lock"
-    done = repo.parent / f"holder-{next(_SERIAL)}.done"
-    hold_the_lock(lock, repo, sha, fixtures["lock_hold"], done)
+    holder = start_lock_holder(repo, sha, lock)
+    clock = FakeClock()
+    fake_signal = FakeSignal(clock)
+    attempted = threading.Event()
+    saved = (module.time, module.signal, module.fcntl)
+    module.time, module.signal = clock, fake_signal
+    module.fcntl = FakeFcntl(fcntl, attempted.set)
     real = (jit.run, headless.call_tool)
     spawned: list = []
-    try:
-        jit.run, headless.call_tool = quick_guard(), review_child(spawned, fixtures["short_sleep"])
-        t0, c0 = time.time(), time.process_time()
-        report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
-        elapsed, cpu = time.time() - t0, time.process_time() - c0
 
-        assert elapsed < fixtures["lock_bound"], (
-            f"the queue is outside the budget: the run returned after {elapsed:.1f}s on a {budget}s "
-            f"budget, behind a holder that holds for {fixtures['lock_hold']:g}s")
-        assert lock_is_held(lock), "the holder's lock was gone when the run returned: it was not queued"
+    def driver():
+        if not attempted.wait(timeout=30):
+            return
+        if fake_signal.due is None:          # the mutation moved the queue outside the deadline's box
+            holder.release()
+            return
+        clock.advance(budget)
+
+    worker = threading.Thread(target=driver, daemon=True)
+    worker.start()
+    try:
+        jit.run = fake_quick_guard(clock, 0.05)
+        headless.call_tool = fake_review_child(clock, spawned, fixtures.get("short_sleep", 1), 0)
+        report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
+        assert f"stopped after {budget:.2f}s" in report, "the queue cut did not read the injected clock"
         assert "in phase 'waiting for the guard lock'" in report, report
         assert "finished: nothing" in report, report
         assert "stats: -" in report, "no verdict was reached, so there is nothing to write but '-'"
         assert spawned == [], "the run started a child after the budget had already ended it"
-        assert cpu < 0.5, f"the waiter burned {cpu:.1f}s of CPU: it was not waiting on a lock"
+        assert lock_is_held(lock), "the holder's lock was gone when the run returned: it was not queued"
     finally:
+        worker.join(timeout=10)
+        holder.release()                     # the holder's own run ends, however this probe did
+        module.time, module.signal, module.fcntl = saved
         jit.run, headless.call_tool = real
         for child in spawned:
             with contextlib.suppress(Exception):
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=5)
-        wait_for_file(done, fixtures["lock_hold"] + 30)   # the holder's own run ends, however this probe did
-    assert done.exists(), "the holder never finished its own run"
+    assert holder.done.exists(), "the holder never finished its own run"
 
 
 def probe_a_queue_stopped_run_leaves_a_complete_report_alone(module, fixtures: dict) -> None:
-    """The clobber test's assertions against whichever module is handed in: behind the lock, with a
-    complete report already on disk for the same commit (and that commit ``HEAD``, so ``latest.txt`` holds
-    it too), a run the budget stops in the queue leaves the complete report byte-identical, writes its own
-    cut report to ``<sha12>.queued.txt``, prints a ``parent:`` line that says the parent was not read, and
-    leaves ``latest.txt`` alone.
-
-    Its own repository, not the shared fixture's: it needs a commit whose parent has a parent, so the
-    holder's own run has work to do while it holds the lock, and a commit after it to be ``HEAD``."""
+    """The clobber test's assertions against whichever module is handed in, under an injected clock:
+    behind the lock, with a complete report already on disk for the same commit (and that commit ``HEAD``,
+    so ``latest.txt`` holds it too), a run the budget stops in the queue leaves the complete report
+    byte-identical, writes its own cut report to ``<sha12>.queued.txt``, prints a ``parent:`` line that
+    says the parent was not read, and leaves ``latest.txt`` alone."""
     from test_guard_hook import _commit_file, _sha
 
     base = fixtures["repo"].parent / f"clobber-{next(_SERIAL)}"
@@ -295,36 +516,52 @@ def probe_a_queue_stopped_run_leaves_a_complete_report_alone(module, fixtures: d
     from deixon_engine.guard import jit
     from deixon_engine.mcp import headless
 
-    done = base / f"holder-{next(_SERIAL)}.done"
-    hold_the_lock(out / ".lock", repo, held, fixtures["lock_hold"], done)
+    budget = fixtures["budget"]
+    holder = start_lock_holder(repo, held, out / ".lock")
+    clock = FakeClock()
+    fake_signal = FakeSignal(clock)
+    attempted = threading.Event()
+    saved = (module.time, module.signal, module.fcntl)
+    module.time, module.signal = clock, fake_signal
+    module.fcntl = FakeFcntl(fcntl, attempted.set)
     real = (jit.run, headless.call_tool)
     spawned: list = []
-    try:
-        jit.run, headless.call_tool = quick_guard(), review_child(spawned, fixtures["short_sleep"])
-        t0 = time.time()
-        path = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=fixtures["budget"])
-        elapsed = time.time() - t0
 
-        assert elapsed < fixtures["lock_bound"], (
-            f"the queue is outside the budget: the run returned after {elapsed:.1f}s on a "
-            f"{fixtures['budget']}s budget")
+    def driver():
+        if not attempted.wait(timeout=30):
+            return
+        if fake_signal.due is None:
+            holder.release()
+            return
+        clock.advance(budget)
+
+    worker = threading.Thread(target=driver, daemon=True)
+    worker.start()
+    try:
+        jit.run = fake_quick_guard(clock, 0.05)
+        headless.call_tool = fake_review_child(clock, spawned, fixtures.get("short_sleep", 1), 0)
+        path = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget)
         assert complete.read_text() == earlier, (
             "a run stopped in the queue wrote its no-verdict report over the commit's complete report")
         assert path == out / f"{sha[:12]}.queued.txt", f"the cut report landed at {path}"
         cut = path.read_text()
+        assert f"stopped after {budget:.2f}s" in cut, "the queue cut did not read the injected clock"
         assert "in phase 'waiting for the guard lock'" in cut, cut
         assert "parent:  not read (the run stopped waiting for the lock)" in cut, cut
         assert "parent:  -" not in cut, "the cut report prints a root commit's parent token"
         assert (out / "latest.txt").read_text() == earlier, "a queue-stopped run repointed latest.txt"
         assert spawned == [], "the run started a child after the budget had already ended it"
     finally:
+        worker.join(timeout=10)
+        holder.release()
+        module.time, module.signal, module.fcntl = saved
         jit.run, headless.call_tool = real
         for child in spawned:
             with contextlib.suppress(Exception):
                 if child.poll() is None:
                     child.kill()
                 child.wait(timeout=5)
-        wait_for_file(done, fixtures["lock_hold"] + 30)   # the holder's own run ends, however this probe did
+    assert holder.done.exists(), "the holder never finished its own run"
 
 
 @dataclass(frozen=True)
@@ -396,10 +633,11 @@ REAPER_WALL_ONLY = (
 
 
 def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
-    """The reaper needs both clocks: wall past and monotonic future keeps a live checker alive; both past kills."""
+    """The reaper needs both clocks: wall past and monotonic future keeps a live checker alive; both past kills.
+    The clocks are injected; the process is real and really killed."""
     import json
     import os
-    import signal
+    import types
 
     root = Path(fixtures["root"]) / f"reaper-{next(_SERIAL)}"
     registry = root / "registry"
@@ -408,6 +646,9 @@ def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
     os.environ["DEIXON_CHECKER_REGISTRY"] = str(registry)
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", "dxe-reap-both"],
                             start_new_session=True)
+    clock = {"wall": 1_700_000_000.0, "mono": 100.0}
+    saved = module.time
+    module.time = types.SimpleNamespace(time=lambda: clock["wall"], monotonic=lambda: clock["mono"])
     try:
         start = module._process_start(proc.pid)
 
@@ -416,16 +657,16 @@ def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
                 {"pid": proc.pid, "start": start, "deadline": deadline,
                  "deadline_mono": deadline_mono}))
 
-        record(time.time() - 1, time.monotonic() + 3600)
+        record(clock["wall"] - 1, clock["mono"] + 3600)
         killed = module.reap_orphaned_checkers()
         assert killed == [], f"the reaper killed a live checker on the wall clock alone: {killed}"
-        time.sleep(0.2)
         assert proc.poll() is None, "the reaper killed a live checker before its monotonic deadline"
-        record(time.time() - 1, time.monotonic() - 1)
+        record(clock["wall"] - 1, clock["mono"] - 1)
         killed = module.reap_orphaned_checkers()
         assert killed == [proc.pid], f"the reaper did not kill past both deadlines: {killed}"
         assert proc.wait(timeout=10) == -signal.SIGKILL
     finally:
+        module.time = saved
         if proc.poll() is None:
             proc.kill()
             proc.wait()

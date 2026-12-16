@@ -24,6 +24,7 @@ from .anchors import read_anchors
 from .boundary import discover
 from .census import run_census
 from .code import reader_for
+from .composition import composition_of
 from .errors import BlendRefused, Refused
 from .join import join
 
@@ -53,6 +54,7 @@ def instruction_slices(root: str | Path, *, control_root: str | Path | None = No
                            "boundary that imposes obligations and an entry point the tree's own manifest declares.")
     anchors = read_anchors(boundary.instruction_files)
     reader = reader_for(boundary)
+    composition = composition_of(boundary)
     census = run_census(boundary, reader, control_root)
     rows, refusals = join(anchors.anchors, boundary, reader, code_only_spans=code_only_spans, census=census)
     refusals = list(anchors.refusals) + refusals
@@ -89,7 +91,8 @@ def instruction_slices(root: str | Path, *, control_root: str | Path | None = No
         "controls": {"enforced_rows": len(controls), "rows": [r.id for r in controls],
                      "census": dict(census.control)},
         "refusals": [r.to_dict() for r in refusals],
-        "census": census.to_dict(),
+        "composition": composition,
+        "census": {**census.to_dict(), "composition": composition},
         "model": model_rec,
         "notes": notes,
     }
@@ -105,6 +108,10 @@ def summary(record: dict) -> str:
         lines.append(f"    {f['kind']:<12} {f['path']}")
     for e in record["boundary"]["entries"][:12]:
         lines.append(f"    entry {e['kind']:<15} {e['name']} -> {e['path']}:{e['line']} (R {e['tier']})")
+    comp = record.get("composition") or {}
+    lines.append(f"  composition: {comp.get('blend_percentage', 0)}% instruction / "
+                 f"{comp.get('code_percentage', 0)}% code ({comp.get('instruction_lines', 0)} "
+                 f"instruction lines, {comp.get('code_lines', 0)} code lines) | {comp.get('verdict', '-')}")
     lines.append(f"  anchors: {len(record['anchors'])}")
     for row in record["rows"]:
         a = row["anchor"]

@@ -2,15 +2,22 @@
 
 1. **What the diff touches**: code symbols whose source changed (by digest), the modules
    they belong to, and deployment files.
-2. **The gate**: in a spec changed by the diff, an agent element (``@origin agent``, or
-   any hand-written element without an origin tag) may change only if one of its ``@code``
-   symbols was touched, and a generated element must equal what the skeleton generator
-   produces from the head code. Anything else refuses the review — so the spec diff
-   tracks the code change, not variation between agent runs.
+2. **The gate**: in a spec changed by the diff, a generated element must equal what the
+   skeleton generator produces from the head code, re-targeting an existing element's
+   ``@code`` symbols needs one of them touched by the diff, and an action may not change
+   without citing a ``@code`` symbol. A body-only edit to an existing hand-written element
+   whose ``@code`` symbols did not change is a spec-only edit: the review classifies it
+   (checks both sides, reports the plain-words diff and origin) rather than refusing it.
+   A generated element claimed as ``@origin agent`` without touched code is still refused.
+   A spec whose cited code is absent from one tree is reported ``unmodelled`` with the
+   missing symbols named, never refused or read as clean.
 3. **Re-check each changed module** at head: its own properties under the profile, and
    refinement of its published interface. Properties are compared with base: a property
    violated at base and holding at head is one the change **restores**; the reverse, one
-   it **breaks**.
+   it **breaks**. A property sentence (a declared property's body) that changed without
+   moving a verdict is classified ``introduced`` at the head that carries the new text
+   only when both sides are modelled (neither refused), with the plain-words diff
+   naming the edit.
 4. **The interface-stability stop rule**: if every changed module still refines an
    interface the diff did not change, its clients are unaffected and the review stops.
 5. Otherwise every client spec instantiating a changed interface is re-checked against
@@ -40,9 +47,10 @@ from pathlib import Path
 from ..compose.check import check_module_spec
 from ..compose.interfaces import check_refinement, instances, interface_file_of, library, tree_read_record
 from ..deploy.infer import propose
-from ..errors import Refusal
+from ..errors import LintRejected, Refusal
 from ..index.python import CodeIndex, bundle_name
 from ..index.tree import tree_index
+from ..skeleton import tagged_forms
 from ..skeleton.tla import generate as generate_skeleton
 from .implications import alloy_entry, tla_entry
 from .preconditions import call_facts, precondition_calls
@@ -55,6 +63,7 @@ from ..layout import STATE, tree_interface_dir
 from . import ReviewRefused
 
 DEPLOY_SUFFIXES = (".yaml", ".yml")
+_MODELLED = ("clean", "violated", "deadlock", "unmodelled")
 
 
 def _norm(text: str) -> str:
@@ -138,6 +147,28 @@ def spec_diff(base_text: str | None, head_text: str | None, base_cfg: str = "", 
     return out
 
 
+
+def _changed_properties(base_text: str, head_text: str, base_cfg: str, head_cfg: str) -> list[str]:
+    """Declared properties whose definition text (or parameter list) differs between the two sides.
+
+    A declared property is one the cfg names as an invariant or property, so the comparison covers
+    both the module spec and its cfg declaration; an added, removed or re-worded property counts.
+    Unreadable text or cfg yields [] rather than guessing.
+    """
+    try:
+        b, h = read_module(base_text), read_module(head_text)
+        declared = set(read_cfg(base_cfg).declared()) | set(read_cfg(head_cfg).declared())
+    except Exception:
+        return []
+    out = []
+    for name in sorted(declared):
+        bd, hd = b.definitions.get(name), h.definitions.get(name)
+        if bd is None and hd is None:
+            continue
+        if bd is None or hd is None or bd.params != hd.params or _norm(bd.body) != _norm(hd.body):
+            out.append(name)
+    return out
+
 _REGENERATE = re.compile(r"^\\\*\s*regenerate with: functions=(\S*)(?: state=(\S*))?\s*$", re.M)
 
 
@@ -165,7 +196,14 @@ def _regenerated(head_text: str, head: CodeIndex, bundle: tuple[str, ...], model
 def gate_spec_edits(base_text: str | None, head_text: str, touched: set[str], head: CodeIndex,
                     bundle: tuple[str, ...], model=None) -> list[str]:
     """Reasons the head spec's edits are not allowed by this diff (empty when they are). ``model``: the review's
-    deployment model, which the skeleton was generated under (its platform lines and ``Instances`` follow it)."""
+    deployment model, which the skeleton was generated under (its platform lines and ``Instances`` follow it).
+
+    Body-only edits to an existing hand-written element whose ``@code`` symbols are unchanged are
+    **allowed** and classified by the review (both sides are checked; the spec diff and origins say
+    what moved) — a spec-only edit is a verdict to report, not a refusal. Still refused: a changed
+    generated element that differs from the generator, an existing element re-targeting its ``@code``
+    symbols (or claiming a generated element as agent) with no touched code, an added/removed
+    element whose ``@code`` symbols were not touched, and a changed action citing no ``@code`` symbol."""
     if base_text is None:
         return []
     b, h = read_module(base_text), read_module(head_text)
@@ -187,12 +225,25 @@ def gate_spec_edits(base_text: str | None, head_text: str, touched: set[str], he
                     problems.append(f"generated element {name} differs from what the generator produces from the "
                                     "head code; mark it @origin agent if it was refined")
             continue
-        refs = (bd.tags.code if bd else []) + (hd.tags.code if hd else [])
-        if refs and not resolves_touched(refs):
-            problems.append(f"{name} changed, but none of its @code symbols ({', '.join(sorted(set(refs)))}) was "
-                            "touched by this diff")
-        if not refs and _kind(name, h if hd else b, set()) == "action":
-            problems.append(f"action {name} changed and cites no @code symbol, so the diff cannot justify it")
+        brefs = sorted(set(bd.tags.code if bd else []))
+        hrefs = sorted(set(hd.tags.code if hd else []))
+        refs = sorted(set(brefs) | set(hrefs))
+        if bd is not None and hd is not None and brefs == hrefs:
+            if (bd.tags.origin == "generated") != (hd.tags.origin == "generated") and not resolves_touched(refs):
+                problems.append(f"{name} changed its @origin to {hd.tags.origin or 'none'}, but none of its "
+                                f"@code symbols ({', '.join(refs)}) was touched by this diff")
+            elif not refs and _kind(name, h, set()) == "action":
+                problems.append(f"action {name} changed and cites no @code symbol, so the diff cannot justify it")
+            # else: a body-only edit of an existing element with unchanged @code symbols is classified.
+        else:
+            if brefs != hrefs and not resolves_touched(refs):
+                problems.append(f"{name} changed its @code symbols ({', '.join(brefs) or '(none)'} -> "
+                                f"{', '.join(hrefs) or '(none)'}), which the diff cannot justify")
+            elif refs and not resolves_touched(refs):
+                problems.append(f"{name} changed, but none of its @code symbols ({', '.join(refs)}) was "
+                                "touched by this diff")
+            if not refs and _kind(name, h if hd else b, set()) == "action":
+                problems.append(f"action {name} changed and cites no @code symbol, so the diff cannot justify it")
     return problems
 
 
@@ -327,12 +378,22 @@ class ModuleReview:
     breaks: list[str] = field(default_factory=list)
     interface: dict = field(default_factory=dict)
     # per checked TLA+ spec, whose failure it is: resolved (base fails, head holds), introduced (base holds,
-    # head fails), pre-existing (both fail), or no-base (head fails, no base check to compare)
+    # head fails or the head receives a changed property sentence), pre-existing (both fail), unmodelled
+    # (cited code is absent on one side) or no-base (head fails, no base check to compare)
     origins: dict[str, str] = field(default_factory=dict)
+    origin_reasons: dict[str, str] = field(default_factory=dict)       # why an origin was assigned
 
 
 def _summary(v) -> dict:
     return {"outcome": v.outcome, "violated": v.violated, "strength": v.strength()}
+
+
+def _stale_refs(spec: Path, index) -> list[str]:
+    """The spec's ``@code`` references that name nothing in this tree's code index (a deleted or renamed
+    symbol). Uses the same ``tagged_forms.names_code`` rule as the lint, so a tagged form is never stale."""
+    if index is None or spec.suffix != ".tla":
+        return []
+    return sorted({r for r in spec_code_refs(spec) if not tagged_forms.names_code(index, r)})
 
 
 def _check(index, bundle, spec: Path, model, touched_mods=(), keep: dict | None = None):
@@ -342,6 +403,15 @@ def _check(index, bundle, spec: Path, model, touched_mods=(), keep: dict | None 
         if keep is not None:                      # the run behind the verdict, for its implications
             keep["run"] = run
         return _summary(v)
+    except LintRejected as exc:
+        stale = _stale_refs(spec, index)
+        if stale and all(f.code == "TAG-CODE-UNKNOWN" for f in exc.findings):
+            # a side whose cited code is gone is a named, modelled outcome, not a refusal and not clean
+            return {"outcome": "unmodelled", "violated": None,
+                    "strength": "not modelled: the spec cites code this tree does not contain",
+                    "stale_cites": stale,
+                    "reason": f"the spec cites code this tree does not contain: {', '.join(stale)}"}
+        return {"refused": str(exc)}
     except Refusal as exc:
         return {"refused": str(exc)}
 
@@ -640,8 +710,31 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                     implications.append(tla_entry(name(ho), "breaks", k, "introduced", hk.get("run"), hs[k], head))
                 if bo.get("outcome") in failed and ho.get("outcome") in failed:
                     mr.origins[k] = "pre-existing"
+                if k not in mr.origins and bo.get("outcome") == "clean" and ho.get("outcome") == "unmodelled":
+                    mr.origins[k] = "introduced"
+                    mr.origin_reasons[k] = ho.get("reason") or "head side not modelled: cited code absent"
+                if k not in mr.origins and bo.get("outcome") == "unmodelled" and ho.get("outcome") == "clean":
+                    mr.origins[k] = "resolved"
+                    mr.origin_reasons[k] = bo.get("reason") or "base side not modelled: cited code absent"
+                if k not in mr.origins and bo.get("outcome") == ho.get("outcome") == "unmodelled":
+                    mr.origins[k] = "pre-existing"
+                    mr.origin_reasons[k] = ho.get("reason") or "both sides not modelled: cited code absent"
+                # a changed property sentence is itself an origin, but only when both sides were
+                # modelled: a refused side keeps its refusal visible and is not given an origin here
+                if k not in mr.origins and all(o.get("outcome") in _MODELLED for o in (bo, ho)):
+                    btext = bpath.read_text(errors="replace") if bpath else None
+                    changed = _changed_properties(btext, hs[k].read_text(errors="replace"),
+                                                  cfg_b.read_text(errors="replace") if cfg_b and cfg_b.exists() else "",
+                                                  cfg_h.read_text(errors="replace") if cfg_h.exists() else "") \
+                        if btext is not None else []
+                    if changed:
+                        mr.origins[k] = "introduced"
+                        mr.origin_reasons[k] = f"property text changed: {', '.join(changed)}"
             elif mr.checks[k].get("outcome") in ("violated", "deadlock"):
                 mr.origins[k] = "no-base"
+            elif mr.checks[k].get("outcome") == "unmodelled":
+                mr.origins[k] = "no-base"
+                mr.origin_reasons[k] = mr.checks[k].get("reason") or "head side not modelled: cited code absent"
         # 3-5. refinement and the stop rule
         hi, bi = _interface_path(head_root, b), _interface_path(base_root, b)
         if hi is not None:

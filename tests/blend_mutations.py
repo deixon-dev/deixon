@@ -63,10 +63,60 @@ def option_tree(base: Path) -> Path:
     return root
 
 
+def _composition_tree(root: Path, *, instruction_lines: int, code_lines: int, code_only: bool = False,
+                      instruction_only: bool = False) -> Path:
+    """A tree with an exact non-blank line ratio between its instruction and code halves.
+
+    The code file parses as valid Node (its manifest main is the file) and its constructor guards ``root``;
+    the instruction line is one anchored obligation for the same subject. Both halves therefore qualify and
+    the composition is the ratio of non-blank lines, which is the measurement the rows below mutate."""
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    if not instruction_only:
+        (root / "package.json").write_text('{"name": "composition-tools", "main": "index.js"}\n')
+        one_line = ("module.exports = class Ledger { constructor(o) { this.options = o; "
+                    "if (!this.options.root) { throw new Error('root'); } } "
+                    "consume() { return use(this.options.root); } };\n")
+        if code_lines == 1:
+            code = one_line
+        else:
+            base = [
+                "class Ledger {",
+                "  constructor(options) {",
+                "    this.options = options;",
+                "    if (!this.options.root) {",
+                "      throw new Error('root');",
+                "    }",
+                "  }",
+                "  consume() { return use(this.options.root); } }",
+                "module.exports = Ledger;",
+            ]
+            assert len(base) <= code_lines
+            code = "\n".join(base + [f"// pad {i}" for i in range(code_lines - len(base))]) + "\n"
+        (root / "index.js").write_text(code)
+    if not code_only:
+        modal = "- `root` must be provided before `consume` writes.\n"
+        pad = "".join(f"<!-- pad {i} -->\n" for i in range(max(0, instruction_lines - 1)))
+        (root / "AGENTS.md").write_text(modal + pad)
+    return root
+
+
+def composition_trees(base: Path) -> dict:
+    """The five sampled composition roots used by the composition and slice-report rows."""
+    root = base / "composition-trees"
+    return {
+        "pct0": _composition_tree(root / "pct0", instruction_lines=0, code_lines=9, code_only=True),
+        "pct10": _composition_tree(root / "pct10", instruction_lines=1, code_lines=9),
+        "pct50": _composition_tree(root / "pct50", instruction_lines=1, code_lines=1),
+        "pct90": _composition_tree(root / "pct90", instruction_lines=9, code_lines=1),
+        "pct100": _composition_tree(root / "pct100", instruction_lines=1, code_lines=0,
+                                    instruction_only=True),
+    }
+
+
 def fixtures(base: Path) -> dict:
     """Every root the rows read, built once by the test that drives them."""
     return {"guarded": FIXTURES / "guarded", "unguarded": FIXTURES / "unguarded",
-            "option_tree": option_tree(base)}
+            "option_tree": option_tree(base), **composition_trees(base)}
 
 
 # ------------------------------------------------------------------------------------ the rows and their probes
@@ -129,6 +179,40 @@ def probe_the_model_control_holds(module, roots: dict) -> None:
     model = record["model"]
     assert model["verdict"] == "COUNTEREXAMPLE" and model["witness"] == "SAT", model["verdict"]
     assert model["control"]["verdict"] == "HOLDS", model["control"]
+
+
+def probe_composition_pole_refusal(module, roots: dict) -> None:
+    """test_a_code_only_tree_is_refused_at_zero_percent_with_a_scope_note: the no-instruction pole is a
+    refusal with a construct-scope note, never a mixed composition or a finding."""
+    comp = module.measure_composition(roots["pct0"])
+    assert comp["verdict"] == "REFUSED" and comp["blend_percentage"] == 0, comp
+    assert comp["refusal"] == "no-instruction-half", comp
+    assert "never a verdict" in comp["scope_note"], comp
+
+
+def probe_composition_percentage_is_measured(module, roots: dict) -> None:
+    """test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it: the reported
+    percentage is the measured instruction/code ratio, not a constant."""
+    comp = module.measure_composition(roots["pct10"])
+    assert comp["verdict"] == "MIXED" and comp["blend_percentage"] == 10, comp
+    assert comp["code_percentage"] == 90, comp
+
+
+def probe_report_line_names_the_measured_percentage(module, roots: dict) -> None:
+    """test_the_installed_hook_report_line_names_the_measured_composition: the line a consumer outside the
+    slice reads carries the measured percentage, not a fixed string."""
+    line = module.report_line(roots["pct10"])
+    assert line.startswith("10% instruction / 90% code; MIXED"), line
+    assert "no instruction boundary" not in line, line
+
+
+def probe_composition_is_in_the_slice_record(module, roots: dict) -> None:
+    """test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it: the slice record
+    and its census carry the measured composition, not a missing field."""
+    record = module.instruction_slices(roots["pct50"], control_root=roots["guarded"], check_model=False)
+    comp = record.get("composition")
+    assert comp is not None and comp["blend_percentage"] == 50, comp
+    assert record["census"].get("composition") == comp, record["census"].get("composition")
 
 
 @dataclass(frozen=True)
@@ -198,6 +282,42 @@ MUTATIONS: list[Mutation] = [
         test="test_the_model_cites_the_anchor_and_the_code_and_its_control_holds",
         probe=probe_the_model_control_holds,
         note="a counterexample is presented without the control that says the encoding is not what fails",
+    ),
+    Mutation(
+        name="composition-poles-reported-as-mixed",
+        leaf="composition",
+        old="    if not boundary.instruction_half:\n",
+        new="    if False:   # mutation: the no-instruction pole is not refused\n",
+        test="test_a_code_only_tree_is_refused_at_zero_percent_with_a_scope_note",
+        probe=probe_composition_pole_refusal,
+        note="the 0% pole reports a mixed composition instead of a refusal with its construct-scope note",
+    ),
+    Mutation(
+        name="composition-percentage-counts-ignored",
+        leaf="composition",
+        old="    percentage = _rounded_share(instruction_lines, total)\n",
+        new="    percentage = 50   # mutation: the measured counts are ignored\n",
+        test="test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it",
+        probe=probe_composition_percentage_is_measured,
+        note="the reported composition is a constant rather than the tree's measured line share",
+    ),
+    Mutation(
+        name="hook-report-line-wrong-percentage",
+        leaf="composition",
+        old='    return (f"{comp[\'blend_percentage\']}% instruction / {comp[\'code_percentage\']}% code; MIXED "\n',
+        new='    return (f"0% instruction / 0% code; MIXED "   # mutation: the line ignores the measurement\n',
+        test="test_the_installed_hook_report_line_names_the_measured_composition",
+        probe=probe_report_line_names_the_measured_percentage,
+        note="the installed-hook surface prints a fixed composition line instead of the tree's measured share",
+    ),
+    Mutation(
+        name="composition-omitted-from-slice-record",
+        leaf="report",
+        old='        "composition": composition,\n',
+        new='        "composition": None,   # mutation: the slice record drops the composition\n',
+        test="test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it",
+        probe=probe_composition_is_in_the_slice_record,
+        note="the join/census record stops reporting the composition percentage it measured",
     ),
 ]
 

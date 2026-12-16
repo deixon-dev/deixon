@@ -17,11 +17,17 @@ this reads is a scope note, never a verdict about the tree. It never says an ins
 correspond or fail to correspond, never scores prose quality, never runs the user's agent, tool or server, and
 never reports that a model obeys an instruction.
 
-:func:`instruction_slices` returns the record for one review-root; it is the slice's one entry point, and
-it is reached through the importable API rather than a command of its own.
+:func:`instruction_slices` returns the record for one review-root; :func:`measure_composition` measures its
+instruction/code share and :func:`blend_percentage` returns that share in 0..100. Both poles are
+refused with a construct-scope note, and the interior points report the composition beside the join and
+the census. The slice is reached through the importable API and the MCP server's ``instruction_slices``
+tool rather than a command of its own.
 """
 
 from .errors import REFUSAL_CODES, BlendRefused, Refused
+from .composition import blend_percentage, measure_composition, report_line
 from .report import instruction_slices, summary
 
-__all__ = ["instruction_slices", "summary", "Refused", "BlendRefused", "REFUSAL_CODES"]
+__all__ = ["instruction_slices", "summary", "measure_composition", "blend_percentage", "report_line",
+           "Refused",
+           "BlendRefused", "REFUSAL_CODES"]

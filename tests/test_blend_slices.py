@@ -24,8 +24,9 @@ from deixon_engine.blend.census import run_census
 from deixon_engine.blend.code import reader_for
 from deixon_engine.blend.errors import Refused
 from deixon_engine.blend.join import MAX_SUBJECT_SITES, join, novelty, read_subject, score
-from deixon_engine.blend.report import instruction_slices
-from blend_mutations import MUTATIONS, fixtures, measure_all, render
+from deixon_engine.blend.composition import blend_percentage, measure_composition, report_line
+from deixon_engine.blend.report import instruction_slices, summary
+from blend_mutations import MUTATIONS, composition_trees, fixtures, measure_all, render
 
 FIXTURES = "tests/fixtures/blend"
 
@@ -336,6 +337,76 @@ def test_a_subject_with_too_many_sites_is_refused_rather_than_attributed(tmp_pat
     assert any(r["refused"] == "ambiguous-or-unresolved-subject" for r in record["refusals"])
 
 
+# ------------------------------------------------------------------------------------------------- composition
+
+
+def test_a_code_only_tree_is_refused_at_zero_percent_with_a_scope_note(tmp_path):
+    """The 0% pole (no instruction boundary) is a refusal with a construct-scope note, never a finding or a
+    silent pass; the slice entry point refuses it as well."""
+    tree = composition_trees(tmp_path)["pct0"]
+    comp = measure_composition(tree)
+    assert comp["blend_percentage"] == 0 and comp["sample"] == 0
+    assert comp["verdict"] == "REFUSED" and comp["refusal"] == "no-instruction-half"
+    assert "never a verdict" in comp["scope_note"] and "scope note" in comp["scope_note"]
+    assert blend_percentage(tree) == 0
+    with pytest.raises(BlendRefused):
+        instruction_slices(tree)
+
+
+def test_an_instruction_only_tree_is_refused_at_hundred_percent_with_a_scope_note(tmp_path):
+    """The 100% pole (instructions with no production entry point) is the symmetric refusal; no finding is
+    reported and the tree's class is not decided by the scope note."""
+    tree = composition_trees(tmp_path)["pct100"]
+    comp = measure_composition(tree)
+    assert comp["blend_percentage"] == 100 and comp["sample"] == 100
+    assert comp["verdict"] == "REFUSED" and comp["refusal"] == "no-code-half"
+    assert "never a verdict" in comp["scope_note"] and "no production entry point" in comp["scope_note"]
+    assert blend_percentage(tree) == 100
+    with pytest.raises(BlendRefused):
+        instruction_slices(tree)
+
+
+@pytest.mark.parametrize("percentage", [10, 50, 90])
+def test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it(tmp_path, percentage):
+    """At each sampled interior point the reader measures the instruction share and the slice record, its
+    census and its plain-words summary all report that composition; no finding is invented."""
+    tree = composition_trees(tmp_path)[f"pct{percentage}"]
+    comp = measure_composition(tree)
+    assert comp["verdict"] == "MIXED" and comp["blend_percentage"] == percentage
+    assert comp["instruction_lines"] + comp["code_lines"] > 0
+    assert comp["instruction_lines"] * 100 == percentage * (comp["instruction_lines"] + comp["code_lines"])
+    assert comp["code_percentage"] == 100 - percentage
+    record = instruction_slices(tree, control_root=_root("guarded"), check_model=False)
+    assert record["composition"] == comp
+    assert record["census"]["composition"]["blend_percentage"] == percentage
+    assert record["findings"] == []
+    assert f"{percentage}% instruction" in summary(record)
+
+
+def test_the_installed_hook_report_line_names_the_measured_composition(tmp_path):
+    """The installed post-commit hook prints the composition line from the same measurement: an interior
+    point names its share and counts, and a pole names its refusal and construct-scope note."""
+    from deixon_engine.guard.hook import blend_line
+    trees = composition_trees(tmp_path)
+    line = report_line(trees["pct10"])
+    assert line == ("10% instruction / 90% code; MIXED (1 instruction lines, 9 code lines)")
+    assert blend_line(str(trees["pct50"])).strip() == ("50% instruction / 50% code; MIXED "
+                                                       "(1 instruction lines, 1 code lines)")
+    pole = blend_line(str(trees["pct0"]))
+    assert "0% instruction / 100% code; REFUSED no-instruction-half" in pole, pole
+    assert "never a verdict" in pole and "construct scope" in pole, pole
+
+
+def test_composition_is_recomputed_from_the_tree_and_not_stored(tmp_path):
+    """The percentage moves when the tree's instruction half grows: it is a measurement of the tree."""
+    tree = composition_trees(tmp_path)["pct10"]
+    assert measure_composition(tree)["blend_percentage"] == 10
+    with (tree / "AGENTS.md").open("a") as handle:
+        for i in range(8):
+            handle.write(f"<!-- added {i} -->\n")
+    assert measure_composition(tree)["blend_percentage"] == 50
+
+
 # ----------------------------------------------------------------------------------------- break verification
 
 
@@ -347,5 +418,9 @@ def test_every_break_verification_row_bites_the_test_it_names(tmp_path):
     verdicts = measure_all(MUTATIONS, tmp_path / "measure", fixtures(tmp_path))
     assert [v.row.name for v in verdicts] == ["constructor-guard-not-on-the-path",
                                              "option-read-filter-dropped", "census-control-always-passes",
-                                             "modality-must-before-must-not", "model-control-never-run"]
+                                             "modality-must-before-must-not", "model-control-never-run",
+                                             "composition-poles-reported-as-mixed",
+                                             "composition-percentage-counts-ignored",
+                                             "hook-report-line-wrong-percentage",
+                                             "composition-omitted-from-slice-record"]
     assert all(v.bit for v in verdicts), render(verdicts, only_unmeasured=True)

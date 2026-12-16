@@ -33,14 +33,13 @@ the registration; a precondition added to the published contract; a bound in a p
 one, which a reachable state does distinguish; a bound loosened past what any state reaches, which no
 status moves; a failing property masked by loosening its bound; a method body gutted to a stub; a
 code file deleted; a spec file moved with a guard dropped underneath it; a spec element edited with
-no code under it; a cfg edited. The marked ones are the loosening (no status moves, so neither
-direction exists to classify), the deleted file (one side is unmodelled) and the unjustified spec
-edit (refused before anything is modelled). The masked pair and the stubbed pair are not gaps in the
-review but answers it gives — ``pre-existing`` both ways, and ``clean`` both ways — pinned here so
-that what it cannot see is measured rather than assumed.
-
-A shape this code cannot carry in both directions is marked ``xfail(strict=True)`` with the reason:
-a test that cannot fail is worth less than none, because it is counted as one.
+no code under it; a cfg edited. Every shape is classified in both directions, and none is marked
+``xfail``: the loosening is classified by its changed property sentence (symmetric, since no verdict
+moves); the deleted file names the missing symbols ``unmodelled`` and compares the modelled base
+verdict; the spec-only edit passes the gate and is classified by its base/head verdicts. The masked
+pair and the stubbed pair are not gaps in the review but answers it gives — ``pre-existing`` both
+ways, and ``clean`` both ways — pinned here so that what it cannot see is measured rather than
+assumed.
 
 ``MUTATIONS`` at the bottom is the table rule 12 asks for: at least one row for every shape, each a
 textual patch over the review's own source that disables that shape's answer. Rows are measured in
@@ -408,7 +407,7 @@ class Pair:
     ``catches`` is the property the review has to name — a name the pair's own cfg declares, so the
     expectation is quoted from the source — or ``"deadlock-freedom"`` (the review's name for a
     failure with no violated invariant), or ``"refinement"`` when the contract is what moved, or
-    ``"refused"`` when the review answers with a refusal, or ``"clean"`` when its answer is that
+    ``"unmodelled"`` when cited code is absent on one side, or ``"clean"`` when its answer is that
     nothing moved at all.
     ``quote`` is (a line only the faulting tree carries, a line only the clean tree carries).
     """
@@ -424,8 +423,35 @@ class Pair:
     @property
     def property(self) -> str | None:
         """The property the review must name, when ``catches`` is one; None when it is a review word."""
-        return self.catches if self.catches not in ("refinement", "deadlock-freedom", "refused",
+        return self.catches if self.catches not in ("refinement", "deadlock-freedom", "unmodelled",
                                                     "clean") else None
+
+
+def _orphan_head_trees(root: Path) -> tuple[Path, Path]:
+    """Base: the clean module. Head: NoOversell's sentence changed and an orphan property added
+    (``OrphanOK``), so the head check is refused with ``TLA-ORPHAN`` while the property text moved."""
+    base = _module()
+    head = _with(base, "NoOversell == used <= Quota\n",
+                 "NoOversell == used <= Quota + 1\nOrphanOK == used >= 0\n")
+    return _write(root / "base", base), _write(root / "head", head)
+
+
+def check_refused_head_not_classified_introduced(out: dict) -> None:
+    """A refused head carries its refusal in ``checks`` and receives no origin from the property-text
+    fallback, even though a declared property's sentence changed."""
+    modules = [m for m in out.get("modules") or [] if SPEC in (m.get("checks") or {})]
+    assert len(modules) == 1, f"the reviewed module is missing: {out.get('modules')!r}"
+    mod = modules[0]
+    head_check = mod["checks"][SPEC]
+    assert "refused" in head_check, f"the head was not refused: {head_check!r}"
+    assert "TLA-ORPHAN" in str(head_check.get("refused")), \
+        f"the refusal does not name the orphan property: {head_check!r}"
+    assert (mod.get("base_checks") or {}).get(SPEC, {}).get("outcome") == "clean", \
+        f"the base side was not modelled clean: {mod.get('base_checks')!r}"
+    assert SPEC not in (mod.get("origins") or {}), \
+        f"a refused head received an origin: {mod.get('origins')!r}"
+    assert SPEC not in (mod.get("origin_reasons") or {}), \
+        f"a refused head received an origin reason: {mod.get('origin_reasons')!r}"
 
 
 def _pairs() -> dict[str, Pair]:
@@ -511,7 +537,7 @@ def _pairs() -> dict[str, Pair]:
 
         "file-deleted": Pair(
             name="a code file deleted under the spec that cites it",
-            catches="refused",
+            catches="unmodelled",
             base=gate,
             head={rel: text for rel, text in gate.items() if rel != CODE},
             quote=("", "class Gate:")),
@@ -528,7 +554,7 @@ def _pairs() -> dict[str, Pair]:
 
         "spec-edited": Pair(
             name="a spec element edited with no code under it",
-            catches="refused",
+            catches="NoOversell",
             base=gate,
             head=_with(gate, "           /\\ held[Cop(t)] = 0\n",
                        "           /\\ held[Cop(t)] = 0 \\/ pc[t] = \"idle\"\n"),
@@ -869,34 +895,56 @@ def check_introduced(obs: Observation, pair: Pair | None = None) -> None:
         f"the reversed pair does not record {pair.catches!r} among what the change restores: {obs.restores!r}"
 
 
-def check_loosening_named_in_plain_words(obs: Observation) -> None:
-    """A bound loosened past what any state reaches moves no status — the reachable states all satisfy
-    both sentences — so the review's only answer is the plain-words diff: the property's bound is
-    quoted there, in the source's own two texts. The other direction, a tightening, is a real change
-    and is classified (``bound-tightened``); only this one has no direction to classify."""
+def check_loosened_bound(obs: Observation) -> None:
+    """A bound loosened past what any state reaches moves no verdict — the reachable states all satisfy
+    both sentences — so the review classifies the changed property sentence itself: the head that
+    carries the new text is ``introduced`` with the property named in the reason, the reversed review
+    sees a changed sentence too (symmetric, so neither direction claims a restoration), and no break
+    or restore is invented where no verdict moved. The plain-words diff still names both texts."""
     _assert_it_moved(obs)
+    _assert_modeled(obs)
     assert obs.base_status == "clean" and obs.head_status == "clean", \
         f"{obs.base_status!r} at base, {obs.head_status!r} at head: a status moved after all"
+    assert obs.reverse_base_status == "clean" and obs.reverse_head_status == "clean", \
+        f"reversed: {obs.reverse_base_status!r}/{obs.reverse_head_status!r}"
+    assert obs.origin == "introduced", f"changed property text reads {obs.origin!r} forward"
+    assert obs.reverse_origin == "introduced", f"changed property text reads {obs.reverse_origin!r} reversed"
+    assert classify(obs) == "introduced", f"classification: {classify(obs)}"
+    assert obs.breaks == [] and obs.restores == [] and (obs.reversed.get("breaks") or []) == [] \
+        and (obs.reversed.get("restores") or []) == [], \
+        f"a break or restore was recorded where no verdict moved: {obs.forward.get('breaks')!r}/" \
+        f"{obs.restores!r}"
+    reasons = obs.module(obs.forward).get("origin_reasons") or {}
+    assert reasons.get(obs.key(obs.forward)) == "property text changed: NoOversell", \
+        f"the changed property is not named as the origin reason: {reasons!r}"
     assert any("property NoOversell changed: used <= Quota -> used <= Quota + 1" in line
                for line in obs.spec_diff), \
         f"the review does not name the edit in plain words: {obs.spec_diff!r}"
 
 
 def check_side_reported_unmodellable(obs: Observation) -> None:
-    """The review cannot model the head side and says so, rather than reading the removal as nothing."""
+    """The cited code file is gone on the head side: the review names that side ``unmodelled`` with the
+    missing symbols, compares it to the modelled base verdict (introduced), and reversing the pair
+    compares the clean head against the unmodelled base (resolved). No property break or restore is
+    invented, and the side is never read as clean or refused."""
     assert (obs.base_root / CODE).exists() and not (obs.head_root / CODE).exists()
     assert obs.base_status == "clean", f"the base side was not modelled clean: {obs.base_status!r}"
-    assert obs.head_status not in KNOWN, f"the head side was modelled anyway: {obs.head_status!r}"
-    assert "refused" in obs.side(obs.forward, "checks"), \
-        f"the review does not say which side it could not model: {obs.forward.get('modules')!r}"
-    assert "Gate.admit" in str(obs.side(obs.forward, "checks")), \
-        f"the refusal does not name the symbol it could not resolve: {obs.side(obs.forward, 'checks')!r}"
-
-
-def check_edit_refused(obs: Observation) -> None:
-    """A spec edit with no code under it is refused, in both directions, before anything is modelled."""
-    assert obs.refused and obs.reversed.get("refused"), f"{obs.refused!r} / {obs.reversed.get('refused')!r}"
-    assert "Read changed, but none of its @code symbols (Gate.admit)" in obs.refused, obs.refused
+    assert obs.head_status == "unmodelled", f"the head side reads {obs.head_status!r}, not unmodelled"
+    checks = obs.side(obs.forward, "checks")
+    assert "refused" not in checks, f"the side is still refused: {checks!r}"
+    assert checks.get("stale_cites") == ["Gate.admit"], f"the missing symbol is not named: {checks!r}"
+    assert "Gate.admit" in str(checks.get("reason")), f"the reason does not name the symbol: {checks!r}"
+    assert obs.reverse_base_status == "unmodelled" and obs.reverse_head_status == "clean", \
+        f"reversed: {obs.reverse_base_status!r}/{obs.reverse_head_status!r}"
+    assert obs.origin == "introduced", f"the fault direction reads {obs.origin!r}"
+    assert obs.reverse_origin == "resolved", f"the reversed pair reads {obs.reverse_origin!r}"
+    assert classify(obs) == "introduced", f"classification: {classify(obs)}"
+    assert obs.breaks == [] and obs.restores == [] and (obs.reversed.get("breaks") or []) == [] \
+        and (obs.reversed.get("restores") or []) == [], \
+        f"a property break or restore was invented for an unmodelled side: {obs.forward.get('breaks')!r}"
+    reasons = obs.module(obs.forward).get("origin_reasons") or {}
+    assert "Gate.admit" in str(reasons.get(obs.key(obs.forward))), \
+        f"the deleted cited code is not named as the origin reason: {reasons!r}"
 
 
 # ------------------------------------------------------------------------------------------ the tests
@@ -960,40 +1008,34 @@ def test_a_tightened_bound_is_classified_introduced_and_fixed_when_reversed(harn
                for line in obs.spec_diff), f"the review does not name the edit: {obs.spec_diff!r}"
 
 
-@pytest.mark.xfail(strict=True, reason="a bound *loosened* past what any state reaches leaves every status as it "
-                                      "was — the reachable states satisfy both sentences — so neither direction "
-                                      "exists to classify. A tightening by the same one is a different shape and is "
-                                      "classified (test_a_tightened_bound_...); only this direction is invisible, and "
-                                      "the plain-words diff is the one place it is named.")
-def test_a_loosened_bound_is_classified_introduced_and_fixed_when_reversed(harness):
+def test_a_loosened_bound_is_classified_from_its_changed_property_text(harness):
     """``NoOversell``'s own bound loosened by one — ``used <= Quota + 1`` — where no state the run can
     reach spends a second unit: the same states, a different sentence about them, and no verdict
-    moves. The review must at least name the edit in plain words; a direction it has none of."""
+    moves. The review classifies the changed property text itself as ``introduced`` (the reversed
+    review sees the same kind of edit and says so, not a verdict-driven ``resolved``), named in its
+    origin reason and in the plain-words diff, with no break or restore recorded."""
     obs = harness.observation("bound-loosened")
-    check_loosening_named_in_plain_words(obs)    # what the review does answer, and all it answers
-    check_introduced(obs)                        # the direction it has none of
+    check_loosened_bound(obs)
 
 
-@pytest.mark.xfail(strict=True, reason="a deleted code file leaves the head side unmodelled: the review reports "
-                                      "the spec as refused rather than clean, and reversing the pair earns no "
-                                      "'resolved' either, because origins compare two modelled verdicts.")
 def test_a_deleted_file_is_classified_introduced_and_fixed_when_reversed(harness):
-    """The bundle's code is gone and the spec that cites it survives: the review cannot model the head,
-    and it must say so instead of reading the removal as nothing."""
+    """The bundle's code is gone and the spec that cites it survives: the review names the head side
+    ``unmodelled`` with ``Gate.admit`` missing instead of refusing it, compares the modelled base
+    verdict (introduced), and reversing compares the clean head against the unmodelled base
+    (resolved), with no property break or restore invented."""
     obs = harness.observation("file-deleted")
-    check_side_reported_unmodellable(obs)    # what the review does answer
-    check_introduced(obs)                    # the direction it has none of
+    check_side_reported_unmodellable(obs)
 
 
-@pytest.mark.xfail(strict=True, reason="a spec edit with no code under it is refused before anything is "
-                                      "modelled, in both directions: the pair has no status to classify, and the "
-                                      "refusal is the same whichever tree is handed over first.")
 def test_a_spec_edit_without_a_code_change_is_classified_introduced_and_fixed_when_reversed(harness):
-    """The spec's read guard changed and the code under it did not: the review refuses the edit rather
-    than deciding whether it is a fix."""
+    """The spec's read guard changed and the code under it did not: the gate lets the body-only edit
+    through as a spec-only change rather than refusing it, and the review classifies the head's
+    resulting violation (introduced) and its reversal (resolved), with the spec diff naming Read."""
     obs = harness.observation("spec-edited")
-    check_edit_refused(obs)                  # the refusal is the whole answer, both ways
-    check_introduced(obs)                    # and it leaves no pair to classify
+    check_introduced(obs)
+    assert obs.touched == [], f"the spec-only edit touched code: {obs.touched!r}"
+    assert any("action Read no longer requires: held[Cop(t)] = 0" in line for line in obs.spec_diff), \
+        f"the review does not name the spec-only edit: {obs.spec_diff!r}"
 
 
 def test_a_masked_failure_is_classified_pre_existing_both_ways(harness):
@@ -1035,6 +1077,14 @@ def test_no_shape_change_is_classified_identical(harness):
     assert classify(obs) == "identical"
 
 
+def test_a_refused_head_gets_no_introduced_origin_from_changed_property_text(tmp_path):
+    """A changed property sentence on a head the checker refuses (TLA-ORPHAN) is not classified
+    ``introduced`` by the property-text fallback: both sides must be modelled before the fallback
+    assigns an origin. The head's refusal stays visible in its check, and the unchanged base is clean."""
+    base, head = _orphan_head_trees(tmp_path / "orphan-head")
+    check_refused_head_not_classified_introduced(review(base, head, service=SERVICE))
+
+
 def test_every_pair_carries_its_own_quote_and_its_own_test():
     """Nothing in the table is a pair that says nothing: each differs in the lines it quotes, declares
     the property it expects (or names one of the review's own words: deadlock-freedom, refinement,
@@ -1052,7 +1102,7 @@ def test_every_pair_carries_its_own_quote_and_its_own_test():
         if pair.property:
             assert pair.property in _declared(pair.base, pair.cfg), f"{name}: {pair.property} is not declared"
         else:
-            assert pair.catches in ("refinement", "deadlock-freedom", "refused", "clean"), \
+            assert pair.catches in ("refinement", "deadlock-freedom", "unmodelled", "clean"), \
                 f"{name}: {pair.catches!r}"
     assert len({row.name for row in MUTATIONS}) == len(MUTATIONS), "two rows share a name"
     unrowed = sorted(set(PAIRS) - {row.pair for row in MUTATIONS})
@@ -1097,16 +1147,13 @@ def _silence(property_name: str) -> str:
             '            "violated": v.violated, "strength": v.strength()}   # mutation\n')
 
 
-#: what each shape's test asserts. A shape with no direction (marked ``xfail``) is measured by the
-#: answer its test still demands: the plain-words naming, the unmodellable side, the refusal. The two
-#: shapes whose answer is not a direction — a masked failure and a gutted body — are measured by the
-#: answer they pin.
+#: what each shape's test asserts. Every shape now carries a direction or a pinned answer; the
+#: masked failure and the gutted body are measured by the answer they pin instead of a direction.
 ASSERTIONS: dict[str, Callable] = {
-    "bound-loosened": check_loosening_named_in_plain_words,
+    "bound-loosened": check_loosened_bound,
     "bound-loosened-mask": check_masked,
     "stub-body": check_reported_clean,
     "file-deleted": check_side_reported_unmodellable,
-    "spec-edited": check_edit_refused,
 }
 
 
@@ -1115,6 +1162,11 @@ def _probe(name: str) -> Callable:
         observation = harness.observation(name, module.review)
         ASSERTIONS.get(name, check_introduced)(observation)
     return probe
+
+
+def _probe_refused_head(module, harness):
+    base, head = _orphan_head_trees(harness.root / "orphan-head-mutant")
+    check_refused_head_not_classified_introduced(module.review(base, head, service=SERVICE))
 
 
 MUTATIONS = [
@@ -1164,9 +1216,24 @@ MUTATIONS = [
                  '            out.append(f"{kind} {name} changed: {_norm(bd.body)} -> {_norm(hd.body)}")\n',
              new='        else:\n'
                  '            out.append(f"{kind} {name} changed")   # mutation: the edit is not named\n',
-             test="test_a_loosened_bound_is_classified_introduced_and_fixed_when_reversed",
+             test="test_a_loosened_bound_is_classified_from_its_changed_property_text",
              probe=_probe("bound-loosened"),
              note="the one thing that does name a value-level edit stops naming it"),
+    Mutation(name="a-changed-property-text-is-not-classified", pair="bound-loosened",
+             old='                    if changed:\n'
+                 '                        mr.origins[k] = "introduced"\n'
+                 '                        mr.origin_reasons[k] = f"property text changed: {\', \'.join(changed)}"\n',
+             new='                    if changed:\n'
+                 '                        pass   # mutation: a changed property sentence is not classified\n',
+             test="test_a_loosened_bound_is_classified_from_its_changed_property_text",
+             probe=_probe("bound-loosened"),
+             note="a changed property sentence with no verdict move reads identical again, with no reason"),
+    Mutation(name="a-refused-head-gets-an-origin-from-changed-property-text", pair="bound-loosened",
+             old='                if k not in mr.origins and all(o.get("outcome") in _MODELLED for o in (bo, ho)):\n',
+             new='                if k not in mr.origins:   # mutation: a refused head gets an origin from changed text\n',
+             test="test_a_refused_head_gets_no_introduced_origin_from_changed_property_text",
+             probe=_probe_refused_head,
+             note="the property-text fallback classifies a refused head as introduced"),
     Mutation(name="a-tightening-is-not-classified", pair="bound-tightened",
              old='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n',
              new='                if False:   # mutation: a failure the change introduces is not classified\n',
@@ -1191,20 +1258,20 @@ MUTATIONS = [
                   "would be about nothing"),
     Mutation(name="an-unmodellable-side-reads-clean",
              pair="file-deleted",
-             old='    except Refusal as exc:\n'
-                 '        return {"refused": str(exc)}\n'
-                 '\n'
-                 '\n'
-                 '_ALS_BLOCK',
-             new='    except Refusal as exc:\n'
-                 '        return {"outcome": "clean", "violated": None, "strength": "mutation"}'
-                 '   # mutation: a side that could not be modelled reads clean\n'
-                 '\n'
-                 '\n'
-                 '_ALS_BLOCK',
+             old='            return {"outcome": "unmodelled", "violated": None,\n',
+             new='            return {"outcome": "clean", "violated": None,'
+                 '   # mutation: an unmodelled side reads clean\n',
              test="test_a_deleted_file_is_classified_introduced_and_fixed_when_reversed",
              probe=_probe("file-deleted"),
-             note="a side the review could not model becomes indistinguishable from a clean one"),
+             note="a side whose cited code is gone becomes indistinguishable from a clean one"),
+    Mutation(name="a-deleted-cited-code-is-not-classified", pair="file-deleted",
+             old='                if k not in mr.origins and bo.get("outcome") == "clean" and ho.get("outcome") == "unmodelled":\n'
+                 '                    mr.origins[k] = "introduced"\n',
+             new='                if k not in mr.origins and bo.get("outcome") == "clean" and ho.get("outcome") == "unmodelled":\n'
+                 '                    pass   # mutation: a deleted cited code is not classified\n',
+             test="test_a_deleted_file_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("file-deleted"),
+             note="an unmodelled head side is reported but earns no introduced origin"),
     Mutation(name="a-moved-spec-is-not-paired",
              pair="file-moved",
              old="        cands = [b for b in base_only if Path(b).suffix == Path(h).suffix and "
@@ -1219,14 +1286,13 @@ MUTATIONS = [
              test="test_a_moved_spec_is_classified_introduced_and_fixed_when_reversed",
              probe=_probe("file-moved"),
              note="a move loses its pairing, so nothing is attributed across it"),
-    Mutation(name="an-unjustified-spec-edit-is-allowed", pair="spec-edited",
-             old='        if refs and not resolves_touched(refs):\n'
-                 '            problems.append(',
-             new='        if False:   # mutation: an unjustified spec edit is allowed\n'
-                 '            problems.append(',
+    Mutation(name="a-spec-only-edit-is-refused-again", pair="spec-edited",
+             old='        if bd is not None and hd is not None and brefs == hrefs:\n',
+             new='        if bd is not None and hd is not None and False:'
+                 '   # mutation: a body-only spec edit is refused again\n',
              test="test_a_spec_edit_without_a_code_change_is_classified_introduced_and_fixed_when_reversed",
              probe=_probe("spec-edited"),
-             note="the gate that refuses a spec edit with no code under it stops refusing"),
+             note="the gate stops letting a body-only spec edit through, so the review refuses the pair"),
     Mutation(name="a-cfg-is-not-part-of-its-spec", pair="cfg-edited",
              old='    return p.read_text(errors="replace"), '
                  '(cfg.read_text(errors="replace") if cfg.exists() else None)\n',

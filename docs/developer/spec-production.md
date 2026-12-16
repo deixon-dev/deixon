@@ -173,10 +173,15 @@ different artifacts with a checked handoff between them
    refuses a review in which:
    - a changed generated element differs from what the generator produces from the head
      code ("mark it @origin agent if it was refined");
-   - a changed agent element has none of its `@code` symbols touched by the diff;
+   - an existing element re-targets its `@code` symbols, or a generated element is claimed
+     as `@origin agent`, without any of those symbols touched by the diff;
+   - an added or removed element's `@code` symbols are not touched by the diff;
    - a changed action cites no `@code` symbol.
 
-   So a spec diff tracks the code change, not variation between agent runs.
+   A body-only edit to an existing hand-written element whose `@code` references are
+   unchanged is allowed as a spec-only edit and classified by the review (both sides are
+   checked, and the spec diff/origins report what moved); see
+   [review-spec-only-edits.md](review-spec-only-edits.md).
 
    The gate reads **definitions only**. `VARIABLES` and `CONSTANTS` declarations, and
    their `@code` tags, are neither diffed nor gated, so a review lets a variable's `@code`

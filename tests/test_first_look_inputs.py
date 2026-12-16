@@ -1,9 +1,14 @@
-"""First-look inputs: an empty tree and a tree whose only Python file has a syntax error.
+"""First-look inputs: empty, syntax-error, dedupe, polyglot and temporal-boundary classes.
 
-Both input classes must reach a report instead of an exception. An empty tree has no files to find
+Every input class must reach a report instead of an exception. An empty tree has no files to find
 anything in, so every finding list is empty and the coverage map is empty. A syntax-error file is
 reported as unparseable -- named with its line and error in the coverage summary and the depth
-counts -- and the rest of the first look still runs.
+counts -- and the rest of the first look still runs. A shared spec/cfg pair visited under two bundles
+is emitted once with both bundles folded into the one entry (dedupe), and a polyglot tree takes the
+layout precedence java > go > python (here pom.xml + go.mod + Python: Java wins). The temporal
+boundary classes that decide a confirmation verdict (one vs two worker contexts, a lock before vs
+after the write, GIL vs free-threaded, unknown runtime) are replayed in
+tests/test_temporal_replay.py against tests/test_confirm.py.
 
 The ``MUTATIONS`` rows at the bottom are the rule-12 half: each patches one anchor in a copy of the
 engine (the anchor is asserted to match the shipped source exactly once) and runs the one named test
@@ -70,6 +75,56 @@ def test_syntax_error_tree_is_reported_unparsed_and_not_fatal(tmp_path):
     assert "1 of them unparsed" in out["scope"]
 
 
+def test_shared_spec_pair_is_deduplicated_across_bundles(tmp_path, monkeypatch):
+    """One .deixon spec pair visited under two bundles is emitted once with both bundles folded in."""
+    from types import SimpleNamespace
+
+    from deixon_engine.survey import report as flr
+
+    root = tmp_path / "dedupe"
+    root.mkdir()
+    mod = ("import threading\n\n\nclass {name}:\n    def __init__(self):\n"
+           "        self._lock = threading.Lock()\n        self.val = 0\n")
+    (root / "a.py").write_text(mod.format(name="A"))
+    (root / "b.py").write_text(mod.format(name="B"))
+    d = root / ".deixon"
+    d.mkdir()
+    (d / "Sh.tla").write_text(
+        "---- MODULE Sh ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\n"
+        "Spec == Init /\\ [][Next]_x\nTypeOK == x \\in Nat\n====\n")
+    (d / "Sh.cfg").write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
+    calls = []
+
+    def fake_check(index, bundle, spec, cfg, profile, timeout=None):
+        calls.append(bundle)
+        return SimpleNamespace(outcome="clean", violated=None, subject="Sh", strength=lambda: "spec",
+                               falsified={"TypeOK": "m1"}), object(), []
+
+    monkeypatch.setattr(flr, "check_module_spec", fake_check)
+    monkeypatch.setattr(flr, "run_warnings", lambda run, mod, cfg: [])
+    out = first_look(root, "dedupe", policy=Policy(depth_slices=2, checker_seconds=600))
+    assert len(calls) == 1, calls
+    checked = out["depth"]["checked"]
+    assert len(checked) == 1, checked
+    assert sorted(checked[0]["bundle"]) == ["a", "b"], checked[0]
+
+
+def test_polyglot_tree_uses_layout_precedence_java_over_go_over_python(tmp_path):
+    """A tree carrying Java, Go and Python takes the Java branch (precedence java > go > python)."""
+    root = tmp_path / "poly"
+    root.mkdir()
+    (root / "pom.xml").write_text("<project/>\n")
+    (root / "go.mod").write_text("module example.com/x\n\ngo 1.22\n")
+    (root / "pkg").mkdir()
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "m.py").write_text("x = 1\n")
+    (root / "A.java").write_text("package p; class A { int n; void f() { n += 1; } }\n")
+    out = first_look(root, "poly", policy=Policy(depth_slices=0, checker_seconds=0))
+    assert "1 Java file(s)" in out["scope"], out["scope"]
+    bundles = {r["bundle"] for r in out["sections"]["4_coverage_map"]}
+    assert bundles and "pkg" not in bundles and "m" not in bundles, bundles
+
+
 # ------------------------------------------------------------------ rule 12: mutation rows and replay
 
 MUTATIONS = {
@@ -92,12 +147,29 @@ MUTATIONS = {
         "                raise\n",
         "test_syntax_error_tree_is_reported_unparsed_and_not_fatal",
     ),
+    "dedupe-shared-spec-doubled": (
+        "survey/report.py",
+        "            if pair in seen_pairs:\n",
+        "            if False:\n",
+        "test_shared_spec_pair_is_deduplicated_across_bundles",
+    ),
+    "polyglot-python-before-java": (
+        "survey/report.py",
+        "    java = is_java_tree(root)\n"
+        "    go = not java and is_go_tree(root)\n"
+        "    node = not java and not go and is_node_tree(root)\n",
+        "    java = False\n"
+        "    go = False\n"
+        "    node = False\n",
+        "test_polyglot_tree_uses_layout_precedence_java_over_go_over_python",
+    ),
 }
 
 
 def test_mutations_are_input_class_rows_with_unique_anchors():
     """One row per input class, the named row present, and each anchor matches shipped source once."""
-    assert set(MUTATIONS) == {"empty-tree-fatal", "syntax-error-tree-fatal"}
+    assert set(MUTATIONS) == {"empty-tree-fatal", "syntax-error-tree-fatal",
+                              "dedupe-shared-spec-doubled", "polyglot-python-before-java"}
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

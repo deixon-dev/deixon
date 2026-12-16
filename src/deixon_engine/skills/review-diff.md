@@ -9,8 +9,10 @@ here is a must-do. The review tool refuses what it can check.
    (`generate_skeleton(..., write=True)`). Then refine **only** the agent elements whose
    `@code` symbols the diff touched, plus those `revisit` lists.
    - You MUST NOT touch any other element. `review_diff` refuses a head spec that
-     changes an element the diff does not justify, and it refuses a hand-edited
-     `@origin generated` element (**checked**).
+     re-targets an element's `@code` symbols or adds/removes one without touched code, and
+     it refuses a hand-edited `@origin generated` element (**checked**). A body-only edit to
+     an existing element with unchanged `@code` symbols is allowed as a spec-only change and
+     classified by its base/head verdicts, so it is still not a free pass.
 2. If the change alters what a module promises its clients, update and republish its
    interface (`publish_module_interface`). Never leave a module spec that no longer
    refines its interface unexplained.

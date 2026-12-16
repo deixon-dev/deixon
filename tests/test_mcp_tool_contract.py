@@ -16,7 +16,7 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **116 tools, 465 parameter slots (278 required), 51 distinct
+   than copied from prose: **117 tools, 466 parameter slots (279 required), 51 distinct
    structured parameter names over 58 tool x parameter slots** (26 array / 13 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
@@ -24,7 +24,7 @@ What is missing, and what this file adds:
    (``int | str``) resolves to integer.  The shortest shipped tool description is 63 characters;
    the check requires at least 40, so an emptied description is red.
 2. **A per-tool minimal valid call through the protocol.**  One real stdio server session lists
-   the tools and calls each of the 116 registered tools with a schema-valid argument set built
+   the tools and calls each of the 117 registered tools with a schema-valid argument set built
    from a constructed fixture tree.  Each reply must be a JSON object in the tool's own shape:
    either a result object or the documented ``{"refused": <class>, "reason": <text>}`` body —
    never a schema/transport error and never a raw traceback.  The tools are parametrised by
@@ -38,7 +38,7 @@ What is missing, and what this file adds:
    with one planted ``@server.tool()`` function that raises a ``Refusal`` and has no negative
    test.  The mapper must report that tool, and the unmodified source must report none.
 
-Rule 12 is executable below as ``MUTATIONS``: five textual patches over shipped source, each
+Rule 12 is executable below as ``MUTATIONS``: six textual patches over shipped source, each
 applied to a private copy of the module and measured by the same probe the named test uses.
 ``MUTATIONS["tool-registered-with-no-refusal"]`` is the row the audit names for rank 16; the
 other rows keep the schema/description, count, reply-shape and refusal-floor checks honest.
@@ -76,9 +76,9 @@ SERVER = SERVER_MODULE.build_server(prerequisite_problems=[])
 TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
-TOOL_COUNT = 116
-PARAM_SLOTS = 465
-REQUIRED_SLOTS = 278
+TOOL_COUNT = 117
+PARAM_SLOTS = 466
+REQUIRED_SLOTS = 279
 STRUCTURED_SLOTS = 58
 STRUCTURED_NAMES = 51
 STRUCTURED_BY_TYPE = {"array": 26, "object": 13, "integer": 12}
@@ -589,7 +589,7 @@ async def _call_matrix(fx: dict, arguments_for, *, person: bool) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_contract(tmp_path_factory) -> dict:
-    """One session lists all tools and makes one minimal valid call to each of the 116."""
+    """One session lists all tools and makes one minimal valid call to each of the 117."""
     base = tmp_path_factory.mktemp("mcp-tool-contract")
     fx = _contract_fixture(base)
     return asyncio.run(_call_matrix(fx, _minimal_arguments, person=True))
@@ -597,7 +597,7 @@ def protocol_contract(tmp_path_factory) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_refusals(tmp_path_factory) -> dict:
-    """One session calls all 116 tools against one malformed fixture."""
+    """One session calls all 117 tools against one malformed fixture."""
     base = tmp_path_factory.mktemp("mcp-tool-refusal")
     fx = _refusal_fixture(base)
     return asyncio.run(_call_matrix(fx, _refusal_arguments, person=True))
@@ -699,6 +699,52 @@ def test_the_refusal_mapper_reports_a_planted_unmapped_tool():
 
 
 # =====================================================================================================================
+# The MCP blend pole refusal carries the measured composition inside the refusal body
+# =====================================================================================================================
+
+def _pole_tree(base: Path, *, instruction_only: bool = False) -> Path:
+    """A review-root at a pole: code-only (0% instructions) by default, or instruction-only (100%)."""
+    tree = base / ("pole-instruction-only" if instruction_only else "pole-code-only")
+    tree.mkdir(parents=True, exist_ok=True)
+    if instruction_only:
+        (tree / "AGENTS.md").write_text("### Thing\n\n- `root` must be a path.\n")
+    else:
+        (tree / "package.json").write_text('{"name": "pole", "main": "index.js"}\n')
+        (tree / "index.js").write_text("module.exports = () => 1;\n")
+    return tree
+
+
+def _pole_refusal_body(server_module, tree: Path) -> dict:
+    note_stateless(str(tree), "the pole refusal test drives instruction_slices after a note_stateless")
+    server = server_module.build_server(prerequisite_problems=[])
+    result = asyncio.run(server.call_tool("instruction_slices", {"root": str(tree)}))
+    assert not result.is_error, f"instruction_slices answered a transport error: {result}"
+    text = "".join(getattr(block, "text", "") for block in (result.content or []))
+    return json.loads(text)
+
+
+@pytest.mark.parametrize(("instruction_only", "refusal_name", "percentage"), [
+    (False, "no-instruction-half", 0),
+    (True, "no-code-half", 100),
+])
+def test_instruction_slices_pole_refusal_carries_the_measured_composition(
+        tmp_path, instruction_only, refusal_name, percentage):
+    """A direct call at a pole returns the refusal body with the measured composition inside it.
+
+    The explicit pole branch in ``server.instruction_slices`` is the only path that carries the
+    composition; without it the ``BlendRefused`` the slice raises is mapped by the refusal floor to
+    a body with no composition."""
+    body = _pole_refusal_body(SERVER_MODULE, _pole_tree(tmp_path, instruction_only=instruction_only))
+    assert body.get("refused") == "BlendRefused", body
+    assert isinstance(body.get("reason"), str) and body["reason"].strip(), body
+    composition = body.get("composition")
+    assert isinstance(composition, dict), f"the pole refusal body dropped the composition: {body}"
+    assert composition.get("verdict") == "REFUSED", composition
+    assert composition.get("refusal") == refusal_name, composition
+    assert composition.get("blend_percentage") == percentage, composition
+
+
+# =====================================================================================================================
 # Break-verification: each row applied to a private copy of its module, probed both ways
 # =====================================================================================================================
 
@@ -780,6 +826,17 @@ def _probe_refusal_floor(row: dict, source_text: str, workspace: Path) -> None:
         _unload(module)
 
 
+def _probe_pole_refusal_composition(row: dict, source_text: str, workspace: Path) -> None:
+    module = _load_mutant(source_text, workspace)
+    try:
+        body = _pole_refusal_body(module, _pole_tree(workspace))
+        composition = body.get("composition")
+        assert body.get("refused") == "BlendRefused" and isinstance(composition, dict), (
+            f"{row['test']} stayed green: the pole refusal body dropped the composition: {body}")
+    finally:
+        _unload(module)
+
+
 #: name -> the row the audit site names and the rows that keep every other check able to fail.
 MUTATIONS = {
     "tool-registered-with-no-refusal": {
@@ -821,6 +878,14 @@ MUTATIONS = {
         "test": "test_every_driven_tool_answers_a_refusal_through_the_protocol",
         "probe": _probe_refusal_floor,
         "note": "a raised OSError reaches the caller as an execution error instead of a refusal body",
+    },
+    "pole-refusal-drops-composition": {
+        "file": "deixon_engine/mcp/server.py",
+        "old": '            if measured["verdict"] == "REFUSED":\n',
+        "new": "            if False:   # mutation: the pole refusal drops the composition\n",
+        "test": "test_instruction_slices_pole_refusal_carries_the_measured_composition",
+        "probe": _probe_pole_refusal_composition,
+        "note": "a pole refusal falls through to the BlendRefused floor body with no composition inside it",
     },
 }
 

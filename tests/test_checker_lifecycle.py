@@ -334,6 +334,42 @@ def test_the_reaper_leaves_a_group_before_its_deadline(tmp_path, monkeypatch):
 
 
 @needs_posix
+def test_a_long_checker_run_is_stopped_at_its_budget_on_the_reaper_path(tmp_path, monkeypatch):
+    """C13.1's long run: a long checker recorded with a budget is left alone before its deadline and
+    killed once the injected clock reaches it at exactly its budget -- no real waiting, the process gone."""
+    registry = tmp_path / "registry"
+    monkeypatch.setenv("DEIXON_CHECKER_REGISTRY", str(registry))
+    clock = {"wall": 1_700_000_000.0, "mono": 100.0}
+    monkeypatch.setattr(process, "time", types.SimpleNamespace(
+        time=lambda: clock["wall"], monotonic=lambda: clock["mono"]))
+    tag = f"dxe-reap-long-{os.getpid()}-{int(time.time() * 1000)}"
+    proc = _start_tagger(tag)
+    try:
+        budget = 30.0
+        entry = process._register(proc.pid, budget)
+        assert entry is not None
+        recorded = json.loads(entry.read_text())
+        assert recorded["deadline"] == clock["wall"] + budget
+        assert recorded["deadline_mono"] == clock["mono"] + budget
+
+        clock["wall"] += budget - 0.001
+        clock["mono"] += budget - 0.001
+        assert process.reap_orphaned_checkers() == [], "the reaper killed a long run inside its budget"
+        assert proc.poll() is None
+
+        clock["wall"] += 0.001                  # exactly at its budget on both clocks
+        clock["mono"] += 0.001
+        assert process.reap_orphaned_checkers() == [proc.pid], \
+            "the long run was not stopped at its budget"
+        assert proc.wait(timeout=10) == -signal.SIGKILL
+        assert not _await(lambda: _tagged(tag), 5), f"the long run left a process behind: {_tagged(tag)}"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@needs_posix
 def test_the_reaper_needs_both_clocks(tmp_path, monkeypatch):
     """A suspend or a clock step moves the wall clock; the monotonic deadline must not agree."""
     registry = tmp_path / "registry"

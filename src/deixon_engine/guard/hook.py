@@ -919,6 +919,16 @@ def uninstall_pre_push(repo: str) -> bool:
     return True
 
 
+def blend_line(repo: str) -> str:
+    """The report's blend-composition line: the measured instruction/code share of the tree, or the pole
+    refusal with its construct-scope note. Never raises; an error is reported, never hidden."""
+    try:
+        from ..blend.composition import report_line
+        return "  " + report_line(repo)
+    except Exception as e:                       # advisory: an error is written, never raised
+        return f"  unavailable: {type(e).__name__}: {e}"
+
+
 def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
         service: str | None = None, review_timeout: int = REVIEW_TIMEOUT,
         budget_seconds: float = DEFAULT_BUDGET) -> Path:
@@ -938,6 +948,7 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
     out.mkdir(parents=True, exist_ok=True)
     started = time.strftime("%Y-%m-%d %H:%M:%S")
     parent = stats = body = flags = examined = seconds = t1 = t2 = again = None
+    blend = None
     t0 = None
     locked = False                                # whether this run ever got the lock, so it looked at the commit
     deadline = Deadline(budget_seconds)
@@ -970,6 +981,7 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
                             body = "\n".join(notes) + "\n\n" + body
                     except Exception:                    # advisory: an error is reported, never raised
                         body = "the guard failed:\n" + traceback.format_exc(limit=8)
+                blend = blend_line(repo)
                 seconds = time.time() - t0
                 deadline.done("guard")
                 t1 = time.time()
@@ -1005,6 +1017,7 @@ def run(repo: str, pkg: str, store: str, commit: str, review: bool = True,
             + ([deadline.stopped, ""] if deadline.cut else [])
             + [_body(body, deadline), "",
                "stats: " + (json.dumps(stats, sort_keys=True) if stats is not None else "-"), "",
+               "blend composition:", blend or _cut_section(deadline, "guard"), "",
                "touched proposals:", flags or _cut_section(deadline, "touched proposals"),
                f"touched seconds: {_seconds(None if t1 is None else time.time() - t1)}", "",
                "E3 review:", examined or _cut_section(deadline, "E3 review"),

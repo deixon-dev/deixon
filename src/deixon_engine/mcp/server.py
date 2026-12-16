@@ -3007,6 +3007,26 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     @server.tool()
     @_needs_run()
+    def instruction_slices(root: str) -> dict:
+        """Read one review-root as an instruction-code blend (an agentic AI system whose behaviour comes from
+        instructions and code in any proportion): its measured composition percentage (instruction share 0..100,
+        poles refused with a construct-scope note), boundary, quoted anchors, joined rows, refusals, census and
+        model verdict. There is no correspondence between instructions and code to check; the reader never runs
+        the user's code, tool or server."""
+        from ..blend.composition import measure_composition
+        from ..blend.report import instruction_slices as blend_slices
+        try:
+            measured = measure_composition(root)
+            if measured["verdict"] == "REFUSED":
+                return {"refused": "BlendRefused",
+                        "reason": f"{Path(root)}: {measured['scope_note']}",
+                        "composition": measured}
+            return blend_slices(root)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    @_needs_run()
     def read_sdd_source(root: str, kind: str, proposals: bool = False) -> dict:
         """Read one SDD source (``spec-kit``, ``kiro``, ``openspec``) into labeled markdown text for
         numbering into requirements. Number the ``files`` (truth) only. Openspec ``changes/`` files
@@ -5465,8 +5485,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         round's E2 denominator. With no stored sighting the block says so, and an empty block is not a claim
         that the change is clean.
         The review is recorded under the base root; workflow_done refuses while no passing
-        report covers it (check_review_report). Refused when the head specs change elements
-        the diff does not justify."""
+        report covers it (check_review_report). A body-only edit to an existing hand-written spec
+        element whose ``@code`` references are unchanged is classified as a spec-only change rather
+        than refused; refused when the head specs change generated elements, re-target ``@code``
+        symbols or add/remove elements the code diff does not justify."""
         from ..review.diff import review
         from ..review.report import record_review, review_id
         try:

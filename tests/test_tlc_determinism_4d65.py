@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,27 @@ print(json.dumps({"text": g.text, "initial": g.initial, "edges": g.edges}, sort_
 """
 
 
+CONFIRM_IN_A_PROCESS = """\
+import json, sys, warnings
+warnings.filterwarnings("ignore")
+sys.path.insert(0, sys.argv[1])
+from deixon_engine.checker.tlc import run_tlc
+from deixon_engine.confirm import confirm_counterexample
+from deixon_engine.index.concurrency import concurrency_facts
+from deixon_engine.index.python import build_index
+root = sys.argv[2]; d = root + "/confapp/.deixon/"
+run = run_tlc(d + "Counter.tla", d + "Counter.cfg", timeout=120)
+index = build_index(root)
+c = confirm_counterexample(index, run, d + "Counter.tla", d + "Counter.cfg", runtime="cpython-gil",
+                           answers={"confapp.counters.Counter": {"shared": True}},
+                           facts=concurrency_facts(index))
+trace = [[s.index, s.action, list(s.args), sorted(s.values.items())] for s in run.trace]
+print(json.dumps({"outcome": run.outcome, "violated": run.violated, "trace": trace,
+                  "back_to_state": run.back_to_state, "id": c.id, "verdict": c.verdict,
+                  "schedule": c.schedule}, sort_keys=True))
+"""
+
+
 def _python_env(seed: int) -> dict:
     return {**os.environ, "PYTHONHASHSEED": str(seed),
             "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT / "shims" / "python")])}
@@ -105,6 +127,22 @@ def test_the_state_graph_names_its_states_the_same_on_every_run(tmp_path):
     assert first["text"] and first["initial"] and first["edges"], "the fixture produced no state graph"
     assert first == second
 
+
+
+def test_the_confirmation_id_and_trace_are_the_same_in_two_processes_with_two_seeds(tmp_path):
+    """The temporal confirmation (trace, violated property, schedule, id) repeats across fresh interpreters
+    under different PYTHONHASHSEEDs: the whole counterexample is deterministic, not only TLC's output."""
+    root = tmp_path / "confapp"
+    shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "confirm" / "confapp", root)
+    runs = [_in_a_process(CONFIRM_IN_A_PROCESS, [str(ROOT / "src"), str(root)], seed) for seed in (0, 1)]
+    assert {r["outcome"] for r in runs} == {"invariant"}
+    assert {r["violated"] for r in runs} == {"NoLostUpdate"}
+    assert {r["verdict"] for r in runs} == {"confirmed"}
+    assert all(r["trace"] and r["id"] for r in runs)
+    assert runs[0]["schedule"] == [["a", "read"], ["b", "read"], ["a", "write"], ["b", "write"]]
+    assert _trace(runs[0]) == _trace(runs[1])
+    assert runs[0]["id"] == runs[1]["id"]
+    assert runs[0]["schedule"] == runs[1]["schedule"]
 
 def _capture(monkeypatch):
     cmds = []

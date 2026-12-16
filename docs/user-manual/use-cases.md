@@ -683,6 +683,9 @@ nothing else.
   [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model):
   [egm-and-fresh-readers.md](egm-and-fresh-readers.md) for starting from its design
   docs, feeding its reviewers, and the fresh readers borrowed from it.
+- Weighing a security category claim: [security-admission.md](security-admission.md)
+  for the six gates a slice must pass before any CWE category is named, and what a
+  6/6 claim prints beside its sentence.
 - Contributing bundles or overlays: what becomes universal core vs a
   per-system overlay is decided in an explicit, reviewable tuning step —
   never silently — with human-review gates on both.

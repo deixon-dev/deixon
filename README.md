@@ -181,6 +181,7 @@ Guided paths:
 - `docs/user-manual/lean-audit.md` — auditing Lean packages: trust inventory, extern seam, slices to TLC verdicts
 - `docs/user-manual/bot-teams.md` — no person in the loop: a driver bot answers through a signed envelope
 - `docs/user-manual/egm-and-fresh-readers.md` — fresh readers, and working with the Elephant-Goldfish Model
+- `docs/user-manual/security-admission.md` — the six-gate admission before any CWE category is named: what each gate reads, and what a 6/6 claim prints with its six limits
 
 ## Tests
 
