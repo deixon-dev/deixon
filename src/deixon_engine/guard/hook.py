@@ -185,14 +185,14 @@ class Deadline:
 
     def _fire(self, signum, frame):
         signal.setitimer(signal.ITIMER_REAL, 0)         # one cut, not a storm of them
-        self.elapsed = time.time() - self._started
+        self.elapsed = time.monotonic() - self._started
         self.cut = self.phase or "start"
         raise OverBudget(self)
 
     def __enter__(self) -> "Deadline":
         # a timer belongs to the main thread; an in-process caller that is not it runs unbounded
         if self.seconds > 0 and threading.current_thread() is threading.main_thread():
-            self._started = time.time()
+            self._started = time.monotonic()
             self._previous = signal.signal(signal.SIGALRM, self._fire)
             self.armed = True
             signal.setitimer(signal.ITIMER_REAL, self.seconds)      # the box: one run, one deadline

@@ -8,8 +8,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
+import types
+from pathlib import Path
 
 import pytest
+
+from deixon_engine.index import lean_text as lean_mod
+
+SRC = Path(lean_mod.__file__)
 
 
 @pytest.fixture(autouse=True)
@@ -774,3 +781,70 @@ def test_sorry_on_template_line_is_unattributed():
     got = [(r["line"], r["decl"]) for r in d["lean_trust"]["sorry_spotted"]]
     assert got == [(3, None)], got
     assert d["lean_trust"]["sorry_trans_spotted"] == []
+
+
+MALFORMED_LEAN = {
+    "Broken.lean": "def broken ( : Nat :=\n  (\n",
+    "Good.lean": "def good : Nat := 1\n",
+    "Unsupported.lean": "def $generated : Nat := 0\n",
+}
+
+
+def test_unparseable_and_unsupported_source_are_reported_not_fatal():
+    """Malformed and unsupported source still becomes file rows and leaves valid declarations readable."""
+    from deixon_engine.index.lean_text import emit_tree
+    d = emit_tree(MALFORMED_LEAN)
+    assert [f["path"] for f in d["files"]] == ["Broken.lean", "Good.lean", "Unsupported.lean"]
+    assert all(f["error"] is None for f in d["files"])
+    assert "good" in {f["q"] for f in d["functions"]}
+
+
+MUTATIONS = {
+    "unparseable-file-raised-as-fatal": (
+        "    for i, ln in enumerate(code):\n"
+        "        if not ln.strip():\n"
+        "            continue\n",
+        "    for i, ln in enumerate(code):\n"
+        "        if not ln.strip():\n"
+        "            continue\n"
+        "        if ln.count(\"(\") != ln.count(\")\"):\n"
+        "            raise ValueError(f\"{rel}:{i + 1}: malformed Lean source\")\n",
+        "test_unparseable_and_unsupported_source_are_reported_not_fatal",
+    ),
+}
+
+
+def _load_mutant(source: str):
+    name = "deixon_engine.index._lean_text_mutant"
+    mod = types.ModuleType(name)
+    mod.__package__ = "deixon_engine.index"
+    sys.modules[name] = mod
+    try:
+        exec(compile(source, str(SRC) + " (mutant)", "exec"), mod.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return mod
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"unparseable-file-raised-as-fatal"}
+    assert len(MUTATIONS) == 1
+    source = SRC.read_text()
+    for name, (old, new, test_name) in MUTATIONS.items():
+        assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def test_mutations_replay():
+    source = SRC.read_text()
+    original = lean_mod.emit_tree
+    try:
+        globals()[MUTATIONS["unparseable-file-raised-as-fatal"][2]]()
+        for name, (old, new, test_name) in MUTATIONS.items():
+            mutant = _load_mutant(source.replace(old, new))
+            lean_mod.emit_tree = mutant.emit_tree
+            with pytest.raises((ValueError, AssertionError)):
+                globals()[test_name]()
+    finally:
+        lean_mod.emit_tree = original

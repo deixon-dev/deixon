@@ -260,12 +260,18 @@ MUTATIONS = {
         '    raw = go_cache.cached_raw(root, tool=tool, runtime=binary, argv=[str(tool), str(root)], timeout=timeout,\n                              err=GoError, missing_msg=f"the Go extractor is not built: {tool} is missing",\n                              failed_msg="the Go extractor failed")\n    return {**raw, "functions": [], "classes": [], "starts": []}   # mutation: the fixture\'s facts are emptied\n',
         "test_the_locks_fixture_yields_fact_rows",
     ),
+    "unparseable-file-raised-as-fatal": (
+        "index/go.py",
+        '    return go_cache.cached_raw(root, tool=tool, runtime=binary, argv=[str(tool), str(root)], timeout=timeout,\n                               err=GoError, missing_msg=f"the Go extractor is not built: {tool} is missing",\n                               failed_msg="the Go extractor failed")\n',
+        '    raw = go_cache.cached_raw(root, tool=tool, runtime=binary, argv=[str(tool), str(root)], timeout=timeout,\n                              err=GoError, missing_msg=f"the Go extractor is not built: {tool} is missing",\n                              failed_msg="the Go extractor failed")\n    if any(f.get("error") for f in raw.get("files", [])):\n        raise GoError(next(f["error"] for f in raw["files"] if f.get("error")))\n    return raw\n',
+        "test_an_unparsable_file_is_an_error_row_not_a_crash",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts", "unparseable-file-raised-as-fatal"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

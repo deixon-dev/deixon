@@ -27,10 +27,13 @@ replays the ways this gate can be removed, so the claims here cannot rot into pr
 
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 from deixon_engine.guard import hook, jit
 from deixon_engine.mcp import headless
@@ -282,6 +285,71 @@ def test_a_queue_stopped_run_never_overwrites_a_complete_report(tmp_path, monkey
     assert wait_for_file(done, LOCK_HOLD + 20), "the holder never finished its own run"
 
 
+# ----------------------------------------------------------------------------------- 4. the injected clock
+
+def test_the_deadline_marker_measures_elapsed_with_the_monotonic_clock(monkeypatch):
+    """A fake clock advancing past the deadline names the budget marker from the monotonic clock, not wall."""
+    class _FakeClock:
+        def __init__(self):
+            self.wall = 1_700_000_000.0
+            self.mono = 100.0
+
+        def time(self):
+            return self.wall
+
+        def monotonic(self):
+            return self.mono
+
+    fake = _FakeClock()
+    monkeypatch.setattr(hook, "time", fake)
+    deadline = hook.Deadline(BUDGET)
+    deadline._started = fake.monotonic()
+    advanced = BUDGET + 1.0
+    fake.mono += advanced
+    fake.wall -= 3600.0
+    deadline.at("guard")
+    with pytest.raises(hook.OverBudget) as cut:
+        deadline._fire(signal.SIGALRM, None)
+    assert cut.value.deadline is deadline
+    marker = deadline.stopped
+    assert f"stopped after {advanced:.2f}s" in marker, marker
+    assert f"(the run's budget is {BUDGET}s)" in marker, marker
+    assert "in phase 'guard'" in marker, marker
+
+
+def test_the_deadline_measures_elapsed_from_a_monotonic_baseline(monkeypatch):
+    """Entering a real Deadline starts its baseline on the monotonic clock: with wall time far from the
+    monotonic clock, the elapsed it reports is the monotonic delta, never wall minus either baseline."""
+    class _FakeClock:
+        def __init__(self):
+            self.wall = 1_700_000_000.0
+            self.mono = 100.0
+
+        def time(self):
+            return self.wall
+
+        def monotonic(self):
+            return self.mono
+
+    fake = _FakeClock()
+    monkeypatch.setattr(hook, "time", fake)
+    deadline = hook.Deadline(BUDGET)
+    with deadline:
+        advanced = BUDGET + 1.0
+        fake.mono += advanced
+        fake.wall += 3600.0
+        deadline.at("guard")
+        with pytest.raises(hook.OverBudget) as cut:
+            deadline._fire(signal.SIGALRM, None)
+    assert cut.value.deadline is deadline
+    assert deadline.elapsed == pytest.approx(advanced)
+    marker = deadline.stopped
+    assert f"stopped after {advanced:.2f}s" in marker, (
+        f"the deadline elapsed was not measured from its monotonic baseline: {marker}")
+    assert f"(the run's budget is {BUDGET:g}s)" in marker, marker
+    assert "in phase 'guard'" in marker, marker
+
+
 # ----------------------------------------------------------------------------------------- 4. the mutations
 
 def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_path):
@@ -300,5 +368,7 @@ def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_
                                              "over-budget-unhandled", "lock-wait-outside-the-budget",
                                              "queue-clobbers-a-complete-report",
                                              "queue-stopped-parent-reads-as-root",
-                                             "reaper-reads-the-wall-clock-only"]
+                                             "reaper-reads-the-wall-clock-only",
+                                             "clock-read-from-the-wall-clock",
+                                             "clock-baseline-from-the-wall-clock"]
     assert all(v.bit for v in verdicts), render(verdicts, only_unmeasured=True)

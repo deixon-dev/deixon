@@ -10,6 +10,7 @@ copy is loaded under a scratch name and run on the same fixtures, and the expect
 
 import ast
 import builtins
+import shutil
 import sys
 import types
 from pathlib import Path
@@ -115,6 +116,51 @@ EXPECTED = {
     ("sql-shared-write", "pat.sqlqueue.fail_job"),
 }
 
+#: One positive and one negative fixture per kind: the pair the positive's detector must distinguish.
+FIXTURE_PAIRS = {
+    "wait-without-predicate-loop": ("pat.waits.Result.bad_factory_wait", "pat.waits.Result.good_factory_wait"),
+    "late-binding-closure-in-loop": ("pat.closures.Async.bad_set", "pat.closures.Async.good_set_partial"),
+    "create-without-cleanup": ("pat.cleanup.Queue.bad_take", "pat.cleanup.Queue.good_take"),
+    "lock-order-cycle": ("pat.lockorder.Bank.bad_transfer", "pat.lockorder.Ordered.good_one"),
+    "callback-under-lock": ("pat.callbacks.Emitter.bad_emit", "pat.callbacks.Emitter.good_emit"),
+    "join-own-thread": ("pat.joins.Loop.bad_stop", "pat.joins.Loop.good_guarded_stop"),
+    "process-global-state": ("pat.globalstate._encode", "pat.globalstate.Plain.good_setlocale"),
+    "blocking-under-lock": ("pat.blocking.Dispatcher.bad_dispatch_loop",
+                            "pat.blocking.Dispatcher.good_get_outside"),
+    "stop-without-join": ("pat.stops.Emitter.bad_stop", "pat.stops.Emitter.good_stop_joined"),
+    "sync-lock-across-await": ("pat.asyncwait.Sink.bad_flush", "pat.asyncwait.Sink.good_released"),
+    "thread-local-across-await": ("pat.asyncwait.Sink.bad_mark", "pat.asyncwait.Sink.good_flag_before"),
+    "conditional-store-unconditional-read": ("pat.attrinits.Stepper.bad_motor_enable",
+                                              "pat.attrinits.Stepper.good_caught"),
+    "restore-skipped-on-error": ("pat.saverestore.Calibrator.bad_handler_returns",
+                                 "pat.saverestore.Calibrator.good_finally"),
+    "terminate-under-guard": ("pat.guards.Pool.bad_stop", "pat.guards.Pool.good_stop"),
+    "blocking-under-guard": ("pat.guards.Pool.bad_push", "pat.guards.Pool.good_bare"),
+    "discarded-task": ("pat.tasks.Conn.bad_nested_cancel", "pat.tasks.Conn.good_kept"),
+    "db-read-modify-write": ("pat.dbrows.bad_withdraw", "pat.dbrows.good_locked"),
+    "sql-shared-write": ("pat.sqlqueue.reclaim_job", "pat.sqlqueue.fetch_job"),
+}
+
+FIXTURE_ROW = "fixture-pair-reduced-to-one"
+FIXTURE_PAIR_FILE = "pat/waits.py"
+FIXTURE_PAIR_OLD = (
+    "    def good_factory_wait(self, timeout=None):\n"
+    "        with self._cond:\n"
+    "            while not self._ready:\n"
+    "                self._cond.wait(timeout)\n"
+    "        return self._ready\n")
+
+
+def check_fixture_pairs(found, index) -> None:
+    """Every kind's positive fires and its negative fixture is present and quiet."""
+    hits = {(p.kind, p.function) for p in found}
+    names = set(index.symbols)
+    for kind, (positive, negative) in sorted(FIXTURE_PAIRS.items()):
+        assert (kind, positive) in EXPECTED, f"{kind}: positive {positive} is not in EXPECTED"
+        assert (kind, positive) in hits, f"{kind}: positive fixture {positive} did not fire"
+        assert negative in names, f"{kind}: negative fixture {negative} is absent from the tree"
+        assert (kind, negative) not in hits, f"{kind}: negative fixture {negative} fired"
+
 
 def failures(found: list[Pattern]) -> list[str]:
     """What is wrong with a run over the fixtures: a missing positive, or any extra finding (every
@@ -157,6 +203,10 @@ def test_fields_are_well_formed(found):
 
 def test_every_kind_has_a_positive(found):
     assert {p.kind for p in found} == set(KINDS)
+
+
+def test_every_kind_has_a_positive_and_a_negative_fixture(found, index):
+    check_fixture_pairs(found, index)
 
 
 # ----------------------------------------------------------------------------- per kind
@@ -759,6 +809,9 @@ MUTANTS = {
     # the pipe receivers: without them, the Connection recv is missed
     "blocking: pipe receivers ignored": ('                    and "Connection" in _Walk(self.e, fn)._ext_classes(c.func.value) \\',
                                        '                    and False \\'),
+    # the fixture pair row: one negative half removed from a copy of the fixture tree leaves the positive
+    # firing and must redden the pair check
+    "fixture-pair-reduced-to-one": (FIXTURE_PAIR_OLD, ""),
 }
 
 
@@ -850,8 +903,22 @@ def load_mutant(source: str):
 
 
 @pytest.mark.parametrize("label", sorted(MUTANTS))
-def test_mutant_is_caught(label, index):
+def test_mutant_is_caught(label, index, tmp_path):
     old, new = MUTANTS[label]
+    if label == FIXTURE_ROW:
+        assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
+        reduced = tmp_path / "reduced"
+        shutil.copytree(FIX, reduced)
+        target = reduced / FIXTURE_PAIR_FILE
+        text = target.read_text()
+        assert text.count(old) == 1, "fixture-pair site not found exactly once in the copy"
+        target.write_text(text.replace(old, new))
+        mutant_index = build_index(reduced)
+        mutant_found = bug_patterns(mutant_index)
+        assert failures(mutant_found) == [], "the positive still fires after the pair is reduced"
+        with pytest.raises(AssertionError):
+            check_fixture_pairs(mutant_found, mutant_index)
+        return
     source = SRC.read_text()
     assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"
     mutant = load_mutant(source.replace(old, new))
@@ -873,7 +940,7 @@ def test_reverting_a_fix_reddens_its_named_test(label, index):
 def test_lock_order_cycle_detector_removed_reddens_its_named_test(index):
     """The row deletes the lock-order-cycle detector; the named positive test must pass healthy and fail patched."""
     label = "lock-order-cycle-detector-removed"
-    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 50
+    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 51
     old, new = MUTANTS[label]
     source = SRC.read_text()
     assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"

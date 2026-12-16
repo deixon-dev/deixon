@@ -341,6 +341,18 @@ def test_the_access_fixture_yields_fact_rows(access):
     assert access["classes"], "the Node fixture yielded no class fact rows"
 
 
+def test_an_unparseable_file_is_reported_not_fatal(tmp_path):
+    """A malformed Node source is named in error_files; the valid file still yields its facts."""
+    root = tmp_path / "node_bad"
+    root.mkdir()
+    (root / "bad.js").write_text("function broken( {\n  const = ;\n}\n")
+    (root / "good.js").write_text("function ok() { return 1 }\n")
+    raw = extract_tree(root)
+    assert raw["error_files"] == ["bad.js"]
+    assert [f["error"] for f in raw["files"]] == [None, None]
+    assert "good.ok" in {f["q"] for f in raw["functions"]}
+
+
 # ---------------------------------------------------------------- rule 12: mutation rows and replay
 
 HERE = Path(__file__).resolve()
@@ -352,12 +364,18 @@ MUTATIONS = {
         '            "functions": [], "classes": [], "starts": [], "vars": [],   # mutation: the fixture\'s facts are emptied\n',
         "test_the_access_fixture_yields_fact_rows",
     ),
+    "unparseable-file-raised-as-fatal": (
+        "index/node_extract.py",
+        '        if tree.root_node.has_error:\n            error_files.append(rel)\n',
+        '        if tree.root_node.has_error:\n            raise NodeExtractError(f"cannot parse {rel}")\n',
+        "test_an_unparseable_file_is_reported_not_fatal",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts", "unparseable-file-raised-as-fatal"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

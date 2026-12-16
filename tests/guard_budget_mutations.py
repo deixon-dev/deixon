@@ -435,6 +435,90 @@ def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
             os.environ["DEIXON_CHECKER_REGISTRY"] = previous
 
 
+DEADLINE_ELAPSED_MONOTONIC = "        self.elapsed = time.monotonic() - self._started\n"
+DEADLINE_ELAPSED_WALL = (
+    "        self.elapsed = time.time() - self._started   # mutation: the marker reads the wall clock\n")
+DEADLINE_STARTED_MONOTONIC = "            self._started = time.monotonic()\n"
+DEADLINE_STARTED_WALL = (
+    "            self._started = time.time()   # mutation: the baseline reads the wall clock\n")
+
+
+class _FakeClock:
+    """A clock whose wall time steps backwards while its monotonic time advances past the deadline."""
+
+    def __init__(self):
+        self.wall = 1_700_000_000.0
+        self.mono = 100.0
+
+    def time(self):
+        return self.wall
+
+    def monotonic(self):
+        return self.mono
+
+    def strftime(self, *args):
+        return "2026-01-01 00:00:00"
+
+
+def probe_the_deadline_marker_uses_the_monotonic_clock(module, fixtures: dict) -> None:
+    """A fake clock advancing past the deadline names the deadline marker with monotonic elapsed."""
+    import signal
+
+    fake = _FakeClock()
+    real = module.time
+    module.time = fake
+    try:
+        deadline = module.Deadline(fixtures["budget"])
+        deadline._started = fake.monotonic()
+        advanced = fixtures["budget"] + 1.0
+        fake.mono += advanced
+        fake.wall -= 3600.0
+        deadline.at("guard")
+        try:
+            deadline._fire(signal.SIGALRM, None)
+        except module.OverBudget:
+            pass
+        else:
+            raise AssertionError("the deadline did not fire")
+        marker = deadline.stopped
+        assert f"stopped after {advanced:.2f}s" in marker, (
+            f"the deadline marker read the wall clock: {marker}")
+        assert f"(the run's budget is {fixtures['budget']:g}s)" in marker, marker
+        assert "in phase 'guard'" in marker, marker
+    finally:
+        module.time = real
+
+
+def probe_the_deadline_baseline_uses_the_monotonic_clock(module, fixtures: dict) -> None:
+    """A real Deadline entered under a fake clock starts its baseline on the monotonic clock: with wall time
+    far from the monotonic clock, the elapsed it reports is the monotonic delta."""
+    import signal
+
+    fake = _FakeClock()
+    real = module.time
+    module.time = fake
+    try:
+        deadline = module.Deadline(fixtures["budget"])
+        with deadline:
+            advanced = fixtures["budget"] + 1.0
+            fake.mono += advanced
+            fake.wall += 3600.0
+            deadline.at("guard")
+            try:
+                deadline._fire(signal.SIGALRM, None)
+            except module.OverBudget:
+                pass
+            else:
+                raise AssertionError("the deadline did not fire")
+        marker = deadline.stopped
+        assert f"stopped after {advanced:.2f}s" in marker, (
+            f"the deadline baseline did not come from the monotonic clock: {marker}")
+        assert f"(the run's budget is {fixtures['budget']:g}s)" in marker, marker
+        assert "in phase 'guard'" in marker, marker
+    finally:
+        module.time = real
+
+
 MUTATIONS: list[Mutation] = [
     Mutation(
         name="budget-never-armed",
@@ -495,6 +579,24 @@ MUTATIONS: list[Mutation] = [
         module="deixon_engine.checker.process",
         note="the monotonic deadline dropped: a wall-clock step or a suspend makes the reaper kill a live "
              "checker",
+    ),
+    Mutation(
+        name="clock-read-from-the-wall-clock",
+        old=DEADLINE_ELAPSED_MONOTONIC,
+        new=DEADLINE_ELAPSED_WALL,
+        test="test_the_deadline_marker_measures_elapsed_with_the_monotonic_clock",
+        probe=probe_the_deadline_marker_uses_the_monotonic_clock,
+        note="the elapsed the marker prints is taken from the wall clock instead of the monotonic clock: a clock "
+             "step makes the budget marker lie",
+    ),
+    Mutation(
+        name="clock-baseline-from-the-wall-clock",
+        old=DEADLINE_STARTED_MONOTONIC,
+        new=DEADLINE_STARTED_WALL,
+        test="test_the_deadline_measures_elapsed_from_a_monotonic_baseline",
+        probe=probe_the_deadline_baseline_uses_the_monotonic_clock,
+        note="the deadline's start baseline is taken from the wall clock instead of the monotonic clock: entering "
+             "a real deadline and firing it reports elapsed from wall-minus-monotonic",
     ),
 ]
 

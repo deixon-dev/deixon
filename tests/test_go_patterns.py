@@ -16,6 +16,22 @@ from deixon_engine.index.go import extract
 FIX = Path(__file__).parent / "fixtures" / "go" / "patterns"
 SRC = Path(go_mod.__file__)
 
+#: One positive and one negative fixture per detector kind.
+FIXTURE_PAIRS = {
+    "double-close": ("DoubleClose", "CloseOnce"),
+    "send-on-closed": ("SendAfterClose", "DeferredCloseFallback"),
+    "waitgroup-add-after-go": ("LateAdd", "EarlyAdd"),
+    "once-reentrant": ("NestedDo", "Init"),
+}
+
+FIXTURE_ROW = "fixture-pair-reduced-to-one"
+FIXTURE_PAIR_FILE = "ch.go"
+FIXTURE_PAIR_OLD = (
+    "func EarlyAdd() {\n"
+    "\twg.Add(1)\n"
+    "\tgo worker()\n"
+    "}\n")
+
 pytestmark = pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
 
 
@@ -157,3 +173,48 @@ def test_mutations_replay(raw):
         mutant = _load_mutant(source.replace(old, new, 1))
         with pytest.raises(AssertionError):
             globals()[test_name]({(p.kind, p.function): p for p in mutant.go_patterns(raw, FIX)})
+
+def check_fixture_pairs(patterns, raw) -> None:
+    """Every detector's positive fires and its negative fixture is present and quiet."""
+    names = {f["q"] for f in raw["functions"]}
+    for kind, (positive, negative) in sorted(FIXTURE_PAIRS.items()):
+        assert (kind, positive) in patterns, f"{kind}: positive fixture {positive} did not fire"
+        assert negative in names, f"{kind}: negative fixture {negative} is absent from the tree"
+        assert (kind, negative) not in patterns, f"{kind}: negative fixture {negative} fired"
+
+
+def test_every_detector_has_a_positive_and_a_negative_fixture(patterns, raw):
+    check_fixture_pairs(patterns, raw)
+
+
+# ---------------------------------------------------------------- rule 12: mutation rows and replay
+
+MUTANTS = {
+    "fixture-pair-reduced-to-one": (FIXTURE_PAIR_OLD, ""),
+}
+
+
+def test_mutant_table_has_the_fixture_pair_row():
+    assert set(MUTANTS) == {"fixture-pair-reduced-to-one"}
+    old, new = MUTANTS["fixture-pair-reduced-to-one"]
+    assert old != new
+    assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
+    assert callable(test_every_detector_has_a_positive_and_a_negative_fixture)
+
+
+@pytest.mark.parametrize("label", sorted(MUTANTS))
+def test_mutant_is_caught(label, raw, patterns, tmp_path):
+    check_fixture_pairs(patterns, raw)
+    old, new = MUTANTS[label]
+    assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
+    reduced = tmp_path / "reduced"
+    shutil.copytree(FIX, reduced)
+    target = reduced / FIXTURE_PAIR_FILE
+    text = target.read_text()
+    assert text.count(old) == 1, "fixture-pair site not found exactly once in the copy"
+    target.write_text(text.replace(old, new))
+    mutant_raw = extract(reduced)
+    mutant_patterns = {(p.kind, p.function): p for p in go_patterns(mutant_raw, reduced)}
+    assert set(mutant_patterns) == set(patterns), "the positive still fires after the pair is reduced"
+    with pytest.raises(AssertionError):
+        check_fixture_pairs(mutant_patterns, mutant_raw)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from deixon_engine.index.java import JAR, java_inputs
+from deixon_engine.index.java import JAR, extract, java_inputs
 
 FIX = Path(__file__).parent / "fixtures" / "java" / "v0"
 ROOT = Path(__file__).resolve().parents[1]
@@ -471,6 +471,20 @@ def test_the_v0_fixture_yields_fact_rows(monkeypatch):
     assert inp.facts.candidates, "the v0 fixture yielded no candidate fact rows"
 
 
+def test_an_unparseable_file_is_reported_not_fatal(tmp_path, monkeypatch):
+    """A malformed Java source is a per-file error row; the valid file still yields its facts."""
+    root = tmp_path / "java_bad"
+    root.mkdir()
+    (root / "Bad.java").write_text("package p;\npublic class Bad { this is not java }\n")
+    (root / "Good.java").write_text(
+        "package p;\npublic class Good { public int f() { return 1; } }\n")
+    monkeypatch.setenv("DX_JAVA_CACHE", "0")
+    raw = extract(root)
+    by_path = {f["path"]: f["error"] for f in raw["files"]}
+    assert by_path["Bad.java"] and by_path["Good.java"] is None
+    assert "p.Good.f" in {f["q"] for f in raw["functions"]}
+
+
 # ---------------------------------------------------------------- rule 12: mutation rows and replay
 
 HERE = Path(__file__).resolve()
@@ -482,12 +496,18 @@ MUTATIONS = {
         '    raw = java_cache.cached_raw(root, tool=jar, runtime=binary, argv=_argv(root, jar, binary), timeout=timeout,\n                                err=JavaError, missing_msg=_missing(jar), failed_msg="the Java extractor failed")\n    return {**raw, "functions": [], "classes": [], "starts": []}   # mutation: the fixture\'s facts are emptied\n',
         "test_the_v0_fixture_yields_fact_rows",
     ),
+    "unparseable-file-raised-as-fatal": (
+        "index/java.py",
+        '    return java_cache.cached_raw(root, tool=jar, runtime=binary, argv=_argv(root, jar, binary), timeout=timeout,\n                                 err=JavaError, missing_msg=_missing(jar), failed_msg="the Java extractor failed")\n',
+        '    raw = java_cache.cached_raw(root, tool=jar, runtime=binary, argv=_argv(root, jar, binary), timeout=timeout,\n                                err=JavaError, missing_msg=_missing(jar), failed_msg="the Java extractor failed")\n    if any(f.get("error") for f in raw.get("files", [])):\n        raise JavaError(next(f["error"] for f in raw["files"] if f.get("error")))\n    return raw\n',
+        "test_an_unparseable_file_is_reported_not_fatal",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts", "unparseable-file-raised-as-fatal"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
