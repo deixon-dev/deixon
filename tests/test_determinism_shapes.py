@@ -110,14 +110,91 @@ def _fresh_python_spawn_calls(node: ast.AST, aliases) -> list[ast.Call]:
     return found
 
 
+def _scope_statements(node: ast.AST):
+    """Every node in this function's own body, without entering nested scopes."""
+    stack = list(ast.iter_child_nodes(node))
+    while stack:
+        sub = stack.pop()
+        if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield sub
+        stack.extend(ast.iter_child_nodes(sub))
+
+
+def _has_seed_constant(node: ast.AST) -> bool:
+    return any(
+        (isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+         and "PYTHONHASHSEED" in sub.value)
+        or (isinstance(sub, ast.keyword) and sub.arg and "PYTHONHASHSEED" in sub.arg)
+        for sub in ast.walk(node))
+
+
+def _local_bindings(scope: ast.AST) -> dict[str, list[ast.AST]]:
+    """The expressions a name is bound to in this function's own scope."""
+    bindings: dict[str, list[ast.AST]] = {}
+    for sub in _scope_statements(scope):
+        if isinstance(sub, ast.Assign):
+            for target in sub.targets:
+                if isinstance(target, ast.Name):
+                    bindings.setdefault(target.id, []).append(sub.value)
+                elif (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+                      and _has_seed_constant(target.slice)):
+                    bindings.setdefault(target.value.id, []).append(ast.Constant("PYTHONHASHSEED"))
+        elif (isinstance(sub, ast.AnnAssign) and isinstance(sub.target, ast.Name)
+              and sub.value is not None):
+            bindings.setdefault(sub.target.id, []).append(sub.value)
+    return bindings
+
+
+def _seed_in_expression(expr: ast.AST | None, scope: ast.AST, funcs: dict,
+                        bindings: dict[str, list[ast.AST]], seen: set) -> bool:
+    """Whether this expression builds an env that carries PYTHONHASHSEED, resolving local names/helpers."""
+    if expr is None:
+        return False
+    if _has_seed_constant(expr):
+        return True
+    if isinstance(expr, ast.Name) and expr.id in bindings:
+        key = ("var", id(scope), expr.id)
+        if key not in seen and any(_seed_in_expression(value, scope, funcs, bindings, seen | {key})
+                                   for value in bindings[expr.id]):
+            return True
+    if isinstance(expr, ast.Call):
+        func = expr.func
+        name = (func.id if isinstance(func, ast.Name)
+                else func.attr if isinstance(func, ast.Attribute) else None)
+        key = ("func", name)
+        if name in funcs and key not in seen:
+            callee = funcs[name]
+            callee_bindings = _local_bindings(callee)
+            returns = [sub for sub in _scope_statements(callee) if isinstance(sub, ast.Return)]
+            if any(_seed_in_expression(sub.value, callee, funcs, callee_bindings, seen | {key})
+                   for sub in returns):
+                return True
+    return any(isinstance(sub, ast.AST)
+               and _seed_in_expression(sub, scope, funcs, bindings, seen)
+               for sub in ast.iter_child_nodes(expr))
+
+
+def _spawn_varies_seed(call: ast.Call, scope: ast.AST, funcs: dict) -> bool:
+    """Whether this spawn passes an env carrying PYTHONHASHSEED (a mutation replay's env does not)."""
+    bindings = _local_bindings(scope)
+    return any(kw.arg == "env"
+               and _seed_in_expression(kw.value, scope, funcs, bindings, set())
+               for kw in call.keywords)
+
+
 def _module_report(path: Path) -> dict:
     """What shape this module ships: its tests, the ones that reach a fresh interpreter, and its seed use."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     aliases = _import_aliases(tree)
     funcs = {node.name: node for node in ast.walk(tree)
              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    spawners = {name: _fresh_python_spawn_calls(node, aliases) for name, node in funcs.items()}
-    spawners = {name: calls for name, calls in spawners.items() if calls}
+    spawners = {}
+    for name, node in funcs.items():
+        calls = [call for call in _fresh_python_spawn_calls(node, aliases)
+                 if _spawn_varies_seed(call, node, funcs)]
+        if calls:
+            spawners[name] = calls
     reaches = set(spawners)
     changed = True
     while changed:
@@ -186,14 +263,12 @@ def test_every_determinism_module_is_two_process():
 
 
 def test_the_guard_discovers_the_shipped_determinism_modules():
+    shipped = sorted(path.name for path in TESTS.iterdir()
+                     if path.is_file() and path.suffix == ".py"
+                     and path.name.startswith("test_") and "determinism" in path.name)
+    assert shipped, "no determinism test modules in the tests directory"
     found = sorted(path.name for path in TESTS.glob(DETERMINISM_GLOB))
-    assert found == [
-        "test_determinism_8da6.py",
-        "test_determinism_shapes.py",
-        "test_golden_determinism.py",
-        "test_java_extractor_determinism.py",
-        "test_tlc_determinism_4d65.py",
-    ], found
+    assert found == shipped, (found, shipped)
 
 
 # --------------------------------------------------------------------------- constructed shape fixtures

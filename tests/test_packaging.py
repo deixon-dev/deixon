@@ -87,10 +87,11 @@ def test_wheel_ships_every_data_file_the_package_carries(tmp_path):
 
 def test_wheel_ships_the_runtime_read_data_files(tmp_path):
     """The two runtime reads named above, asserted by the path the code builds."""
+    import deixon_engine
     from deixon_engine.survey import bundles
 
     names = _wheel_names(tmp_path)
-    pkg = (ROOT / "src" / "deixon_engine").resolve()
+    pkg = Path(deixon_engine.__file__).resolve().parent
     rel = bundles.PATH.resolve().relative_to(pkg).as_posix()
     assert rel == "catalogue/bundles.yaml"
     assert f"deixon_engine/{rel}" in names
