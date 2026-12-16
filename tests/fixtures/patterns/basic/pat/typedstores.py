@@ -260,3 +260,80 @@ class ChainSuper(Defaults):
 
     def good_conn(self):
         return self._conn
+
+
+class RouteBase:
+    """The base ``__init__`` stores ``_route`` unconditionally."""
+
+    def __init__(self, route):
+        self._route = route
+
+
+class GuardedBeforeSuper(RouteBase):
+    """A conditional before ``super().__init__()`` that cannot leave the constructor early, including a nested
+    validation raise on one branch: the base store still runs on every instance."""
+
+    def __init__(self, route, fast, mode):
+        if fast and mode:
+            if route is None:
+                raise ValueError("route required")
+            route = route.strip()
+        super().__init__(route)
+        if fast:
+            self._route = route
+
+    def good_route(self):
+        return self._route
+
+
+class LoopedBeforeSuper(RouteBase):
+    """A loop and a ``try`` before ``super().__init__()``, neither returning early: the base store still runs."""
+
+    def __init__(self, route, steps):
+        for step in steps:
+            route = step
+        try:
+            self._draft = route
+        except AttributeError:
+            pass
+        super().__init__(route)
+        if steps:
+            self._route = route
+
+    def good_loop_route(self):
+        return self._route
+
+
+class PlainBase:
+    """A base that does not store ``_token``: the subclass's conditional store is still the only one."""
+
+    def __init__(self):
+        self._ready = False
+
+
+class ConditionalBeforeSuper(PlainBase):
+    """Control: the base does not store ``_token``, so the conditional store before ``super()`` is still a
+    finding even when the conditional no longer hides the call."""
+
+    def __init__(self, token, flag):
+        if flag:
+            self._token = token
+        super().__init__()
+
+    def bad_token(self):
+        return self._token
+
+
+class ReturnBeforeSuper(RouteBase):
+    """Control: an early ``return`` before ``super().__init__()`` leaves a live instance without the base
+    store, so the base store is not unconditional and the read is still reported."""
+
+    def __init__(self, route, flag, skip):
+        if skip:
+            return
+        super().__init__(route)
+        if flag:
+            self._route = route
+
+    def bad_return_route(self):
+        return self._route

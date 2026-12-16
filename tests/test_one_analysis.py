@@ -64,8 +64,9 @@ def test_patterns_from_a_used_analysis_equal_fresh_ones():
     # bad_early_exit_scope), a name rebound to another object before the registration
     # (bad_rebound_before_use), and a base __init__ the construction never runs (OwnInit.bad_conn,
     # BranchSuper.bad_conn); 91 with the two release loops that jump past the release (bad_continue_skip_scope,
-    # bad_break_skip_scope)
-    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 91
+    # bad_break_skip_scope); 93 with the two controls for a conditional before super() (ConditionalBeforeSuper,
+    # ReturnBeforeSuper)
+    assert bug_patterns(idx, facts._engine) == bug_patterns(idx) and len(bug_patterns(idx)) == 93
 
 
 def test_a_caller_that_brings_facts_or_a_provider_is_not_handed_the_analysis(built):

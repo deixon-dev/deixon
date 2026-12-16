@@ -94,6 +94,8 @@ EXPECTED = {
     ("conditional-store-unconditional-read", "pat.typedstores.HelperRaises.bad_slot"),
     ("conditional-store-unconditional-read", "pat.typedstores.OwnInit.bad_conn"),
     ("conditional-store-unconditional-read", "pat.typedstores.BranchSuper.bad_conn"),
+    ("conditional-store-unconditional-read", "pat.typedstores.ConditionalBeforeSuper.bad_token"),
+    ("conditional-store-unconditional-read", "pat.typedstores.ReturnBeforeSuper.bad_return_route"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_handler_returns"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_swallow"),
     ("restore-skipped-on-error", "pat.saverestore.Calibrator.bad_early_return"),
@@ -547,6 +549,18 @@ def test_only_an_init_the_construction_runs_refutes_the_conditional_store(found)
     assert not by(found, "conditional-store-unconditional-read", "pat.typedstores.ChainSuper.good_conn")
 
 
+def test_a_conditional_before_super_does_not_hide_the_base_store(found):
+    """A conditional before ``super().__init__()`` (including a nested validation raise, a loop and a ``try``)
+    does not hide the base store that runs on every instance; but a returning branch before the call leaves a
+    live instance without it, and a base that never stores the field still leaves the read raising."""
+    for good in ("GuardedBeforeSuper.good_route", "LoopedBeforeSuper.good_loop_route"):
+        assert not by(found, "conditional-store-unconditional-read", f"pat.typedstores.{good}"), good
+    for bad in ("ConditionalBeforeSuper.bad_token", "ReturnBeforeSuper.bad_return_route"):
+        got = by(found, "conditional-store-unconditional-read", f"pat.typedstores.{bad}")
+        assert len(got) == 1, (bad, got)
+        assert "AttributeError" in got[0].evidence
+
+
 def test_a_helper_that_calls_itself_in_a_branch_terminates(found):
     """The review of this fix found the mutual recursion unbounded (_helper_stores -> _conditional_store ->
     _branch_stores -> _helper_stores, with the depth reset at each turn): a method that calls itself in a branch
@@ -855,10 +869,23 @@ REVERSIONS = {
         "        return False",
         "test_a_store_after_an_early_return_settles_nothing"),
     "the straight-line prefix": (
-        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match, ast.Return,\n"
-        "                              ast.Raise)):\n                break",
-        "            if False:\n                break",
+        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)):\n"
+        "                if _Detectors._prefix_barrier(s, construct):\n"
+        "                    break\n"
+        "                continue",
+        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)):\n"
+        "                if _Detectors._prefix_barrier(s, construct):\n"
+        "                    break\n"
+        "                out += _calls([s])",
         "test_a_helper_settles_the_store_only_when_the_call_always_runs"),
+    "a conditional before super() does not hide it": (
+        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)):\n"
+        "                if _Detectors._prefix_barrier(s, construct):\n"
+        "                    break\n"
+        "                continue",
+        "            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)):\n"
+        "                break",
+        "test_a_conditional_before_super_does_not_hide_the_base_store"),
     "a helper call that always runs": (
         "            if any(self._helper_stores(x, g, attr, deeper) for x in self._prefix_calls(g.node.body)):",
         "            if any(self._helper_stores(x, g, attr, deeper) for x in _calls(g.node)):",

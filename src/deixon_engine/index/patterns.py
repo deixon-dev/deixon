@@ -487,6 +487,27 @@ def _calls(region) -> list[ast.Call]:
     return [n for n in _own(region) if isinstance(n, ast.Call)]
 
 
+def _always_exits(node) -> bool:
+    """Every path through ``node`` leaves the function (``return``/``raise``): all branches of an ``if``/``try``
+    exit. Conservative: false when unsure, so it can only stop a scan early, never claim a store runs."""
+    if isinstance(node, (ast.Return, ast.Raise)):
+        return True
+    if isinstance(node, ast.If):
+        return bool(node.orelse) and _block_exits(node.body) and _block_exits(node.orelse)
+    if isinstance(node, ast.Try):
+        if _block_exits(node.finalbody):
+            return True
+        handlers_exit = (not node.handlers) or all(_block_exits(h.body) for h in node.handlers)
+        if _block_exits(node.body):
+            return handlers_exit
+        return bool(node.orelse) and _block_exits(node.orelse) and handlers_exit
+    return False
+
+
+def _block_exits(stmts) -> bool:
+    return any(_always_exits(s) for s in stmts)
+
+
 def _before(node, stop, fn, par) -> list:
     """The statements inside ``stop`` that can run before ``node``: those ahead of it in each statement list on
     its path, and, for a loop that encloses it, the whole of that loop's body -- an earlier turn round the loop
@@ -1258,7 +1279,8 @@ class _Detectors:
         then each base ``__init__`` that one calls through ``super().__init__(...)`` (or ``Base.__init__(self,
         ...)``) **on every path through it**. A ``super().__init__()`` under an ``if`` is a base that runs on one
         path only, so the store after it is no guarantee for the others, and the chain stops there
-        (``_prefix_calls``)."""
+        (``_prefix_calls``). A conditional that cannot leave early does not hide a ``super().__init__()`` after
+        it: its own calls are not collected, but the straight-line statements after it still run."""
         out: list[_Fn] = []
         for c in self.e.mro(cls):
             q = self.e.classes[c].methods.get("__init__")
@@ -1276,7 +1298,7 @@ class _Detectors:
     def _super_init(self, g: _Fn) -> _Fn | None:
         """The ``__init__`` that ``g`` calls in its straight-line prefix -- ``super().__init__(...)`` or
         ``Base.__init__(self, ...)`` -- which is the next turn of the chain."""
-        for c in self._prefix_calls(g.node.body):
+        for c in self._prefix_calls(g.node.body, construct=True):
             if not (isinstance(c.func, ast.Attribute) and c.func.attr == "__init__"):
                 continue
             for t in self.e.resolve_call(c, g).targets:
@@ -1374,17 +1396,31 @@ class _Detectors:
         return False
 
     @staticmethod
-    def _prefix_calls(stmts) -> list[ast.Call]:
-        """Calls in the straight-line prefix of ``stmts``, up to its first branch (``if``/``for``/``while``/
-        ``try``/``match``, which may skip the rest or return early) or exit. What a branch or an exit encloses
-        does not always run, so it settles nothing."""
+    def _prefix_calls(stmts, construct: bool = False) -> list[ast.Call]:
+        """Calls in the straight-line prefix of ``stmts``: the statements that run on every path reaching the
+        end of the list, up to an exit (``return``/``raise``) or a branch that can leave early. A branch whose
+        bodies contain no exit does not hide the straight-line calls after it (``if guard: ...`` before
+        ``super().__init__()``), but its own calls are not collected because they may not run. ``construct`` is
+        for an ``__init__`` chain: a ``raise`` on one path leaves no instance to read the attribute, so only a
+        ``return`` (which leaves a live instance) or a branch that always exits stops the scan."""
         out = []
         for s in stmts:
-            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match, ast.Return,
-                              ast.Raise)):
+            if isinstance(s, (ast.Return, ast.Raise)):
                 break
+            if isinstance(s, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)):
+                if _Detectors._prefix_barrier(s, construct):
+                    break
+                continue
             out += _calls([s])
         return out
+
+    @staticmethod
+    def _prefix_barrier(s, construct: bool) -> bool:
+        """``s`` can leave the function before the statements after it: it contains a ``return`` (a live
+        instance for ``__init__``), or a ``raise`` when ``construct`` is False (a helper may not finish its
+        store), or it exits on every path so nothing after it is reachable."""
+        exits = ast.Return if construct else (ast.Return, ast.Raise)
+        return any(isinstance(n, exits) for n in _own([s])) or _always_exits(s)
 
     @staticmethod
     def _stores_attr_node(n, self_name: str, attr: str) -> bool:
