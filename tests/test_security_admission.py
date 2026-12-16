@@ -2245,6 +2245,26 @@ def test_a_control_that_stops_distinguishing_fails_g4(tmp_path):
     assert red.passed is False and "patched" in red.reason and "expected 'clean'" in red.reason
 
 
+def test_g4_refuses_a_temporal_only_control_that_violates_the_security_predicate(tmp_path):
+    """The local-actor variant must violate the temporal property only, never the security predicate.
+
+    A record whose ``temporal-only`` entry names the security property is the shape G4's actor clause exists
+    for: a variant that removed the remote actor yet still violated ``SafeRemoteKex`` shows the predicate
+    does not distinguish a remote peer from a local caller."""
+    s, c = tmp_path / "KexAssignWindow.tla", tmp_path / "KexAssignWindow.cfg"
+    s.write_text(MODEL)
+    c.write_text(CFG)
+    runs = control_mod.run(s, c, PROFILE_PEER_KEX_RACE)
+    m = _manifest(tmp_path, reviewer="reviewer")
+    for r in runs:
+        violated = "SafeRemoteKex" if r.id == "temporal-only" else r.violated
+        m.record("control", "agent", id=r.id, outcome=r.outcome, expected=r.expected, ok=r.ok,
+                 violated=violated, cfg=r.cfg, constant=r.constant, unread=r.unread)
+    red = gate_mod.gate_g4(m, PROFILE_PEER_KEX_RACE)
+    assert red.passed is False, red.reason
+    assert "does not distinguish a remote peer from a local caller" in red.reason, red.reason
+
+
 # -- the control's constant must be read by a transition -------------------------------------------
 # The finding this section answers: the ``temporal-only`` control overrode ``Peer``, which occurred only as a
 # CONSTANT and in ``SafeRemoteKex``, and the variant's cfg renamed that invariant away to check

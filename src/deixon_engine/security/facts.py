@@ -610,7 +610,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     def add(oid: str, passed: bool, evidence: str, missing: str = "") -> None:
         out.append(ObligationResult(oid, passed, evidence, missing))
 
-    # -- peer-origin: entry -> ... -> sink over resolved calls, entry public -------------------------
+    # -- peer-origin: pinned entry -> ... -> sink over resolved calls inside this tree ---------------
     chain: list[str] = []
 
     def walk(name: str, path: list[str]) -> list[str] | None:
@@ -631,11 +631,11 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         got = walk(entry, [f"{entry}:{functions[entry].get('line')}"])
         if got is None:
             add("peer-origin", False, f"{_short(entry)} reaches no call chain to {_short(sink)} within 6 calls",
-                "no resolved call path from the inbound entry to the fault site")
+                "no resolved call path from the pinned entry to the fault site")
         else:
             chain = got
             add("peer-origin", True,
-                f"{_short(entry)} (inbound entry) reaches {_short(sink)} over resolved calls: "
+                f"{_short(entry)} (pinned entry) reaches {_short(sink)} over resolved calls: "
                 + " -> ".join(_short(x.rsplit(':', 1)[0]) + ":" + x.rsplit(':', 1)[1] for x in chain))
     else:
         add("peer-origin", False, "the entry or the sink function is not in the tree's facts",
