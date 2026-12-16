@@ -128,7 +128,8 @@ before implementing, and keep the spec as the regression artifact. Flow:
   Code-mode timing depends on size and language: a scoped module root (under ~400 files) takes seconds to
   ~2 minutes for the first look, a mid-size tree minutes; trees over ~2,000 files are refused at the default
   4 GB ceiling with scoping guidance. Python is the slowest path, Go and Java the fastest.
-- On a first run the agent may offer tools it finds alongside: Spec Kit, Kiro or OpenSpec specs, Petra's solvers, or
+- On a first run the agent may offer tools it finds alongside: Spec Kit, Kiro or OpenSpec specs,
+  [Petra](https://www.petracode.co.uk/)'s solvers, or
   Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (EGM). In requirements work it
   also offers fresh readers, an idea borrowed from EGM. Each is asked once, and nothing happens without your yes. See
   [egm-and-fresh-readers.md](egm-and-fresh-readers.md).

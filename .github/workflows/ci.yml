@@ -110,7 +110,7 @@ jobs:
         run: >
           python -m pytest -q -p no:cacheprovider
           tests/test_leak_check.py tests/test_rules.py tests/test_gates.py
-          tests/test_packaging.py tests/test_java_packaging.py
+          tests/test_packaging.py tests/test_compliance_guardrails.py tests/test_java_packaging.py
           tests/test_change_guard_skill.py tests/test_mcp_skills.py tests/test_skill_lint.py
           tests/test_state_manifest.py tests/test_repo_links.py tests/test_ci_workflow.py
           tests/test_java_extractor.py tests/test_go_extractor.py tests/test_node_extract.py

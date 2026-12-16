@@ -27,11 +27,16 @@ TLC is downloaded first from an unmodified copy of the upstream jar attached to 
 solvers-v1 release, because upstream rebuilds its v1.8.0 release under the same tag:
 
 - TLC (tla2tools.jar) v1.8.0, The TLA+ Foundation, MIT License
-- Alloy Analyzer 6.2.0, MIT License
+- Alloy Analyzer 6.2.0, MIT License (upstream is mid-transition to Apache License 2.0)
 - Apalache 0.63.0, Apache License 2.0
 
+The Go extractor sources shipped under src/deixon_engine/tools/go-extract/ include these Go modules:
+
+- golang.org/x/tools v0.52.0, golang.org/x/mod v0.42.0, golang.org/x/sync v0.24.0, BSD 3-Clause License
+
 The names of other tools that deixon mentions — for example Spec Kit, Kiro, OpenSpec, the Elephant-Goldfish
-Model (EGM), Alloy, TLA+, TLC, Apalache, z3, Lean, MCP, and PyPI — are used only to identify those tools and
+Model (EGM), Alloy, TLA+, TLC, Apalache, z3, Lean, MCP, PyPI, Specula, Imandra, Petra, LLM4TLA+, nl2spec,
+CoqPilot, AutoVerus and vericoding — are used only to identify those tools and
 the file formats, checkers, and services deixon can work with. They are not deixon trademarks, and their use
 does not imply that deixon is affiliated with, endorsed by, or derived from those projects or their owners.
 All such trademarks remain the property of their respective owners.

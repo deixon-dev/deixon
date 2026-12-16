@@ -9,7 +9,7 @@ system — into small formal models and checks them with real model checkers. Th
 models; the checkers judge them within stated bounds, and every counterexample is confirmed against the real
 source before it is called a bug. deixon never runs your code to reach a verdict.
 
-deixon has found two classes of hard-to-spot failures in open-source Python and Java code ([claims](docs/claims.md)):
+deixon has found two classes of failures in open-source Python and Java code ([claims](docs/claims.md)):
 
 - **Temporal bugs:** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
 - **Structural bugs:** missing guards, bad defaults, and unchecked cross-component assumptions.
@@ -25,10 +25,10 @@ Accepted properties can guard later changes against regressions (experimental).
 
 **Where deixon stands.** Pairing an agent with real checkers is not new: neighbours such as
 LLM4TLA+/nl2spec, CoqPilot/AutoVerus/vericoding, Specula, Imandra and EGM already pair models or proofs
-with code. What deixon adds is the discipline around the loop: static confirmation of every counterexample
+with code. Where deixon differs is the discipline around the loop: static confirmation of every counterexample
 against the real source before it is called a bug, deterministic refusal gates (vacuity lints, the workflow
-gates, the six-gate admission before any CWE category is named), and a gradeable evaluation method — a
-mutation protocol fixed before the runs, a signed evidence matrix, counts that carry their denominators
+gates, the six-gate admission before any CWE category is named), and counts that carry their denominators —
+with the supporting run records kept privately and each grade stated in the claim registry
 ([claims](docs/claims.md)).
 
 ## Two modes
@@ -82,7 +82,7 @@ Pick your track:
 | Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests; SDD, EGM, review-thread and Lean sources can be the requirements input (experimental) |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |
-| Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
+| Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies. With the key pinned in the server's environment, a dev bot cannot get a decision counted that the driver did not sign; with the key in a workspace file, it is tamper-evidence only (limits in [bot-teams.md](docs/user-manual/bot-teams.md)) |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
 | Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads and Lean packages as requirements input; confirms only from a person-exported facts file; 0 detector kinds), through one language-neutral facts contract |
@@ -111,7 +111,7 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   become anchored requirement candidates, definitions and module docs are context, and trust markers are surfaced;
   elaborated facts are read only from a person-exported file, and both done gates check the `@lean` anchors. Guide:
   [lean-audit.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/lean-audit.md).
-- **Petra**: its solver tools, when your agent has them, as cross-checks.
+- **[Petra](https://www.petracode.co.uk/)**: its solver tools, when your agent has them, as cross-checks.
 
 ## Requirements
 
@@ -121,12 +121,16 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
 - Go 1.26+, only to rebuild the Go extractor from source (Node.js needs no
   toolchain: its extractor is in-process)
 - An MCP-capable agent client (to drive the tools) or plain Python (for the
-  scripts and tests). Any client with tools, prompts, and resources works —
-  that is every mainstream coding agent. Elicitation (form-style questions)
+  scripts and tests). Any client with tools, prompts, and resources works;
+  the mainstream clients documented as supporting all three, as surveyed
+  November 2026, are listed in
+  [client-support.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/client-support.md).
+  Elicitation (form-style questions)
   is optional: where the client lacks it, questions fall back to the
   headless answers file. MCP sampling is explicitly *not* required: it is
-  deprecated in the protocol (2026-07-28) and unsupported by most clients.
-  Details: [client-support.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/client-support.md).
+  deprecated in the protocol (2026-07-28,
+  [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)),
+  and, as surveyed November 2026, unsupported by most clients.
 
 TLC (`tla2tools.jar`), the Alloy Analyzer (`alloy.jar`), and Apalache
 (`apalache.tgz`, needs z3) are not bundled: they download on first use
@@ -230,5 +234,5 @@ Issues and discussions are welcome; pull requests are not accepted at this time.
 
 ## License
 
-Apache License 2.0 — see [LICENSE](https://github.com/deixon-dev/deixon/blob/main/LICENSE) and [NOTICE](https://github.com/deixon-dev/deixon/blob/main/NOTICE).
+Apache License 2.0 — see [LICENSE](https://github.com/deixon-dev/deixon/blob/main/LICENSE) and [NOTICE](https://github.com/deixon-dev/deixon/blob/main/NOTICE); for third-party software and hosted use, see [third-party-and-hosted-use.md](docs/developer/third-party-and-hosted-use.md).
 Copyright 2026 Ashit Patel. "deixon" is the project's name; see CONTRIBUTING.md for how forks may refer to it.

@@ -36,6 +36,14 @@ A leak check runs on every commit and in CI (`tools/dev/leak_check.py`, tested b
 `.github/workflows/ci.yml`) and refuses machine paths and private email addresses. It cannot recognise most of the
 above, so the rules bind as written (GOVERNANCE.md Rule 1). When in doubt, leave it out and ask.
 
+## Compliance
+
+Original work only, with sources cited in place; permissive-licence dependencies recorded in
+`pyproject.toml`; bundled jars named with their third-party licences in `NOTICE`; external tools
+fetched pinned and verified, never vendored; public wording factual and within `docs/claims.md`.
+The checklist is `docs/developer/compliance-guardrails.md`; public-wording and packaging changes
+run `tests/test_compliance_guardrails.py` alongside the tests it names there.
+
 ## Principles, in one breath
 
 Mechanism where translation is deterministic, the user's agent where judgement is needed, and real checkers judge.

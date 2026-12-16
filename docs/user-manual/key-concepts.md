@@ -243,12 +243,13 @@ complex deployment is beyond this tool's scope.
 
 The checker-judged loop is not new: neighbours such as LLM4TLA+/nl2spec,
 CoqPilot/AutoVerus/vericoding, Specula, Imandra and EGM already pair models
-or proofs with code. What deixon adds is the discipline around the loop:
+or proofs with code. Where deixon differs is the discipline around the loop:
 static confirmation of every counterexample against the real source before it
 is called a bug (above), deterministic refusal gates (the vacuity lints, the
 workflow gates, the six-gate [security admission](security-admission.md) before
-any CWE category is named), and a gradeable evaluation method — a mutation protocol fixed before the runs, a
-signed evidence matrix, counts that carry their denominators.
+any CWE category is named), and counts that carry their denominators, with
+the supporting run records kept privately and each grade stated in the
+[claim registry](../claims.md).
 
 ## Golden and change review
 

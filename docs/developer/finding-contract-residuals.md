@@ -119,11 +119,10 @@ dicts where that reader looks — `rule` and `predecessor` included — and carr
 them as `sighting_rounds`. The two golden rows assert the harness's own `compare()` and nothing
 else, so a disagreement between the two sides is red rather than invisible.
 
-**What remains is on the evals side, and it has been made there**: `work/finding-goldens`
-(`2767b7da`) reads the link off `sightings` and reports a linked flip as `weakened` instead of the
-three false classes. That branch is **unmerged**, and `deixon-evals`' `main` carries **no**
-`tools/findings_golden.py` at all — both harness revisions exist only on `work/finding-goldens`,
-forked at `31516278`. So these tests are measured against a sibling branch's working tree that this
-repository cannot pin: **with that branch present `85 passed, 0 skipped`; with it dropped `81
-passed, 4 skipped`**, the four rows naming themselves as skips. A green row that cannot tell the two harness revisions apart is not a bridge to the
-interface, and a row that skips is the honest shape for a dependency this repository does not own.
+**What remains is the harness side, outside this repository.** The comparison harness that
+reads the exported records lives in an evaluation harness that is not public, and this
+repository cannot pin which revision of it is present. The four golden rows depend on that
+harness's `compare()`; they run when a harness revision that reads the link off `sightings`
+is present, and skip with a stated reason when it is not. A green row that cannot tell two
+harness revisions apart is not a bridge to the interface, and a row that skips is the honest
+shape for a dependency this repository does not own.

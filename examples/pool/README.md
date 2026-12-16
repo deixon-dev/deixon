@@ -2,9 +2,9 @@
 
 Five lines of prose in, a checked spec out: 9 numbered requirements, a TLA+ model of
 acquire/release/reaper/shutdown/restart (31K states, no errors), an Alloy model of the
-pool structure (capacity proof holds), and 9 acceptance scenarios in plain English.
-This folder is the complete, verified output of a real greenfield run — nothing here
-is hand-written to look good.
+pool structure (capacity holds at scope 33 in `pool.als`), and 9 acceptance scenarios
+in plain English. This folder is the complete output of a greenfield run on this
+input, checked at the bounds in `Pool.cfg` (31,332 states, no errors).
 
 ## The input (all of it)
 
@@ -20,12 +20,14 @@ shutdown, lazy refill after restart). See `requirements.md` for the settled text
 
 ## 15-minute replay
 
-Requirements: Python 3.12+, Java 17+, access to the deixon repo.
+Requirements: Python 3.12+, Java 17+, and a deixon-engine install.
+
+The commands below are a snapshot of the v0.0.1 run and are not the current install
+(the folder entered the public tree on 2026-11-25). Install the current release as in
+the main [README](../../README.md#install), then run:
 
 ```bash
-gh release download v0.0.1 -p "*.whl" -O deixon_engine-0.0.1-py3-none-any.whl
 python3 -m venv .venv && source .venv/bin/activate
-pip install ./deixon_engine-0.0.1-py3-none-any.whl
 python replay.py
 ```
 
@@ -40,11 +42,11 @@ the `refine_done` gate, and both tutorial walkthroughs. Expect `# replay GREEN`.
 
 1. **Small scope finds the bugs.** TLC explores *every* reachable state (31,332 here);
    production sizes are computationally infeasible anywhere. Races, deadlocks, and
-   ordering violations manifest at tiny scope — that is the bet exhaustive checking
-   has always made.
-2. **Full size lives in Alloy.** The 32-boundary is proved at scope 33 in `pool.als`;
-   TLA+ carries behavior, Alloy carries size. Neither spec covers everything; together
-   they cover the requirements.
+   ordering violations manifest at tiny scope — small scope is the working hypothesis
+   behind bounded model checking.
+2. **Full size lives in Alloy.** The 32-boundary is checked at scope 33 in `pool.als`
+   (no counterexample found within that scope); TLA+ carries behavior, Alloy carries
+   size. Neither spec covers everything; together they cover the requirements.
 3. **Liveness needs fairness, fairly stated.** `WaiterResolves` (every waiter leaves
    the queue: served or dropped) holds only under strong fairness on releases and on
    each waiter's take — strong, not weak, because freed slots appear intermittently,

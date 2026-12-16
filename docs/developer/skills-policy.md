@@ -1,10 +1,9 @@
 # Skills generation policy
 
-What belongs in an agent skill, what belongs in code, and how the line is enforced.
-Source: the skills-generation research answer (board, 2026-12-03); numbers below are
-fresh on this tree (`tools/dev/skill_lint.py`, run with `PYTHONPATH=src`: without the engine
-importable its tool-name and finding-kind sets come back empty and it miscounts refusals and
-prompts).
+What belongs in an agent skill, what belongs in code, and how the line is enforced. The
+numbers below are fresh on this tree (`tools/dev/skill_lint.py`, run with `PYTHONPATH=src`:
+without the engine importable its tool-name and finding-kind sets come back empty and it
+miscounts refusals and prompts).
 
 ## The rule
 
@@ -19,8 +18,8 @@ Apply these questions to each sentence, in order:
 
 A skill is a specification run by a learned, context-sensitive interpreter and code is an
 implementation run by a fixed one, so prototype a behaviour as a skill and move each part into code
-as the need for guarantees rises — Q1–Q6 are that move applied sentence by sentence (board,
-2026-12-07; `skills-vs-code` §6), and every such move must still measure (:58-59).
+as the need for guarantees rises — Q1–Q6 are that move applied sentence by sentence, and
+every such move must still measure.
 
 ## Today
 

@@ -112,8 +112,9 @@ questions under the profile `library`:
 - "Is this a library? Which applications use it, and how do they call it: from several threads at once, from an async
   event loop, or from one thread only?"
 
-The tool asks these by MCP elicitation: a form only you can answer, never the agent. These forms
-show in Claude Code, ChatGPT, Cursor, and VS Code (see the [client survey](client-support.md)).
+The tool asks these by MCP elicitation: a form only you can answer, never the agent. As surveyed
+November 2026, these forms show in the clients whose docs state elicitation support — Claude Code,
+ChatGPT, Cursor, and VS Code / GitHub Copilot (see the [client survey](client-support.md)).
 In this run nobody answered, so
 every later verdict says the library model is unconfirmed, and the checks use `profile="library"`.
 

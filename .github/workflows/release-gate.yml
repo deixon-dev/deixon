@@ -7,7 +7,7 @@
 # verifier's verdict, and it cuts and publishes nothing without a receipt naming the commit and the wheel.
 #
 # What this file is not, said plainly because an earlier version of this header overclaimed it. No claim of
-# server-side enforcement is made here, and none holds today: the private repository's plan refuses rulesets, tag
+# server-side enforcement is made here, and none holds today: the repository's plan refuses rulesets, tag
 # protection and an environment's required reviewers, so until the repository is public:
 #
 #   * no rule stops a tag. A `v*` tag pushed by hand, from a clone with no hooks, with `--no-verify`, or beside a

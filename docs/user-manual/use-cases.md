@@ -85,22 +85,22 @@ path the author never imagined** — an interleaving, a restart order, a
 configuration combination. Consequences:
 
 - They escape code review, because each thread/task in isolation looks fine.
-- They escape tests, because the failing interleaving or config is one in
-  millions; a test suite that passes 999 times then fails once in production
-  is the norm, not the exception.
+- They can escape tests, because the failing interleaving or config can be a
+  rare one; a test suite can pass many times before failing in production.
 - They are expensive: a 3 a.m. deadlock, a silently lost firmware update, a
   double charge. The debugging cost dwarfs the fix, which is often 3 lines.
 
-Model checking is the only technique that **exhausts** the interleavings of
-a model instead of sampling them. deixon's job is to make that power
-usable: it builds the models from your code, checks them, and translates
-counterexamples back into code-level findings and fix recommendations.
+Model checking explores the interleavings of a model systematically rather
+than sampling them, within the bound the model covers. deixon's job is to
+make that usable for real code: it builds the models from your code, checks
+them within stated bounds, and translates counterexamples back into
+code-level findings and fix recommendations.
 
 ## The no-tool baseline
 
-What teams do today, and where each practice fails:
+What teams do today, and what each practice is designed to surface (illustrative, not measured):
 
-| practice | what it catches | what it misses (with example) |
+| practice | what it is designed to surface | what it can miss (illustrative example) |
 |---|---|---|
 | Code review | obvious missing locks, style | Interleavings across files. A reviewer sees `get_register` and `set_register` in the same driver file and still misses that two threads can interleave them; the fix is a mutex added after the fact. |
 | Unit tests | single-threaded logic | Any bug needing a specific thread order. A test that starts two threads and joins them exercises one schedule out of thousands. |
@@ -109,8 +109,9 @@ What teams do today, and where each practice fails:
 | Postmortems + hardening | the exact bug that just bit | Siblings. After fixing one missing guard, the three identical missing guards nearby stay. An unconstrained axis speed is the kind of bug that recurs once per machine geometry. |
 | Static linters | syntax-level patterns | Anything semantic: lock *ordering* across three threads, barrier placement (a wait-for-moves barrier missing before a filament-runout script), yield points in a long read loop. |
 
-The baseline is sampling; deixon is exhaustive over the model. The rest
-of this guide walks the four entries in order.
+A model check covers the interleavings of the model within its stated bounds,
+where testing samples schedules; it is not a comparison of effectiveness. The
+rest of this guide walks the four entries in order.
 
 ## E0: adopt deixon on existing code (discover)
 

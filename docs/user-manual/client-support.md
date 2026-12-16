@@ -3,7 +3,9 @@
 *Level L1 · Audience: first-time users · Time: 5 min · Prereqs: none · Next: [getting-started.md](getting-started.md)*
 
 deixon works with any MCP client that supports the three basics: **tools**,
-**prompts**, and **resources**. That is every mainstream coding agent. Two
+**prompts**, and **resources**. The mainstream clients documented as
+supporting all three, as surveyed November 2026, are the ones in the tables
+below; other clients that implement the same basics should work too. Two
 further MCP features matter, and deixon needs neither of them.
 
 ## Elicitation (form-style questions): optional
