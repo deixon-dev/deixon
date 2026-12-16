@@ -30,7 +30,8 @@ solvers-v1 release, because upstream rebuilds its v1.8.0 release under the same 
 - Alloy Analyzer 6.2.0, MIT License
 - Apalache 0.63.0, Apache License 2.0
 
-Names of other tools mentioned in deixon (for example Spec Kit, Kiro, OpenSpec, the Elephant-Goldfish
-Model (EGM), Alloy, TLA+, TLC, Apalache, z3, Lean, MCP and PyPI) are used only to identify those tools and
-the formats, checkers and services deixon can work with; they are not deixon trademarks and imply no
-affiliation with, endorsement by, or derivation from their owners.
+The names of other tools that deixon mentions — for example Spec Kit, Kiro, OpenSpec, the Elephant-Goldfish
+Model (EGM), Alloy, TLA+, TLC, Apalache, z3, Lean, MCP, and PyPI — are used only to identify those tools and
+the file formats, checkers, and services deixon can work with. They are not deixon trademarks, and their use
+does not imply that deixon is affiliated with, endorsed by, or derived from those projects or their owners.
+All such trademarks remain the property of their respective owners.
