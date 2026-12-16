@@ -108,7 +108,7 @@ def _lean_call_sites() -> set[str]:
     return out
 
 
-# the seven direct call sites (C9): this fails on any drift, so a new
+# the eight direct call sites (C9): this fails on any drift, so a new
 # entry cannot slip in untested
 PINNED_SITES = frozenset({
     "deploy/blanket.py:_inputs",

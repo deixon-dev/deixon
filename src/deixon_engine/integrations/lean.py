@@ -272,7 +272,6 @@ def read_lean_source(root: str | Path, path: str | None = None) -> dict:
             if d["kind"] in _THEOREM_KINDS:
                 frow = fns_by_q.get(d["name"])
                 basis, grounded, warnings = _candidate_status(grade, d["name"], "theorem", trust, frow)
-                problem = int(d["kind"] == "lemma")
                 candidates.append({
                     "kind": "theorem", "name": d["name"], "file": rel, "module": mod,
                     "line": d["line"], "end": d["end"], "doc": d["doc"],
@@ -280,7 +279,6 @@ def read_lean_source(root: str | Path, path: str | None = None) -> dict:
                     "anchor": d["anchor"], "proof_basis": basis, "grounded": grounded,
                     "warnings": warnings,
                 })
-                del problem
             elif d["kind"] in _CONTEXT_KINDS:
                 fields = d["fields"]
                 fact_fields = classes_by_q.get(d["name"], {}).get("fields") or []

@@ -11,14 +11,14 @@ once, and when it is on the done-gates hold until fresh readings of the current 
 never detected either — no marker file says "this repo has a thread" — so its offer is made where the yes is
 needed (``THREAD_OFFER``, and ``read_thread_source`` refuses until the choice is recorded).
 
-**One record, four writers, one lock, and the lock's scope is the seam.** The file has four writers — the
-thread read's hash record, ``set_choice``, ``note_egm_sources`` and ``note_sdd_sources`` — and every one of
-them is the same shape, ``lock → _load → set its own key(s) → _save → replace → unlock`` (``_seam``): a lock
-that covered only the ``_save`` would still let two writers compute from the same stale copy and lose one
-another's entry. The write touches exactly the entries it owns and never rewrites the file's other keys with a
-freshly computed dict of its own; the ``_save`` publishes a same-directory temp file by ``os.replace``, so a
-reader sees the old file or the new one and never a half-written one. Where ``fcntl`` is absent the flow
-refuses rather than writing unguarded (POSIX only: a Windows port is out of scope).
+**One record, five writers, one lock, and the lock's scope is the seam.** The file has five writers — the
+thread read's hash record, ``set_choice``, ``note_egm_sources``, ``note_sdd_sources`` and ``note_lean_sources``
+— and every one of them is the same shape, ``lock → _load → set its own key(s) → _save → replace → unlock``
+(``_seam``): a lock that covered only the ``_save`` would still let two writers compute from the same stale copy
+and lose one another's entry. The write touches exactly the entries it owns and never rewrites the file's other
+keys with a freshly computed dict of its own; the ``_save`` publishes a same-directory temp file by
+``os.replace``, so a reader sees the old file or the new one and never a half-written one. Where ``fcntl`` is
+absent the flow refuses rather than writing unguarded (POSIX only: a Windows port is out of scope).
 """
 
 from __future__ import annotations

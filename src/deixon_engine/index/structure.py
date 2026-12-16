@@ -222,16 +222,6 @@ def _lean_source(root: Path, rel: str, cache: dict) -> str:
     return cache[rel]
 
 
-def _lean_docs(root: Path, rel: str, cache: dict) -> dict[int, str]:
-    """End line -> text of each ``/--`` doc block, from the shared extractor (no second regex)."""
-    from .lean_text import lean_doc_blocks
-    key = ("blocks", rel)
-    if key not in cache:
-        text = _lean_source(root, rel, cache)
-        cache[key] = {k: v["text"] for k, v in lean_doc_blocks(text).items()}
-    return cache[key]
-
-
 def lean_structural(raw: dict, root: str | Path) -> list[dict]:
     """Structural candidates from Lean structure rows (``java_structural``'s division minus
     co-write: v0 has no function-to-field write attribution, so only parent-link (a field of the
