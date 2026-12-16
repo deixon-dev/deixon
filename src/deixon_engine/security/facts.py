@@ -4,7 +4,7 @@ These are the profile's obligations answered from the code index and the concurr
 the model, never from a claim. Each one is a separate answer with its evidence, so a refusal names the
 fact that failed instead of a headline:
 
-- ``peer-origin``: the fault site is reached from a public inbound entry over the project's own calls;
+- ``peer-origin``: the fault site is reached from the manifest-pinned entry over calls the extractor resolved to code inside this tree;
 - ``async-transport``: the field's writer runs on a completion listener the publisher registers, and nothing
   the publisher does once that registration is on record is a call the facts record as a wait, or work on a state
   beside it;

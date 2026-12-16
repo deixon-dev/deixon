@@ -339,7 +339,7 @@ def gate_g4(m, profile: Profile) -> Gate:
     temporal = latest.get("temporal-only") or {}
     if temporal and temporal.get("violated") == profile.property:
         problems.append("temporal-only: the security predicate was violated by the local-actor variant, so the "
-                        "category does not rest on the actor")
+                        "predicate does not distinguish a remote peer from a local caller")
     return Gate("G4", GATE_NAMES["G4"], not problems,
                 "; ".join(problems) if problems
                 else f"all {len(profile.controls)} controls hold their polarity; the local-actor variant violates "

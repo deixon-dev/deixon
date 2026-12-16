@@ -79,10 +79,12 @@ PROFILE_PEER_KEX_RACE = Profile(
     obligations=(
         Obligation(
             "peer-origin",
-            "the message the slice races is the peer's: an inbound network entry the transport calls reaches the "
-            "fault site over the project's own calls",
-            "facts.functions call graph: the public inbound entry, its resolved call chain to the sink, and the "
-            "sink's read of the racing field at the fault line"),
+            "the message the slice races is the peer's: the function the manifest pins as the peer-message entry "
+            "reaches the fault site over calls the extractor resolved to code inside this tree (calls into "
+            "libraries, the JDK and the network framework are not followed); that the transport calls that entry "
+            "is the manifest's pin, which the facts do not show",
+            "facts.functions call graph: the pinned entry, its resolved call chain to the sink (at most six calls; "
+            "the entry is not checked to be public), and the sink's read of the racing field at the fault line"),
         Obligation(
             "async-transport",
             "the assignment runs later, on a completion callback: the writer of the racing field is a listener "
@@ -124,9 +126,11 @@ PROFILE_PEER_KEX_RACE = Profile(
         "facts: the entry's caller hands the throwable on (a wrapping exception, exceptionCaught or close), and a "
         "function named exceptionCaught reaches close over resolved calls"),
     controls=(
-        Control("causal", "the main model: a peer message arriving while the state says RUN and the field is unset",
+        Control("causal", "the main model: ReceivePeerKexMessage runs after StartKex has set the key-exchange state "
+                "to RUN (the value the reader's guard requires) and before the exchange object is assigned",
                 "violated", "the violation itself, confirmed against the code; a control run alone proves nothing"),
-        Control("synchronised", "assignment and init serialised before RUN is published", "clean",
+        Control("synchronised", "the exchange object is assigned in the same step that sets the state to RUN "
+                "(Listener = serialized), so the state is never RUN while the exchange is unset", "clean",
                 "removes the window: the same reader, the same write, no interval between them"),
         Control("sync-transport", "the write completes inline, so the listener has already run before the message",
                 "clean", "removes the window on the transport axis alone; a control that still violates means the "
@@ -134,8 +138,10 @@ PROFILE_PEER_KEX_RACE = Profile(
         Control("patched", "the reader waits for a prepared exchange before using it (the upstream fix's shape)",
                 "clean", "the real fix must close the model's window, or the model is not modelling the defect"),
         Control("temporal-only", "a local caller drives the same path, with no remote actor", "violated",
-                "the temporal defect stands without the security predicate: shows the category rests on the actor, "
-                "not on the race", property_name="NoNullExchange"),
+                "with a local caller instead of a remote peer the null exchange still happens (NoNullExchange is "
+                "violated): the race is a temporal defect on its own, and SafeRemoteKex is that same null-exchange "
+                "condition restricted to a remote peer, so the remote peer is what the security reading adds",
+                property_name="NoNullExchange"),
         Control("non-vacuous", "the violation's trace must pass through both actors' actions", "violated",
                 "the property must be false on a reachable run that uses the real actions, not because a guard was "
                 "dropped or an action is dead"),
