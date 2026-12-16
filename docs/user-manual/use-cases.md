@@ -14,7 +14,10 @@ small slices as formal specs — the agent writes the models, the checkers
 judge them — and running real model checkers (TLC for TLA+, the Alloy Analyzer)
 over them. You never read the specs: the tool reports **findings in the
 language of your code** — function names, states, and the interleaving or
-the configuration that breaks.
+the configuration that breaks. The loop itself is shared with neighbours;
+what deixon adds is the discipline around it — confirmation against the real
+source, refusal gates, and graded evidence
+([where deixon stands](key-concepts.md#where-deixon-stands)).
 
 One workflow serves every change, entered at one of four entries and leaving
 through a golden copy. The stages run S1–S5 in order for the entry (a stage

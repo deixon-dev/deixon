@@ -23,6 +23,14 @@ fresh-run exception is `model_derived_tests`: it runs code through an agent-writ
 verdict (SECURITY.md names the legacy path that can still run a recorded call).
 Accepted properties can guard later changes against regressions (experimental).
 
+**Where deixon stands.** Pairing an agent with real checkers is not new: neighbours such as
+LLM4TLA+/nl2spec, CoqPilot/AutoVerus/vericoding, Specula, Imandra and EGM already pair models or proofs
+with code. What deixon adds is the discipline around the loop: static confirmation of every counterexample
+against the real source before it is called a bug, deterministic refusal gates (vacuity lints, the workflow
+gates, the six-gate admission before any CWE category is named), and a gradeable evaluation method — a
+mutation protocol fixed before the runs, a signed evidence matrix, counts that carry their denominators
+([claims](docs/claims.md)).
+
 ## Two modes
 
 - **From code**: point it at an existing Python or Java codebase. It has taken a first look, modeled the

@@ -239,6 +239,17 @@ from the trace), marked NOT EXECUTED. Whether to investigate further —
 or to run the outline — is the developer's call: executing a test for a
 complex deployment is beyond this tool's scope.
 
+## Where deixon stands
+
+The checker-judged loop is not new: neighbours such as LLM4TLA+/nl2spec,
+CoqPilot/AutoVerus/vericoding, Specula, Imandra and EGM already pair models
+or proofs with code. What deixon adds is the discipline around the loop:
+static confirmation of every counterexample against the real source before it
+is called a bug (above), deterministic refusal gates (the vacuity lints, the
+workflow gates, the six-gate admission before any CWE category is named), and
+a gradeable evaluation method — a mutation protocol fixed before the runs, a
+signed evidence matrix, counts that carry their denominators.
+
 ## Golden and change review
 
 A *golden* is a property the person accepted (through review or

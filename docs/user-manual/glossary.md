@@ -35,6 +35,7 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **Judge backend** — one way a judge call gets answered: hand-back (the default), command, or API.
 - **Mine history** — the fix-history miner (`mine_history` tool): co-occurrence, trigger-idiom candidates and calibration inputs from fix-like commits. Candidates only; a person reviews before anything is adopted.
 - **Model-level finding** — a hypothesis: the checker broke something, not yet confirmed against the code.
+- **Neurosymbolic method** — the verification method, not a name for the systems it is applied to: an agent proposes code and models, symbolic checkers judge them. The loop is shared with neighbours; what deixon adds is confirmation against the source, refusal gates, and graded evidence ([where deixon stands](key-concepts.md#where-deixon-stands)).
 - **NFR (Non-Functional Requirement)** — system-wide constraints (scale, deployment, restart behavior). Never sliced.
 - **Origin** — where an open question came from: a checker, a fresh reader judged by Alloy, a fresh reader's note, the requirements ledger (a requirement since removed), a drift check, or the agent.
 - **Owed slice** — a module with risk and no real verdict yet. It stays owed until a check gives one: a violation, or a property shown able to fail.

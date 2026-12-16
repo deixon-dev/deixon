@@ -9,7 +9,8 @@ triage, then checked slices), and as a **change review / regression guard** as c
 pinned as goldens and re-checked). It looks for **temporal defects** (data races, lost updates, deadlocks, ordering
 violations, liveness failures) and **structural defects** (missing guards, bad defaults, unchecked cross-component
 assumptions); a model-level finding is a lead until statically confirmed against the source. There is no merge gate:
-nothing blocks a push or a landing.
+nothing blocks a push or a landing. Pairing an agent with real checkers is not new — what deixon adds is the
+discipline around the loop ([where deixon stands](key-concepts.md#where-deixon-stands)).
 
 Install the engine, wire it into your agent, and pick one of three first tasks.
 You never read TLA+ or Alloy: your agent drives the tools and brings you questions
