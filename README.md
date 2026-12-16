@@ -5,8 +5,10 @@
 *Lightweight neurosymbolic verification and regression guarding for coding agents.*
 
 **deixon** (Ancient Greek **δεῖξον**, *"show!"*) turns your existing code, or the requirements for a new system,
-into formal models and runs the **TLC** and **Alloy** model checkers over them. Findings come back in your terms:
-for code, the function names, states, and the exact interleaving or configuration that breaks. **No specs to read.**
+into small TLA+ and Alloy models and runs real model checkers over them — **TLC** for interleavings (concurrency,
+ordering, liveness) and the **Alloy Analyzer** for structure, with Apalache as a deeper TLA+ backend. The agent
+writes the code and the models; the checkers judge them within stated bounds. Every counterexample is confirmed
+step by step against the real source before it is called a bug — deixon never runs your code to reach a verdict.
 
 deixon has found two classes of hard-to-spot failures in open-source Python and Java code ([claims](docs/claims.md)):
 

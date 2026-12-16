@@ -2,6 +2,15 @@
 
 *Level L1 · Audience: first-time users · Time: 15 min · Prereqs: none · Next: [use-cases.md](use-cases.md)*
 
+deixon is a lightweight neurosymbolic verification and regression-guarding layer for coding agents, delivered as an
+MCP server. It works at three moments — **shift-left** before code ships (requirements refined into TLA+ and Alloy
+specs, with gaps and contradictions resolved with you), as a **baseline audit** of existing code (whole-tree risk
+triage, then checked slices), and as a **change review / regression guard** as changes land (accepted properties
+pinned as goldens and re-checked). It looks for **temporal defects** (data races, lost updates, deadlocks, ordering
+violations, liveness failures) and **structural defects** (missing guards, bad defaults, unchecked cross-component
+assumptions); a model-level finding is a lead until statically confirmed against the source. There is no merge gate:
+nothing blocks a push or a landing.
+
 Install the engine, wire it into your agent, and pick one of three first tasks.
 You never read TLA+ or Alloy: your agent drives the tools and brings you questions
 only a person can answer.
