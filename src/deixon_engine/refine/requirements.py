@@ -42,6 +42,7 @@ class Requirement:
     feature: str | None = None
     context: bool = False
     grounded: tuple = ()          # raw `@grounded` targets in order (at most one allowed)
+    lean: tuple = ()              # raw `@lean` anchors in order (zero or more allowed)
 
     @property
     def system_wide(self) -> bool:
@@ -90,12 +91,19 @@ def assumed(reqs: Requirements) -> list[dict[str, str]]:
 
 
 _GROUNDED = re.compile(r"(?<!\S)@grounded\s*(\S*)")
+_LEAN = re.compile(r"(?<!\S)@lean\s+(\S+)|(?<!\S)@lean\s*$")
 
 
 def _strip_grounded(sentence: str) -> tuple[str, tuple]:
     """Split trailing `@grounded <target>` markers off a sentence, in order."""
     found = tuple(_GROUNDED.findall(sentence))
     return _GROUNDED.sub("", sentence).strip(), found
+
+
+def _strip_lean(sentence: str) -> tuple[str, tuple]:
+    """Split trailing `@lean <anchor>` markers off a sentence, in order; anchor text stays verbatim."""
+    found = tuple(m.group(1) if m.group(1) is not None else "" for m in _LEAN.finditer(sentence))
+    return _LEAN.sub("", sentence).strip(), found
 
 
 def read_requirements(text: str) -> Requirements:
@@ -117,14 +125,16 @@ def read_requirements(text: str) -> Requirements:
                 reqs.duplicates.append(rid)
             # FX-a: context needs the section AND the C prefix; a misplaced id stays gated.
             sentence, grounded = _strip_grounded(m.group(2).strip())
+            sentence, lean = _strip_lean(sentence)
             cur = Requirement(rid, sentence, module, n, feature,
-                              in_context and rid.startswith("C"), grounded)
+                              in_context and rid.startswith("C"), grounded, lean)
             reqs.items[rid] = cur
             continue
         if cur and line.strip() and not line.lstrip().startswith("#"):
             sentence, grounded = _strip_grounded(f"{cur.sentence} {line.strip()}")
+            sentence, lean = _strip_lean(sentence)
             cur = Requirement(cur.id, sentence, cur.module, cur.line, cur.feature,
-                              cur.context, cur.grounded + grounded)
+                              cur.context, cur.grounded + grounded, cur.lean + lean)
             reqs.items[cur.id] = cur
         elif not line.strip():
             cur = None

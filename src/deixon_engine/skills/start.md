@@ -17,7 +17,8 @@ A MUST here is a must-do.
    starts over when the person says "new goal". On a first load (no run state yet),
    also call `integration_status` once, passing your visible MCP tool and skill names: offer
    each integration it lists (SDD specs as the requirements source, Petra's
-   solvers as cross-checks, the Elephant-Goldfish Model's design docs), record answers with
+   solvers as cross-checks, the Elephant-Goldfish Model's design docs, a Lean package as a requirements source),
+   record answers with
    `set_integration`, and never re-offer — the record decides, and a later manual install
    lights up next time.
    - **EGM (Elephant-Goldfish Model, Google's open-source design-review plugin).** Ask its two

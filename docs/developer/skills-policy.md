@@ -27,8 +27,8 @@ as the need for guarantees rises — Q1–Q6 are that move applied sentence by s
 228 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 11 skills (350 total).
 `model-slice` (800 lines) and `first-look` (507) are the two past the 500-line ceiling.
 `workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
-(one home, `confirm.py`) and the skill keeps a pointer bullet; 26 of 115 tools return `next`, counted
-by `tests/test_tool_next_count.py` off the registration table and the 8 response builders that carry
+(one home, `confirm.py`) and the skill keeps a pointer bullet; 27 of 116 tools return `next`, counted
+by `tests/test_tool_next_count.py` off the registration table and the 9 response builders that carry
 it.
 
 ## Kinds

@@ -106,13 +106,15 @@ def _packages_dir(root: Path) -> str:
     return ".lake/packages" if pkg.startswith("/") or pkg.startswith("../") else pkg
 
 
-def _modules(root: Path) -> list[str]:
-    """Every ``.lean`` module under ``root`` (dotted): dot-folders, ``.lake`` and the manifest's
-    packages dir pruned, so dependencies and build outputs are never read; minus the lakefile
-    (it imports Lake). Dot-*file* names are read (only directory segments prune), exactly as the
-    exporter reads them."""
+def lean_module_files(root: str | Path) -> list[tuple[str, str]]:
+    """Every ``.lean`` module under ``root`` as ``(relative path, dotted module)``, sorted by module.
+
+    Dot-folders, ``.lake`` and the manifest's packages dir are pruned, so dependencies and build
+    outputs are never read; the lakefile is excluded too (it imports Lake). Dot-*file* names are
+    read (only directory segments prune), exactly as the exporter reads them."""
+    root = Path(root)
     pkg = _packages_dir(root)
-    out = []
+    out: list[tuple[str, str]] = []
     for dirpath, dirnames, filenames in os.walk(root):
         rel = Path(dirpath).relative_to(root).as_posix()
         if rel != "." and (rel == pkg or rel.startswith(pkg + "/") or rel.split("/")[0] == ".lake"):
@@ -122,8 +124,19 @@ def _modules(root: Path) -> list[str]:
         for f in sorted(filenames):
             if not f.endswith(".lean") or f == "lakefile.lean":
                 continue
-            out.append(Path(dirpath, f).relative_to(root).as_posix()[:-len(".lean")].replace("/", "."))
-    return sorted(out)
+            rel_path = Path(dirpath, f).relative_to(root).as_posix()
+            out.append((rel_path, rel_path[:-len(".lean")].replace("/", ".")))
+    return sorted(out, key=lambda row: row[1])
+
+
+def _modules(root: Path) -> list[str]:
+    """Every ``.lean`` module under ``root`` (dotted), sorted; the walk is ``lean_module_files``."""
+    return [mod for _rel, mod in lean_module_files(root)]
+
+
+def lean_modules(root: str | Path) -> list[str]:
+    """Public module walk: dotted Lean module names under ``root``, sorted."""
+    return _modules(Path(root))
 
 
 def _manifest_extra(root: Path) -> str:

@@ -2862,10 +2862,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def integration_status(root: str, peer_tools: list[str] | None = None) -> dict:
         """Detect optional complementary integrations: SDD spec directories in the repo (Spec Kit,
-        Kiro, OpenSpec), Petra's solver tools in the calling agent's tool list, and the Elephant-Goldfish Model
-        (its files, or egm-* skills among the names you pass in ``peer_tools``). Reports what is
-        found, the recorded choices, and what is owed an offer (each offered once, recorded in
-        .deixon/integrations.yaml). Detection runs every session; offers never repeat."""
+        Kiro, OpenSpec), Petra's solver tools in the calling agent's tool list, the Elephant-Goldfish Model
+        (its files, or egm-* skills among the names you pass in ``peer_tools``), and Lean packages (their
+        modules). Reports what is found, the recorded choices, and what is owed an offer (each offered once,
+        recorded in .deixon/integrations.yaml). Detection runs every session; offers never repeat."""
         from ..integrations.record import detect
         try:
             return detect(root, peer_tools)
@@ -2876,9 +2876,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def set_integration(root: str, name: str, enabled: bool, options: dict | None = None) -> dict:
         """Record the person's choice for an optional integration (``sdd``, ``petra``, ``egm``,
-        ``fresh-readers``, ``thread``), and that the offer was made. ``egm`` takes ``options`` ``{"upstream": bool,
-        "downstream": bool}``, the person's answer to each. ``thread`` is never detected: the reader
-        (``read_thread_source``) refuses until this records the yes. Refused for unknown integrations or options."""
+        ``fresh-readers``, ``thread``, ``lean``), and that the offer was made. ``egm`` takes ``options``
+        ``{"upstream": bool, "downstream": bool}``, the person's answer to each. ``thread`` and ``lean`` are never
+        auto-read: their readers refuse until this records the yes. Refused for unknown integrations or options."""
         from ..integrations.record import set_choice
         try:
             return set_choice(root, name, enabled, options)
@@ -2907,6 +2907,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..integrations.egm import export_for_egm as export
         try:
             return export(root, requirements, model, scenarios, out_dir)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
+    @_needs_run()
+    def read_lean_source(root: str, path: str | None = None) -> dict:
+        """Lean as requirements input: read a Lean package (or one relative ``.lean`` file or subdirectory via
+        ``path``) through the existing Lean facts path, starting no toolchain. Returns grade, facts reader and
+        limits first, then ``files``, ``omitted``, public theorem/lemma ``candidates`` (doc, statement, proof
+        basis, ``@lean`` anchor), context rows, counts, the verbatim ``trust`` inventory and ``next``. Each file
+        read is hash-recorded for drift. Refused until the person chose ``lean``; a bad or stale export refuses
+        without falling back to text."""
+        from ..integrations.lean import read_lean_source as read
+        try:
+            return read(root, path)
         except Refusal as exc:
             return _refusal(exc)
 
@@ -3560,12 +3575,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.ledger import check as removals
         from ..refine.nfr import done_reasons
         from ..refine.readings import done_reasons as readers_owed
-        reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs)
+        from ..integrations.lean import lean_anchor_reasons, lean_anchors_summary
+        reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs) + \
+            lean_anchor_reasons(root, reqs)
         from ..refine.frozen import late
         via_file = [{"scenario": e["id"], "client": e.get("client"), "file": e.get("file"),
                      "after_run_began": late(root, e)}
                     for e in ScenarioLog(root)._events() if e.get("via") == "answers-file"]
         out = {"done": ok and not reasons, "reasons": reasons, "inputs": r.inputs}
+        if (lean_summary := lean_anchors_summary(root, reqs)):
+            out["lean_anchors"] = lean_summary
         from ..refine.requirements import assumed as _assumed
         if (listed := _assumed(reqs)):        # shown, never a reason to block
             out["assumed"] = listed
@@ -5561,9 +5580,12 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.ledger import check as removals
         from ..refine.nfr import done_reasons
         from ..refine.readings import done_reasons as readers_owed
+        from ..integrations.lean import lean_anchor_reasons, lean_anchors_summary
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + \
-            removals(root, requirements, _reqs)
+            removals(root, requirements, _reqs) + lean_anchor_reasons(root, _reqs)
         out = {"done": ok and not reasons, "reasons": reasons}
+        if (lean_summary := lean_anchors_summary(root, _reqs)):
+            out["lean_anchors"] = lean_summary
         from ..refine.requirements import assumed as _assumed
         if (listed := _assumed(_reqs)):       # shown, never a reason to block
             out["assumed"] = listed

@@ -1024,8 +1024,8 @@ PHASE_B_ROWS: list[Mutation] = [
     Mutation(
         name="thread left out of record.KNOWN",
         target="record",
-        old='KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread")',
-        new='KNOWN = ("sdd", "petra", "egm", "fresh-readers")',
+        old='KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread", "lean")',
+        new='KNOWN = ("sdd", "petra", "egm", "fresh-readers", "lean")',
         test="test_thread_reading_is_an_opt_in_name_with_an_offer",
         probe=probe_the_choice_is_a_known_integration,
         expect=(Refusal,),

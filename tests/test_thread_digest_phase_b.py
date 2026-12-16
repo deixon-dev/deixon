@@ -56,7 +56,7 @@ MUTATIONS — phase B, rendered from ``thread_mutations.PHASE_B_ROWS``
     thread.py: if not chosen(root, "thread"):  …(2 lines) -> if not chosen(root, "thread") and False:  …(2 lines)
     breaks test_thread_reading_is_an_opt_in_name_with_an_offer — probe must fail it
 15. thread left out of record.KNOWN
-    record.py: KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread") -> KNOWN = ("sdd", "petra", "egm", "fresh-readers")
+    record.py: KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread", "lean") -> KNOWN = ("sdd", "petra", "egm", "fresh-readers", "lean")
     breaks test_thread_reading_is_an_opt_in_name_with_an_offer — probe must fail it
 16. quoted text scanned as own text
     thread.py: flat: list[str] = []  …(4 lines) -> flat: list[str] = []  …(4 lines)
@@ -337,7 +337,8 @@ def test_the_atomic_replace_never_exposes_a_half_written_record(tmp_path, monkey
     monkeypatch.setattr(record.os, "replace", replace)
     note_thread_sources(tmp_path, {"docs/one.md": "a" * 16})
     assert seen == [{"offered": ["thread"], "choices": {"thread": True}, "options": {},
-                     "egm_sources": {}, "sdd_sources": {}, "thread_sources": {}}]
+                     "egm_sources": {}, "sdd_sources": {}, "thread_sources": {},
+                     "lean_sources": {}}]
     assert not list((tmp_path / ".deixon").glob("*.tmp"))
     assert (tmp_path / ".deixon" / "integrations.yaml.lock").exists()
 

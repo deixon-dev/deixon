@@ -213,22 +213,23 @@ def go_structural(raw: dict, root: str | Path) -> list[dict]:
 
 # ---------------------------------------------------------------- Lean (structure rows; v0: no co-write)
 
-_LEAN_DOC = re.compile(r"/--(.*?)-/", re.S)
+def _lean_source(root: Path, rel: str, cache: dict) -> str:
+    if rel not in cache:
+        try:
+            cache[rel] = (root / rel).read_text(errors="replace")
+        except OSError:
+            cache[rel] = ""
+    return cache[rel]
 
 
 def _lean_docs(root: Path, rel: str, cache: dict) -> dict[int, str]:
-    """End line -> text of each ``/--`` doc block (a doc ends at or just before its declaration)."""
-    if rel not in cache:
-        try:
-            text = (root / rel).read_text(errors="replace")
-        except OSError:
-            text = ""
-        d = {}
-        for m in _LEAN_DOC.finditer(text):
-            end = text.count("\n", 0, m.end()) + 1
-            d[end] = " ".join(m.group(1).split())
-        cache[rel] = d
-    return cache[rel]
+    """End line -> text of each ``/--`` doc block, from the shared extractor (no second regex)."""
+    from .lean_text import lean_doc_blocks
+    key = ("blocks", rel)
+    if key not in cache:
+        text = _lean_source(root, rel, cache)
+        cache[key] = {k: v["text"] for k, v in lean_doc_blocks(text).items()}
+    return cache[key]
 
 
 def lean_structural(raw: dict, root: str | Path) -> list[dict]:
@@ -240,7 +241,6 @@ def lean_structural(raw: dict, root: str | Path) -> list[dict]:
     from .lean_types import is_map, is_rel, is_self_link
     root = Path(root)
     cache: dict = {}
-    used: set[tuple[str, int]] = set()
     out = []
     structs = sorted((c for c in raw.get("classes", []) if c.get("kind") == "struct"),
                      key=lambda c: (c["file"], c["start"]))
@@ -250,18 +250,12 @@ def lean_structural(raw: dict, root: str | Path) -> list[dict]:
                   for f in c.get("fields", [])}
         parents = [f["name"] for f in c.get("fields", [])
                    if is_self_link(f.get("type") or "", cls)]
-        # back-4, not the shared 8, and each doc block documents one
-        # declaration: Lean declarations pack tighter than Java classes, and
-        # a bare window attributes one struct's doc to the next
-        docs = _lean_docs(root, c["file"], cache)
-        doc, at = "", None
-        for back in range(0, 4):
-            if c["start"] - back in docs and (c["file"], c["start"] - back) not in used:
-                at = c["start"] - back
-                doc = docs[at]
-                break
-        if at is not None:
-            used.add((c["file"], at))
+        # strict immediate-above rule, shared with the Lean requirements reader:
+        # one block documents one declaration, and a doc-free neighbour takes none
+        from .lean_text import lean_doc_at_decl
+        text = _lean_source(root, c["file"], cache)
+        block = lean_doc_at_decl(text, c["start"])
+        doc = block["text"] if block else ""
         x = _candidate(cls, c["file"], c["start"], fields, {}, parents, doc)
         if x:
             out.append(x)

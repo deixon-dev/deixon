@@ -1,12 +1,12 @@
 # Skill: refining requirements with deixon
 
-- **Use when:** prose requirements (or SDD/EGM sources) need gap-checking and settling with the person.
+- **Use when:** prose requirements (or SDD/EGM/thread/Lean sources) need gap-checking and settling with the person.
 - **Freedom:** high.
 - **Load:** full read, every run.
 - **Tools:** `ask_user`, `analyse_requirements`, `analyse_behaviour`, `pin_feature`, `check_pins`,
   `model_derived_tests`, `accept_scenarios`, `reader_brief`, `compare_readings`, `record_reading`,
   `run_fresh_readers`, `open_questions`, `nfr_questions`, `ask_deployment_question`,
-  `design_slice_status`, `export_for_egm`, `read_egm_source`, `read_sdd_source`, `check_grounding`,
+  `design_slice_status`, `export_for_egm`, `read_egm_source`, `read_sdd_source`, `read_lean_source`, `check_grounding`,
   `refine_done`, `done_check`, `set_integration`, `tutorial_spec`, `check_report_draft`.
 - **Checked by:** `refine_done`, `done_check`, the question-per-finding gates, `pin_feature`.
 
@@ -41,6 +41,7 @@ the convention).
    Route the returned signals instead of numbering them: ask each open question through `ask_user`, model each
    scenario as a `@req`-tagged action for scenario acceptance, and carry each `nfr` line into the NFR pass
    (**no check**: agent action).
+   **From Lean (upstream, only when the person chose it).** Call `read_lean_source`: read grade and trust first, number the public theorem/lemma candidates it returns (never axioms or definitions), use context rows as vocabulary or `C` context, and put `Source: Lean <root>` above the requirements with a trailing `@lean <anchor>` on each numbered line (**no check**: agent judgment). Ask the person about any missing or ambiguous sentence (**no check**: agent judgment). The Lean files stay theirs: never edit them (**no check**: agent action).
    Ambiguities you notice while doing this become questions straight away.
    When the prose is thin — a line or two, no named operations or bounds — MUST NOT ask for more prose: draft
    candidate requirements yourself as guesses (the operations, the data, one bound, the lifecycle) and confirm them

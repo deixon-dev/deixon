@@ -112,6 +112,7 @@ def _lean_call_sites() -> set[str]:
 # entry cannot slip in untested
 PINNED_SITES = frozenset({
     "deploy/blanket.py:_inputs",
+    "integrations/lean.py:_extract_facts",
     "mcp/server.py:_lean_census",
     "mcp/server.py:_lean_inputs",
     "mcp/server.py:build_server.check_extern_seam",

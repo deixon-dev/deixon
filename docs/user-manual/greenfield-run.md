@@ -39,6 +39,14 @@ NFR-1. The queue holds at most 3 items.
 `read_egm_source` labels each section *what*, *how* or *unsure*. Only the *what* sections are numbered; the *how*
 stays in the EGM doc, and each *unsure* heading is asked.
 
+**Starting from a Lean package.** If the folder is a Lean package and the person chose Lean as the requirements
+input (`set_integration(name="lean", enabled=true)`), call `read_lean_source(root, path=None)`: read grade and trust
+first, number the public theorem/lemma candidates it returns (never axioms or definitions), use context rows as
+vocabulary or `C` context, and ask the person about any missing or ambiguous sentence. Put `Source: Lean <root>`
+above the requirements and a trailing `@lean <anchor>` on each numbered line; never edit the Lean files. A weak text
+read proposes only; elaborated facts are read only from a person-exported file (see
+[lean-audit.md](lean-audit.md)).
+
 **Starting from a review thread.** A discussion thread — several voices, a long proposal pasted inside it — is
 evidence, not a requirements document. Ask the person first, record it with
 `set_integration(name="thread", enabled=true)`, then read it with

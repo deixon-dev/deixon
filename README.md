@@ -32,7 +32,8 @@ Accepted properties can guard later changes against regressions (experimental).
   only from a facts file you export yourself (Experimental; 0 detector kinds — see
   `docs/user-manual/lean-audit.md`). It can also review diffs and guard
   changes against a golden store of accepted properties (experimental).
-- **From requirements**: hand it a prose requirements document. It has refined the text into Alloy and TLA+ specs, found
+- **From requirements**: hand it a prose requirements document, or start from SDD specs, an EGM design doc, a
+  review thread or a Lean package (experimental: the readers are tested). It has refined prose into Alloy and TLA+ specs, found
   gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer. The questions reach past a bare contradiction: a rule whose
   trigger nothing else causes is put to you as a `gap`; a rule that can never apply is classified by the
   requirements it rests on, and reported as a contradiction when those are not the rule's own; a step an outside
@@ -70,13 +71,13 @@ Pick your track:
 | Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
 | Change guard | Golden store of accepted properties; advisory post-commit hook, and a review that refuses when an approved property newly confirms |
-| Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests |
+| Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests; SDD, EGM, review-thread and Lean sources can be the requirements input (experimental) |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies, so dev bots cannot answer for it |
 | Issue reporting | Redacted diagnostic bundles, verified repros, approval-gated filing with `gh` |
 | Progress estimates | Long calls open with a time estimate from tree size, then stage updates with a refined ETA |
-| Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads; confirms only from a person-exported facts file; 0 detector kinds), through one language-neutral facts contract |
+| Languages | Python (3.12+; 18 pattern kinds), Java (17+; 8), Go (4), Node.js (JS/TS; 3), and Lean (text reads and Lean packages as requirements input; confirms only from a person-exported facts file; 0 detector kinds), through one language-neutral facts contract |
 
 The engine ships its MCP tools together with the agent skills that say how to use them (start, first look, slice
 modeling, diff review, requirements refinement, Alloy authoring, change guard, issue reporting, bot teams, judge setup,
@@ -98,6 +99,10 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   markers, its Given/When/Then, EARS and `Scenario:` blocks and its `SC-###` lines are imported, duplicate FR ids
   are namespaced in read order with the map kept, and every file read is hash-recorded so `integration_status`
   reports drift.
+- **Lean packages**: a Lean package can be the requirements input (experimental). Public theorem/lemma declarations
+  become anchored requirement candidates, definitions and module docs are context, and trust markers are surfaced;
+  elaborated facts are read only from a person-exported file, and both done gates check the `@lean` anchors. Guide:
+  [lean-audit.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/lean-audit.md).
 - **Petra**: its solver tools, when your agent has them, as cross-checks.
 
 ## Requirements

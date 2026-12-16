@@ -214,6 +214,55 @@ def _strip_leading_attrs(line: str) -> tuple[str, list[str]]:
         i = k + 1
     return line[i:], segs
 
+#: ``/-- ... -/`` doc blocks, shared by the structural track and the Lean requirements reader.
+_LEAN_DOC = re.compile(r"/--(.*?)-/", re.S)
+
+
+def lean_doc_blocks(text: str) -> dict[int, dict]:
+    """End line (1-based, the line holding ``-/``) -> ``{start, end, text}`` of every ``/--`` doc block.
+
+    Attachment is strict: a declaration takes the block whose end line is the line immediately above
+    its keyword or attribute block. The lookup key is that line (see ``lean_doc_at_decl`` and the
+    ``atop`` value ``_scan_file`` records); there is no back-window guessing, so a doc block never
+    bleeds onto an adjacent declaration.
+    """
+    blocks: dict[int, dict] = {}
+    for m in _LEAN_DOC.finditer(text):
+        start = text.count("\n", 0, m.start()) + 1
+        end = text.count("\n", 0, m.end()) + 1
+        blocks[end] = {"start": start, "end": end, "text": " ".join(m.group(1).split())}
+    return blocks
+
+
+def _attr_top_above(code: list[str], i: int) -> int:
+    """0-based index of the contiguous attribute block immediately above line index ``i``, else ``i``.
+
+    No blank or other command intervenes: a doc block ending above this index attaches to the
+    declaration only when the doc reaches the keyword or its attribute block directly.
+    """
+    j, top, bal = i - 1, i, 0
+    while j >= 0:
+        s = code[j].strip()
+        if not s:
+            break
+        if s.startswith("@") or bal > 0:
+            top = j
+            bal += s.count("[") - s.count("]")
+            j -= 1
+            continue
+        break
+    return top
+
+
+def lean_doc_at_decl(text: str, keyword_line: int) -> dict | None:
+    """The ``/--`` doc block attached strictly above the declaration keyword at 1-based ``keyword_line``."""
+    code = _strip_spans(text)
+    i = keyword_line - 1
+    if i < 0 or i >= len(code):
+        return None
+    return lean_doc_blocks(text).get(_attr_top_above(code, i))
+
+
 _KIND_OF = {"axiom": "axiom", "theorem": "theorem", "lemma": "theorem",
             "inductive": "inductive", "structure": "struct", "class": "struct"}
 _FN_KIND = {"def", "abbrev", "opaque", "instance", "theorem", "lemma"}

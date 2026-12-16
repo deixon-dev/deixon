@@ -8,12 +8,41 @@ own toolchain, point `DX_LEAN_EXTRACT` at the file, and the same tools read
 the elaborated rows ([Option D step 2](#option-d-step-2-elaborated-facts-you-export)).
 deixon does not run, offer or script that export.
 
-## Lean as the target, not the requirement
+## Lean as a requirements input
 
-deixon today reads Lean as a target language: the implementation under audit (facts, slices, skeletons, the
-trust-gap audit). When a Lean proof is written first and code is generated to meet it, the proof plays the role
-of the requirements or specification. deixon has no path today that consumes a Lean proof as the requirement and
-checks generated code against it; the "proved model vs shipped code" row below is the named drift gap.
+A Lean package can be the requirements input (experimental), beside SDD, EGM and review-thread sources. When the
+person chose it (`set_integration(name="lean", enabled=true)`), `read_lean_source(root, path=None)` reads the
+package through the existing Lean facts path described on this page (the text reader by default, or your verified
+export through [Option D step 2](#option-d-step-2-elaborated-facts-you-export)); `path` narrows the view to one
+relative `.lean` file or subdirectory. deixon never edits your Lean files, and deixon does not run, offer or script
+the export.
+
+The reading order is fixed: grade, facts reader, limits and the whole-tree trust inventory come first; then the
+module files with their hashes; then public `theorem`/`lemma` candidates in source order (with their attached
+`/-- ... -/` doc comment, source statement and proof/trust status); then definitions, structures, inductives,
+classes, instances and abbrevs as context/vocabulary; finally the trust markers as rows. A package with modules
+and no public theorem returns no candidates and refuses only when it has no Lean modules. Caps (`READ_CAP`,
+`ROWS_MAX`) are never silent: omitted files or rows sit beside the true counts, and `next` says the view is partial.
+
+Each candidate and context row carries one anchor token:
+
+```
+lean:<relative-path>:<line>:<qualified-name>#<sha16>
+```
+
+`<line>` is the declaration keyword line, and `<sha16>` is the first 16 hex of SHA-256 over the declaration's
+source lines including its attached doc block; editing either changes the anchor. Number a theorem's sentence only
+after the person confirms it, put `Source: Lean <root>` above the requirements, and write a trailing
+`@lean <anchor>` on each numbered line. Both `refine_done` and `done_check` hold while any marker is stale,
+unknown, malformed, or while the `lean` choice is not recorded.
+
+A weak text read proposes only: its candidates say `proof_basis: "weak"` and `grounded: null`, never a proof claim.
+An elaborated read reports what your Lean build's environment says: `proof_basis: "lean-kernel-reported"` only for
+a theorem absent from the sorry closure and axiom users, otherwise `"ungrounded"`, with warnings for
+`native_decide`, `unsafe`, `partial` and referenced `@[extern]` rows. deixon still does not check the kernel, the
+statement's intent or vacuity, and does not check that generated code implements a theorem: the "Proved model vs
+shipped code" row below stays the named gap. Trust meanings and export refusals live on this one page
+([the trust gap table](#what-a-lean-proof-doesnt-cover), [refusal meanings](#refusal-meanings)).
 
 ## What a Lean proof doesn't cover
 

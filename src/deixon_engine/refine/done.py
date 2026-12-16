@@ -28,5 +28,6 @@ def tla_reasons(root: str | Path, module: str | Path, cfg: str | Path,
     alloy = alloy_falsified_reqs(alloy_model) if alloy_model is not None else frozenset()
     _, reasons = requirements_done(reqs, r, open_questions=len(QuestionLog(root).open()),
                                    unaccepted_scenarios=len(pending), alloy_falsifiable=alloy)
+    from ..integrations.lean import lean_anchor_reasons
     return reasons + done_reasons(root) + readers_owed(root, requirements) + \
-        removals(root, requirements, reqs)
+        removals(root, requirements, reqs) + lean_anchor_reasons(root, reqs)

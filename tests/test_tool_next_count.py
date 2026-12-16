@@ -2,8 +2,8 @@
 
 ``docs/developer/skills-policy.md`` says how many tools hand the agent a ``next`` step. Both numbers
 are read off the source here, because a hand-written total beside named sources drifts the first time
-a tool is added (the tool count has already moved three times: 113, then 114 with the thread digest, then 115 with
-``record_disposition``).
+a tool is added (the tool count has already moved from 113 to 114 with the thread digest, then 115 with
+``record_disposition``, then 116 with ``read_lean_source``).
 
 What the two counts mean, so each is decidable without running a tool:
 
@@ -22,7 +22,7 @@ credits every tool that *dispatches* to ``_judge_setup_status`` by tool name, wh
 tools returns. Both lists below are pinned, so a tool that starts (or stops) carrying ``next`` fails
 with the tool named, next to the sentence that has to change with it.
 
-The counts on the landed tree are 115 tools and 26 that return ``next``. The thread digest (E7) moved
+The counts on the landed tree are 116 tools and 27 that return ``next``. The thread digest (E7) moved
 both: ``read_thread_source`` is one more registration, and it returns its builder whole — its reply is
 ``{"path": rel, "changed": None, **body}`` where ``body`` is ``thread_index``'s dict (or the slice
 read's), whose ``next`` is a key of that dict, so it lands at the top level of the reply rather than
@@ -47,6 +47,7 @@ FUNC = (ast.FunctionDef, ast.AsyncFunctionDef)
 NEXT_BUILDERS = frozenset({
     ("deixon_engine.integrations.egm", "export_for_egm"),
     ("deixon_engine.integrations.egm", "read_egm_source"),
+    ("deixon_engine.integrations.lean", "read_lean_source"),
     ("deixon_engine.integrations.thread", "read_thread_source"),
     ("deixon_engine.integrations.thread", "thread_index"),
     ("deixon_engine.mcp.server", "_judge_setup_status"),
@@ -66,11 +67,11 @@ NEXT_TOOLS = frozenset({
     "ask_deployment_question", "ask_user", "assume_worst_case", "choose_evidence_policy", "choose_judge",
     "confirm_deployment_model", "drop_recovered", "export_for_egm", "file_issue", "golden_approve",
     "golden_review", "judge_setup", "lazy_check", "override_block", "override_regen", "promote_interface",
-    "read_egm_source", "read_thread_source", "record_reading", "set_scan_policy", "waive_property",
-    "withdraw_finding",
+    "read_egm_source", "read_lean_source", "read_thread_source", "record_reading", "set_scan_policy",
+    "waive_property", "withdraw_finding",
 })
 
-TOOL_COUNT = 115
+TOOL_COUNT = 116
 
 
 def _module_name(path: Path) -> str:

@@ -41,13 +41,18 @@ try:
 except ImportError:  # pragma: no cover - a Windows port is out of scope; the refusal below is the behaviour
     fcntl = None  # type: ignore[assignment]
 
-KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread")
+KNOWN = ("sdd", "petra", "egm", "fresh-readers", "thread", "lean")
 OPTIONS = {"egm": ("upstream", "downstream")}
 
 #: The offer ``thread`` gets. It is not detected, so the offer is made where the yes is needed: the reader
 #: refuses with this sentence, and ``set_integration`` records the answer.
 THREAD_OFFER = ("reading one markdown thread as a ledger of citations is the person's choice to make: ask them, then "
                 "record it with set_integration(name='thread', enabled=true). Nothing is read before that.")
+
+#: The offer ``lean`` gets. Like ``thread`` it is never auto-offered with a yes already; the reader refuses
+#: with this sentence until ``set_integration(name='lean', enabled=true)`` records the person's answer.
+LEAN_OFFER = ("reading a Lean package as requirements input is the person's choice to make: ask them, then "
+              "record it with set_integration(name='lean', enabled=true). Nothing is read before that.")
 
 
 class RecordLockRefused(Refusal):
@@ -67,7 +72,7 @@ def load_record(root: str | Path) -> dict:
     p = record_path(root)
     if not p.exists():
         return {"offered": [], "choices": {}, "options": {}, "egm_sources": {}, "sdd_sources": {},
-                "thread_sources": {}}
+                "thread_sources": {}, "lean_sources": {}}
     try:
         data = yaml.safe_load(p.read_text()) or {}
     except yaml.YAMLError as exc:
@@ -75,7 +80,8 @@ def load_record(root: str | Path) -> dict:
     return {"offered": list(data.get("offered") or []), "choices": dict(data.get("choices") or {}),
             "options": dict(data.get("options") or {}), "egm_sources": dict(data.get("egm_sources") or {}),
             "sdd_sources": dict(data.get("sdd_sources") or {}),
-            "thread_sources": dict(data.get("thread_sources") or {})}
+            "thread_sources": dict(data.get("thread_sources") or {}),
+            "lean_sources": dict(data.get("lean_sources") or {})}
 
 
 @contextlib.contextmanager
@@ -186,6 +192,10 @@ def detect(root: str | Path, peer_tools: list[str] | None = None) -> dict:
             egm.markers + (["egm skills in the agent's list"] if egm.peer else [])),
             "ask": "two questions: start the requirements from its design docs (upstream)? write deixon's "
                    "checked constraints for its reviewers (downstream)?"})
+    from ..index.lean import lean_modules
+    lean_mods = lean_modules(root)
+    if lean_mods:
+        found.append({"name": "lean", "detail": f"Lean package: {len(lean_mods)} module(s)"})
     names = [f["name"] for f in found]
     out = {"found": found, "choices": {n: rec["choices"].get(n) for n in names},
            "offers": [n for n in names if n not in rec["offered"]]}
@@ -197,6 +207,9 @@ def detect(root: str | Path, peer_tools: list[str] | None = None) -> dict:
         out["sdd_drift"] = drift(root, rec["sdd_sources"])
     if rec["thread_sources"]:
         out["thread_drift"] = drift(root, rec["thread_sources"])
+    if rec["lean_sources"]:
+        from .lean import drift as lean_drift
+        out["lean_drift"] = lean_drift(root, rec["lean_sources"])
     return out
 
 
@@ -236,3 +249,8 @@ def note_thread_sources(root: str | Path, hashes: dict[str, str]) -> dict[str, b
     Same merge and same lock as the two notes above; the answer is why this one returns a value.
     """
     return note_sources(root, "thread_sources", hashes)
+
+
+def note_lean_sources(root: str | Path, hashes: dict[str, str]) -> dict[str, bool | None]:
+    """The Lean files a requirements read hashed, merged under the one lock without losing sibling keys."""
+    return note_sources(root, "lean_sources", hashes)

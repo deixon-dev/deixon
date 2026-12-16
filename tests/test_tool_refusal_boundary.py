@@ -171,7 +171,7 @@ def test_every_registered_tool_answers_a_refusal_with_a_body(name, boundary):
     Parametrised over ``_tool_manager._tools``, so a tool added to ``build_server`` is covered by
     construction. ``where`` in the message is the argument that reached the fixture.
 
-    **What the number is, and what it is not.** The parametrisation is 113 of the server's 115 tools; the two it
+    **What the number is, and what it is not.** The parametrisation is 114 of the server's 116 tools; the two it
     leaves out are allow-listed below. This is one boundary property -- no tool turns a refusal into a raise --
     and not 113 independent refusals: 99 of those 113 stop at the same shared fixture, the malformed line in
     ``.deixon/questions.jsonl``, and answer one ``QuestionRefused`` reason between them. The dedicated tests in
