@@ -2462,7 +2462,7 @@ FACTS_G2_CONSTANT = ("the peer reaches the fault site over resolved calls; the w
 
 #: One slice's four facts, in the words ``security.facts`` answers them with — the shape ``admission.run`` records.
 FACTS = {
-    "peer-origin": "messageReceived (inbound entry) reaches handleKexMessage over resolved calls: "
+    "peer-origin": "messageReceived (pinned entry) reaches handleKexMessage over resolved calls: "
                    "messageReceived:10 -> decode:11 -> handleKexMessage:15",
     "async-transport": "doKexNegotiation registers performKexNegotiation as a callback at line 32 "
                        "('kexFuture.addListener(f -> { performKexNegotiation(); })') and returns without waiting",
@@ -2475,7 +2475,7 @@ FACTS = {
 #: A second slice, of the same shape and none of the same facts: other callees, another registration line, another
 #: state, another use, in another file. Constructed, so that "the facts differ" is a difference a reader can see.
 FACTS_ELSEWHERE = {
-    "peer-origin": "accept (inbound entry) reaches useKey over resolved calls: accept:7 -> dispatch:9 -> useKey:14",
+    "peer-origin": "accept (pinned entry) reaches useKey over resolved calls: accept:7 -> dispatch:9 -> useKey:14",
     "async-transport": "start registers assignKey as a callback at line 21 ('keys.onComplete(assignKey)') and "
                        "returns without waiting",
     "publish-before-assign": "phase is written in start at line 19, before start registers the listener at line 21, "
