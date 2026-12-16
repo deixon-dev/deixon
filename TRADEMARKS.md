@@ -17,3 +17,11 @@ The Apache License 2.0 covers the code and grants no rights in the name or the l
 - use the name or the logo in a way that suggests your work is the official project, or is endorsed by it.
 
 Until registration, the name is marked "deixon™". Questions about the name or the logo: open an issue.
+
+## Third-party names
+
+The names of other tools that deixon mentions — for example Spec Kit, Kiro, OpenSpec, the Elephant-Goldfish
+Model (EGM), Alloy, TLA+, TLC, Apalache, z3, Lean, MCP, and PyPI — are used only to identify those tools and
+the file formats, checkers, and services deixon can work with. They are not deixon trademarks, and their use
+does not imply that deixon is affiliated with, endorsed by, or derived from those projects or their owners.
+All such trademarks remain the property of their respective owners.
