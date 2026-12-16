@@ -1117,129 +1117,125 @@ def _probe(name: str) -> Callable:
     return probe
 
 
-def _rows() -> list[Mutation]:
-    return [
-        Mutation(name="a-dropped-guard-silenced", pair="guard-dropped", old=SUMMARY_RETURN,
-                 new=_silence("NoOversell"),
-                 test="test_a_dropped_guard_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("guard-dropped"),
-                 note="the property a dropped guard trips reads clean on both sides"),
-        Mutation(name="a-break-is-not-recorded", pair="guard-dropped",
-                 old='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n'
-                     '                    mr.breaks.append(name(ho))\n'
-                     '                    mr.origins[k] = "introduced"\n',
-                 new='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n'
-                     '                    pass   # mutation: what the change breaks is not recorded\n'
-                     '                    mr.origins[k] = "introduced"\n',
-                 test="test_a_dropped_guard_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("guard-dropped"),
-                 note="the classification survives but the break list is empty, so the review says "
-                      "'introduced' without saying what it introduced"),
-        Mutation(name="a-deadlock-names-nothing",
-                 pair="guard-tightened",
-                 old='                def name(o):\n'
-                     '                    return o.get("violated") or "deadlock-freedom"\n',
-                 new='                def name(o):\n'
-                     '                    return o.get("violated")   # mutation: a deadlock names nothing\n',
-                 test="test_a_tightened_guard_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("guard-tightened"),
-                 note="a deadlock is a failure with no violated invariant to name"),
-        Mutation(name="a-swap-silenced", pair="statements-swapped", old=SUMMARY_RETURN,
-                 new=_silence("HeldWhilePending"),
-                 test="test_swapped_statements_are_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("statements-swapped"),
-                 note="the lock discipline a swap breaks reads clean on both sides"),
-        Mutation(name="a-publication-silenced", pair="publication-moved", old=SUMMARY_RETURN,
-                 new=_silence("RegisteredBeforeReady"),
-                 test="test_a_publication_ahead_of_its_registration_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("publication-moved"),
-                 note="the order a publication needs reads clean on both sides"),
-        Mutation(name="refinement-always-true", pair="contract-tightened",
-                 old='                        refines = refines and v.outcome == "clean"\n',
-                 new="                        refines = refines   # mutation: every contract counts as refined\n",
-                 test="test_a_tightened_contract_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("contract-tightened"),
-                 note="a module that no longer implies its contract is still reported as refining it"),
-        Mutation(name="the-plain-words-diff-drops-the-edit", pair="bound-loosened",
-                 old='        else:\n'
-                     '            out.append(f"{kind} {name} changed: {_norm(bd.body)} -> {_norm(hd.body)}")\n',
-                 new='        else:\n'
-                     '            out.append(f"{kind} {name} changed")   # mutation: the edit is not named\n',
-                 test="test_a_loosened_bound_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("bound-loosened"),
-                 note="the one thing that does name a value-level edit stops naming it"),
-        Mutation(name="a-tightening-is-not-classified", pair="bound-tightened",
-                 old='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n',
-                 new='                if False:   # mutation: a failure the change introduces is not classified\n',
-                 test="test_a_tightened_bound_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("bound-tightened"),
-                 note="a tightened bound trips a property no state satisfied before, and the change "
-                      "that does it goes unclassified"),
-        Mutation(name="a-masked-failure-reads-as-the-fix", pair="bound-loosened-mask",
-                 old='                if bo.get("outcome") in failed and ho.get("outcome") in failed:\n'
-                     '                    mr.origins[k] = "pre-existing"\n',
-                 new='                if bo.get("outcome") in failed and ho.get("outcome") in failed:\n'
-                     '                    mr.origins[k] = "resolved"   # mutation: a mask reads as the fix\n',
-                 test="test_a_masked_failure_is_classified_pre_existing_both_ways",
-                 probe=_probe("bound-loosened-mask"),
-                 note="a failure that is still there on both sides is reported as the change's remedy"),
-        Mutation(name="a-gutted-body-is-not-seen", pair="stub-body",
-                 old='        if b is None or h is None or b.digest != h.digest:\n',
-                 new='        if b is None or h is None:   # mutation: a change inside a body is not seen\n',
-                 test="test_a_gutted_body_is_reported_clean",
-                 probe=_probe("stub-body"),
-                 note="a body replaced by a stub stops being a change at all, so the pair's answer "
-                      "would be about nothing"),
-        Mutation(name="an-unmodellable-side-reads-clean",
-                 pair="file-deleted",
-                 old='    except Refusal as exc:\n'
-                     '        return {"refused": str(exc)}\n'
-                     '\n'
-                     '\n'
-                     '_ALS_BLOCK',
-                 new='    except Refusal as exc:\n'
-                     '        return {"outcome": "clean", "violated": None, "strength": "mutation"}'
-                     '   # mutation: a side that could not be modelled reads clean\n'
-                     '\n'
-                     '\n'
-                     '_ALS_BLOCK',
-                 test="test_a_deleted_file_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("file-deleted"),
-                 note="a side the review could not model becomes indistinguishable from a clean one"),
-        Mutation(name="a-moved-spec-is-not-paired",
-                 pair="file-moved",
-                 old="        cands = [b for b in base_only if Path(b).suffix == Path(h).suffix and "
-                     "_spec_key(bs[b]) == key]\n"
-                     "        if len(cands) == 1:\n"
-                     "            out[h] = cands[0]\n"
-                     "            base_only.remove(cands[0])\n",
-                 new="        cands = []   # mutation: a moved spec is a deletion plus an addition\n"
-                     "        if len(cands) == 1:\n"
-                     "            out[h] = cands[0]\n"
-                     "            base_only.remove(cands[0])\n",
-                 test="test_a_moved_spec_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("file-moved"),
-                 note="a move loses its pairing, so nothing is attributed across it"),
-        Mutation(name="an-unjustified-spec-edit-is-allowed", pair="spec-edited",
-                 old='        if refs and not resolves_touched(refs):\n'
-                     '            problems.append(',
-                 new='        if False:   # mutation: an unjustified spec edit is allowed\n'
-                     '            problems.append(',
-                 test="test_a_spec_edit_without_a_code_change_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("spec-edited"),
-                 note="the gate that refuses a spec edit with no code under it stops refusing"),
-        Mutation(name="a-cfg-is-not-part-of-its-spec", pair="cfg-edited",
-                 old='    return p.read_text(errors="replace"), '
-                     '(cfg.read_text(errors="replace") if cfg.exists() else None)\n',
-                 new='    return p.read_text(errors="replace"), None   '
-                     '# mutation: a spec\'s cfg is not part of it\n',
-                 test="test_a_cfg_edit_is_classified_introduced_and_fixed_when_reversed",
-                 probe=_probe("cfg-edited"),
-                 note="a cfg-only change becomes invisible to the review"),
-    ]
-
-
-MUTATIONS = _rows()
+MUTATIONS = [
+    Mutation(name="a-dropped-guard-silenced", pair="guard-dropped", old=SUMMARY_RETURN,
+             new=_silence("NoOversell"),
+             test="test_a_dropped_guard_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("guard-dropped"),
+             note="the property a dropped guard trips reads clean on both sides"),
+    Mutation(name="a-break-is-not-recorded", pair="guard-dropped",
+             old='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n'
+                 '                    mr.breaks.append(name(ho))\n'
+                 '                    mr.origins[k] = "introduced"\n',
+             new='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n'
+                 '                    pass   # mutation: what the change breaks is not recorded\n'
+                 '                    mr.origins[k] = "introduced"\n',
+             test="test_a_dropped_guard_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("guard-dropped"),
+             note="the classification survives but the break list is empty, so the review says "
+                  "'introduced' without saying what it introduced"),
+    Mutation(name="a-deadlock-names-nothing",
+             pair="guard-tightened",
+             old='                def name(o):\n'
+                 '                    return o.get("violated") or "deadlock-freedom"\n',
+             new='                def name(o):\n'
+                 '                    return o.get("violated")   # mutation: a deadlock names nothing\n',
+             test="test_a_tightened_guard_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("guard-tightened"),
+             note="a deadlock is a failure with no violated invariant to name"),
+    Mutation(name="a-swap-silenced", pair="statements-swapped", old=SUMMARY_RETURN,
+             new=_silence("HeldWhilePending"),
+             test="test_swapped_statements_are_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("statements-swapped"),
+             note="the lock discipline a swap breaks reads clean on both sides"),
+    Mutation(name="a-publication-silenced", pair="publication-moved", old=SUMMARY_RETURN,
+             new=_silence("RegisteredBeforeReady"),
+             test="test_a_publication_ahead_of_its_registration_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("publication-moved"),
+             note="the order a publication needs reads clean on both sides"),
+    Mutation(name="refinement-always-true", pair="contract-tightened",
+             old='                        refines = refines and v.outcome == "clean"\n',
+             new="                        refines = refines   # mutation: every contract counts as refined\n",
+             test="test_a_tightened_contract_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("contract-tightened"),
+             note="a module that no longer implies its contract is still reported as refining it"),
+    Mutation(name="the-plain-words-diff-drops-the-edit", pair="bound-loosened",
+             old='        else:\n'
+                 '            out.append(f"{kind} {name} changed: {_norm(bd.body)} -> {_norm(hd.body)}")\n',
+             new='        else:\n'
+                 '            out.append(f"{kind} {name} changed")   # mutation: the edit is not named\n',
+             test="test_a_loosened_bound_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("bound-loosened"),
+             note="the one thing that does name a value-level edit stops naming it"),
+    Mutation(name="a-tightening-is-not-classified", pair="bound-tightened",
+             old='                if bo.get("outcome") == "clean" and ho.get("outcome") in failed:\n',
+             new='                if False:   # mutation: a failure the change introduces is not classified\n',
+             test="test_a_tightened_bound_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("bound-tightened"),
+             note="a tightened bound trips a property no state satisfied before, and the change "
+                  "that does it goes unclassified"),
+    Mutation(name="a-masked-failure-reads-as-the-fix", pair="bound-loosened-mask",
+             old='                if bo.get("outcome") in failed and ho.get("outcome") in failed:\n'
+                 '                    mr.origins[k] = "pre-existing"\n',
+             new='                if bo.get("outcome") in failed and ho.get("outcome") in failed:\n'
+                 '                    mr.origins[k] = "resolved"   # mutation: a mask reads as the fix\n',
+             test="test_a_masked_failure_is_classified_pre_existing_both_ways",
+             probe=_probe("bound-loosened-mask"),
+             note="a failure that is still there on both sides is reported as the change's remedy"),
+    Mutation(name="a-gutted-body-is-not-seen", pair="stub-body",
+             old='        if b is None or h is None or b.digest != h.digest:\n',
+             new='        if b is None or h is None:   # mutation: a change inside a body is not seen\n',
+             test="test_a_gutted_body_is_reported_clean",
+             probe=_probe("stub-body"),
+             note="a body replaced by a stub stops being a change at all, so the pair's answer "
+                  "would be about nothing"),
+    Mutation(name="an-unmodellable-side-reads-clean",
+             pair="file-deleted",
+             old='    except Refusal as exc:\n'
+                 '        return {"refused": str(exc)}\n'
+                 '\n'
+                 '\n'
+                 '_ALS_BLOCK',
+             new='    except Refusal as exc:\n'
+                 '        return {"outcome": "clean", "violated": None, "strength": "mutation"}'
+                 '   # mutation: a side that could not be modelled reads clean\n'
+                 '\n'
+                 '\n'
+                 '_ALS_BLOCK',
+             test="test_a_deleted_file_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("file-deleted"),
+             note="a side the review could not model becomes indistinguishable from a clean one"),
+    Mutation(name="a-moved-spec-is-not-paired",
+             pair="file-moved",
+             old="        cands = [b for b in base_only if Path(b).suffix == Path(h).suffix and "
+                 "_spec_key(bs[b]) == key]\n"
+                 "        if len(cands) == 1:\n"
+                 "            out[h] = cands[0]\n"
+                 "            base_only.remove(cands[0])\n",
+             new="        cands = []   # mutation: a moved spec is a deletion plus an addition\n"
+                 "        if len(cands) == 1:\n"
+                 "            out[h] = cands[0]\n"
+                 "            base_only.remove(cands[0])\n",
+             test="test_a_moved_spec_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("file-moved"),
+             note="a move loses its pairing, so nothing is attributed across it"),
+    Mutation(name="an-unjustified-spec-edit-is-allowed", pair="spec-edited",
+             old='        if refs and not resolves_touched(refs):\n'
+                 '            problems.append(',
+             new='        if False:   # mutation: an unjustified spec edit is allowed\n'
+                 '            problems.append(',
+             test="test_a_spec_edit_without_a_code_change_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("spec-edited"),
+             note="the gate that refuses a spec edit with no code under it stops refusing"),
+    Mutation(name="a-cfg-is-not-part-of-its-spec", pair="cfg-edited",
+             old='    return p.read_text(errors="replace"), '
+                 '(cfg.read_text(errors="replace") if cfg.exists() else None)\n',
+             new='    return p.read_text(errors="replace"), None   '
+                 '# mutation: a spec\'s cfg is not part of it\n',
+             test="test_a_cfg_edit_is_classified_introduced_and_fixed_when_reversed",
+             probe=_probe("cfg-edited"),
+             note="a cfg-only change becomes invisible to the review"),
+]
 
 
 def source_of() -> str:

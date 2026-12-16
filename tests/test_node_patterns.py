@@ -148,15 +148,30 @@ def test_node_arm_wires_all_three_kinds(raw):
 
 # ------------------------------------------------------------------------- rule 12: the mutation row and replay
 
-#: The Node detector row named for this file: deleting the listener-removed-unevenly rule in a copy of the
-#: detector module must redden its positive test on the same extracted fixture.
-MUTATIONS = {
+#: The Node detector rows named for this file: deleting one rule in a copy of the detector module must
+#: redden that detector's positive test on the same extracted fixture. One row per detector
+#: (listener-removed-unevenly, sibling-teardown-sharing, destroy-then-redrive).
+MUTANTS = {
     "listener-removed-unevenly-rule-deleted": (
         "        if len(handlers) < 2 or key in cleared or key in unattributed:\n"
         "            continue\n",
         "        if True:  # mutation: the listener-removed-unevenly rule is deleted\n"
         "            continue\n",
         "test_uneven_removal_fires_and_balanced_is_quiet",
+    ),
+    "sibling-teardown-sharing-rule-deleted": (
+        "            if len(sharers) < 2:\n"
+        "                continue\n",
+        "            if True:  # mutation: the sibling-teardown-sharing rule is deleted\n"
+        "                continue\n",
+        "test_shared_teardown_fires_and_fan_out_is_quiet",
+    ),
+    "destroy-then-redrive-rule-deleted": (
+        "        if redrive is None:\n"
+        "            continue\n",
+        "        if True:  # mutation: the destroy-then-redrive rule is deleted\n"
+        "            continue\n",
+        "test_destroy_then_redrive_fires_and_guarded_is_quiet",
     ),
 }
 
@@ -173,19 +188,24 @@ def _load_mutant(source: str):
     return mutant
 
 
-def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
-    assert set(MUTATIONS) == {"listener-removed-unevenly-rule-deleted"}
-    assert len(MUTATIONS) == 1
-    for name, (old, new, test_name) in MUTATIONS.items():
+def test_mutants_have_unique_anchors_and_named_tests():
+    expected = {
+        "listener-removed-unevenly-rule-deleted",
+        "sibling-teardown-sharing-rule-deleted",
+        "destroy-then-redrive-rule-deleted",
+    }
+    assert set(MUTANTS) == expected
+    assert len(MUTANTS) == len(node_mod.KINDS) == 3
+    for name, (old, new, test_name) in MUTANTS.items():
         text = SRC.read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"
         assert new != old, name
         assert callable(globals().get(test_name)), (name, test_name)
 
 
-def test_mutations_replay(raw):
-    """The row's named test passes on the shipped detector and fails on the patched copy."""
-    for name, (old, new, test_name) in MUTATIONS.items():
+def test_mutants_replay(raw):
+    """Each row's named test passes on the shipped detector and fails on the patched copy."""
+    for name, (old, new, test_name) in MUTANTS.items():
         source = SRC.read_text()
         healthy = {(p.kind, p.function): p for p in node_patterns(raw)}
         globals()[test_name](healthy)
@@ -208,23 +228,26 @@ def test_every_detector_has_a_positive_and_a_negative_fixture(patterns, raw):
 
 # ---------------------------------------------------------------- rule 12: mutation rows and replay
 
-MUTANTS = {
+#: The fixture-pair row is a separate table from the detector rows in ``MUTANTS`` above:
+#: reducing a negative control to nothing leaves its detector positive firing and reddens
+#: ``test_every_detector_has_a_positive_and_a_negative_fixture``.
+FIXTURE_MUTANTS = {
     "fixture-pair-reduced-to-one": (FIXTURE_PAIR_OLD, ""),
 }
 
 
 def test_mutant_table_has_the_fixture_pair_row():
-    assert set(MUTANTS) == {"fixture-pair-reduced-to-one"}
-    old, new = MUTANTS["fixture-pair-reduced-to-one"]
+    assert set(FIXTURE_MUTANTS) == {"fixture-pair-reduced-to-one"}
+    old, new = FIXTURE_MUTANTS["fixture-pair-reduced-to-one"]
     assert old != new
     assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
     assert callable(test_every_detector_has_a_positive_and_a_negative_fixture)
 
 
-@pytest.mark.parametrize("label", sorted(MUTANTS))
+@pytest.mark.parametrize("label", sorted(FIXTURE_MUTANTS))
 def test_mutant_is_caught(label, raw, patterns, tmp_path):
     check_fixture_pairs(patterns, raw)
-    old, new = MUTANTS[label]
+    old, new = FIXTURE_MUTANTS[label]
     assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
     reduced = tmp_path / "reduced"
     shutil.copytree(FIX, reduced)

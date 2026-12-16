@@ -422,28 +422,33 @@ _SDD_LAYOUTS = {
 }
 
 
-def _sdd_read(root: Path, kind: str, first: str | None = None, second: str | None = None):
+def _sdd_read(root: Path, kind: str, first: str | None = None, second: str | None = None,
+              sdd_module=None):
     base_rel, first_rel, second_rel = _SDD_LAYOUTS[kind]
     base = root / base_rel
     if first is not None:
         _write(base, first_rel, first)
     if second is not None:
         _write(base, second_rel, second)
-    return read_sdd_source(base, kind, root)
+    reader = sdd_module.read_sdd_source if sdd_module is not None else read_sdd_source
+    return reader(base, kind, root)
 
 
-def _assert_sdd_defect(kind: str, defect: str, root: Path) -> None:
+def _assert_sdd_defect(kind: str, defect: str, root: Path, sdd_module=None) -> None:
     if defect == "unclear-marker":
-        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n[NEEDS CLARIFICATION: oversize crates?]\n")
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n[NEEDS CLARIFICATION: oversize crates?]\n",
+                        sdd_module=sdd_module)
         assert any(q.get("text") == "oversize crates?" for q in src.open_questions), \
             f"{kind}: the unclear marker was missed: {src.open_questions}"
     elif defect == "duplicate-fr":
-        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n", "FR-001 checkout charges.\n")
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\n", "FR-001 checkout charges.\n",
+                        sdd_module=sdd_module)
         got = src.renumbered.get("FR-002")
         assert got and got.get("old") == "FR-001" and got.get("file", "").endswith(
             _SDD_LAYOUTS[kind][2]), f"{kind}: the duplicate FR id was missed: {src.renumbered}"
     elif defect == "nfr-line":
-        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\nSC-001: p99 intake under 200ms.\n")
+        src = _sdd_read(root, kind, "FR-001 loft shelves crates.\nSC-001: p99 intake under 200ms.\n",
+                        sdd_module=sdd_module)
         assert any("SC-001" in x.get("text", "") for x in src.nfr), \
             f"{kind}: the NFR line was missed: {src.nfr}"
     else:
@@ -493,9 +498,29 @@ def test_three_defects_are_surfaced_in_each_of_four_document_kinds(tmp_path):
     _probe_defect_missed_in_one_doc_kind(egm_module, tmp_path)
 
 
-#: Rule 12's replay: one row per audit row sharing this file. ``egm-doc-read-as-prose`` reads an EGM design
-#: doc as one unclassified prose blob; ``defect-missed-in-one-doc-kind`` forces an ambiguous heading to a
-#: class, so EGM misses its unclear-heading defect. Each anchor occurs exactly once in the shipped module.
+
+
+def _probe_sdd_defect(kind: str, defect: str):
+    def probe(sdd_module, tmp_path: Path) -> None:
+        root = tmp_path / f"{kind}-{defect}"
+        root.mkdir(parents=True, exist_ok=True)
+        _assert_sdd_defect(kind, defect, root, sdd_module=sdd_module)
+    return probe
+
+
+def _probe_egm_defect(defect: str):
+    def probe(egm_module, tmp_path: Path) -> None:
+        root = tmp_path / f"egm-{defect}"
+        root.mkdir(parents=True, exist_ok=True)
+        _assert_egm_defect(egm_module, defect, root)
+    return probe
+
+
+#: Rule 12's replay: one row per audit row sharing this file, and one row per (document kind, defect) for
+#: rank 76's three constructed defects across four document kinds (9 SDD kind x defect pairs plus 3 EGM
+#: defects). ``egm-doc-read-as-prose`` reads an EGM design doc as one unclassified prose blob;
+#: ``defect-missed-in-one-doc-kind`` forces an ambiguous heading to a class, so EGM misses its unclear-heading
+#: defect. Each anchor occurs exactly once in the shipped module it names.
 MUTATIONS = {
     "egm-doc-read-as-prose": {
         "module": "deixon_engine.integrations.egm",
@@ -505,6 +530,90 @@ MUTATIONS = {
                 '# mutation: the EGM design doc is read as one prose blob\n'),
         "test": "test_an_egm_design_doc_is_read_as_classified_sections_not_one_prose_blob",
         "probe": _probe_egm_doc_read_by_sections,
+    },
+    "defect-missed-spec-kit-unclear-marker": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.open_questions.extend(q)\n',
+        "new": '        if kind != "spec-kit":\n            src.open_questions.extend(q)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("spec-kit", "unclear-marker"),
+    },
+    "defect-missed-spec-kit-duplicate-fr": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '    fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "new": '    if kind == "spec-kit":  # mutation: duplicate FR ids are not renumbered for spec-kit\n        fixed_list, src.renumbered = renumberable, {}\n    else:\n        fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("spec-kit", "duplicate-fr"),
+    },
+    "defect-missed-spec-kit-nfr-line": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.nfr.extend(r)\n',
+        "new": '        if kind != "spec-kit":\n            src.nfr.extend(r)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("spec-kit", "nfr-line"),
+    },
+    "defect-missed-kiro-unclear-marker": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.open_questions.extend(q)\n',
+        "new": '        if kind != "kiro":\n            src.open_questions.extend(q)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("kiro", "unclear-marker"),
+    },
+    "defect-missed-kiro-duplicate-fr": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '    fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "new": '    if kind == "kiro":  # mutation: duplicate FR ids are not renumbered for kiro\n        fixed_list, src.renumbered = renumberable, {}\n    else:\n        fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("kiro", "duplicate-fr"),
+    },
+    "defect-missed-kiro-nfr-line": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.nfr.extend(r)\n',
+        "new": '        if kind != "kiro":\n            src.nfr.extend(r)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("kiro", "nfr-line"),
+    },
+    "defect-missed-openspec-unclear-marker": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.open_questions.extend(q)\n',
+        "new": '        if kind != "openspec":\n            src.open_questions.extend(q)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("openspec", "unclear-marker"),
+    },
+    "defect-missed-openspec-duplicate-fr": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '    fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "new": '    if kind == "openspec":  # mutation: duplicate FR ids are not renumbered for openspec\n        fixed_list, src.renumbered = renumberable, {}\n    else:\n        fixed_list, src.renumbered = _renumber_fr(renumberable)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("openspec", "duplicate-fr"),
+    },
+    "defect-missed-openspec-nfr-line": {
+        "module": "deixon_engine.integrations.sdd",
+        "old": '        src.nfr.extend(r)\n',
+        "new": '        if kind != "openspec":\n            src.nfr.extend(r)\n',
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_sdd_defect("openspec", "nfr-line"),
+    },
+    "defect-missed-egm-how-section": {
+        "module": "deixon_engine.integrations.egm",
+        "old": "    h = heading.casefold()\n",
+        "new": "    h = heading.casefold().replace(\"rollout\", \"\")   # mutation: the rollout how-heading is not recognised\n",
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_egm_defect("how-section"),
+    },
+    "defect-missed-egm-over-cap-doc": {
+        "module": "deixon_engine.integrations.egm",
+        "old": (
+            "        if used + len(text) > READ_CAP:\n"
+            "            omitted.append(rel)\n"
+            "            continue\n"
+        ),
+        "new": (
+            "        if used + len(text) > READ_CAP:\n"
+            "            continue   # mutation: an over-cap document is silently dropped\n"
+        ),
+        "test": "test_three_defects_are_surfaced_in_each_of_four_document_kinds",
+        "probe": _probe_egm_defect("over-cap-doc"),
     },
     "defect-missed-in-one-doc-kind": {
         "module": "deixon_engine.integrations.egm",
@@ -544,10 +653,26 @@ def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path
 
 def test_every_mutation_row_bites(tmp_path):
     """Each row's probe passes on the shipped module and fails with AssertionError on the patched copy."""
-    assert set(MUTATIONS) == {"egm-doc-read-as-prose", "defect-missed-in-one-doc-kind"}
-    from deixon_engine.integrations import egm as shipped
+    expected = {
+        "egm-doc-read-as-prose",
+        "defect-missed-in-one-doc-kind",
+        "defect-missed-egm-how-section",
+        "defect-missed-egm-over-cap-doc",
+        "defect-missed-spec-kit-unclear-marker",
+        "defect-missed-spec-kit-duplicate-fr",
+        "defect-missed-spec-kit-nfr-line",
+        "defect-missed-kiro-unclear-marker",
+        "defect-missed-kiro-duplicate-fr",
+        "defect-missed-kiro-nfr-line",
+        "defect-missed-openspec-unclear-marker",
+        "defect-missed-openspec-duplicate-fr",
+        "defect-missed-openspec-nfr-line",
+    }
+    assert set(MUTATIONS) == expected
+    assert len(MUTATIONS) == 13
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+        shipped = importlib.import_module(row["module"])
         row["probe"](shipped, tmp_path / name / "healthy")
         mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
         try:

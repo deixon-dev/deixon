@@ -127,9 +127,10 @@ def test_identity_never_guesses(raw):
 
 # ------------------------------------------------------------------------- rule 12: the mutation row and replay
 
-#: The Go detector row named for this file: deleting the double-close rule in a copy of the detector module
-#: must redden its positive test on the same extracted fixture.
-MUTATIONS = {
+#: The Go detector rows named for this file: deleting one rule in a copy of the detector module
+#: must redden that detector's positive test on the same extracted fixture. One row per detector
+#: (double-close, send-on-closed, waitgroup-add-after-go, once-reentrant).
+MUTANTS = {
     "double-close-rule-deleted": (
         "    for func_key, ops in sorted(by_key.items()):\n"
         "        if len(ops) < 2:\n"
@@ -138,6 +139,23 @@ MUTATIONS = {
         "        if True:  # mutation: the double-close rule is deleted\n"
         "            continue\n",
         "test_double_close_fires_and_close_once_is_quiet",
+    ),
+    "send-on-closed-rule-deleted": (
+        "        if not closes or not any(s > closes[0] for s in sends):\n"
+        "            continue\n",
+        "        if True:  # mutation: the send-on-closed rule is deleted\n"
+        "            continue\n",
+        "test_send_after_close_fires",
+    ),
+    "waitgroup-add-after-go-rule-deleted": (
+        "            late = [a for a in adds if a > g and not any(g < w < a for w in waits)]\n",
+        "            late = []  # mutation: the waitgroup-add-after-go rule is deleted\n",
+        "test_add_after_go_fires_and_early_add_is_quiet",
+    ),
+    "once-reentrant-rule-deleted": (
+        "                if lq.startswith(q + \"$func@\") and lf.get(\"start\") == c.get(\"line\") and any(\n",
+        "                if False and lq.startswith(q + \"$func@\") and lf.get(\"start\") == c.get(\"line\") and any(\n",
+        "test_nested_do_fires_and_single_do_is_quiet",
     ),
 }
 
@@ -154,19 +172,25 @@ def _load_mutant(source: str):
     return mutant
 
 
-def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
-    assert set(MUTATIONS) == {"double-close-rule-deleted"}
-    assert len(MUTATIONS) == 1
-    for name, (old, new, test_name) in MUTATIONS.items():
+def test_mutants_have_unique_anchors_and_named_tests():
+    expected = {
+        "double-close-rule-deleted",
+        "send-on-closed-rule-deleted",
+        "waitgroup-add-after-go-rule-deleted",
+        "once-reentrant-rule-deleted",
+    }
+    assert set(MUTANTS) == expected
+    assert len(MUTANTS) == len(go_mod.KINDS) == 4
+    for name, (old, new, test_name) in MUTANTS.items():
         text = SRC.read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"
         assert new != old, name
         assert callable(globals().get(test_name)), (name, test_name)
 
 
-def test_mutations_replay(raw):
-    """The row's named test passes on the shipped detector and fails on the patched copy."""
-    for name, (old, new, test_name) in MUTATIONS.items():
+def test_mutants_replay(raw):
+    """Each row's named test passes on the shipped detector and fails on the patched copy."""
+    for name, (old, new, test_name) in MUTANTS.items():
         source = SRC.read_text()
         healthy = {(p.kind, p.function): p for p in go_patterns(raw, FIX)}
         globals()[test_name](healthy)
@@ -189,23 +213,26 @@ def test_every_detector_has_a_positive_and_a_negative_fixture(patterns, raw):
 
 # ---------------------------------------------------------------- rule 12: mutation rows and replay
 
-MUTANTS = {
+#: The fixture-pair row is a separate table from the detector rows in ``MUTANTS`` above:
+#: reducing a negative control to nothing leaves its detector positive firing and reddens
+#: ``test_every_detector_has_a_positive_and_a_negative_fixture``.
+FIXTURE_MUTANTS = {
     "fixture-pair-reduced-to-one": (FIXTURE_PAIR_OLD, ""),
 }
 
 
 def test_mutant_table_has_the_fixture_pair_row():
-    assert set(MUTANTS) == {"fixture-pair-reduced-to-one"}
-    old, new = MUTANTS["fixture-pair-reduced-to-one"]
+    assert set(FIXTURE_MUTANTS) == {"fixture-pair-reduced-to-one"}
+    old, new = FIXTURE_MUTANTS["fixture-pair-reduced-to-one"]
     assert old != new
     assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
     assert callable(test_every_detector_has_a_positive_and_a_negative_fixture)
 
 
-@pytest.mark.parametrize("label", sorted(MUTANTS))
+@pytest.mark.parametrize("label", sorted(FIXTURE_MUTANTS))
 def test_mutant_is_caught(label, raw, patterns, tmp_path):
     check_fixture_pairs(patterns, raw)
-    old, new = MUTANTS[label]
+    old, new = FIXTURE_MUTANTS[label]
     assert (FIX / FIXTURE_PAIR_FILE).read_text().count(old) == 1, "fixture-pair site not found exactly once"
     reduced = tmp_path / "reduced"
     shutil.copytree(FIX, reduced)
