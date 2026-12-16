@@ -225,7 +225,9 @@ def _candidate_status(grade: str, q: str, kind: str, trust: dict, frow: dict | N
             warnings.append(f"extern: {decl} ({sym})")
         else:
             warnings.append(f"references @[extern] {decl} ({sym})")
-    standard = flags["standard_axioms"].get(q, [])
+    # Only a grounded candidate carries a standard-axiom note; an ungrounded
+    # row (custom axiom, sorry, absent declaration row or weak grade) reports [].
+    standard = flags["standard_axioms"].get(q, []) if grounded is True else []
     return basis, grounded, warnings, standard
 
 

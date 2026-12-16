@@ -124,6 +124,14 @@ theorem custom_only : True := by
 theorem mixed : True := by
   exact myAx
 
+/-- Uses the native_decide oracle. -/
+theorem of_reduce_bool : True := by
+  native_decide
+
+/-- Uses the compiler-trust oracle. -/
+theorem trust_compiler : True := by
+  trivial
+
 theorem plain : True := by
   trivial
 
@@ -170,7 +178,8 @@ def _elaborated_axiom_pkg(workspace: Path) -> Path:
     (root / "Pkg.lean").write_text(AXIOM_SRC)
     set_choice(root, "lean", True)
     names = ["Pkg.standard_only", "Pkg.root_standard", "Pkg.custom_only",
-             "Pkg.mixed", "Pkg.plain", "Pkg.sorry_only"]
+             "Pkg.mixed", "Pkg.of_reduce_bool", "Pkg.trust_compiler",
+             "Pkg.plain", "Pkg.sorry_only"]
     doc = {
         "dxfacts_raw": 1, "language": "lean",
         "provenance": {"reader": "lean-extract"},
@@ -187,6 +196,11 @@ def _elaborated_axiom_pkg(workspace: Path) -> Path:
                 {"decl": "Pkg.root_standard", "axioms": ["_root_.propext"]},
                 {"decl": "Pkg.custom_only", "axioms": ["Pkg.myAx"]},
                 {"decl": "Pkg.mixed", "axioms": ["propext", "Pkg.myAx"]},
+                {"decl": "Pkg.of_reduce_bool",
+                 "axioms": ["_root_.Lean.ofReduceBool"]},
+                {"decl": "Pkg.trust_compiler",
+                 "axioms": ["_root_.Lean.trustCompiler"]},
+                {"decl": "Pkg.absent", "axioms": ["_root_.propext"]},
                 {"decl": "Pkg.sorry_only", "axioms": ["sorryAx"]},
             ],
             "unsafe": [], "partial": [], "native_decide": [], "native_lines": {},
@@ -313,7 +327,8 @@ def _assert_standard_axioms(module, workspace: Path) -> None:
     cands = {c["name"]: c for c in out["candidates"]}
     assert set(cands) == {
         "Pkg.standard_only", "Pkg.root_standard", "Pkg.custom_only", "Pkg.mixed",
-        "Pkg.plain", "Pkg.absent", "Pkg.sorry_only"}
+        "Pkg.of_reduce_bool", "Pkg.trust_compiler", "Pkg.plain", "Pkg.absent",
+        "Pkg.sorry_only"}
     for name in ("Pkg.standard_only", "Pkg.root_standard", "Pkg.plain"):
         c = cands[name]
         assert c["proof_basis"] == "lean-kernel-reported", c
@@ -322,13 +337,18 @@ def _assert_standard_axioms(module, workspace: Path) -> None:
         "Classical.choice", "Quot.sound", "propext"]
     assert cands["Pkg.root_standard"]["standard_axioms"] == ["propext"]
     assert cands["Pkg.plain"]["standard_axioms"] == []
-    for name in ("Pkg.custom_only", "Pkg.mixed", "Pkg.sorry_only", "Pkg.absent"):
+    for name in ("Pkg.custom_only", "Pkg.mixed", "Pkg.sorry_only", "Pkg.absent",
+                 "Pkg.of_reduce_bool", "Pkg.trust_compiler"):
         c = cands[name]
         assert c["proof_basis"] == "ungrounded", c
         assert c["grounded"] is False, c
+        assert c["standard_axioms"] == [], c
     rows = {r["decl"]: r["axioms"] for r in out["trust"]["axioms"]}
     assert rows["Pkg.standard_only"] == ["propext", "Classical.choice", "Quot.sound"]
     assert rows["Pkg.custom_only"] == ["Pkg.myAx"]
+    assert rows["Pkg.of_reduce_bool"] == ["_root_.Lean.ofReduceBool"]
+    assert rows["Pkg.trust_compiler"] == ["_root_.Lean.trustCompiler"]
+    assert rows["Pkg.absent"] == ["_root_.propext"]
 
 
 def _assert_marker_roundtrip(reqs_module, tmp_path: Path) -> None:
@@ -736,6 +756,13 @@ MUTATIONS = {
         "test": "test_standard_axioms_stay_grounded",
         "probe": _assert_standard_axioms,
     },
+    "ungrounded-keeps-standard-note": {
+        "module": "deixon_engine.integrations.lean",
+        "old": '    standard = flags["standard_axioms"].get(q, []) if grounded is True else []\n',
+        "new": '    standard = flags["standard_axioms"].get(q, [])\n',
+        "test": "test_standard_axioms_stay_grounded",
+        "probe": _assert_standard_axioms,
+    },
     "marker-not-stripped": {
         "module": "deixon_engine.refine.requirements",
         "old": ('    found = tuple(m.group(1) if m.group(1) is not None else "" for m in _LEAN.finditer(sentence))\n'
@@ -803,12 +830,13 @@ MUTATIONS = {
 def test_every_mutation_row_bites(tmp_path):
     expected = {
         "spawn-on-read", "bad-export-falls-back-to-text", "weak-read-claims-kernel-reported",
-        "standard-axioms-marked-ungrounded", "marker-not-stripped", "stale-anchor-digest-skipped",
+        "standard-axioms-marked-ungrounded", "ungrounded-keeps-standard-note",
+        "marker-not-stripped", "stale-anchor-digest-skipped",
         "unknown-anchor-treated-resolved", "cap-omission-hidden", "doc-bleeds-onto-neighbour",
         "before-choice-read-allowed", "path-escape-allowed",
     }
     assert set(MUTATIONS) == expected
-    assert len(MUTATIONS) == 11
+    assert len(MUTATIONS) == 12
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
         shipped = importlib.import_module(row["module"])
