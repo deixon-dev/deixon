@@ -1816,6 +1816,105 @@ def test_a_python_local_rename_keeps_both_ids_while_an_attribute_rename_moves_th
         "an attribute rename moved no strict id")
 
 
+def test_extract_method_plumbing_keeps_strict_identity_absorbed_but_a_change_still_moves_it():
+    """Extract-method with parameter plumbing is absorbed by both shape and strict identity;
+    a literal or attribute change inside the extracted code, in the plumbing statement,
+    or in the call-site argument still moves the strict identity (shape stays absorbed)."""
+    import ast
+
+    def fn(src):
+        return ast.parse(src).body[0]
+
+    parent = {"m.run": fn(
+        "def run(self):\n    a = self.x\n    self.y = a\n    b = a + 1\n    self.z = b\n    return b\n")}
+    after = {"m.run": fn(
+        "def run(self):\n    b = self._part(self.x)\n    self.z = b\n    return b\n"),
+             "m._part": fn(
+        "def _part(self, v):\n    a = v\n    self.y = a\n    b = a + 1\n    return b\n")}
+    staged = dict(after)
+    staged["m._part"] = fn(
+        "def _part(self, v):\n    a = v\n    self.y = a\n    b = a + 2\n    return b\n")
+    renamed = dict(after)
+    renamed["m._part"] = fn(
+        "def _part(self, v):\n    a = v\n    self.other = a\n    b = a + 1\n    return b\n")
+    plumbed_lit = dict(after)
+    plumbed_lit["m._part"] = fn(
+        "def _part(self, v):\n    a = v + 1\n    self.y = a\n    b = a + 1\n    return b\n")
+    plumbed_attr = dict(after)
+    plumbed_attr["m._part"] = fn(
+        "def _part(self, v):\n    a = self.w\n    self.y = a\n    b = a + 1\n    return b\n")
+    call_arg = dict(after)
+    call_arg["m.run"] = fn(
+        "def run(self):\n    b = self._part(self.w)\n    self.z = b\n    return b\n")
+    p = [{"state": ["S.x"], "functions": ["m.run"], "writers": {"S.x": ["m.run"]}, "kind": "race"}]
+    f = [{"state": ["S.x"], "functions": ["m.run", "m._part"],
+          "writers": {"S.x": ["m.run"]}, "kind": "race"}]
+    key = ("S.x",)
+    base = canonical.canonical_proposals(p, parent)
+    clean = canonical.canonical_proposals(f, after, parent)
+    d = canonical.canonical_diff(base, clean)
+    assert d["new"] == 0 and d["vanished"] == 0 and d["changed"] == 0 and d["fyi"] == 0, (
+        f"extract-method plumbing reported drift: {d}")
+    assert canonical.entry_identity(clean[key]) == canonical.entry_identity(base[key]), clean[key]
+    assert clean[key]["functions"] == base[key]["functions"], clean[key]
+    for label, bodies in (("literal", staged), ("attribute", renamed),
+                          ("call-site argument", call_arg),
+                          ("callee plumbing literal", plumbed_lit),
+                          ("callee plumbing attribute", plumbed_attr)):
+        changed = canonical.canonical_diff(base, canonical.canonical_proposals(f, bodies, parent))
+        assert changed["changed"] == 1, (
+            f"a {label} change inside extracted code was absorbed: {changed}")
+        detail = changed["changed_details"]["S.x"]
+        assert "literal/identifier changed" in detail, detail
+
+
+def test_token_extract_plumbing_strict_absorption_with_parent_bodies():
+    """Java token bodies through ``_strict_absorbed`` with ``parent_bodies``: clean
+    parameter plumbing absorbs by both ids, while a changed callee plumbing
+    statement or call-site argument moves the strict id (shape stays absorbed)."""
+    from deixon_engine.guard import java_canonical as jc
+
+    def jb(name, body):
+        return jc.JavaBody(name, tuple(jc.tokens(body)))
+
+    parent = {"m.run": jb("m.run",
+        "a = this.x; this.y = a; b = a + 1; this.z = b; return b;")}
+    after = {
+        "m.run": jb("m.run", "b = this._part(this.x); this.z = b; return b;"),
+        "m._part": jb("m._part", "a = v; this.y = a; b = a + 1; return b;"),
+    }
+    cases = {
+        "callee plumbing literal": {
+            **after, "m._part": jb("m._part", "a = v + 1; this.y = a; b = a + 1; return b;")},
+        "callee plumbing attribute": {
+            **after, "m._part": jb("m._part", "a = this.w; this.y = a; b = a + 1; return b;")},
+        "call-site argument": {
+            **after, "m.run": jb("m.run", "b = this._part(this.w); this.z = b; return b;")},
+        "literal": {
+            **after, "m._part": jb("m._part", "a = v; this.y = a; b = a + 2; return b;")},
+        "attribute": {
+            **after, "m._part": jb("m._part", "a = v; this.other = a; b = a + 1; return b;")},
+    }
+    p = [{"state": ["S.x"], "functions": ["m.run"], "writers": {"S.x": ["m.run"]}, "kind": "race"}]
+    f = [{"state": ["S.x"], "functions": ["m.run", "m._part"],
+          "writers": {"S.x": ["m.run"]}, "kind": "race"}]
+    base = canonical.canonical_proposals(p, parent)
+    clean = canonical.canonical_proposals(f, after, parent)
+    d = canonical.canonical_diff(base, clean)
+    assert d["new"] == 0 and d["vanished"] == 0 and d["changed"] == 0 and d["fyi"] == 0, (
+        f"token extract-method plumbing reported drift: {d}")
+    assert clean[("S.x",)]["functions"] == base[("S.x",)]["functions"], clean[("S.x",)]
+    for label, bodies in cases.items():
+        changed = canonical.canonical_diff(base, canonical.canonical_proposals(f, bodies, parent))
+        assert changed["changed"] == 1, (
+            f"token {label} change inside extracted code was absorbed: {changed}")
+        assert "literal/identifier changed" in changed["changed_details"]["S.x"], changed
+
+
+        detail = changed["changed_details"]["S.x"]
+        assert "literal/identifier changed" in detail, detail
+
+
 def test_structural_and_sequential_tracks_enter_the_canonical_set(tmp_path):
     """The guard derives slices from every track, not only scored + pattern."""
     root = tmp_path / "tree"
@@ -2120,6 +2219,38 @@ def _kinds_read_only_the_old_kind_field():
     return lambda p: [p["kind"]] if p.get("kind") else []
 
 
+def _strict_absorption_dropped():
+    """Strict identity computed per after-function without extract-method absorption again."""
+    return lambda name, node, bodies, cache, keep, known, target, same_name, own_strict: own_strict
+
+
+def _strict_absorption_blinds_to_content():
+    """Absorbed functions inherit the parent strict id even when their content changed."""
+    return lambda name, node, bodies, cache, keep, known, target, same_name, own_strict: cache.qid(target, keep)
+
+
+def _strict_absorption_tolerates_threshold():
+    """The previous threshold-based strict absorption: masks a moved call-site argument."""
+    from collections import Counter
+
+    def absorb(name, node, bodies, cache, keep, known, target, same_name, own_strict):
+        keep_set = set(keep)
+        strict_mine = canonical.statement_multiset(node, keep_set, shape=False)
+        if same_name:
+            expanded = strict_mine + Counter()
+            for callee in canonical._callees(node, known):
+                if callee in bodies and callee != name:
+                    expanded += canonical.statement_multiset(bodies[callee], keep_set, shape=False)
+            before = cache.sms(target, keep)
+            kept = sum((before & expanded).values()) / max(sum(before.values()), 1)
+        else:
+            before = cache.sms(target, keep)
+            kept = sum((strict_mine & before).values()) / max(sum(strict_mine.values()), 1)
+        return cache.qid(target, keep) if kept >= canonical.MERGE_THRESHOLD else own_strict
+
+    return absorb
+
+
 def test_the_mutations_are_caught_by_the_tests_above(tmp_path, monkeypatch, tools):
     """Rule 12's replay: each break of a gate is driven through the fixture its guard uses, and the guard's own
     assertion must fail with the break applied. Every ``match`` below is an assertion of the driven test itself,
@@ -2368,6 +2499,24 @@ def test_the_mutations_are_caught_by_the_tests_above(tmp_path, monkeypatch, tool
         m.setattr(canonical, "strict_id", _strict_erased())
         with pytest.raises(AssertionError, match="an attribute rename moved no strict id"):
             test_a_python_local_rename_keeps_both_ids_while_an_attribute_rename_moves_the_strict_id()
+
+    # 40. strict absorption dropped again: extract-method with parameter plumbing reports drift
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "_strict_absorbed", _strict_absorption_dropped())
+        with pytest.raises(AssertionError, match="extract-method plumbing reported drift"):
+            test_extract_method_plumbing_keeps_strict_identity_absorbed_but_a_change_still_moves_it()
+
+    # 41. strict absorption blinds to content: a literal change inside extracted code is swallowed
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "_strict_absorbed", _strict_absorption_blinds_to_content())
+        with pytest.raises(AssertionError, match="a literal change inside extracted code was absorbed"):
+            test_extract_method_plumbing_keeps_strict_identity_absorbed_but_a_change_still_moves_it()
+
+    # 42. strict absorption tolerant again: a moved call-site argument is swallowed
+    with monkeypatch.context() as m:
+        m.setattr(canonical, "_strict_absorbed", _strict_absorption_tolerates_threshold())
+        with pytest.raises(AssertionError, match="a call-site argument change inside extracted code was absorbed"):
+            test_extract_method_plumbing_keeps_strict_identity_absorbed_but_a_change_still_moves_it()
 
 
 # what the reads-audit probe execs before proposing: empty in the test, a read outside <pkg> in the replay

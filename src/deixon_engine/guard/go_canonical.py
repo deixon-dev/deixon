@@ -73,8 +73,9 @@ def canon_id(body: GoBody, shape: bool = True, keep_attrs: set | None = None) ->
     return tc.canon_id(body, shape=shape, keep_attrs=keep_attrs)
 
 
-def statement_multiset(body: GoBody, keep_attrs: set | None = None) -> Counter:
-    return tc.statement_multiset(body, keep_attrs, terminator=";", continue_after=("else",), skip_empty=True)
+def statement_multiset(body: GoBody, keep_attrs: set | None = None, shape: bool = True) -> Counter:
+    return tc.statement_multiset(body, keep_attrs, shape=shape, terminator=";",
+                                 continue_after=("else",), skip_empty=True)
 
 
 def statement_signature_multiset(body: GoBody, keep_attrs: set | None = None) -> Counter:

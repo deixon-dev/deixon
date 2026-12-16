@@ -85,10 +85,11 @@ def split_statements(toks, *, terminator: str = ";", continue_after=(), do_while
     return out
 
 
-def statement_multiset(body: TokenBody, keep_attrs: set | None = None, *, terminator: str = ";",
-                       continue_after=(), do_while: bool = False, skip_empty: bool = False) -> Counter:
+def statement_multiset(body: TokenBody, keep_attrs: set | None = None, *, shape: bool = True,
+                       terminator: str = ";", continue_after=(), do_while: bool = False,
+                       skip_empty: bool = False) -> Counter:
     keep = keep_attrs if keep_attrs is not None else set()
-    return Counter(" ".join(normalize(s, True, keep))
+    return Counter(" ".join(normalize(s, shape, keep, strict=not shape))
                    for s in split_statements(body.tokens, terminator=terminator, continue_after=continue_after,
                                              do_while=do_while, skip_empty=skip_empty))
 

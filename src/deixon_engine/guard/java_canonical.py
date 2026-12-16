@@ -71,8 +71,8 @@ def statements(toks) -> list[list[tuple[str, str]]]:
                                do_while=True)
 
 
-def statement_multiset(body: JavaBody, keep_attrs: set | None = None) -> Counter:
-    return tc.statement_multiset(body, keep_attrs, terminator=";",
+def statement_multiset(body: JavaBody, keep_attrs: set | None = None, shape: bool = True) -> Counter:
+    return tc.statement_multiset(body, keep_attrs, shape=shape, terminator=";",
                                  continue_after=("else", "catch", "finally", ";", ".", ",", ")"), do_while=True)
 
 
