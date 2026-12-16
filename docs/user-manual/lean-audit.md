@@ -37,11 +37,15 @@ after the person confirms it, put `Source: Lean <root>` above the requirements, 
 unknown, malformed, or while the `lean` choice is not recorded.
 
 A weak text read proposes only: its candidates say `proof_basis: "weak"` and `grounded: null`, never a proof claim.
-An elaborated read reports what your Lean build's environment says: `proof_basis: "lean-kernel-reported"` only for
-a theorem absent from the sorry closure and axiom users, otherwise `"ungrounded"`, with warnings for
-`native_decide`, `unsafe`, `partial` and referenced `@[extern]` rows. deixon still does not check the kernel, the
-statement's intent or vacuity, and does not check that generated code implements a theorem: the "Proved model vs
-shipped code" row below stays the named gap. Trust meanings and export refusals live on this one page
+An elaborated read reports what your Lean build's environment says: `proof_basis: "lean-kernel-reported"` for
+a theorem with a declaration row in the export, absent from the sorry closure and depending only on Lean's
+standard axioms (`propext`, `Classical.choice`, `Quot.sound`; listed in the candidate's `standard_axioms`
+note). A theorem depending on a non-standard axiom (including `Lean.ofReduceBool`, the `native_decide`
+oracle) or with no declaration row in the export is `"ungrounded"`; the trust inventory still lists every
+axiom row unchanged. Candidates carry warnings for `native_decide`, `unsafe`, `partial` and referenced
+`@[extern]` rows. deixon still does not check the kernel, the statement's intent or vacuity, and does not
+check that generated code implements a theorem: the "Proved model vs shipped code" row below stays the
+named gap. Trust meanings and export refusals live on this one page
 ([the trust gap table](#what-a-lean-proof-doesnt-cover), [refusal meanings](#refusal-meanings)).
 
 ## What a Lean proof doesn't cover

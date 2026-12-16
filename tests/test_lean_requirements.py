@@ -106,6 +106,36 @@ theorem second : True := by
   trivial
 '''
 
+AXIOM_SRC = '''namespace Pkg
+
+axiom myAx : True
+
+/-- Uses only Lean's standard axioms. -/
+theorem standard_only : True := by
+  trivial
+
+theorem root_standard : True := by
+  trivial
+
+/-- Uses a project axiom. -/
+theorem custom_only : True := by
+  exact myAx
+
+theorem mixed : True := by
+  exact myAx
+
+theorem plain : True := by
+  trivial
+
+theorem absent : True := by
+  trivial
+
+theorem sorry_only : True := by
+  sorry
+
+end Pkg
+'''
+
 TOTAL_CANDIDATES = 6
 TOTAL_CONTEXT = 7
 
@@ -128,6 +158,45 @@ def _pkg(root: Path, *, core: str = CORE, extra: str = EXTRA, choose: bool = Tru
         (root / "Demo" / "Extra.lean").write_text(extra)
     if choose:
         set_choice(root, "lean", True)
+    return root
+
+
+def _elaborated_axiom_pkg(workspace: Path) -> Path:
+    """A small elaborated export whose trust rows mix standard, custom and absent axioms."""
+    from deixon_engine.index.lean_hash import source_hash_int
+    root = workspace / "pkg"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "lakefile.lean").write_text("import Lake\n")
+    (root / "Pkg.lean").write_text(AXIOM_SRC)
+    set_choice(root, "lean", True)
+    names = ["Pkg.standard_only", "Pkg.root_standard", "Pkg.custom_only",
+             "Pkg.mixed", "Pkg.plain", "Pkg.sorry_only"]
+    doc = {
+        "dxfacts_raw": 1, "language": "lean",
+        "provenance": {"reader": "lean-extract"},
+        "files": [{"path": "Pkg.lean", "package": "", "error": None}],
+        "source_hashes": {"Pkg.lean": "%016x" % source_hash_int(AXIOM_SRC.encode())},
+        "classes": [], "functions": [{"q": q, "refs": [], "type": ""} for q in names],
+        "starts": [], "task_joins": [], "imports": {"Pkg.lean": []},
+        "lean_trust": {
+            "sorry_direct": ["Pkg.sorry_only"],
+            "sorry_trans": ["Pkg.sorry_only"],
+            "axioms": [
+                {"decl": "Pkg.standard_only",
+                 "axioms": ["propext", "Classical.choice", "Quot.sound"]},
+                {"decl": "Pkg.root_standard", "axioms": ["_root_.propext"]},
+                {"decl": "Pkg.custom_only", "axioms": ["Pkg.myAx"]},
+                {"decl": "Pkg.mixed", "axioms": ["propext", "Pkg.myAx"]},
+                {"decl": "Pkg.sorry_only", "axioms": ["sorryAx"]},
+            ],
+            "unsafe": [], "partial": [], "native_decide": [], "native_lines": {},
+            "extern": [],
+        },
+        "stats": {}, "limits": ["v0: test fixture"],
+    }
+    export = workspace / "facts.json"
+    export.write_text(json.dumps(doc))
+    os.environ["DX_LEAN_EXTRACT"] = str(export)
     return root
 
 
@@ -232,6 +301,34 @@ def _assert_weak_grade(module, tmp_path: Path) -> None:
         assert c["proof_basis"] == "weak", c
         assert c["grounded"] is None, c
     assert "lean-kernel-reported" not in json.dumps(out["candidates"])
+
+
+def _assert_standard_axioms(module, workspace: Path) -> None:
+    try:
+        root = _elaborated_axiom_pkg(workspace)
+        out = module.read_lean_source(root)
+    finally:
+        os.environ.pop("DX_LEAN_EXTRACT", None)
+    assert out["grade"] == "elaborated"
+    cands = {c["name"]: c for c in out["candidates"]}
+    assert set(cands) == {
+        "Pkg.standard_only", "Pkg.root_standard", "Pkg.custom_only", "Pkg.mixed",
+        "Pkg.plain", "Pkg.absent", "Pkg.sorry_only"}
+    for name in ("Pkg.standard_only", "Pkg.root_standard", "Pkg.plain"):
+        c = cands[name]
+        assert c["proof_basis"] == "lean-kernel-reported", c
+        assert c["grounded"] is True, c
+    assert cands["Pkg.standard_only"]["standard_axioms"] == [
+        "Classical.choice", "Quot.sound", "propext"]
+    assert cands["Pkg.root_standard"]["standard_axioms"] == ["propext"]
+    assert cands["Pkg.plain"]["standard_axioms"] == []
+    for name in ("Pkg.custom_only", "Pkg.mixed", "Pkg.sorry_only", "Pkg.absent"):
+        c = cands[name]
+        assert c["proof_basis"] == "ungrounded", c
+        assert c["grounded"] is False, c
+    rows = {r["decl"]: r["axioms"] for r in out["trust"]["axioms"]}
+    assert rows["Pkg.standard_only"] == ["propext", "Classical.choice", "Quot.sound"]
+    assert rows["Pkg.custom_only"] == ["Pkg.myAx"]
 
 
 def _assert_marker_roundtrip(reqs_module, tmp_path: Path) -> None:
@@ -364,6 +461,10 @@ def test_bad_export_refuses_and_never_reads_text(tmp_path, monkeypatch):
 
 def test_text_read_never_claims_proved(tmp_path):
     _assert_weak_grade(lean_mod, tmp_path)
+
+
+def test_standard_axioms_stay_grounded(tmp_path):
+    _assert_standard_axioms(lean_mod, tmp_path)
 
 
 def test_reader_shape_order_and_counts(tmp_path):
@@ -619,6 +720,22 @@ MUTATIONS = {
         "test": "test_text_read_never_claims_proved",
         "probe": _assert_weak_grade,
     },
+    "standard-axioms-marked-ungrounded": {
+        "module": "deixon_engine.integrations.lean",
+        "old": ('            bad = sorted({_axiom_name(a) for a in names\n'
+                '                          if _axiom_name(a) not in _STANDARD_AXIOMS})\n'
+                '            good = sorted({_axiom_name(a) for a in names\n'
+                '                           if _axiom_name(a) in _STANDARD_AXIOMS})\n'
+                '            if bad:\n'
+                '                custom_users.add(decl)\n'
+                '            elif good:\n'
+                '                standard[decl] = sorted(set(standard.get(decl, [])) | set(good))\n'),
+        "new": ('            good = sorted({_axiom_name(a) for a in names})\n'
+                '            if good:\n'
+                '                custom_users.add(decl)\n'),
+        "test": "test_standard_axioms_stay_grounded",
+        "probe": _assert_standard_axioms,
+    },
     "marker-not-stripped": {
         "module": "deixon_engine.refine.requirements",
         "old": ('    found = tuple(m.group(1) if m.group(1) is not None else "" for m in _LEAN.finditer(sentence))\n'
@@ -686,12 +803,12 @@ MUTATIONS = {
 def test_every_mutation_row_bites(tmp_path):
     expected = {
         "spawn-on-read", "bad-export-falls-back-to-text", "weak-read-claims-kernel-reported",
-        "marker-not-stripped", "stale-anchor-digest-skipped", "unknown-anchor-treated-resolved",
-        "cap-omission-hidden", "doc-bleeds-onto-neighbour", "before-choice-read-allowed",
-        "path-escape-allowed",
+        "standard-axioms-marked-ungrounded", "marker-not-stripped", "stale-anchor-digest-skipped",
+        "unknown-anchor-treated-resolved", "cap-omission-hidden", "doc-bleeds-onto-neighbour",
+        "before-choice-read-allowed", "path-escape-allowed",
     }
     assert set(MUTATIONS) == expected
-    assert len(MUTATIONS) == 10
+    assert len(MUTATIONS) == 11
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
         shipped = importlib.import_module(row["module"])

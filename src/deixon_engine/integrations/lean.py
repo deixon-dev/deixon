@@ -128,6 +128,51 @@ def _module_pass(rel: str, mod: str, text: str) -> dict:
             "anonymous_skipped": anonymous, "orphan_docs": orphan}
 
 
+#: Lean's three standard logical axioms: ``#print axioms`` reports these for ordinary
+#: classical proofs. ``Lean.ofReduceBool`` (the ``native_decide`` oracle) and
+#: ``sorryAx`` are deliberately not standard here: they are trust holes, kept as
+#: non-standard so a candidate using them stays ungrounded.
+_STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+
+
+def _axiom_name(name: str) -> str:
+    return name[len("_root_."):] if name.startswith("_root_.") else name
+
+
+def _classify_axioms(rows: list) -> tuple[set, dict]:
+    """Split ``lean_trust.axioms`` rows into custom-axiom users and standard-axiom users.
+
+    Each elaborated row is ``{"decl": <user>, "axioms": [<axiom names>]}``. A
+    declaration stays grounded only when every listed axiom is one of Lean's
+    standard axioms; anything else (including an unknown row shape) keeps the
+    conservative ungrounded status.
+    """
+    custom_users: set[str] = set()
+    standard: dict[str, list[str]] = {}
+    for row in rows:
+        if isinstance(row, dict) and row.get("decl"):
+            decl = row["decl"]
+            deps = row.get("axioms")
+            if not isinstance(deps, list):
+                custom_users.add(decl)
+                continue
+            names = [a for a in deps if isinstance(a, str)]
+            if len(names) != len(deps):
+                custom_users.add(decl)
+                continue
+            bad = sorted({_axiom_name(a) for a in names
+                          if _axiom_name(a) not in _STANDARD_AXIOMS})
+            good = sorted({_axiom_name(a) for a in names
+                           if _axiom_name(a) in _STANDARD_AXIOMS})
+            if bad:
+                custom_users.add(decl)
+            elif good:
+                standard[decl] = sorted(set(standard.get(decl, [])) | set(good))
+        elif isinstance(row, str):
+            custom_users.add(row)
+    return custom_users, standard
+
+
 def _warning_flags(trust: dict, weak: bool) -> dict:
     if weak:
         sorry = set()
@@ -136,6 +181,7 @@ def _warning_flags(trust: dict, weak: bool) -> dict:
         sorry |= set(trust.get("sorry_trans_spotted") or [])
         axioms = {r.get("decl") for r in (trust.get("axioms_spotted") or [])
                   if isinstance(r, dict) and r.get("decl")}
+        standard: dict[str, list[str]] = {}
         unsafe = set(trust.get("unsafe_spotted") or [])
         partial = set(trust.get("partial_spotted") or [])
         native = {r.get("decl") for r in (trust.get("native_spotted") or [])
@@ -143,12 +189,7 @@ def _warning_flags(trust: dict, weak: bool) -> dict:
         extern = trust.get("extern_spotted") or []
     else:
         sorry = set(trust.get("sorry_direct") or []) | set(trust.get("sorry_trans") or [])
-        axioms = set()
-        for row in trust.get("axioms") or []:
-            if isinstance(row, dict) and row.get("decl"):
-                axioms.add(row["decl"])
-            elif isinstance(row, str):
-                axioms.add(row)
+        axioms, standard = _classify_axioms(trust.get("axioms") or [])
         unsafe = set(trust.get("unsafe") or [])
         partial = set(trust.get("partial") or [])
         native = {r.get("decl") for r in (trust.get("native_decide") or [])
@@ -158,15 +199,15 @@ def _warning_flags(trust: dict, weak: bool) -> dict:
     for row in extern:
         if isinstance(row, dict) and row.get("decl"):
             ext_sym.setdefault(row["decl"], row.get("sym"))
-    return {"sorry": sorry, "axioms": axioms, "unsafe": unsafe, "partial": partial,
-            "native": native, "extern": ext_sym}
+    return {"sorry": sorry, "axioms": axioms, "standard_axioms": standard,
+            "unsafe": unsafe, "partial": partial, "native": native, "extern": ext_sym}
 
 
-def _candidate_status(grade: str, q: str, kind: str, trust: dict, frow: dict | None) -> tuple[str, bool | None, list]:
+def _candidate_status(grade: str, q: str, kind: str, trust: dict, frow: dict | None) -> tuple[str, bool | None, list, list]:
     flags = _warning_flags(trust, grade == "weak")
     if grade == "weak":
         basis, grounded = "weak", None
-    elif kind != "theorem" or q in flags["sorry"] or q in flags["axioms"]:
+    elif kind != "theorem" or frow is None or q in flags["sorry"] or q in flags["axioms"]:
         basis, grounded = "ungrounded", False
     else:
         basis, grounded = "lean-kernel-reported", True
@@ -184,7 +225,8 @@ def _candidate_status(grade: str, q: str, kind: str, trust: dict, frow: dict | N
             warnings.append(f"extern: {decl} ({sym})")
         else:
             warnings.append(f"references @[extern] {decl} ({sym})")
-    return basis, grounded, warnings
+    standard = flags["standard_axioms"].get(q, [])
+    return basis, grounded, warnings, standard
 
 
 def _excerpt_chars(row: dict) -> int:
@@ -271,13 +313,14 @@ def read_lean_source(root: str | Path, path: str | None = None) -> dict:
                 continue
             if d["kind"] in _THEOREM_KINDS:
                 frow = fns_by_q.get(d["name"])
-                basis, grounded, warnings = _candidate_status(grade, d["name"], "theorem", trust, frow)
+                basis, grounded, warnings, standard_axioms = _candidate_status(
+                    grade, d["name"], "theorem", trust, frow)
                 candidates.append({
                     "kind": "theorem", "name": d["name"], "file": rel, "module": mod,
                     "line": d["line"], "end": d["end"], "doc": d["doc"],
                     "statement": d["header"], "statement_type": (frow or {}).get("type") or "",
                     "anchor": d["anchor"], "proof_basis": basis, "grounded": grounded,
-                    "warnings": warnings,
+                    "standard_axioms": standard_axioms, "warnings": warnings,
                 })
             elif d["kind"] in _CONTEXT_KINDS:
                 fields = d["fields"]
@@ -332,7 +375,8 @@ def read_lean_source(root: str | Path, path: str | None = None) -> dict:
     note_lean_sources(root, {p["rel"]: p["sha16"] for p in passes})
     next_sentence = (
         "Read grade and trust first: a weak text read proposes only (grounded is null), and elaborated facts "
-        "report what the Lean build says without checking generated code. Number public theorem/lemma "
+        "report what the Lean build says (a theorem depending only on Lean's standard axioms remains grounded; "
+        "a custom axiom makes it ungrounded) without checking generated code. Number public theorem/lemma "
         "candidates (never axioms or definitions); use context rows as vocabulary or C<n> context; ask the "
         "person about a missing or ambiguous requirement sentence. Put 'Source: Lean <root>' above the "
         "requirements and a trailing '@lean <anchor>' on each numbered line; re-read after edits and let the "
