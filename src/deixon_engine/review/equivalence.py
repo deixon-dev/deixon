@@ -40,10 +40,20 @@ EQUIV_STATUS = "equivalent"
 DIVERGES_STATUS = "diverges"
 UNCONFIRMED_STATUS = "diverges-unconfirmed"
 OMITTED_STATUS = "omitted"
+#: A confirmed divergence of the three-way check (head minus base ∪ delta): an unjustified new
+#: behaviour, reported as a side-effect candidate, never as a plain divergence.
+SIDE_EFFECT_STATUS = "side-effect-candidate"
 
 #: The wording the design requires for a clean subset check. The bare word names the
 #: outcome key; the human line always carries the bounds beside it.
 CLEAN_WORDING = "behaviour-preserving within bounds"
+#: The wording the design requires for a clean three-way check: bounded, and never the
+#: unqualified "equivalent"/"side-effect-free".
+THREE_WAY_WORDING = "no unjustified new behaviour within bounds"
+
+#: The subset claim the rec1 line states, and the union claim the three-way line states.
+BASE_PROPERTY = "HeadTracesWithinBase"
+UNION_PROPERTY = "HeadTracesWithinBaseOrDelta"
 
 
 def _bounds_text(bounds: dict) -> str:
@@ -56,6 +66,12 @@ def equivalent_line(spec_rel: str, bounds: dict) -> str:
     """The one line a behaviour-preserving pair gets in the review's plain words."""
     return (f"{spec_rel}: equivalent — behaviour-preserving within bounds "
             f"({_bounds_text(bounds)}); no head trace outside the base trace set was found")
+
+
+def three_way_line(spec_rel: str, bounds: dict) -> str:
+    """The one line a clean three-way pair gets: bounded, and never unqualified."""
+    return (f"{spec_rel}: no unjustified new behaviour within bounds ({_bounds_text(bounds)}); "
+            "every head behaviour outside the base trace set is justified by a delta requirement")
 
 
 def _step_words(run) -> list[str]:
@@ -98,7 +114,7 @@ def diverging_entry(spec_rel: str, run, *, confirmed: bool, bounds: dict,
     ``confirmed`` is the caller's two-sided verdict (both confirmations ``confirmed``);
     anything else reads unconfirmed, never as a confirmed divergence. The entry carries
     the first diverging trace, its bound, and where each side's confirmation landed."""
-    prop = "HeadTracesWithinBase"
+    prop = BASE_PROPERTY
     status = DIVERGES_STATUS if confirmed else UNCONFIRMED_STATUS
     entry = {
         "property": prop,
@@ -136,11 +152,57 @@ def diverging_entry(spec_rel: str, run, *, confirmed: bool, bounds: dict,
     return entry
 
 
+def side_effect_entry(spec_rel: str, run, *, confirmed: bool, bounds: dict,
+                      head_confirm: dict | None, reason: str | None = None) -> dict:
+    """One ``implications``-shaped entry for the three-way check's unjustified behaviour.
+
+    A diverging trace of ``head minus base ∪ delta`` is confirmed against the **head** code only —
+    the new behaviour exists in the head tree, and the base tree (pre-change) has no code to place
+    it; the delta requirement model has no code at all. A confirmed trace is reported as a
+    ``side-effect-candidate``; anything else stays unconfirmed, never a clean pass."""
+    prop = UNION_PROPERTY
+    status = SIDE_EFFECT_STATUS if confirmed else UNCONFIRMED_STATUS
+    entry = {
+        "property": prop,
+        "effect": "breaks" if confirmed else "diverges-unconfirmed",
+        "spec": spec_rel,
+        "origin": "introduced" if confirmed else None,
+        "lang": "tla",
+        "claim": ("every behaviour the head spec allows is allowed by the base spec or justified "
+                  "by a delta requirement (head traces within base ∪ delta, within bounds)"),
+        "claim_missing": False,
+        "counterexample": {
+            "side": "head",
+            "steps": _step_words(run) if run is not None else [],
+            "scenario": _scenario(run, prop) if run is not None else "",
+        },
+        "code": [],
+        "test_outline": None,
+        "test_outline_reason": ("the side-effect candidate is a union-subset failure, not a property "
+                                "violation with a schedule_confirmed test outline"),
+        "in_words_owed": ("one sentence in the person's domain words: what a user of the system "
+                          "sees when the scenario happens, citing the scenario"),
+        "equivalence": {
+            "status": status,
+            "side_effect_candidate": confirmed,
+            "bounds": dict(bounds),
+            "head_confirmation": head_confirm,
+        },
+    }
+    if reason:
+        entry["equivalence"]["reason"] = reason
+    if not confirmed:
+        entry["equivalence"]["note"] = (
+            "model-level only: the unjustified trace was not confirmed against the head code, "
+            "so it is not reported as a confirmed side-effect candidate")
+    return entry
+
+
 def omitted_line(spec_rel: str, reason: str) -> dict:
     """The entry a pair gets when no subset question can be asked (no shared identity
     mapping, or a refusal on either side): named, never silently passed or failed."""
     return {
-        "property": "HeadTracesWithinBase",
+        "property": BASE_PROPERTY,
         "effect": OMITTED_STATUS,
         "spec": spec_rel,
         "origin": None,
@@ -152,6 +214,28 @@ def omitted_line(spec_rel: str, reason: str) -> dict:
         "code": [],
         "test_outline": None,
         "test_outline_reason": "no diverging trace: the subset check was not run",
+        "in_words_owed": ("one sentence in the person's domain words: why no behaviour "
+                          "comparison was made for this pair"),
+        "equivalence": {"status": OMITTED_STATUS, "reason": reason, "bounds": {}},
+    }
+
+
+def three_way_omitted_line(spec_rel: str, reason: str) -> dict:
+    """The entry a three-way pair gets when the union question cannot be asked (no shared
+    identity mapping, a missing or unreadable delta, or a refusal): named, never passed."""
+    return {
+        "property": UNION_PROPERTY,
+        "effect": OMITTED_STATUS,
+        "spec": spec_rel,
+        "origin": None,
+        "lang": "tla",
+        "claim": ("every behaviour the head spec allows is allowed by the base spec or justified "
+                  "by a delta requirement (head traces within base ∪ delta, within bounds)"),
+        "claim_missing": False,
+        "counterexample": None,
+        "code": [],
+        "test_outline": None,
+        "test_outline_reason": "no diverging trace: the union subset check was not run",
         "in_words_owed": ("one sentence in the person's domain words: why no behaviour "
                           "comparison was made for this pair"),
         "equivalence": {"status": OMITTED_STATUS, "reason": reason, "bounds": {}},
@@ -255,22 +339,31 @@ def shared_mapping(base_mod, head_mod) -> str | None:
 
 def check_pair(base_spec: Path, head_spec: Path, cfg: Path, *,
                base_index, head_index, profile: str = "none",
-               lib: list[Path] | None = None, timeout: float = 300) -> dict:
+               lib: list[Path] | None = None, timeout: float = 300,
+               delta_spec: Path | None = None) -> dict:
     """The equivalence line for one paired base/head TLA+ slice.
 
+    Without ``delta_spec`` (rec1, a bug fix) the question is ``head ⊆ base``. With
+    ``delta_spec`` (slice c, a feature) the question is ``head ⊆ base ∪ delta``: a behaviour
+    outside the base trace set is justified only when the delta requirement model allows it.
+
     Returns one of:
-    - ``{"status": "equivalent", ...}`` — TLC clean within ``bounds``;
+    - ``{"status": "equivalent", ...}`` — TLC clean within ``bounds``; the line's wording
+      is behaviour-preserving (no delta) or "no unjustified new behaviour within bounds" (delta);
     - ``{"status": "diverges", "entry": ..., "run": ...}`` — a trace outside the base,
       confirmed against both versions' code (the entry is ``breaks``-shaped,
       origin ``introduced``);
-    - ``{"status": "diverges-unconfirmed", "entry": ...}`` — a diverging trace one side
-      could not confirm: model-level, never a confirmed divergence;
+    - ``{"status": "side-effect-candidate", "entry": ...}`` — a trace outside ``base ∪ delta``,
+      confirmed against the **head** code (an unjustified new behaviour, slice c);
+    - ``{"status": "diverges-unconfirmed", "entry": ...}`` — a diverging trace the code could not
+      confirm: model-level, never a confirmed divergence or side-effect candidate;
     - ``{"status": "omitted", "entry": ...}`` — no shared identity mapping, a missing
-      side, or a refusal: the review names why instead of passing or failing the pair.
+      side or delta, or a refusal: the review names why instead of passing or failing the pair.
 
-    Confirmation is two-sided: the head trace against the head tree (head spec + its
+    Confirmation for rec1 is two-sided: the head trace against the head tree (head spec + its
     cfg), and the same trace against the base tree (base spec + its cfg). A side that
-    refuses to confirm leaves the pair unconfirmed.
+    refuses to confirm leaves the pair unconfirmed. For the three-way check the trace is the new
+    behaviour, which only the head code has, so it is confirmed against the head tree alone.
 
     ``lib`` is the TLC library for the head spec's own ``INSTANCE``s (the review passes
     its bundle library); the base spec is staged beside the head spec, renamed, so its
@@ -289,6 +382,19 @@ def check_pair(base_spec: Path, head_spec: Path, cfg: Path, *,
     why = shared_mapping(base_mod, head_mod)
     if why:
         return {"status": OMITTED_STATUS, "entry": omitted_line(spec_rel, why)}
+    if delta_spec is not None:
+        if not Path(delta_spec).is_file():
+            return {"status": OMITTED_STATUS,
+                    "entry": three_way_omitted_line(spec_rel, f"no delta spec at {Path(delta_spec).name}")}
+        try:
+            delta_mod = load_module(delta_spec)
+        except Exception as exc:
+            return {"status": OMITTED_STATUS,
+                    "entry": three_way_omitted_line(spec_rel, f"the delta spec could not be read: {exc}")}
+        why_delta = shared_mapping(delta_mod, head_mod)
+        if why_delta:
+            return {"status": OMITTED_STATUS,
+                    "entry": three_way_omitted_line(spec_rel, f"delta spec: {why_delta}")}
     if not Path(cfg).is_file():
         return {"status": OMITTED_STATUS,
                 "entry": omitted_line(spec_rel, f"no cfg beside the head spec ({Path(cfg).name} missing)")}
@@ -298,24 +404,45 @@ def check_pair(base_spec: Path, head_spec: Path, cfg: Path, *,
         bounds = {}
     try:
         verdict, run, _base_name = check_version_equivalence(
-            base_spec, head_spec, cfg, profile=profile, lib=list(lib or []), timeout=timeout)
+            base_spec, head_spec, cfg, profile=profile, lib=list(lib or []), timeout=timeout,
+            delta_spec=delta_spec)
     except (SpecError, Refusal) as exc:
-        return {"status": OMITTED_STATUS, "entry": omitted_line(spec_rel, str(exc))}
+        entry = three_way_omitted_line(spec_rel, str(exc)) if delta_spec is not None \
+            else omitted_line(spec_rel, str(exc))
+        return {"status": OMITTED_STATUS, "entry": entry}
     except Exception as exc:
-        return {"status": OMITTED_STATUS,
-                "entry": omitted_line(spec_rel, f"{type(exc).__name__}: {exc}")}
+        entry = three_way_omitted_line(spec_rel, f"{type(exc).__name__}: {exc}") if delta_spec is not None \
+            else omitted_line(spec_rel, f"{type(exc).__name__}: {exc}")
+        return {"status": OMITTED_STATUS, "entry": entry}
     if verdict.outcome == "clean":
-        return {"status": EQUIV_STATUS, "bounds": bounds, "run": run,
-                "line": equivalent_line(spec_rel, bounds),
-                "detail": verdict.detail, "distinct_states": verdict.distinct_states}
+        out = {"status": EQUIV_STATUS, "bounds": bounds, "run": run,
+               "line": three_way_line(spec_rel, bounds) if delta_spec is not None
+               else equivalent_line(spec_rel, bounds),
+               "detail": verdict.detail, "distinct_states": verdict.distinct_states}
+        if delta_spec is not None:
+            out["delta"] = True
+        return out
     if verdict.outcome != "violated" or run is None or not run.trace:
-        return {"status": OMITTED_STATUS,
-                "entry": omitted_line(spec_rel, f"the subset check ended {verdict.outcome}: {verdict.detail}")}
-    # A diverging trace: confirm it against both versions' code before it may read
-    # as a confirmed divergence.
+        entry = three_way_omitted_line(spec_rel, f"the union subset check ended {verdict.outcome}: {verdict.detail}") \
+            if delta_spec is not None else \
+            omitted_line(spec_rel, f"the subset check ended {verdict.outcome}: {verdict.detail}")
+        return {"status": OMITTED_STATUS, "entry": entry}
+    # The three-way check confirms an unjustified new behaviour against the head code only;
+    # rec1's divergence is confirmed against both versions' code before it may read as confirmed.
     head_cfg = Path(cfg)
-    base_cfg = Path(base_spec).with_suffix(".cfg")
     head_c = _confirm_one(head_index, run, Path(head_spec), head_cfg, "head")
+    if delta_spec is not None:
+        confirmed = head_c.get("verdict") == "confirmed"
+        reason = None
+        if not confirmed:
+            reason = (f"not confirmed against the head code: {head_c.get('verdict')} "
+                      f"({head_c.get('reason') or 'not confirmed'})")
+        entry = side_effect_entry(spec_rel, run, confirmed=confirmed, bounds=bounds,
+                                  head_confirm=head_c, reason=reason)
+        return {"status": SIDE_EFFECT_STATUS if confirmed else UNCONFIRMED_STATUS,
+                "entry": entry, "run": run, "bounds": bounds,
+                "head_confirmation": head_c, "delta": True}
+    base_cfg = Path(base_spec).with_suffix(".cfg")
     if base_cfg.is_file():
         base_c = _confirm_one(base_index, run, Path(base_spec), base_cfg, "base")
     else:

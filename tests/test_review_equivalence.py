@@ -448,7 +448,7 @@ MUTATIONS = {
     ),
     "unconfirmed-divergence-joined-to-implications": (
         "review/diff.py",
-        '                    # diverges-unconfirmed and omitted stay named in mr.equivalence\n                    # only (design s2/s4): they are not breaks, and owe no report\n                    # sentence; only a confirmed divergence joins implications.\n',
+        '                    # diverges-unconfirmed, side-effect-candidate and omitted stay named in\n                    # mr.equivalence only (design s2/s4): only a confirmed divergence or a\n                    # confirmed side-effect candidate joins implications.\n',
         '                    if eq.get("status") == "diverges-unconfirmed":  # mutation: unconfirmed joins implications\n                        implications.append(eq["entry"])\n',
         "test_unconfirmed_divergence_is_named_not_owed",
     ),

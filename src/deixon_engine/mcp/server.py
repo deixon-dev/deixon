@@ -5511,7 +5511,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run("base_root")
     def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None,
-                    store: str | None = None, intent_path: str | None = None) -> dict:
+                    store: str | None = None, intent_path: str | None = None,
+                    delta_spec: str | None = None) -> dict:
         """Review a change between two trees: spec diff in plain words, re-checks under the profile, the
         implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
         scenario, the code it runs through, a NOT EXECUTED test outline), the
@@ -5537,6 +5538,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         labelled unformalizable with the person's yes), every finding mapped to the intent item that requests it or
         labelled ``unrequested change``, and the recorded gaps/questions/answers from the refinement loop. An
         unreadable or invalid intent record refuses the review; absent, the block is ``None`` and nothing is mapped.
+        ``delta_spec`` (slice c) names the delta requirement model spec (a TLA+ module, its cfg beside it) that
+        justifies a feature's new behaviour; with it, the behaviour comparison becomes the three-way
+        ``head ⊆ base ∪ delta`` check and an unjustified new behaviour is reported as a side-effect candidate.
         The review is recorded under the base root; workflow_done refuses while no passing
         report covers it (check_review_report). A body-only edit to an existing hand-written spec
         element whose ``@code`` references are unchanged is classified as a spec-only change rather
@@ -5546,7 +5550,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..review.report import record_review, review_id
         try:
             out = review(base_root, head_root, service=service, profile=profile, store=store,
-                         intent=intent_path)
+                         intent=intent_path, delta_spec=delta_spec)
             out["findings"] = _contract_review_block(base_root, head_root)
         except Refusal as exc:
             return _refusal(exc)
@@ -5574,15 +5578,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run("repo")
     def review_commits(repo: str, base_ref: str, head_ref: str, service: str, profile: str | None = None,
                        subdir: str = "", store: str | None = None,
-                       intent_path: str | None = None) -> dict:
+                       intent_path: str | None = None,
+                       delta_spec: str | None = None) -> dict:
         """review_diff for two commits of a git repository (exported with git archive, no worktree). ``store``
         names the golden store; absent, the repository's registered pointer is read. The golden's ancestry is read in
         the repository, whose history places the approval — an export carries none. ``intent_path`` names the
-        change's intent record for the ``provenance`` block (slice d)."""
+        change's intent record for the ``provenance`` block (slice d). ``delta_spec`` names the delta requirement
+        model spec for the three-way review (slice c)."""
         from ..review.diff import review_git
         try:
             return review_git(repo, base_ref, head_ref, service=service, profile=profile, subdir=subdir,
-                              store=store, intent=intent_path)
+                              store=store, intent=intent_path, delta_spec=delta_spec)
         except Refusal as exc:
             return _refusal(exc)
 

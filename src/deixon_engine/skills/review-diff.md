@@ -66,6 +66,13 @@ and skill say so in the result's `golden` block.
      Report the bounds with every line: the claim is only as strong as the cfg constants,
      the profile and the identity mapping it was checked under (**checked**: the review's
      equivalence line carries its bounds).
+   - **Three-way review** (`review_diff` with a feature item and a `delta_spec`): the comparison is
+     `head ⊆ base ∪ delta` — a head behaviour outside the base trace set is justified only when the
+     delta requirement model allows it. A clean line reads "no unjustified new behaviour within bounds",
+     and a head behaviour in `head \ (base ∪ delta)` is a `side-effect-candidate` with its statically
+     confirmed trace, labelled `unrequested change` in the `provenance` block. A feature item whose delta
+     is not supplied is omitted, not silently read as a plain `head ⊆ base`. The Alloy arm is TLA+-only
+     here: an Alloy-only pair gets no three-way line.
 2. **The spec diff in plain words**, exactly as returned.
    - Renamed specs pair across sides before the diff: TLA by the cfg's declared properties,
      Alloy by the module line. Unique matches only — zero or several candidates pair nothing.

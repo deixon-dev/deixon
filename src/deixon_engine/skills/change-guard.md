@@ -142,6 +142,12 @@ restored property) mapped to the intent item that requests it, or labelled `unre
 gaps/questions/answers from the refinement loop ride along with their origins. A finding with no requesting item
 is one to show the person, not to re-file under an item that did not request it.
 
+The review's three-way line (slice c) is the side-effect check beside that map: with a feature item and a
+`delta_spec` given to `review_diff`, the behaviour comparison is `head ⊆ base ∪ delta`, a clean line reads
+"no unjustified new behaviour within bounds", and a head behaviour in `head \ (base ∪ delta)` is a
+`side-effect-candidate` labelled `unrequested change`. The delta requirement model comes from the refined intent
+alone, not reverse-engineered from the head code.
+
 ## Reporting
 
 Report outcomes, not artifacts (`start.md` step 3): BLOCKING/WARN/FYI in the person's

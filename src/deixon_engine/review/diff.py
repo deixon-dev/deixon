@@ -63,6 +63,7 @@ from ..skeleton import tagged_forms
 from ..skeleton.tla import generate as generate_skeleton
 from .implications import alloy_entry, tla_entry
 from .equivalence import check_pair as _check_equivalence
+from .equivalence import three_way_omitted_line as _three_way_omitted
 from .preconditions import call_facts, precondition_calls
 from .stale import stale_models
 from .touched import base_proposals, touched_proposals
@@ -589,7 +590,8 @@ def _relpath(root: Path, p: Path) -> str:
 
 def review(base_root: str | Path, head_root: str | Path, *, service: str, profile: str | None = None,
            store: str | Path | None = None, git_root: str | Path | None = None,
-           head_ref: str | None = None, intent: str | Path | None = None) -> dict:
+           head_ref: str | None = None, intent: str | Path | None = None,
+           delta_spec: str | Path | None = None) -> dict:
     """The review (module docstring). The head's code is reviewed against the base's person-decided state
     (``layout.decisions_from``), and the head's edits to that state are listed as ``decision_changes``. Results
     carry ``origin`` and the review counts them in ``origins``.
@@ -599,13 +601,17 @@ def review(base_root: str | Path, head_root: str | Path, *, service: str, profil
     when they came from git: an export carries no history, and the golden's ancestry cannot be read from one.
     ``intent`` (slice d): the change's intent record, whose items the review's findings are mapped to in the
     ``provenance`` block — a finding no item requests is labelled ``unrequested change``. Absent, the block is
-    ``None`` and nothing is mapped; an unreadable or invalid record refuses the review."""
+    ``None`` and nothing is mapped; an unreadable or invalid record refuses the review.
+    ``delta_spec`` (slice c): the delta requirement model spec (a TLA+ module, its cfg beside it) that justifies a
+    feature's new behaviour. When given, the equivalence line becomes the three-way ``head ⊆ base ∪ delta`` check
+    and an unjustified new behaviour is reported as a side-effect candidate. When a feature item expects a delta and
+    none is given, the line is omitted, never silently read as rec1's head ⊆ base."""
     from ..layout import decisions_from
     from .decisions import decision_changes
     base_root, head_root = Path(base_root).resolve(), Path(head_root).resolve()
     with decisions_from(head_root, base_root):
         out = _review(base_root, head_root, service=service, profile=profile, store=store,
-                      git_root=git_root, head_ref=head_ref, intent=intent)
+                      git_root=git_root, head_ref=head_ref, intent=intent, delta_spec=delta_spec)
     out["decision_changes"] = decision_changes(base_root, head_root)
     out["origins"] = _origins(out)
     return out
@@ -649,11 +655,31 @@ def _read_intent(intent: str | Path) -> dict:
     return rec
 
 
+def _expects_delta(intent_record: dict | None) -> bool:
+    """Whether the intent's items demand a delta requirement model: a feature item binds to a
+    falsifiable property that must be justified by the delta (slice b), so the three-way check owes
+    a ``head ⊆ base ∪ delta`` line. A bug-fix intent expects no delta and collapses to rec1."""
+    return intent_record is not None and any(
+        isinstance(it.get("property"), dict) and it["property"].get("kind") == "feature"
+        for it in intent_record.get("items") or [])
+
+
+def _resolve_delta(head_root: Path, delta_spec: str | Path | None) -> Path | None:
+    """The delta requirement model spec as a resolved path, relative to the head tree unless absolute."""
+    if delta_spec is None:
+        return None
+    p = Path(delta_spec)
+    return p.resolve() if p.is_absolute() else (head_root / p).resolve()
+
+
 def _review(base_root: Path, head_root: Path, *, service: str, profile: str | None = None,
             store: str | Path | None = None, git_root: str | Path | None = None,
-            head_ref: str | None = None, intent: str | Path | None = None) -> dict:
+            head_ref: str | None = None, intent: str | Path | None = None,
+            delta_spec: str | Path | None = None) -> dict:
     base, head = tree_index(base_root), tree_index(head_root)        # a Java tree's own index
     intent_record = _read_intent(intent) if intent is not None else None
+    delta_path = _resolve_delta(head_root, delta_spec)
+    expects_delta = _expects_delta(intent_record)
     checks: dict[str, dict] = {}          # reviewed spec relpath -> its checks and runs, reused by the golden block
     touched = touched_symbols(base, head)
     tset = set(touched)
@@ -773,36 +799,53 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                         mr.origins[k] = "introduced"
                         mr.origin_reasons[k] = f"property text changed: {', '.join(changed)}"
                 # version-to-version behaviour comparison: head traces within base traces,
-                # beside restores/breaks, never instead of them (equivalence.py). Modelled
-                # sides only: a refused or unmodelled side has no trace set to compare.
+                # beside restores/breaks, never instead of them (equivalence.py). With a delta
+                # (slice c) the question becomes head traces within base ∪ delta, and an unjustified
+                # new behaviour is a side-effect candidate. Modelled sides only: a refused or
+                # unmodelled side has no trace set to compare.
                 if (bo.get("outcome") in _MODELLED and ho.get("outcome") in _MODELLED
                         and bo.get("outcome") != "unmodelled" and ho.get("outcome") != "unmodelled"):
-                    try:
-                        eq = _check_equivalence(bpath, hs[k], cfg_h, base_index=base,
-                                                head_index=head,
-                                                profile=model.label() if model else "none",
-                                                lib=library(head, b))
-                    except Exception as exc:      # the review goes on; the line names why
+                    if expects_delta and delta_path is None:
+                        # a feature item expects a delta requirement model; without one the line
+                        # is omitted, never silently read as rec1's head ⊆ base.
                         eq = {"status": "omitted",
-                              "entry": {"property": "HeadTracesWithinBase", "effect": "omitted",
-                                        "spec": k, "origin": None, "lang": "tla",
-                                        "claim": "every behaviour the head spec allows is allowed by the base spec (head traces within the base trace set, within bounds)",
-                                        "claim_missing": False, "counterexample": None, "code": [],
-                                        "test_outline": None,
-                                        "test_outline_reason": "no diverging trace: the subset check was not run",
-                                        "in_words_owed": "one sentence in the person's domain words: why no behaviour comparison was made for this pair",
-                                        "equivalence": {"status": "omitted", "bounds": {},
-                                                        "reason": f"{type(exc).__name__}: {exc}"}}}
+                              "entry": _three_way_omitted(
+                                  k, "a feature item expects a delta requirement model, but no "
+                                      "delta_spec was given")}
+                    else:
+                        try:
+                            eq = _check_equivalence(bpath, hs[k], cfg_h, base_index=base,
+                                                    head_index=head,
+                                                    profile=model.label() if model else "none",
+                                                    lib=library(head, b),
+                                                    delta_spec=delta_path)
+                        except Exception as exc:      # the review goes on; the line names why
+                            entry = _three_way_omitted(k, f"{type(exc).__name__}: {exc}") \
+                                if expects_delta or delta_path is not None else \
+                                {"property": "HeadTracesWithinBase", "effect": "omitted",
+                                 "spec": k, "origin": None, "lang": "tla",
+                                 "claim": "every behaviour the head spec allows is allowed by the base spec (head traces within the base trace set, within bounds)",
+                                 "claim_missing": False, "counterexample": None, "code": [],
+                                 "test_outline": None,
+                                 "test_outline_reason": "no diverging trace: the subset check was not run",
+                                 "in_words_owed": "one sentence in the person's domain words: why no behaviour comparison was made for this pair",
+                                 "equivalence": {"status": "omitted", "bounds": {},
+                                                 "reason": f"{type(exc).__name__}: {exc}"}}
+                            eq = {"status": "omitted", "entry": entry}
                     mr.equivalence[k] = {kk: vv for kk, vv in eq.items() if kk != "run"}
-                    if eq.get("status") == "diverges":
+                    if eq.get("status") in ("diverges", "side-effect-candidate"):
                         implications.append(eq["entry"])
                         if k not in mr.origins:
                             mr.origins[k] = "introduced"
-                            mr.origin_reasons[k] = ("head has a behaviour the base spec does not allow "
-                                                    "(confirmed against both versions' code)")
-                    # diverges-unconfirmed and omitted stay named in mr.equivalence
-                    # only (design s2/s4): they are not breaks, and owe no report
-                    # sentence; only a confirmed divergence joins implications.
+                            mr.origin_reasons[k] = (
+                                "head has a behaviour neither the base spec nor the delta requirement "
+                                "model allows (confirmed against the head code)" if eq.get("status") == "side-effect-candidate" else
+                                "head has a behaviour the base spec does not allow "
+                                "(confirmed against both versions' code)")
+                    # diverges-unconfirmed, side-effect-candidate and omitted stay named in
+                    # mr.equivalence only (design s2/s4): only a confirmed divergence or a
+                    # confirmed side-effect candidate joins implications.
+
             elif mr.checks[k].get("outcome") in ("violated", "deadlock"):
                 mr.origins[k] = "no-base"
             elif mr.checks[k].get("outcome") == "unmodelled":
@@ -1015,11 +1058,13 @@ def _stale(by_spec: dict[str, set], head_facts, touched) -> dict:
 
 def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, profile: str | None = None,
                subdir: str = "", store: str | Path | None = None,
-               intent: str | Path | None = None) -> dict:
+               intent: str | Path | None = None,
+               delta_spec: str | Path | None = None) -> dict:
     """Review two commits of a git repository. Each is exported with ``git archive`` into a
     temporary directory (no worktree), then reviewed as two trees. ``store`` is judged against the repository,
     whose history is what places the approval in this change (an export carries none). ``intent`` is the
-    change's intent record for the ``provenance`` block (slice d)."""
+    change's intent record for the ``provenance`` block (slice d). ``delta_spec`` is the delta requirement
+    model for the three-way review (slice c)."""
     import subprocess
     import tempfile
     from ..gitexport import extract_tree
@@ -1037,6 +1082,6 @@ def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, 
             extract_tree(r.stdout, dest)
             roots.append(dest / subdir if subdir else dest)
         out = review(roots[0], roots[1], service=service, profile=profile, store=store,
-                     git_root=repo, head_ref=head_sha, intent=intent)
+                     git_root=repo, head_ref=head_sha, intent=intent, delta_spec=delta_spec)
         out["base"], out["head"] = f"{repo}@{base_ref}", f"{repo}@{head_ref}"
         return out
