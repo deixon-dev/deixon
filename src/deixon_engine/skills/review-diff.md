@@ -118,7 +118,9 @@ and skill say so in the result's `golden` block.
      for graduation. Drain the queue with `drift_queue(root)` and graduate each pending slice
      (`model-slice.md`, "Completing a drifted slice"); a slice with a screening record drops
      out of the queue on its own.
-7. **Precondition calls** (`precondition_calls`): every call the change adds from a function
+7. **Assumed callees touched** (`assumed_callee_touched`): a change touched a callee an `@assume` tag anchors to, named with the spec and action and its assumed interface.
+   - Read it as a cue to re-check that assumption against the changed callee. A flag is not a finding and does not refuse the review: the edit may be behaviour-preserving.
+8. **Precondition calls** (`precondition_calls`): every call the change adds from a function
    it touched to a method whose doc states a precondition, with the sentence and its kind
    (`argument` or `lifecycle`).
    - Read the caller: does it ensure the condition before the call? Quote the sentence.

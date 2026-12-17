@@ -10,7 +10,7 @@ deixon does not run, offer or script that export.
 
 ## Lean as a requirements input
 
-A Lean package can be the requirements input (experimental), beside SDD, EGM and review-thread sources. When the
+A Lean package can be the requirements input (tested; no real-world use reported yet), beside SDD, EGM and review-thread sources. When the
 person chose it (`set_integration(name="lean", enabled=true)`), `read_lean_source(root, path=None)` reads the
 package through the existing Lean facts path described on this page (the text reader by default, or your verified
 export through [Option D step 2](#option-d-step-2-elaborated-facts-you-export)); `path` narrows the view to one
@@ -248,7 +248,7 @@ module with no build output, which cannot appear in the export.
 
 The Lean stack shipped in 0.6.0: the release block on it was lifted for that release on a fresh reviewer's
 condition-3 evidence — six sentinels on one platform (macOS arm64, Lean 4.36.0) and one constructed toy project,
-which is why the grade stays Experimental and the coverage claim stops at that one platform. The dormant
+which is why the claim is only tested, with no real-world use reported yet, and the coverage claim stops at that one platform. The dormant
 `_ensure_build` path an older, Lake-based reader used
 is still in the tree, invoked by nothing, and a test fails if any product code calls it
 (`tests/test_lean_nospawn.py::test_no_product_code_calls_ensure_build`); the text reader described below is the only

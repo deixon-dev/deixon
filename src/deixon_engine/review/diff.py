@@ -35,7 +35,9 @@
    confirms it.
 
 Reported alongside: the spec diff in plain words, mapping drift (code changed under a
-spec element that did not change) and unmodelled change (code no spec cites), the slice proposals the change
+spec element that did not change), unmodelled change (code no spec cites) and any
+``assumed_callee_touched`` flag (a change touched a callee an ``@assume`` tag anchors to:
+a flag, never a refusal), the slice proposals the change
 touches, in every track, unscreened first (``review/touched.py``), and the **golden** block
 (``review/golden.py``): what the approved golden claims about this change, exactly which store bytes it was made
 with, and the items that warn — or refuse it. With no store the block says so first; with a store holding no curated
@@ -854,6 +856,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         for sp in specs:
             by_spec.setdefault(sp, set()).add(sym)
     drift, unmodelled = [], []
+    assumed_callee_touched: list[str] = []
     unmodelled_syms = []
     for sym in touched:
         if sym in cited:
@@ -865,6 +868,21 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
             if s.kind in ("function", "method"):
                 unmodelled.append(f"{sym} ({s.module}): no spec cites it")
                 unmodelled_syms.append((sym, s.module, s.kind))
+
+    # audited assumptions (compose/assumptions.py): a touched symbol that an @assume tag
+    # anchors to is flagged, never a refusal -- the anchored callee may be behaviour-
+    # preserving, and the flag is the person's cue to re-check the assumption.
+    try:
+        from ..compose.assumptions import assumed_callees
+        for row in assumed_callees(head_root, head):
+            sym = head.resolve(row["callee"]) or base.resolve(row["callee"])
+            callee = sym.name if sym is not None else row["callee"]
+            if callee in tset and row["callee"] not in assumed_callee_touched:
+                assumed_callee_touched.append(
+                    f"{callee} changed, but {row['spec']} ({row['definition']}) assumes its "
+                    f"behaviour ({row['interface']}); re-check the @assume")
+    except Exception:                             # the flag block must not refuse the review
+        assumed_callee_touched = []
 
     head_facts = None                             # the head tree's call facts, built once
     if touched:
@@ -922,6 +940,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "breaks": sorted({p for m in modules for p in m.breaks}),
         "implications": implications,
         "drift": drift,
+        "assumed_callee_touched": sorted(set(assumed_callee_touched)),
         "unmodelled": unmodelled,
         "unmodelled_detail": detail,
         "deployment": deployment,

@@ -6,6 +6,10 @@ produces no verdict (``gates.check_tla``).
 
 Markers that change a lint (the spec's own tags are in ``trace/tags.py``):
 
+- ``\\* @assume <callee>: <interface module> @ <file>: <fragment> [...]`` on a definition: the
+  anchor must resolve to exactly one line of the named callee (``TAG-ASSUME-*`` findings, like
+  ``@at``); an ``@assume`` on a VARIABLES/CONSTANTS declaration is misplaced.
+
 - ``\\* @not-checked <reason>`` on a definition: an obligation (or an unwritten action) left
   out of the cfg on purpose, an explicit opt-out; TLA-ORPHAN does not report it (and a
   property no cfg declares is otherwise refused as an orphan).
@@ -463,6 +467,52 @@ def lint_copied_sentences(mod: TlaModule, cfg: TlcConfig, *, sentences: dict[str
         if any(g in cw for cw in comment_words for g in grams):
             found.append(Finding("TAG-COPIED-SENTENCE", f"a comment copies requirement {rid}'s sentence; tag the "
                                  f"element '@req {rid}' instead"))
+    return found
+
+
+_ASSUME_CALLEE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
+
+
+def lint_assume_tags(mod: TlaModule, cfg: TlcConfig, *, code_root=None, code_index=None) -> list[Finding]:
+    """An ``@assume`` tag names a callee and an interface module beside the spec, anchored to the
+    callee's source like ``@at`` (``trace/points.py``). With the code at hand (``code_root`` or
+    ``code_index``) the anchor must resolve to exactly one line inside the named callee's own
+    lines, and the callee must be a dotted name; with no code at hand only the tag's shape is
+    checked, as ``lint_at_tags`` does for ``@at``. An ``@assume`` in the VARIABLES/CONSTANTS block
+    is misplaced: it annotates a step, not a variable."""
+    found = [Finding("TAG-ASSUME-MISPLACED", f"an @assume tag sits in the VARIABLES/CONSTANTS block (on {name}); it "
+                     "annotates a step's assumed callee, so put it directly above the action",
+                     f"line {line}")
+             for name, (line, tags) in mod.declaration_tags.items() if tags.assume]
+    root = code_root if code_root is not None else (code_index.root if code_index is not None else None)
+    for name, d in mod.definitions.items():
+        for a in d.tags.assume:
+            if a.error:
+                found.append(Finding("TAG-ASSUME-FORM", f"{name}: {a.error}", f"line {d.line}"))
+                continue
+            if not _ASSUME_CALLEE.fullmatch(a.callee):
+                found.append(Finding("TAG-ASSUME-CALLEE", f"{name}'s @assume names {a.callee!r}, which is not a "
+                                     "dotted callee name (package.module.Class.method)", f"line {d.line}"))
+                continue
+            if root is None:
+                continue
+            from ..trace.points import PointError, resolve_point
+            assert a.at is not None
+            try:
+                line = resolve_point(root, a.at.file, a.at.fragment, within=a.at.within,
+                                     occurrence=a.at.occurrence)
+            except PointError as exc:
+                found.append(Finding("TAG-ASSUME-UNRESOLVED", f"{name}'s @assume anchor does not name one line: {exc}",
+                                     f"line {d.line}"))
+                continue
+            if code_index is not None:
+                sym = code_index.resolve(a.callee)
+                if sym is not None and sym.kind in ("function", "method"):
+                    if not (sym.start <= line <= sym.end and Path(a.at.file) == Path(sym.file)):
+                        found.append(Finding("TAG-ASSUME-WRONG-CALLEE",
+                                             f"{name}'s @assume anchor {a.at.file}:{line} is not inside {a.callee} "
+                                             f"({sym.file}:{sym.start}-{sym.end}); the anchor must name the callee's "
+                                             "own line", f"line {d.line}"))
     return found
 
 
@@ -1075,6 +1125,7 @@ def lint_static(mod: TlaModule, cfg: TlcConfig, *, requirement_ids=None, code_sy
         found += lint(mod, cfg, library) if lint in (lint_frozen_variables, lint_bounds) else lint(mod, cfg)
     found += lint_tags(mod, cfg, requirement_ids=requirement_ids, code_symbols=code_symbols)
     found += lint_at_tags(mod, cfg, code_root=code_root)
+    found += lint_assume_tags(mod, cfg, code_root=code_root, code_index=code_index)
     found += lint_grounded_tags(mod, cfg)
     found += lint_phantom_causality(mod, cfg, code_root=code_root)
     found += lint_variable_kinds(mod, cfg, code_index=code_index)

@@ -205,7 +205,7 @@ resolve through the names the code actually reads, callee guards and
 loop entries demote rather than refute, and initial-state steps
 contradicting the constructors are demoted.
 
-Selected branch conditions can also be asked as properties (experimental):
+Selected branch conditions can also be asked as properties (tested; no real-world use reported yet):
 `survey.branch_properties` turns the guards it can decide into an Alloy model — a witness
 `run` per guard and `check`s for cover, disjointness, implication between guards, and
 reachability — and reports each verdict over the modelled guards only. Guards the

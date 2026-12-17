@@ -13,6 +13,15 @@
                           system (a ZooKeeper node, a database row, a file); the names are the client
                           calls that change it, qualified: kazoo.client.KazooClient.create (a project
                           symbol) or redis.Redis.set (a library call). Read by confirm.py's effects check
+    @assume callee: spec   (on an action; spec is a TLA+ interface module beside this one, in the
+                          form Init /\\ [][Next]_v like a published interface) the statement
+                          this element assumes about the callee at its source anchor. The anchor is
+                          ``file: fragment [within Qual.name] [occurrence N]`` like ``@at``, and it
+                          resolves to exactly the named symbol's line or the lint refuses the tag.
+                          ``compose/assumptions.py`` checks an in-tree callee against the named spec
+                          within stated bounds; a callee not in the tree stays person-declared and
+                          is reported unchecked, never as checked. A review flags (never refuses) a
+                          change that touches the anchored callee.
     @at file: fragment [within Qual.name] [occurrence N]
                           (on an action) where its step happens in the code: the line of ``file``
                           (relative to the repository root) containing ``fragment``, searched within
@@ -51,9 +60,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
+_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
                   r"([^@\n]*)")
-_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
+_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
 # ``Class.method$lambda#56:24`` (an ``@`` would end the tag); parens for extractor state keys such as
 # a Lean ref's ``VAR(r)`` (a ``(comment`` still ends the tag: it cannot start one)
@@ -83,6 +92,7 @@ class Tags:
     ghost_bare: bool = False          # an @ghost naming no variable: it marks the declaration it annotates
     at: list["At"] = field(default_factory=list)
     external: list[list[str]] = field(default_factory=list)   # one list of call names per @external tag
+    assume: list["Assume"] = field(default_factory=list)      # one Assume per @assume tag
     input: list[tuple[str, str]] = field(default_factory=list)  # (name, words) per @input tag
     unknown: list[str] = field(default_factory=list)             # the @input names an @unknown step models
     inputs: list[tuple[str, str]] = field(default_factory=list)  # (word, why) per @inputs tag; "none" is valid
@@ -98,7 +108,7 @@ class Tags:
         deliberately undecided. ``@origin``, ``@ghost`` and ``@actor`` are read beside this question by the
         declaration path (``tla/text.py``)."""
         return not (self.req or self.code or self.bound or self.saturation or self.not_checked or self.question
-                    or self.at or self.external or self.input or self.unknown
+                    or self.at or self.external or self.assume or self.input or self.unknown
                     or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable)
 
     def external_calls(self) -> list[str]:
@@ -111,7 +121,7 @@ class Tags:
                     not_checked=self.not_checked or other.not_checked,
                     question=self.question or other.question, origin=self.origin or other.origin,
                     ghost=self.ghost + other.ghost, ghost_bare=self.ghost_bare or other.ghost_bare,
-                    at=self.at + other.at, external=self.external + other.external,
+                    at=self.at + other.at, external=self.external + other.external, assume=self.assume + other.assume,
                     input=self.input + other.input, unknown=self.unknown + other.unknown,
                     inputs=self.inputs + other.inputs, local=self.local + other.local,
                     unclassifiable=self.unclassifiable + other.unclassifiable,
@@ -157,6 +167,38 @@ def parse_at(text: str) -> At:
     return At(m.group("file"), frag, within, occ)
 
 
+@dataclass(frozen=True)
+class Assume:
+    """An ``@assume`` tag: a callee (qualified name before the colon) and the name of a TLA+
+    interface module beside the spec stating what behaviour is assumed of it. The anchor after
+    the callee is read like ``@at``'s (``file: fragment [within Qual.name] [occurrence N]``)."""
+    callee: str
+    spec: str
+    at: At | None = None
+    error: str | None = None          # the tag could not be read; the lint reports it
+
+
+def parse_assume(text: str) -> Assume:
+    """``callee: spec @ <file>: <fragment> [within Qual.name] [occurrence N]``.
+
+    The ``@`` separating the anchor is required: without a source anchor the assumption is
+    not audited and the lint refuses it. The callee part is everything before that ``@``;
+    its last colon separates the spec name."""
+    head, sep, anchor = text.partition("@")
+    if not sep:
+        return Assume(head.strip(), "", None,
+                      error=f"expected '@assume <callee>: <interface module> @ <file>: <source fragment>', got {text.strip()!r}")
+    callee, colon, spec = head.rpartition(":")
+    callee, spec = callee.strip(), spec.strip()
+    if not colon or not callee or not spec or " " in spec:
+        return Assume(callee, spec, None,
+                      error=f"expected '@assume <callee>: <interface module> @ <file>: <source fragment>', got {text.strip()!r}")
+    at = parse_at(anchor.strip())
+    if at.error:
+        return Assume(callee, spec, at, error=at.error)
+    return Assume(callee, spec, at)
+
+
 def parse_tags(comment: str) -> Tags:
     t = Tags()
     for m in _TAG.finditer(comment):
@@ -198,6 +240,15 @@ def parse_tags(comment: str) -> Tags:
         elif kind == "at":
             if _leads_line(comment, m.start()):
                 t.at.append(parse_at(rest))
+        elif kind == "assume":
+            # "@assume callee: spec @ file: fragment ...", only where the tag leads its line;
+            # the rest runs to the end of the line (the anchor itself contains '@' separators
+            # only in quoted fragments, which the lint's resolver then cannot match one line)
+            if _leads_line(comment, m.start()):
+                # the anchor separator '@' ends the _TAG capture, so read to the end of the line
+                line_end = comment.find("\n", m.start())
+                full = comment[m.start():line_end if line_end >= 0 else len(comment)]
+                t.assume.append(parse_assume(full[len("@assume"):].strip()))
         elif kind == "input":
             # "@input name: words", only where the tag leads its line; the lint refuses a bad name or no words
             if _leads_line(comment, m.start()):

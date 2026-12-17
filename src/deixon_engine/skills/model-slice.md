@@ -792,6 +792,7 @@ Rules:
   file. An `open()` whose mode only reads (`open(p)`, `open(p, 'rb')`) changes nothing, so it
   never stands for a step's write.
 - **Sends through a project wrapper**: tag the library call (`@external socket.socket.send`).
+- **Assumes a callee's behaviour** (the step calls a callee whose contract the spec relies on, but the callee itself is not this slice): tag the action with `@assume <callee>: <interface module> @ <file>: <fragment> [within <Class.method>]`, anchored like `@at` to the callee's own line. The `<interface module>` is a TLA+ module beside this spec in `Init /\ [][Next]_v` form stating the assumed behaviour. An anchor that does not resolve to exactly the named callee is refused by the lint. An in-tree callee is checked against its modelled behaviour within stated bounds; a callee not in the tree stays person-declared and is reported unchecked, never as checked. A change review flags a touched assumed callee; it does not refuse the review for it.
   The confirmation matches it through wrappers and untyped receivers by method name, and lists
   that as an assumption.
 - **ctypes foreign functions** (a module global bound to `libc.name` or a `CFUNCTYPE` prototype):

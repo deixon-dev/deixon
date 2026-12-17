@@ -21,7 +21,7 @@ the **Alloy Analyzer** for structure (relations, data models, schema constraints
 against the real code's source before it is called a bug: deixon never runs your code to reach a verdict. The one
 fresh-run exception is `model_derived_tests`: it runs code through an agent-written adapter, as guidance, not as a
 verdict (SECURITY.md names the legacy path that can still run a recorded call).
-Accepted properties can guard later changes against regressions (experimental).
+Accepted properties can guard later changes against regressions (tested; no real-world use reported yet).
 
 **Where deixon stands.** Pairing an agent with real checkers is not new: neighbours such as
 LLM4TLA+/nl2spec, CoqPilot/AutoVerus/vericoding, Specula, Imandra and EGM already pair models or proofs
@@ -37,11 +37,11 @@ with the supporting run records kept privately and each grade stated in the clai
   riskiest slices as small TLA+ and Alloy specs, checked them, and confirmed counterexamples against the real code
   before calling them bugs. Go and Node.js code is supported on thinner evidence: 4 pattern kinds and 1 worked
   example for Go, 3 pattern kinds and 1 for Node (Demonstrated, thin). Lean proposes from text reads, and confirms
-  only from a facts file you export yourself (Experimental; 0 detector kinds — see
+  only from a facts file you export yourself (tested; no real-world use reported yet; 0 detector kinds — see
   `docs/user-manual/lean-audit.md`). It can also review diffs and guard
-  changes against a golden store of accepted properties (experimental).
+  changes against a golden store of accepted properties (tested; no real-world use reported yet).
 - **From requirements**: hand it a prose requirements document, or start from SDD specs, an EGM design doc, a
-  review thread or a Lean package (experimental: the readers are tested). It has refined prose into Alloy and TLA+ specs, found
+  review thread or a Lean package (tested; the readers are tested; no real-world use reported yet). It has refined prose into Alloy and TLA+ specs, found
   gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer. The questions reach past a bare contradiction: a rule whose
   trigger nothing else causes is put to you as a `gap`; a rule that can never apply is classified by the
   requirements it rests on, and reported as a contradiction when those are not the rule's own; a step an outside
@@ -79,7 +79,7 @@ Pick your track:
 | Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
 | Change guard | Golden store of accepted properties; advisory post-commit hook, and a review that refuses when an approved property newly confirms |
-| Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests; SDD, EGM, review-thread and Lean sources can be the requirements input (experimental) |
+| Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests; SDD, EGM, review-thread and Lean sources can be the requirements input (tested; no real-world use reported yet) |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |
 | Bot teams | A driver bot's answers and decisions arrive in an ed25519-signed envelope the engine verifies. With the key pinned in the server's environment, a dev bot cannot get a decision counted that the driver did not sign; with the key in a workspace file, it is tamper-evidence only (limits in [bot-teams.md](docs/user-manual/bot-teams.md)) |
@@ -102,12 +102,12 @@ deixon has no dependencies on these tools. It detects each one, offers it once, 
   Upstream, deixon can number requirements from an EGM design doc and leaves the design part in EGM. Downstream,
   it writes its checked constraints for EGM's reviewers. Guide: [egm-and-fresh-readers.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/egm-and-fresh-readers.md).
 - **Spec Kit, Kiro and OpenSpec**: their markdown specs in the repository can be the requirements input
-  (experimental: the readers are tested, and no downstream efficacy is measured yet). Each format's files sort into
+  (tested; no real-world use reported yet — no downstream efficacy is measured yet). Each format's files sort into
   what numbers and how does not (Spec Kit's `spec.md`, Kiro's `requirements.md`), its `[NEEDS CLARIFICATION]`
   markers, its Given/When/Then, EARS and `Scenario:` blocks and its `SC-###` lines are imported, duplicate FR ids
   are namespaced in read order with the map kept, and every file read is hash-recorded so `integration_status`
   reports drift.
-- **Lean packages**: a Lean package can be the requirements input (experimental). Public theorem/lemma declarations
+- **Lean packages**: a Lean package can be the requirements input (tested; no real-world use reported yet). Public theorem/lemma declarations
   become anchored requirement candidates, definitions and module docs are context, and trust markers are surfaced;
   elaborated facts are read only from a person-exported file, and both done gates check the `@lean` anchors. Guide:
   [lean-audit.md](https://github.com/deixon-dev/deixon/blob/main/docs/user-manual/lean-audit.md).

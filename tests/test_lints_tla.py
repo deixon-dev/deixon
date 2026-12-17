@@ -53,6 +53,48 @@ def _lint(module_text, cfg_text, **kw):
     return codes(T.lint_static(read_module(module_text), read_cfg(cfg_text), **kw))
 
 
+def test_assume_anchor_must_resolve_to_one_line_in_the_named_callee(tmp_path):
+    root = tmp_path / "app"
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "mod.py").write_text("class C:\n    def f(self):\n        return 1\n    def g(self):\n        return 2\n")
+    cfg = read_cfg("SPECIFICATION Spec\n")
+
+    def codes(text):
+        return codes_of(T.lint_assume_tags(read_module(text), cfg, code_root=root))
+
+    def codes_of(findings):
+        return {f.code for f in findings}
+
+    good = ("---- MODULE M ----\nVARIABLES x\nInit == x = 0\n"
+            "\\* @assume pkg.mod.C.f: Iface @ pkg/mod.py: def f within C.f\nA == x' = 1\n====\n")
+    assert codes(good) == set()
+    # shape only checks with no code at hand, like @at
+    assert T.lint_assume_tags(read_module(good), cfg, code_root=None) == []
+    # an anchor that names no line refuses
+    lost = good.replace("def f", "def nowhere")
+    assert codes(lost) == {"TAG-ASSUME-UNRESOLVED"}
+    # an anchor in another function refuses: it does not name the callee
+    wrong = good.replace("within C.f", "within C.g")
+    assert codes(wrong) == {"TAG-ASSUME-UNRESOLVED"}
+    # a callee that is not dotted refuses on form, before any anchor
+    undotted = good.replace("pkg.mod.C.f", "f")
+    assert codes(undotted) == {"TAG-ASSUME-CALLEE"}
+    # no '@' separator: the tag could not be read
+    noanchor = good.replace(" @ pkg/mod.py: def f within C.f", "")
+    assert codes(noanchor) == {"TAG-ASSUME-FORM"}
+    # an @assume in the VARIABLES block annotates the variable, not a step: misplaced
+    misplaced = ("---- MODULE M ----\nVARIABLES x\n"
+                 "\\* @assume pkg.mod.C.f: Iface @ pkg/mod.py: def f within C.f\nA == x' = 1\n====\n")
+    assert "TAG-ASSUME-MISPLACED" in codes(misplaced)
+    # through lint_static, with the index: an anchor outside the named callee is refused
+    from deixon_engine.index.python import build_index
+    ix = build_index(root)
+    outside = read_module(good.replace("def f within C.f", "def g within C.g"))
+    assert "TAG-ASSUME-WRONG-CALLEE" in codes_of(T.lint_assume_tags(outside, cfg, code_root=root, code_index=ix))
+
+
 def test_no_obligation(clean):
     m, c = clean
     assert "TLA-NO-OBLIGATION" in _lint(m, "SPECIFICATION Spec\nCONSTANT MaxStock = 3\n")
