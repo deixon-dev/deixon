@@ -135,6 +135,13 @@ item's own `status`: a binding with no verdict reads BLOCK `unverified`, an item
 `unrefined`, and an `unformalizable` item is shown not-checked. An item whose property was not verified is not
 PASS.
 
+The review and the gate carry a `provenance` block (slice d) when the change's intent record is given. It holds
+the requirement <-> property map — each intent item to its property binding and verdict, or labelled
+`unformalizable` with the person's recorded yes — and each finding (a touched or affected slice, a broken or
+restored property) mapped to the intent item that requests it, or labelled `unrequested change`. The recorded
+gaps/questions/answers from the refinement loop ride along with their origins. A finding with no requesting item
+is one to show the person, not to re-file under an item that did not request it.
+
 ## Reporting
 
 Report outcomes, not artifacts (`start.md` step 3): BLOCKING/WARN/FYI in the person's

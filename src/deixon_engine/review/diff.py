@@ -71,6 +71,7 @@ from ..tla.cfg import read_cfg
 from ..tla.text import TlaModule, read_module, top_level_conjuncts
 from ..layout import STATE, tree_interface_dir
 from . import ReviewRefused
+from .provenance import UNREQUESTED_CHANGE, provenance
 
 DEPLOY_SUFFIXES = (".yaml", ".yml")
 _MODELLED = ("clean", "violated", "deadlock", "unmodelled")
@@ -588,27 +589,31 @@ def _relpath(root: Path, p: Path) -> str:
 
 def review(base_root: str | Path, head_root: str | Path, *, service: str, profile: str | None = None,
            store: str | Path | None = None, git_root: str | Path | None = None,
-           head_ref: str | None = None) -> dict:
+           head_ref: str | None = None, intent: str | Path | None = None) -> dict:
     """The review (module docstring). The head's code is reviewed against the base's person-decided state
     (``layout.decisions_from``), and the head's edits to that state are listed as ``decision_changes``. Results
     carry ``origin`` and the review counts them in ``origins``.
 
     ``store``: the golden store to judge the change against (a file path). Absent, the repository's registered pointer
     is read (``guard.golden_of``). ``git_root``/``head_ref`` name the repository and commit the two trees came from,
-    when they came from git: an export carries no history, and the golden's ancestry cannot be read from one."""
+    when they came from git: an export carries no history, and the golden's ancestry cannot be read from one.
+    ``intent`` (slice d): the change's intent record, whose items the review's findings are mapped to in the
+    ``provenance`` block — a finding no item requests is labelled ``unrequested change``. Absent, the block is
+    ``None`` and nothing is mapped; an unreadable or invalid record refuses the review."""
     from ..layout import decisions_from
     from .decisions import decision_changes
     base_root, head_root = Path(base_root).resolve(), Path(head_root).resolve()
     with decisions_from(head_root, base_root):
         out = _review(base_root, head_root, service=service, profile=profile, store=store,
-                      git_root=git_root, head_ref=head_ref)
+                      git_root=git_root, head_ref=head_ref, intent=intent)
     out["decision_changes"] = decision_changes(base_root, head_root)
     out["origins"] = _origins(out)
     return out
 
 
 def _origins(out: dict) -> dict:
-    """Counts by origin over the module re-checks and the touched proposals, and one summary line."""
+    """Counts by origin over the module re-checks and the touched proposals, plus the provenance block's
+    ``unrequested change`` findings, and one summary line."""
     counts: dict[str, int] = {}
     for m in out.get("modules") or []:
         for o in (m.get("origins") or {}).values():
@@ -616,15 +621,39 @@ def _origins(out: dict) -> dict:
     for p in (out.get("touched_proposals") or {}).get("proposals") or []:
         if p.get("origin"):
             counts[p["origin"]] = counts.get(p["origin"], 0) + 1
-    order = ("introduced", "touched", "resolved", "pre-existing", "no-base")
+    for f in (out.get("provenance") or {}).get("findings", {}).get("proposals") or []:
+        if f.get("origin") == UNREQUESTED_CHANGE:
+            counts[UNREQUESTED_CHANGE] = counts.get(UNREQUESTED_CHANGE, 0) + 1
+    for f in (out.get("provenance") or {}).get("findings", {}).get("implications") or []:
+        if f.get("origin") == UNREQUESTED_CHANGE:
+            counts[UNREQUESTED_CHANGE] = counts.get(UNREQUESTED_CHANGE, 0) + 1
+    order = ("introduced", "touched", "resolved", "pre-existing", "no-base", UNREQUESTED_CHANGE)
     line = ", ".join(f"{counts[o]} {o}" for o in order if counts.get(o)) or "nothing to attribute"
     return {"counts": counts, "summary": line}
 
 
+def _read_intent(intent: str | Path) -> dict:
+    """Read and schema-check the change's intent record; a missing, unreadable or invalid one is a
+    review refusal, never a guess (slice d: the provenance map cannot be built from a bad record)."""
+    from ..survey.intent import validate_intent
+    p = Path(intent)
+    if not p.is_file():
+        raise ReviewRefused(f"intent is not a file: {intent}")
+    try:
+        rec = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ReviewRefused(f"cannot read intent {intent}: {exc}") from exc
+    errors = validate_intent(rec)
+    if errors:
+        raise ReviewRefused("invalid intent: " + "; ".join(errors))
+    return rec
+
+
 def _review(base_root: Path, head_root: Path, *, service: str, profile: str | None = None,
             store: str | Path | None = None, git_root: str | Path | None = None,
-            head_ref: str | None = None) -> dict:
+            head_ref: str | None = None, intent: str | Path | None = None) -> dict:
     base, head = tree_index(base_root), tree_index(head_root)        # a Java tree's own index
+    intent_record = _read_intent(intent) if intent is not None else None
     checks: dict[str, dict] = {}          # reviewed spec relpath -> its checks and runs, reused by the golden block
     touched = touched_symbols(base, head)
     tset = set(touched)
@@ -928,6 +957,12 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         attach_skeletons(tp["proposals"], hprops, bprops, base, head, base_model, model)
     detail = _unmodelled_detail(unmodelled_syms, base.symbols, tp["proposals"],
                                 frozenset(_fold_failures(_fold_claims(head_root), hprops, cited)))
+    provenance_block = provenance(
+        intent_record["items"],
+        proposals=tp["proposals"],
+        implications=implications,
+        grounds=None,
+        root=str(base_root)) if intent_record is not None else None
     return {
         "base": str(base_root), "head": str(head_root),
         "touched": {"symbols": touched, "modules": touched_modules, "deployment_files": deploy_changes},
@@ -947,6 +982,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "touched_proposals": tp,
         "precondition_calls": precondition_calls(base_root, head_root, base, head, touched, head=head_facts),
         "stale_models": _stale(by_spec, head_facts, touched),
+        "provenance": provenance_block,
         "golden": _golden(base_root, head_root, store=store, git_root=git_root, head_ref=head_ref,
                           hprops=hprops, checks=checks, head_index=head),
     }
@@ -978,10 +1014,12 @@ def _stale(by_spec: dict[str, set], head_facts, touched) -> dict:
 
 
 def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, profile: str | None = None,
-               subdir: str = "", store: str | Path | None = None) -> dict:
+               subdir: str = "", store: str | Path | None = None,
+               intent: str | Path | None = None) -> dict:
     """Review two commits of a git repository. Each is exported with ``git archive`` into a
     temporary directory (no worktree), then reviewed as two trees. ``store`` is judged against the repository,
-    whose history is what places the approval in this change (an export carries none)."""
+    whose history is what places the approval in this change (an export carries none). ``intent`` is the
+    change's intent record for the ``provenance`` block (slice d)."""
     import subprocess
     import tempfile
     from ..gitexport import extract_tree
@@ -999,6 +1037,6 @@ def review_git(repo: str | Path, base_ref: str, head_ref: str, *, service: str, 
             extract_tree(r.stdout, dest)
             roots.append(dest / subdir if subdir else dest)
         out = review(roots[0], roots[1], service=service, profile=profile, store=store,
-                     git_root=repo, head_ref=head_sha)
+                     git_root=repo, head_ref=head_sha, intent=intent)
         out["base"], out["head"] = f"{repo}@{base_ref}", f"{repo}@{head_ref}"
         return out

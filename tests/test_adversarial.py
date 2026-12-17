@@ -1150,7 +1150,7 @@ REVIEW_FUNNEL = ("        from ..review.diff import review_git\n"
                  "        try:\n"
                  "            return review_git(repo, base_ref, head_ref, service=service, profile=profile, "
                  "subdir=subdir,\n"
-                 "                              store=store)\n"
+                 "                              store=store, intent=intent_path)\n"
                  "        except Refusal as exc:\n"
                  "            return _refusal(exc)\n")
 
@@ -1283,7 +1283,7 @@ MUTATIONS: list[Mutation] = [
         new=("        from ..review.diff import review_git\n"
              "        return review_git(repo, base_ref, head_ref, service=service, profile=profile, "
              "subdir=subdir,\n"
-             "                          store=store)\n"
+             "                              store=store, intent=intent_path)\n"
              "        # mutation: the refusal leaves by the exception, not the body the caller reads\n"),
         test="test_review_commits_refuses_over_the_protocol",
         probe=probe_a_refusal_arrives_as_the_body,

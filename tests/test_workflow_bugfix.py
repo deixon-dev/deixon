@@ -42,11 +42,23 @@ def test_feature_property_holds_with_and_without_witness():
     from deixon_engine.workflow.bugfix import feature_property
     check = lambda: {"outcome": "clean"}
     witness = lambda: {"trace": ["s0", "s1"]}
-    assert feature_property(check=check, witness=witness) == {"holds": True, "witness": ["s0", "s1"]}
+    assert feature_property(check=check, witness=witness) == {"holds": True, "witness": {"trace": ["s0", "s1"]}}
     assert feature_property(check=check) == {"holds": True, "witness": None}
     assert feature_property(check=lambda: {"outcome": "violated"})["holds"] is False
     refused = feature_property(check=lambda: {"refused": "Refusal", "reason": "x"})
     assert refused["holds"] is None and refused["refused"] == "Refusal"
+
+
+def test_feature_property_witness_shape_reads_pass_in_the_gate():
+    from deixon_engine.workflow.bugfix import feature_property
+    from deixon_engine.survey.intent import item_verdict
+    out = feature_property(check=lambda: {"outcome": "clean"},
+                           witness=lambda: {"trace": ["s0", "s1"]})
+    item = {"id": "f1", "status": "grounded",
+            "property": {"id": "Prop", "kind": "feature",
+                         "head": {"holds": out["holds"], "witness": out["witness"]}}}
+    verdict = item_verdict(item)
+    assert verdict["verdict"] == "PASS", verdict
 
 
 def test_property_fails_on_golden_and_confirms_before_the_fix(tmp_path):
@@ -107,6 +119,12 @@ _MUTATIONS = {
         '        if False:  # mutation: an invalid kind is run through the bugfix path, never refused\n',
         "test_property_fails_on_golden_refuses_an_invalid_kind",
     ),
+    "witness-shape-flattened-to-a-bare-list": (
+        "deixon_engine/workflow/bugfix.py",
+        '    return {"holds": holds, "witness": {"trace": trace} if isinstance(trace, list) else None}\n',
+        '    return {"holds": holds, "witness": trace if isinstance(trace, list) else None}  # mutation: bare list, not the mapping _witness_ok reads\n',
+        "test_feature_property_witness_shape_reads_pass_in_the_gate",
+    ),
 }
 
 
@@ -140,6 +158,15 @@ def _pytest_mutant(test_name: str, mutant: Path) -> subprocess.CompletedProcess:
 
 def test_invalid_kind_refusal_mutation_bites(tmp_path):
     rel, old, new, test_name = _MUTATIONS["invalid-kind-refusal-removed"]
+    control = _pytest_mutant(test_name, _mutant(tmp_path / "control", {rel: (old, old)}))
+    assert control.returncode == 0, (control.stdout + control.stderr)
+    mutant = _pytest_mutant(test_name, _mutant(tmp_path / "mutant", {rel: (old, new)}))
+    assert mutant.returncode != 0 and "failed" in (mutant.stdout + mutant.stderr), (
+        mutant.stdout + mutant.stderr)
+
+
+def test_witness_shape_mutation_bites(tmp_path):
+    rel, old, new, test_name = _MUTATIONS["witness-shape-flattened-to-a-bare-list"]
     control = _pytest_mutant(test_name, _mutant(tmp_path / "control", {rel: (old, old)}))
     assert control.returncode == 0, (control.stdout + control.stderr)
     mutant = _pytest_mutant(test_name, _mutant(tmp_path / "mutant", {rel: (old, new)}))

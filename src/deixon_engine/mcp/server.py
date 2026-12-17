@@ -2255,7 +2255,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         change-shape bundles, and intent grounding, and renders PASS/BLOCK with the guardrail
         set to discharge. A BLOCK is recorded and stands until a later PASS over the same diff
         or the person's override (override_block); workflow_done refuses while one stands.
-        Needs no checkers."""
+        With an intent record the report also carries ``provenance`` (slice d): the requirement <-> property
+        map per item (its property binding and verdict, or labelled unformalizable with the person's yes), every
+        affected slice mapped to the item that requests it or labelled ``unrequested change``, and the recorded
+        gaps/questions/answers from the refinement loop. Needs no checkers."""
         from ..workflow.blocks import record as record_verdict
         if not Path(root).is_dir():
             return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
@@ -5508,7 +5511,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run("base_root")
     def review_diff(base_root: str, head_root: str, service: str, profile: str | None = None,
-                    store: str | None = None) -> dict:
+                    store: str | None = None, intent_path: str | None = None) -> dict:
         """Review a change between two trees: spec diff in plain words, re-checks under the profile, the
         implications of each property broken or restored (its claim, the counterexample as steps and a plain-words
         scenario, the code it runs through, a NOT EXECUTED test outline), the
@@ -5529,6 +5532,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         recorded with its handed-in count when no round record holds it yet, because that number is the next
         round's E2 denominator. With no stored sighting the block says so, and an empty block is not a claim
         that the change is clean.
+        ``intent_path`` (slice d) names the change's intent record; when given, the review carries a
+        ``provenance`` block: the requirement <-> property map (every item to its property binding and verdict, or
+        labelled unformalizable with the person's yes), every finding mapped to the intent item that requests it or
+        labelled ``unrequested change``, and the recorded gaps/questions/answers from the refinement loop. An
+        unreadable or invalid intent record refuses the review; absent, the block is ``None`` and nothing is mapped.
         The review is recorded under the base root; workflow_done refuses while no passing
         report covers it (check_review_report). A body-only edit to an existing hand-written spec
         element whose ``@code`` references are unchanged is classified as a spec-only change rather
@@ -5537,7 +5545,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..review.diff import review
         from ..review.report import record_review, review_id
         try:
-            out = review(base_root, head_root, service=service, profile=profile, store=store)
+            out = review(base_root, head_root, service=service, profile=profile, store=store,
+                         intent=intent_path)
             out["findings"] = _contract_review_block(base_root, head_root)
         except Refusal as exc:
             return _refusal(exc)
@@ -5564,14 +5573,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run("repo")
     def review_commits(repo: str, base_ref: str, head_ref: str, service: str, profile: str | None = None,
-                       subdir: str = "", store: str | None = None) -> dict:
+                       subdir: str = "", store: str | None = None,
+                       intent_path: str | None = None) -> dict:
         """review_diff for two commits of a git repository (exported with git archive, no worktree). ``store``
         names the golden store; absent, the repository's registered pointer is read. The golden's ancestry is read in
-        the repository, whose history places the approval — an export carries none."""
+        the repository, whose history places the approval — an export carries none. ``intent_path`` names the
+        change's intent record for the ``provenance`` block (slice d)."""
         from ..review.diff import review_git
         try:
             return review_git(repo, base_ref, head_ref, service=service, profile=profile, subdir=subdir,
-                              store=store)
+                              store=store, intent=intent_path)
         except Refusal as exc:
             return _refusal(exc)
 

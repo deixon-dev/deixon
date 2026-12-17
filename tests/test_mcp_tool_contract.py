@@ -16,7 +16,7 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **119 tools, 475 parameter slots (283 required), 52 distinct
+   than copied from prose: **119 tools, 477 parameter slots (283 required), 52 distinct
    structured parameter names over 59 tool x parameter slots** (27 array / 13 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
@@ -77,7 +77,7 @@ TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
 TOOL_COUNT = 119
-PARAM_SLOTS = 475
+PARAM_SLOTS = 477
 REQUIRED_SLOTS = 283
 STRUCTURED_SLOTS = 59
 STRUCTURED_NAMES = 52

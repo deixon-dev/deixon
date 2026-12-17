@@ -23,6 +23,7 @@ from pathlib import Path
 
 from ..errors import Refusal
 from ..index.tree import tree_index
+from ..review.provenance import provenance
 from .bundles import BundleError, match_bundles
 from .diffmap import map_diff_to_slices
 from .intent import ground_items, item_verdict, status_error, validate_intent
@@ -50,6 +51,7 @@ def gate(*, store: SpecStore, baseline: str, root: str | Path, diff: str,
     bundles = match_bundles(diff, index, with_overlay(overlay))
     reasons: list[str] = []
     items: dict[str, dict] = {}
+    provenance_block: dict | None = None
     if intent_path is None:
         reasons.append("no intent record: file one or run the symptoms hunt first")
     else:
@@ -77,8 +79,15 @@ def gate(*, store: SpecStore, baseline: str, root: str | Path, diff: str,
                     reasons.append(err)
                 if v["verdict"] == "BLOCK":
                     reasons.append(f"item '{it['id']}': {v['reason']}")
+            provenance_block = provenance(
+                intent["items"],
+                proposals=[{"id": a["id"], "how": a.get("tier", "affected")} for a in mapping["affected"]],
+                implications=(),
+                grounds=grounds,
+                root=root)
     return {"verdict": "BLOCK" if reasons else "PASS", "reasons": reasons,
-            "baseline": baseline, "guardrails": {"affected": mapping["affected"],
+            "baseline": baseline, "provenance": provenance_block,
+            "guardrails": {"affected": mapping["affected"],
              "unmapped_functions": mapping["unmapped_functions"],
              "unmapped_files": mapping["unmapped_files"], "bundles": bundles, "items": items}}
 
