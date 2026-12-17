@@ -25,7 +25,7 @@ from ..errors import Refusal
 from ..index.tree import tree_index
 from .bundles import BundleError, match_bundles
 from .diffmap import map_diff_to_slices
-from .intent import ground_items, status_error, validate_intent
+from .intent import ground_items, item_verdict, status_error, validate_intent
 from .overlay import with_overlay
 from .store import SpecStore
 
@@ -66,11 +66,17 @@ def gate(*, store: SpecStore, baseline: str, root: str | Path, diff: str,
             grounds = ground_items(intent["items"], slice_patterns, bundle_props)
             for it in intent["items"]:
                 g = grounds[it["id"]]
-                items[it["id"]] = {"status": it["status"], **g}
+                v = item_verdict(it)
+                items[it["id"]] = {"status": it["status"], **g,
+                                   "verdict": v["verdict"], "checked": v["checked"],
+                                   "property": it.get("property"),
+                                   "property_reason": v["reason"]}
                 if it["status"] == "blocked":
                     reasons.append(f"item '{it['id']}' is blocked: {it.get('reason', '')}")
                 elif (err := status_error(it, g)) is not None:
                     reasons.append(err)
+                if v["verdict"] == "BLOCK":
+                    reasons.append(f"item '{it['id']}': {v['reason']}")
     return {"verdict": "BLOCK" if reasons else "PASS", "reasons": reasons,
             "baseline": baseline, "guardrails": {"affected": mapping["affected"],
              "unmapped_functions": mapping["unmapped_functions"],

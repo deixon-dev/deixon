@@ -131,6 +131,7 @@ TOOL_DEFAULTS = {
     ('nfr_questions', 'profile'): 'default',
     ('nfr_questions', 'service'): 'system',
     ('option_checklist', 'limit'): 40,
+    ('property_fails_on_golden', 'kind'): 'bugfix',
     ('propose_deployment_model', 'questions'): True,
     ('propose_slices', 'limit'): 20,
     ('propose_slices', 'view'): 'evidence',

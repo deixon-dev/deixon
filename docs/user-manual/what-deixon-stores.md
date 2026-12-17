@@ -42,7 +42,7 @@ key stays in its file outside any checkout: only the choice to use it is recorde
 ## Scratch: the run pool (not in your tree)
 
 The calls that take a run work in a run directory of their own under `~/.cache/deixon/tmp/run-<id>/` —
-105 of the 118 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
+106 of the 119 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
 `TMP`, `TEMP` and `GOTMPDIR` point there, so TLC metadata, JVM scratch, Apalache out-dirs and a Go
 build's work directory all land inside it instead of in the shared system temp. **Thirteen tools take no
 run**: `read_skill`, `note_stateless`, `prerequisites`, `driver_envelope_info`, `redact_issue_bundle`,

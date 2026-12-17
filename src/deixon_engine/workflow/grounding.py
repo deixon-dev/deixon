@@ -127,9 +127,32 @@ def _golden_auto(module: str | Path, cfg: str | Path, golden_id: str, spec_file:
     return f"uncheckable: {run.outcome}: {(run.message or '')[:120]}"
 
 
+def _read_intent(intent_path: str | Path) -> dict:
+    """Read and schema-check the intent record; a bad or invalid one is a grounding refusal, never a guess."""
+    from ..survey.intent import validate_intent
+    p = Path(intent_path)
+    if not p.is_file():
+        raise GroundingRefused(f"intent is not a file: {intent_path}")
+    try:
+        rec = json.loads(p.read_text())
+    except (OSError, ValueError) as exc:
+        raise GroundingRefused(f"cannot read intent {intent_path}: {exc}") from None
+    errors = validate_intent(rec)
+    if errors:
+        raise GroundingRefused("invalid intent: " + "; ".join(errors))
+    return rec
+
+
+def _delta_property_names(module: str | Path, cfg: str | Path) -> set[str]:
+    """The delta requirement model's properties: TLA+ invariants and properties carrying ``@req``."""
+    from .carry import specs_r_obligations
+    return set(specs_r_obligations(module, cfg))
+
+
 def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str | Path,
                     store: str | Path | None = None,
-                    requirements: str | Path | None = None) -> dict:
+                    requirements: str | Path | None = None,
+                    intent: str | Path | None = None) -> dict:
     """Verify a feature's grounding and run its composed check.
 
     Refuses feature files outside ``.deixon/features/<name>/``, ``@grounded``
@@ -139,6 +162,12 @@ def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str
     as re-checked, named-but-unlisted ones are flagged (and additionally verified
     automatically). Requirements prose may carry ``@grounded`` markers too
     (``requirements``); partial coverage is disclosed per target.
+
+    ``intent`` (the change-intent record) extends grounding to the delta
+    requirement model (piece b): a feature item's ``property`` binding must name
+    one of the delta model's ``@req`` properties (the refined specs-R), and each
+    such item's ``requirements`` link is reported alongside. A feature item whose
+    property names nothing in the delta model is refused, never assumed.
     """
     from ..compose.composition import check_composition
     from ..compose.interfaces import instances
@@ -218,4 +247,20 @@ def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str
     if any((home_dir / n).exists() for n in ("model.als",)) or \
             any(home_dir.glob("*.als")):
         out["alloy"] = "stated context only: Alloy has no interfaces yet, so the Alloy side is not grounded"
+    if intent is not None:
+        delta = _delta_property_names(mod_path, cfg_path)
+        items: dict[str, dict] = {}
+        for it in _read_intent(intent).get("items") or []:
+            prop = it.get("property")
+            if not isinstance(prop, dict) or prop.get("kind") != "feature":
+                continue
+            pid = prop.get("id")
+            grounded = isinstance(pid, str) and pid in delta
+            if not grounded:
+                raise GroundingRefused(
+                    f"intent item '{it['id']}' is not grounded: its property {pid!r} names no "
+                    f"@req property of the delta requirement model")
+            items[it["id"]] = {"property": pid, "requirements": it.get("requirements"),
+                               "grounded": True}
+        out["intent_items"] = items
     return out

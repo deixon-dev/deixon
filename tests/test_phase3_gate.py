@@ -58,7 +58,9 @@ def _intent_file(tmp_path: Path, items: list) -> Path:
 
 def _grounded(pid: str) -> dict:
     return {"id": "I1", "text": "one holder at a time", "properties": [pid], "status": "grounded",
-            "grounding": {"slices": ["S1"], "bundles": []}}
+            "grounding": {"slices": ["S1"], "bundles": []},
+            "property": {"id": f"Golden.{pid}", "kind": "feature",
+                         "head": {"holds": True, "witness": {"trace": ["s0", "s1"]}}}}
 
 
 # ---------------------------------------------------------------- gate verdicts
@@ -75,6 +77,7 @@ def test_gate_passes_clean_change_with_guardrails(tmp_path):
     assert [(a["id"], a["tier"]) for a in report["guardrails"]["affected"]] == [("S1", "direct")]
     assert [b["id"] for b in report["guardrails"]["bundles"]] == ["new-thread"]
     assert report["guardrails"]["items"]["I1"]["supported"] == ["mutual-exclusion"]
+    assert report["guardrails"]["items"]["I1"]["verdict"] == "PASS"
 
 
 def test_gate_blocks_without_intent_and_on_invalid_intent(tmp_path):
@@ -111,10 +114,14 @@ def test_gate_accepted_ungrounded_proceeds(tmp_path):
                                         "status": "accepted-ungrounded",
                                         "acceptance": {"by": "owner", "date": "2026-10-18",
                                                        "decided_by": {"action": "accept", "request_id": "r1",
-                                                                      "client": "owner"}}}])
+                                                                      "client": "owner"}},
+                                        "property": {"id": "Golden.consensus", "kind": "feature",
+                                                     "head": {"holds": True,
+                                                              "witness": {"trace": ["s0", "s1"]}}}}])
     report = gate(store=store, baseline=fp, root=tmp_path, diff=DIFF, intent_path=accepted)
     assert report["verdict"] == "PASS"                    # the person's record, as accept_intent_item writes it
     assert report["guardrails"]["items"]["I1"]["unsupported"] == ["consensus"]
+    assert report["guardrails"]["items"]["I1"]["verdict"] == "PASS"
     bare = _intent_file(tmp_path, [{"id": "I1", "text": "t", "properties": ["consensus"],
                                     "status": "accepted-ungrounded",
                                     "acceptance": {"by": "owner", "date": "2026-10-18"}}])

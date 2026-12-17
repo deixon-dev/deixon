@@ -2191,8 +2191,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                                  ctx: Context = None) -> dict:
         """Ask the person to accept one intent item without grounding, and record their answer in the intent file.
         The change gate (``gate_change``) counts an ``accepted-ungrounded`` item only with the person's
-        record this tool writes (``acceptance.decided_by``); one the agent marked itself BLOCKs. Their yes sets the
-        item ``accepted-ungrounded`` with the record; their no sets it ``blocked``, saying so; with no elicitation
+        record this tool writes (``acceptance.decided_by``); one the agent marked itself BLOCKs. An
+        ``unformalizable`` item — one no checker can falsify — is accepted the same way and stays labelled
+        ``unformalizable`` with their record. Their yes sets the item ``accepted-ungrounded`` (or keeps it
+        ``unformalizable``) with the record; their no sets it ``blocked``, saying so; with no elicitation
         possible, or a decline, nothing is written and the question stays open (``root``, default the intent
         file's folder, holds the question log)."""
         from datetime import date as _date
@@ -2208,13 +2210,20 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return {"refused": "UnknownItem", "reason": f"no item {item!r} in {intent_path}"}
         where = root or str(p.parent)
         about = {"intent": str(p.resolve()), "item": item}
-        props = ", ".join(it.get("properties") or []) or "none"
-        question = (f"Accept intent item '{item}' with nothing grounding it? Its text: {it.get('text')} "
-                    f"(asserted properties: {props})")
+        unformalizable = it.get("status") == "unformalizable"
+        if unformalizable:
+            question = (f"Accept intent item '{item}' as unformalizable (no checker can falsify it)? "
+                        f"Its text: {it.get('text')} (why: {it.get('reason') or 'no reason given'})")
+            what = "unformalizable"
+        else:
+            props = ", ".join(it.get("properties") or []) or "none"
+            question = (f"Accept intent item '{item}' with nothing grounding it? Its text: {it.get('text')} "
+                        f"(asserted properties: {props})")
+            what = "ungrounded"
         why = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
         if why:
             _ask_record(where, "intent-accept", about, question, "refused", why)
-            return {"refused": "AcceptNeedsThePerson", "reason": f"accepting an item ungrounded needs the person's "
+            return {"refused": "AcceptNeedsThePerson", "reason": f"accepting an item {what} needs the person's "
                     f"yes, and they cannot be asked: {why}", "recorded_as_open": True}
         _ask_record(where, "intent-accept", about, question)
         result = await elicit_text(ctx, question, YesNoAnswer)
@@ -2232,7 +2241,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             p.write_text(json.dumps(rec, indent=1) + "\n")
             return {"status": "blocked", "item": it}
         ev = {**_evidence(ctx, "accept"), "typed": result.typed}
-        it["status"] = "accepted-ungrounded"
+        it["status"] = "unformalizable" if unformalizable else "accepted-ungrounded"
         it["acceptance"] = {"by": ev.get("client") or "the person", "date": _date.today().isoformat(),
                             "decided_by": ev}
         p.write_text(json.dumps(rec, indent=1) + "\n")
@@ -3307,7 +3316,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     def check_grounding(root: str, feature: str, module: str, cfg: str,
-                        store: str | None = None, requirements: str | None = None) -> dict:
+                        store: str | None = None, requirements: str | None = None,
+                        intent: str | None = None) -> dict:
         """Verify a feature's grounding: every ``@grounded`` target
         names a published interface operation or an accepted golden property, the
         feature instances its interfaces instead of re-stating them, and named
@@ -3315,10 +3325,14 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         prose may carry ``@grounded`` markers too (``requirements``); interfaces
         resolve published-first with the feature home as fallback; unlisted
         goldens are additionally verified automatically; partial coverage is
-        disclosed per target."""
+        disclosed per target. ``intent`` (the change-intent record) grounds each
+        feature item's ``property`` binding against the delta requirement model's
+        ``@req`` properties (piece b), refusing an item whose property names
+        nothing there."""
         from ..workflow.grounding import check_grounding as _ground
         try:
-            return _ground(root, feature, module, cfg, store=store, requirements=requirements)
+            return _ground(root, feature, module, cfg, store=store, requirements=requirements,
+                           intent=intent)
         except Refusal as exc:
             return _refusal(exc)
 
@@ -3326,11 +3340,20 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def property_fails_on_golden(root: str, bundle: str, module: str, cfg: str,
                                  service: str | None = None,
-                                 profile: str | None = None) -> dict:
-        """The bug-fix gate (a change with stated intent): run the property on the golden specs-I;
-        when it fails, statically confirm the counterexample against the code.
-        Fails-before/holds-after across the fix."""
+                                 profile: str | None = None,
+                                 kind: str = "bugfix") -> dict:
+        """The intent-property gate (a change with stated intent): for a bug-fix item run the property
+        on the golden specs-I and, when it fails, statically confirm the counterexample against the code
+        (fails-before/holds-after across the fix); for a feature item run it at head and report whether it
+        holds (``holds``), with ``witness`` left for the agent's own run/falsifiable assert to supply — a
+        hold with no witness is not a witness, so the binding reads BLOCK until one is recorded."""
+        from ..workflow.bugfix import feature_property as _feature
         from ..workflow.bugfix import property_fails as _gate
+        if kind == "feature":
+            return _feature(check=lambda: module_check(root, bundle, module, cfg, service, profile))
+        if kind != "bugfix":
+            return {"refused": "Refusal",
+                    "reason": f"kind must be 'bugfix' or 'feature', got {kind!r}"}
         return _gate(check=lambda: module_check(root, bundle, module, cfg, service, profile),
                      confirm=lambda: confirm_counterexample(root, bundle, module, cfg, service,
                                                             profile))
@@ -5637,6 +5660,33 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
             out["fresh_readings"] = fresh
         return out
+
+    @server.tool()
+    @_needs_run()
+    def refine_intent(root: str, intent_path: str, model: str | None = None,
+                      requirements: str | None = None) -> dict:
+        """Classify what a code change's intent (a bug description / feature request) is missing, and report the
+        change-intent stop rule. ``intent_path`` is the intent record (prose + items). ``model`` and
+        ``requirements`` — the delta requirements Alloy model and document, given together — add the checker
+        classifications (gap, contradiction, vacuous) and the already-true probe; without them only unformalizable
+        items are read, and completion is not claimed because the checker classifications never ran. An unanswered
+        gap or contradiction blocks completion and is never turned into an assumed spec; an unformalizable item
+        needs the person's yes (``accept_intent_item``). No property is synthesized."""
+        from ..refine.intent import classify_intent, completion_reasons, load_intent
+        if (model is None) != (requirements is None):
+            return {"refused": "IntentRefineRefused",
+                    "reason": "model and requirements go together: pass both or neither"}
+        try:
+            rec = load_intent(intent_path)
+            mp = rp = None
+            if model is not None:
+                mp = _paths(root, None, None, model, None, ".als")[0]
+                rp = resolve_spec_path(requirements, ".md", root=root, extra=[state_dir(root)])
+            findings = classify_intent(intent_path, mp, rp)
+        except Refusal as exc:
+            return _refusal(exc)
+        reasons = completion_reasons(root, findings, rec, model_given=model is not None)
+        return {"findings": [asdict(f) for f in findings], "done": not reasons, "reasons": reasons}
 
     @server.tool()
     @_needs_run()

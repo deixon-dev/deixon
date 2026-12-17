@@ -110,6 +110,31 @@ break in a change they are reviewing: the review says so first, in the same repo
    after-state the new golden. **No check:** the tool cannot tell an approval the person
    asked for from one they did not.
 
+## Refining the change's intent first
+
+Before the gate or review, classify what the change's intent (the bug report or feature request) is
+missing; otherwise the guardrails miss the change. `refine_intent` reads the intent record and, with a
+delta requirements model and document, reports each statement under one of the change-intent categories:
+`gap` (a symptom with no invariant, or a feature with no bound), `contradiction`, `already-true` (the base
+already satisfies it), `vacuous` (the base guardrails cannot be violated), and `unformalizable` (the person
+stated something no checker can falsify). Each finding goes to the person through `ask_user` in their words;
+their answers land in `questions.jsonl`.
+
+The stop rule has the same shape as the greenfield done-gate: an unanswered `gap` or `contradiction` blocks
+completion and is not turned into an assumed spec; an `unformalizable` item stays labelled, contributes no
+checkable property, and counts only with the person's recorded yes (`accept_intent_item`). A vague answer
+("it should just work") is recorded but is not falsifiable: the item becomes `unformalizable` rather than an
+assumed property.
+
+Each intent item then binds to at least one falsifiable property before the gate: the record's item carries a
+`requirements` link (the refined delta document) and a `property` binding. A bug-fix item's property is violated
+at base and clean at head (`property_fails_on_golden` fails-before/holds-after); a feature item's property is
+clean at head **with a witness** (a run/falsifiable assert or a trace exercising the new step), and a hold with
+no witness is not a witness. `gate_change` reports PASS/BLOCK **per item** from those verdicts, not from the
+item's own `status`: a binding with no verdict reads BLOCK `unverified`, an item with no binding reads BLOCK
+`unrefined`, and an `unformalizable` item is shown not-checked. An item whose property was not verified is not
+PASS.
+
 ## Reporting
 
 Report outcomes, not artifacts (`start.md` step 3): BLOCKING/WARN/FYI in the person's

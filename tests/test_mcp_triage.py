@@ -82,7 +82,9 @@ def _gate_files(tmp_path: Path):
     intent = tmp_path / "intent.json"
     intent.write_text(json.dumps({"kind": "feature", "prose": "add worker", "items": [
         {"id": "I1", "text": "one holder", "properties": ["mutual-exclusion"],
-         "status": "grounded", "grounding": {"slices": ["S1"], "bundles": []}}]}))
+         "status": "grounded", "grounding": {"slices": ["S1"], "bundles": []},
+         "property": {"id": "Golden.mutual-exclusion", "kind": "feature",
+                      "head": {"holds": True, "witness": {"trace": ["s0", "s1"]}}}}]}))
     return {"store": str(tmp_path / "store"), "baseline": fp, "root": str(root),
             "diff_path": str(diff), "intent_path": str(intent)}
 

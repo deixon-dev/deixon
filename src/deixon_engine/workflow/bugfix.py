@@ -27,3 +27,21 @@ def property_fails(*, check: Callable[[], dict], confirm: Callable[[], dict]) ->
     inner = conf.get("confirmation") or {}
     return {"fails": True, "counterexample": verdict.get("trace"),
             "confirmed": inner.get("verdict"), "confirmation": conf}
+
+
+def feature_property(*, check: Callable[[], dict],
+                     witness: Callable[[], dict] | None = None) -> dict:
+    """The feature half of the intent-property gate (piece b): the property must hold at head AND
+    carry a witness — a run/falsifiable assert instance or a trace exercising the new step — not
+    merely hold. ``check`` runs the property at head; ``witness`` supplies the witness (None when the
+    checker cannot produce one, in which case the binding reads BLOCK ``no witness``, never PASS)."""
+    verdict = check()
+    if verdict.get("refused"):
+        return {"holds": None, "witness": None, "refused": verdict["refused"],
+                "reason": verdict.get("reason", "")}
+    holds = verdict.get("outcome") == "clean"
+    w = witness() if witness is not None else {}
+    if isinstance(w, dict) and w.get("refused"):
+        return {"holds": holds, "witness": None, "refused": w["refused"],
+                "reason": w.get("reason", "")}
+    return {"holds": holds, "witness": (w or {}).get("trace") if isinstance(w, dict) else None}

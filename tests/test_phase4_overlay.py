@@ -102,7 +102,9 @@ def _gate_args(tmp_path: Path, overlay: Path | None) -> dict:
     intent = tmp_path / "intent.json"
     intent.write_text(json.dumps({"kind": "feature", "prose": "add worker + flag", "items": [
         {"id": "I1", "text": "one holder", "properties": ["mutual-exclusion"],
-         "status": "grounded", "grounding": {"slices": ["S1"], "bundles": []}}]}))
+         "status": "grounded", "grounding": {"slices": ["S1"], "bundles": []},
+         "property": {"id": "Golden.mutual-exclusion", "kind": "feature",
+                      "head": {"holds": True, "witness": {"trace": ["s0", "s1"]}}}}]}))
     return {"store": store, "baseline": fp, "root": tmp_path, "diff": DIFF,
             "intent_path": intent, "overlay": overlay}
 
