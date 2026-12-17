@@ -43,6 +43,15 @@ it — so a model that "passes" only because a rule was skipped will not get a v
   cardinality. A requirement with a number ("at most two") needs a scope that can exceed
   it, or it can never be violated.
 
+## Branch-condition models
+
+A model built from branch guards (`survey.branch_properties`) keeps the same shape: one
+`run` witness per guard, facts that link each guard's membership to its condition, and
+`assert`/`check` pairs for any cover, disjointness or implication claim. A claim with no
+witness run is refused before it is checked, and a guard whose witness is unsatisfiable is
+reported with its contradicting facts rather than as a pass. Guards the abstraction does
+not carry are named as not modelled; the verdicts speak only for the guards in the model.
+
 ## When a check fails
 
 - A counterexample to an assert is either a missing fact or a real gap: find out which

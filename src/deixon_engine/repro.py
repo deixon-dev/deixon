@@ -2515,6 +2515,12 @@ class FindingLog:
     def reproduction(self, rid: str) -> dict | None:
         return next((r for r in reversed(self._read("reproductions.jsonl")) if r["id"] == rid), None)
 
+    def confirmed_minimal_bounds(self, cid: str) -> dict:
+        """A recorded confirmation's ``minimal_bounds`` ({} when it carries none): the smallest numeric
+        bounds at which its confirmed violation still reproduces, reported beside the trace."""
+        conf = self.confirmation(cid)
+        return (conf or {}).get("minimal_bounds") or {}
+
     def record_confirmation(self, conf) -> None:
         """Record a static confirmation (``confirm.Confirmation``) in ``confirmations.jsonl``."""
         self._append("confirmations.jsonl", asdict(conf))
@@ -2648,6 +2654,8 @@ class FindingLog:
             rec.update(confirmation=confirmation_id, confirmation_verdict=conf["verdict"],
                        assumptions=conf.get("assumptions", []), not_checked=conf.get("not_checked", []),
                        depends_on=conf.get("depends_on", []), runtime=conf.get("runtime"))
+            if conf.get("minimal_bounds"):
+                rec["minimal_bounds"] = conf["minimal_bounds"]
         if rep is None and kind is not None:
             rec["kind_reason"] = kind_reason
             order = [str(t) for t in conf.get("kind_order") or []]

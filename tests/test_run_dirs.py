@@ -11,7 +11,7 @@ and the sampler's gates on a fake measurement, because a real 1 GiB of scratch i
 Phase C adds the wiring and the census: the tool decorator that opens and closes a run and the funnel that
 reports where it went (§5.2, §5.13), the sweep that takes the ambient temp (§5.1), the graph's declared
 ceiling (§5.14), ``main()``'s reap and sampler (§5.17), the admission that reads ``stop_admissions``
-(§5.14) — and the three static lists, held against an AST scan of ``src/``: the 34 runtime ``tempfile``
+(§5.14) — and the three static lists, held against an AST scan of ``src/``: the 38 runtime ``tempfile``
 sites and their 31 prefixes (§5.9), the 23 visible spawn sites — 25 calls, two defs spawning twice — plus
 the one string-literal spawn (§5.20), and every ``threading.Thread`` (§5.17).
 """
@@ -1070,7 +1070,7 @@ _SPAWN_CALLS = {"subprocess.Popen", "subprocess.run", "subprocess.call", "subpro
                 "subprocess.check_call", "os.system", "os.popen"}
 _TEMP_CALLS = {"mkdtemp", "mkstemp", "TemporaryDirectory", "NamedTemporaryFile"}
 
-#: The 34 runtime ``tempfile`` call sites in ``src/``, by (file, def, prefix): the 39 calls that pass a
+#: The 38 runtime ``tempfile`` call sites in ``src/``, by (file, def, prefix): the 41 calls that pass a
 #: prefix or a dir, minus the 5 that pass ``dir=`` (those write where they are told, not in the temp:
 #: ``go.py:83``, ``rawcache.py:110``, ``folder.py:166,187`` and ``process.py``'s ``dxe-launcher-``).
 #: 31 distinct prefixes over 34 sites, because ``dxe-apalache-``, ``golden-p5-`` and ``dxe-review-`` are
@@ -1085,6 +1085,10 @@ TEMP_SITES = {
     ("compose/check.py", "module_complete_schedule", "dxe-ctl-"): 1,
     ("compose/composition.py", "check_assumption", "dxe-assume-"): 1,
     ("compose/interfaces.py", "check_refinement", "dxe-ref-"): 1,
+    ("compose/interfaces.py", "check_version_equivalence", "dxe-eqv-"): 1,
+    ("survey/branch_properties.py", "branch_properties", "dxe-branch-"): 1,
+    ("survey/contract_proposals.py", "evaluate_candidate", "contract-proposal-"): 1,
+    ("review/equivalence.py", "_confirm_one", "dxe-eqvcfg-"): 1,
     ("confirm.py", "_pause_needed.check", "dxe-pause-"): 1,
     ("confirm.py", "_step_possible", "dxe-step-"): 1,
     ("confirm.py", "_tlc_loop_ids", "dxe-loop-"): 1,
@@ -1180,7 +1184,7 @@ SPAWN_SITES = {
 #: ``checker/process.py:130`` at ``3e32635``: the supervisor literal's ``Popen``. It moves when the module
 #: above the literal is edited, so the lint checks the literal's own parse against this one number — a
 #: second spawn inside the one literal the engine runs as source fails here instead of shipping unseen.
-_SUPERVISOR_SPAWN_LINE = 142
+_SUPERVISOR_SPAWN_LINE = 143
 
 #: Every ``threading.Thread`` in ``src/``, with the reason it is allowed to be outside the run's context.
 THREAD_SITES = {
@@ -1261,7 +1265,7 @@ def test_every_temp_prefix_is_in_the_swept_list():
     """A new temp prefix escaping the sweep fails here (§5.9, condition 6).
 
     The list the sweep walks (``process._TEMP_PREFIXES``) is held equal to the call sites: every prefix the
-    34 runtime ``tempfile`` sites pass must be swept, nothing else may be, and a new site — or a bare
+    36 runtime ``tempfile`` sites pass must be swept, nothing else may be, and a new site — or a bare
     ``mkdtemp()`` with no prefix at all, which no sweep could ever find — fails the scan."""
     from deixon_engine.checker import process as proc
 
@@ -1279,13 +1283,13 @@ def test_every_temp_prefix_is_in_the_swept_list():
         found[(rel, owner, prefix)] += 1
 
     assert found == Counter(TEMP_SITES), (found - Counter(TEMP_SITES), Counter(TEMP_SITES) - found)
-    assert sum(found.values()) == 34
+    assert sum(found.values()) == 38
     assert unprefixed == [], f"a temp site with no prefix the sweep could know: {unprefixed}"
 
     prefixes = {key[2] for key in found}
-    assert len(prefixes) == 31
+    assert len(prefixes) == 35
     assert set(proc._TEMP_PREFIXES) == prefixes | {_LAUNCHER_PREFIX}
-    assert len(proc._TEMP_PREFIXES) == 32
+    assert len(proc._TEMP_PREFIXES) == 36
 
 
 def test_the_sweep_takes_the_ambient_temp_not_the_run(pool, volume):

@@ -1893,3 +1893,56 @@ def flow_checks(q, mod, steps, located, *, pc_var: str = "pc", notes: list | Non
             # decided answer may move a verdict, as in branch_checks
             break
     return out
+
+
+# -- condition shapes for branch properties (survey/branch_properties.py) --------------------------------
+#
+# The condition facts below are the same readings ``branch_checks`` and ``conjunct_checks`` decide: a
+# Boolean test over one mapped field, an integer comparison of one mapped field against a literal the
+# spec itself compares or sets it against, and a top-level conjunction of those. Nothing is re-read
+# here: ``survey.branch_properties`` consumes these shapes and never calls the trace checks above, so
+# a condition this reader cannot decide is absent from any model built on it, and the model's
+# ``@code`` anchors say which conditions it does carry.
+
+def condition_shape(text: str, spellings: set[str], in_domain=lambda c: True) -> tuple | None:
+    """One conjunct's shape: ``("bool", polarity)`` or ``("cmp", op, c)``, read as the test ``field op c``
+    being true; None for any other form. ``in_domain(c)`` is the spec-domain check (``_in_domain``): a
+    comparison the spec never names is an abstraction the spec did not state, so it abstains."""
+    want = _bool_test(text, spellings)
+    if want is not None:
+        return ("bool", want)
+    cmp = _int_test(text, spellings)
+    if cmp is not None and in_domain(cmp[1]):
+        return ("cmp", cmp[0], cmp[1])
+    return None
+
+
+def conjunction_shapes(text: str, per_field: list) -> list | None:
+    """The shapes of a top-level conjunction: ``per_field`` is ``[(field, spellings, in_domain), ...]`` and
+    the result is ``[(field, shape), ...]`` in conjunct order, or None when any conjunct abstains
+    (a disjunction, a nested conjunction, a call, or a conjunct no single field decides). A leading
+    negation flips every shape's polarity, as ``conjunct_checks`` reads it."""
+    split = _split_top_and(text)
+    if split is None:
+        return None
+    negs, parts = split
+    out = []
+    for part in parts:
+        hits = []
+        for fld, spellings, in_domain in per_field:
+            shape = condition_shape(part, spellings, in_domain)
+            if shape is not None:
+                hits.append((fld, shape))
+        if len(hits) != 1:
+            return None
+        out.append(hits[0])
+    if negs % 2:
+        flipped = []
+        for fld, shape in out:
+            if shape[0] == "bool":
+                flipped.append((fld, ("bool", not shape[1])))
+            else:
+                flipped.append((fld, ("cmp", {"==": "!=", "!=": "==", "<": ">=", "<=": ">",
+                                               ">": "<=", ">=": "<"}[shape[1]], shape[2])))
+        out = flipped
+    return out

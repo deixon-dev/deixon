@@ -128,15 +128,15 @@ def test_read_skill_stays_when_checkers_are_missing():
 # ---------------------------------------------------------------- the literal skill pins and replay
 
 SKILL_PINS = {
-    "alloy-authoring": "1dc25b4678a25962ecd2721d343d5440bb74a14176682bc9b8358a63662af41f",
+    "alloy-authoring": "a489e1d35059d889cf60e4a72985f05f9a44645039b4f4bc39c4f74c8aca17a5",
     "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
-    "change-guard": "4fbb2f75b1c4dc3856da3d8bf5f547d27b201a8042fdc9647de59d47bb3931bc",
+    "change-guard": "f274c11f7a27e054c09df9dcef1415acabd0b0d07e3f4248bdbaeae24dfc6e46",
     "first-look": "16d4daae236d1020eeeeadc91f5f0838c1d56a7e24b23c6cd7e0e526805e4803",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
-    "model-slice": "77d72ad149dd3f861e06eb1eac529ef2378780de33c88a1603ad489ab1208030",
+    "model-slice": "36e17b17e219c47a683d3d1ca0146fb320939ec285d64b489dc5991d4fd35ac6",
     "refine-requirements": "114e0202fa3910e63e0a332ddf29258ae8357f55329cecff7f579d491775ffe1",
     "report-issue": "b32a292b2790009beeb347e02d2114f1a90386890578f7a984909eb4d2774580",
-    "review-diff": "275e80908d313cb2771be02de881301ad512b86173009649272fb95b1dc68fd0",
+    "review-diff": "b019eac2ddf1e6ca0ef2439f4b5a6351b5aec61181146e6ed172682edfc55585",
     "start": "e52dc9423e169e1bc6266891784fc509ca346e558ee6361fa9fd8fb28acd44da",
     "workflow": "616a20075f6fff2bb892f483e009326d87744b203778c101b520aa18c0ad75f0",
 }

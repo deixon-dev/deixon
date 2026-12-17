@@ -89,7 +89,7 @@ class Run:
                       gates: Gates = Gates(), refusals: Sequence[C.Refusal] = (),
                       language: str | None = None, pre_contract: tuple[int, int] = (0, 0),
                       previous_unknown: int | None = None, bound: str = "", constants: str = "",
-                      change: str = "", checked: str = "", incomplete: int | None = None,
+                      change: str = "", checked: str = "", grade: str = "", incomplete: int | None = None,
                       artefacts: Iterable[str] | None = None,
                       sources: Mapping[str, str] | None = None,
                       round_label: str | None = None) -> Report:
@@ -126,7 +126,7 @@ class Run:
         report = build(label, currents, comparison, diff=diff, head=head, gates=gates,
                        store=self.store, refusals=refusals, language=language, pre_contract=pre_contract,
                        previous_unknown=previous_unknown, bound=bound, constants=constants,
-                       change=change, checked=checked, incomplete=incomplete, artefacts=artefacts,
+                       change=change, checked=checked, grade=grade, incomplete=incomplete, artefacts=artefacts,
                        sources=sources)
         if self.store is not None:
             report.persist(self.store, artefacts=artefacts, sources=sources)

@@ -50,6 +50,22 @@ and skill say so in the result's `golden` block.
    - The counterexample is the model's. Before calling a break a bug, confirm it against the code
      (`confirm_counterexample` gives the verdict; `report_finding` refuses bug status without
      its id).
+   - **Behaviour comparison** (`equivalence`, beside the properties above): for each paired
+     **TLA+** spec whose base and head checks are both modelled (TLA+-only: the Alloy path via
+     `_review_als` is not wired, so an Alloy-only pair gets no line), whether every head trace
+     stays within the base trace set — reported within its cfg bounds as behaviour-preserving
+     within bounds, never as unqualified equivalence, or as a diverging trace (**checked**: the review's `equivalence` lines carry their bounds). A confirmed
+     divergence is a `breaks`-style `introduced` entry above and owes the same one sentence,
+     quoting the subset claim (**checked**: `check_review_report` refuses an implications
+     entry with no sentence). A `diverges-unconfirmed` or `omitted` result is named in the
+     review's `equivalence` lines only — it never joins `implications`, so no report sentence
+     is owed for it: say it was not confirmed against both versions' code (never call an
+     unconfirmed divergence confirmed); for an omitted pair name why no comparison was made (no shared
+     identity mapping, or a side that could not be checked) (**No check**: the wording is
+     agent discipline; the gate checks only sentences for implications entries).
+     Report the bounds with every line: the claim is only as strong as the cfg constants,
+     the profile and the identity mapping it was checked under (**checked**: the review's
+     equivalence line carries its bounds).
 2. **The spec diff in plain words**, exactly as returned.
    - Renamed specs pair across sides before the diff: TLA by the cfg's declared properties,
      Alloy by the module line. Unique matches only — zero or several candidates pair nothing.

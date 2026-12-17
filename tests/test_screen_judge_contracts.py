@@ -22,12 +22,17 @@ from deixon_engine.judge import (
 )
 from deixon_engine.layout import state_path
 from deixon_engine.survey.judge_contracts import (
+    CONTRACT_PROPOSAL_CONTRACT,
+    CONTRACT_PROPOSAL_SCHEMA,
     MARKER_TRIAGE_CONTRACT,
     MARKER_SCHEMA,
     SCREEN_CONTRACT,
     SCREEN_SCHEMA,
     SECOND_READ_CONTRACT,
     SECOND_READ_SCHEMA,
+    contract_proposal_agrees,
+    contract_proposal_brief,
+    contract_proposal_call,
     marker_agrees,
     marker_call,
     marker_triage_brief,
@@ -37,6 +42,7 @@ from deixon_engine.survey.judge_contracts import (
     second_read_agrees,
     second_read_brief,
     second_read_call,
+    validate_contract_proposal_output,
     validate_marker_output,
     validate_screen_output,
     validate_second_read_output,
@@ -58,10 +64,10 @@ def _hermetic_env(monkeypatch):
 
 
 def test_contracts_are_shaped_and_unknown_to_the_table():
-    for schema in (SCREEN_SCHEMA, SECOND_READ_SCHEMA, MARKER_SCHEMA):
+    for schema in (SCREEN_SCHEMA, SECOND_READ_SCHEMA, MARKER_SCHEMA, CONTRACT_PROPOSAL_SCHEMA):
         _check_schema_shape(schema)
-    assert len({SCREEN_CONTRACT, SECOND_READ_CONTRACT, MARKER_TRIAGE_CONTRACT}) == 3
-    for version in (SCREEN_CONTRACT, SECOND_READ_CONTRACT, MARKER_TRIAGE_CONTRACT):
+    assert len({SCREEN_CONTRACT, SECOND_READ_CONTRACT, MARKER_TRIAGE_CONTRACT, CONTRACT_PROPOSAL_CONTRACT}) == 4
+    for version in (SCREEN_CONTRACT, SECOND_READ_CONTRACT, MARKER_TRIAGE_CONTRACT, CONTRACT_PROPOSAL_CONTRACT):
         skip, flag, _ = _calibration_gate(version, "any-model")
         assert skip is None and flag == "uncalibrated-judgment"
 
@@ -77,6 +83,9 @@ def test_briefs_carry_the_nonce_and_never_the_rank_score_or_signals():
     assert r["version"] == SECOND_READ_CONTRACT and "no second writer" in r["brief"]
     m = marker_triage_brief(PROPOSAL, "SETUP-ONLY", "writers run at setup", EXCERPTS)
     assert m["version"] == MARKER_TRIAGE_CONTRACT and "SETUP-ONLY" in m["brief"]
+    cp = contract_proposal_brief({"function": "shop.cart.Cart.add", "kind": "docstring-claim", "quote": "Thread-safe."}, EXCERPTS)
+    assert cp["version"] == CONTRACT_PROPOSAL_CONTRACT and cp["nonce"] in cp["brief"]
+    assert "Thread-safe." in cp["brief"] and "worth proposing" in cp["brief"]
 
 
 def test_screen_validation_accepts_good_verdicts():

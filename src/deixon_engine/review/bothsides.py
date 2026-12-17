@@ -17,6 +17,7 @@ from ..errors import Refusal
 from ..gitexport import extract_tree
 
 _KNOWN = ("clean", "violated", "deadlock")
+_MODELLED_LIKE = ("clean", "violated", "deadlock", "unmodelled")
 
 
 def _export(repo: Path, ref: str, dst: Path) -> None:
@@ -109,5 +110,30 @@ def diff_check_slice(repo: str | Path, base_ref: str, spec: str | Path, base_spe
         base_index = tree_index(broot)
         base_outcome = _check(base_index, _bundle_for(base_index, mspec), mspec,
                               _model_for(propose(broot, service, index=base_index), profile))
-    return {"head": head_outcome, "base": base_outcome,
-            "direction": _direction(head_outcome, base_outcome)}
+        # Version-to-version behaviour comparison (review/equivalence.py, the same line
+        # the review emits): head traces within base traces, beside the direction. It runs
+        # here, while the base export still exists: the base spec is staged inside it, so
+        # its confirmation reads base code; the head spec is checked against the working
+        # tree. An unmodelled or refused side has no trace set to compare and gets no line.
+        eq = None
+        if (head_outcome.get("outcome") in _MODELLED_LIKE and base_outcome.get("outcome") in _MODELLED_LIKE
+                and head_outcome.get("outcome") != "unmodelled" and base_outcome.get("outcome") != "unmodelled"):
+            try:
+                from ..review.equivalence import check_pair
+                eq = check_pair(mspec, spec, spec.with_suffix(".cfg"),
+                                base_index=base_index, head_index=head_index,
+                                profile=profile or "none")
+            except Exception as exc:
+                eq = {"status": "omitted", "reason": f"{type(exc).__name__}: {exc}"}
+    out = {"head": head_outcome, "base": base_outcome,
+           "direction": _direction(head_outcome, base_outcome)}
+    if eq is not None:
+        out["equivalence"] = {kk: vv for kk, vv in eq.items() if kk not in ("run", "entry")}
+        if eq.get("entry") is not None:
+            out["equivalence"]["entry"] = eq["entry"]
+            # the omitted/why text lives on the entry (equivalence.reason), beside the
+            # status here, as the review's per-spec line carries it
+            nested = (eq["entry"].get("equivalence") or {}).get("reason")
+            if nested and "reason" not in out["equivalence"]:
+                out["equivalence"]["reason"] = nested
+    return out

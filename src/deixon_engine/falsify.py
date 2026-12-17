@@ -316,3 +316,104 @@ def probe_bounds(mod: TlaModule, cfg: TlcConfig, *, timeout: float = 120) -> lis
              "; verdict unchanged when raised by one" if changed is False else "")
         out.append(BoundProbe(const, tuple(vars_), reached, changed, detail))
     return out
+
+
+@dataclass(frozen=True)
+class MinimisedBounds:
+    """The lowest numeric cfg bounds at which a violation still reproduces, and how that was settled.
+
+    ``bounds`` maps every numeric constant in the cfg to the smallest value at which the checker still
+    reports the base run's violation (the same outcome and the same violated obligation), found by
+    lowering each bound one step at a time and re-running the checker at every step. ``status`` is
+    ``minimal`` only when the search completed: at ``bounds`` the violation reproduced, and lowering
+    any one bound by a further step (with the others at ``bounds``) was re-run and did not reproduce
+    it. ``unchanged`` means there was nothing to search (no numeric bounds, or the base run is no
+    violation). ``budget-stopped`` and ``incomplete`` mean the search did not finish, and ``bounds``
+    is then the original configuration, never a runner-up dressed as minimal. ``shortened`` is
+    ``bounds != original`` (only a completed search can shorten)."""
+
+    bounds: dict[str, str]
+    original: dict[str, str]
+    status: str            # minimal | unchanged | budget-stopped | incomplete
+    shortened: bool
+    runs: int              # checker runs the search spent (the base run is not counted)
+    note: str
+
+
+def minimise_bounds(mod: TlaModule, cfg: TlcConfig, base_run, *, timeout: float = 120, budget: int = 20,
+                    library: list | None = None, deadline: float | None = None) -> MinimisedBounds:
+    """Find the smallest numeric bounds at which ``base_run``'s violation still reproduces.
+
+    The downward dual of ``probe_bounds``: each numeric constant in ``cfg`` (a non-negative decimal
+    value; model values and negative values are not bounds to shrink) is lowered one step at a time,
+    in sorted order, re-running the checker through ``run_variant`` at every step and keeping the
+    last value at which the same violation (same outcome, same violated obligation) still occurs.
+    The search is per bound, with the others held at the values already found, so ``bounds`` is
+    minimal in that coordinate sense, and the note says so. It stops at the first lowered value at
+    which the violation no longer occurs; that step must hold cleanly, or minimality is unproven.
+
+    Only constants the cfg assigns a number to are searched, and only down to 0. The verdict never
+    changes: this weakening buys a smaller reported configuration, reported beside the trace. The
+    search spends at most ``budget`` checker runs (and starts none past ``deadline``, a
+    ``time.monotonic`` mark); a search the budget stops reports the original bounds and says so in
+    ``note``, as does one a checker error or timeout leaves inconclusive.
+    """
+    from dataclasses import replace
+
+    original = dict(cfg.constants)
+    numeric = {k: int(v) for k, v in sorted(cfg.constants.items()) if re.fullmatch(r"\d+", v or "")}
+    if base_run is None or base_run.outcome not in ("invariant", "property", "deadlock"):
+        outcome = None if base_run is None else base_run.outcome
+        return MinimisedBounds(bounds=dict(original), original=dict(original), status="unchanged",
+                               shortened=False, runs=0,
+                               note=f"the base run is not a violation (outcome: {outcome}); nothing to minimise")
+    if not numeric:
+        return MinimisedBounds(bounds=dict(original), original=dict(original), status="unchanged",
+                               shortened=False, runs=0,
+                               note="no numeric bounds in the cfg to minimise; the original bounds are reported")
+    violated = base_run.violated or base_run.outcome
+
+    def probe(values: dict[str, int]):
+        """True: the same violation at these values. False: the checker holds cleanly. None: inconclusive."""
+        trial = replace(cfg, constants={**cfg.constants, **{k: str(v) for k, v in values.items()}})
+        try:
+            run = run_variant(mod, mod.text, trial, timeout=timeout, deadlock=True, library=library)
+        except Exception:
+            return None
+        if (run.outcome, run.violated) == (base_run.outcome, base_run.violated):
+            return True
+        return False if run.outcome == "clean" else None
+
+    current = dict(numeric)
+    runs = 0
+    for name in sorted(numeric):
+        value = current[name]
+        while value > 0:
+            if runs >= budget or (deadline is not None and time.monotonic() > deadline):
+                return MinimisedBounds(bounds=dict(original), original=dict(original),
+                                       status="budget-stopped", shortened=False, runs=runs,
+                                       note=(f"bound search stopped after {runs} checker run(s) (budget {budget}): "
+                                             "the original bounds are reported, not minimised"))
+            runs += 1
+            verdict = probe({**current, name: value - 1})
+            if verdict is None:
+                return MinimisedBounds(bounds=dict(original), original=dict(original), status="incomplete",
+                                       shortened=False, runs=runs,
+                                       note=(f"bound search stopped inconclusive at {name}={value - 1}: the checker "
+                                             "neither reproduced the violation nor held cleanly there, so no "
+                                             "smaller bound is reported; the original bounds stand, not minimised"))
+            if verdict is False:
+                break
+            value -= 1
+        current[name] = value  # lowest reproducing value for this bound, given the others at theirs
+    bounds = {**original, **{k: str(v) for k, v in sorted(current.items())}}
+    lowered = [f"{k} {int(original[k])} -> {current[k]}" for k in sorted(current) if current[k] != numeric[k]]
+    if lowered:
+        note = (f"lowered one step at a time, re-running the checker at each step, until lowering a bound "
+                f"further loses the {violated} violation: {', '.join(lowered)}; every other numeric bound was "
+                "already minimal with the rest at these values")
+    else:
+        note = (f"every numeric bound is already the lowest at which the {violated} violation occurs: lowering "
+                "any one by a step (with the rest at these values) loses it")
+    return MinimisedBounds(bounds=bounds, original=dict(original), status="minimal",
+                           shortened=bounds != original, runs=runs, note=note)

@@ -10,7 +10,10 @@ review report is the record the gate checks::
 
 ``check_review_report`` re-runs the review from the roots (hermetic: the agent's copy of
 the output is never trusted) and ``check_report`` verifies, per entry: the property broke
-or restored there; the scenario quotes the implication's counterexample scenario exactly;
+or restored there (a confirmed head-trace divergence carries origin ``introduced`` and
+owes the same sentence; an unconfirmed divergence or an omitted comparison is named in
+the review's ``equivalence`` lines only and owes no sentence); the scenario quotes the
+implication's counterexample scenario exactly;
 a present claim is quoted in the sentence, and a missing one is said to be missing. An
 empty scenario quotes empty (Alloy entries carry State/Result scenarios like the rest);
 the gate cannot demand what the review does not produce.
@@ -194,7 +197,10 @@ def review_id(review_output: dict) -> str:
                               e.get("claim") or "", bool(e.get("claim_missing")))
                              for e in review_output.get("implications", [])],
             "breaks": review_output.get("breaks", []), "restores": review_output.get("restores", []),
-            "out_of_clone_clients": review_output.get("out_of_clone_clients", [])}
+            "out_of_clone_clients": review_output.get("out_of_clone_clients", []),
+            "equivalence": [(s, eq.get("status"), eq.get("bounds") or {})
+                            for m in review_output.get("modules", [])
+                            for s, eq in sorted((m.get("equivalence") or {}).items())]}
     return hashlib.sha256(json.dumps(owed, sort_keys=True, default=str).encode()).hexdigest()
 
 

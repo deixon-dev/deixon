@@ -16,15 +16,15 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **117 tools, 466 parameter slots (279 required), 51 distinct
-   structured parameter names over 58 tool x parameter slots** (26 array / 13 object / 12
+   than copied from prose: **118 tools, 469 parameter slots (281 required), 52 distinct
+   structured parameter names over 59 tool x parameter slots** (27 array / 13 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
    that rule; ``record_reading.reading`` (``dict | str``) resolves to object; ``screen_slices``
    (``int | str``) resolves to integer.  The shortest shipped tool description is 63 characters;
    the check requires at least 40, so an emptied description is red.
 2. **A per-tool minimal valid call through the protocol.**  One real stdio server session lists
-   the tools and calls each of the 117 registered tools with a schema-valid argument set built
+   the tools and calls each of the 118 registered tools with a schema-valid argument set built
    from a constructed fixture tree.  Each reply must be a JSON object in the tool's own shape:
    either a result object or the documented ``{"refused": <class>, "reason": <text>}`` body —
    never a schema/transport error and never a raw traceback.  The tools are parametrised by
@@ -76,12 +76,12 @@ SERVER = SERVER_MODULE.build_server(prerequisite_problems=[])
 TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
-TOOL_COUNT = 117
-PARAM_SLOTS = 466
-REQUIRED_SLOTS = 279
-STRUCTURED_SLOTS = 58
-STRUCTURED_NAMES = 51
-STRUCTURED_BY_TYPE = {"array": 26, "object": 13, "integer": 12}
+TOOL_COUNT = 118
+PARAM_SLOTS = 469
+REQUIRED_SLOTS = 281
+STRUCTURED_SLOTS = 59
+STRUCTURED_NAMES = 52
+STRUCTURED_BY_TYPE = {"array": 27, "object": 13, "integer": 12}
 MIN_DESCRIPTION = 40
 
 #: The two tools that read no state a refusal can come from, so they answer a pass on the
@@ -589,7 +589,7 @@ async def _call_matrix(fx: dict, arguments_for, *, person: bool) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_contract(tmp_path_factory) -> dict:
-    """One session lists all tools and makes one minimal valid call to each of the 117."""
+    """One session lists all tools and makes one minimal valid call to each of the 118."""
     base = tmp_path_factory.mktemp("mcp-tool-contract")
     fx = _contract_fixture(base)
     return asyncio.run(_call_matrix(fx, _minimal_arguments, person=True))
@@ -597,7 +597,7 @@ def protocol_contract(tmp_path_factory) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_refusals(tmp_path_factory) -> dict:
-    """One session calls all 117 tools against one malformed fixture."""
+    """One session calls all 118 tools against one malformed fixture."""
     base = tmp_path_factory.mktemp("mcp-tool-refusal")
     fx = _refusal_fixture(base)
     return asyncio.run(_call_matrix(fx, _refusal_arguments, person=True))

@@ -17,7 +17,14 @@
    it **breaks**. A property sentence (a declared property's body) that changed without
    moving a verdict is classified ``introduced`` at the head that carries the new text
    only when both sides are modelled (neither refused), with the plain-words diff
-   naming the edit.
+   naming the edit. Beside that comparison, each paired spec whose base and head
+   checks are both modelled also gets the version-to-version behaviour comparison
+   (``review/equivalence.py``): whether every head trace stays within the base trace
+   set, reported within the cfg's bounds as behaviour-preserving or as a diverging
+   trace confirmed against both versions' code. Only a confirmed divergence joins
+   ``implications`` (a breaks-style entry); an unconfirmed divergence stays
+   model-level and a pair with no shared identity mapping is named as omitted in
+   the ``equivalence`` lines — neither passes, and neither owes a report sentence.
 4. **The interface-stability stop rule**: if every changed module still refines an
    interface the diff did not change, its clients are unaffected and the review stops.
 5. Otherwise every client spec instantiating a changed interface is re-checked against
@@ -53,6 +60,7 @@ from ..index.tree import tree_index
 from ..skeleton import tagged_forms
 from ..skeleton.tla import generate as generate_skeleton
 from .implications import alloy_entry, tla_entry
+from .equivalence import check_pair as _check_equivalence
 from .preconditions import call_facts, precondition_calls
 from .stale import stale_models
 from .touched import base_proposals, touched_proposals
@@ -382,6 +390,9 @@ class ModuleReview:
     # (cited code is absent on one side) or no-base (head fails, no base check to compare)
     origins: dict[str, str] = field(default_factory=dict)
     origin_reasons: dict[str, str] = field(default_factory=dict)       # why an origin was assigned
+    # version-to-version behaviour comparison per paired spec (review/equivalence.py): spec path ->
+    # its line dict (equivalent / diverges / diverges-unconfirmed / omitted, always with bounds)
+    equivalence: dict[str, dict] = field(default_factory=dict)
 
 
 def _summary(v) -> dict:
@@ -730,6 +741,37 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                     if changed:
                         mr.origins[k] = "introduced"
                         mr.origin_reasons[k] = f"property text changed: {', '.join(changed)}"
+                # version-to-version behaviour comparison: head traces within base traces,
+                # beside restores/breaks, never instead of them (equivalence.py). Modelled
+                # sides only: a refused or unmodelled side has no trace set to compare.
+                if (bo.get("outcome") in _MODELLED and ho.get("outcome") in _MODELLED
+                        and bo.get("outcome") != "unmodelled" and ho.get("outcome") != "unmodelled"):
+                    try:
+                        eq = _check_equivalence(bpath, hs[k], cfg_h, base_index=base,
+                                                head_index=head,
+                                                profile=model.label() if model else "none",
+                                                lib=library(head, b))
+                    except Exception as exc:      # the review goes on; the line names why
+                        eq = {"status": "omitted",
+                              "entry": {"property": "HeadTracesWithinBase", "effect": "omitted",
+                                        "spec": k, "origin": None, "lang": "tla",
+                                        "claim": "every behaviour the head spec allows is allowed by the base spec (head traces within the base trace set, within bounds)",
+                                        "claim_missing": False, "counterexample": None, "code": [],
+                                        "test_outline": None,
+                                        "test_outline_reason": "no diverging trace: the subset check was not run",
+                                        "in_words_owed": "one sentence in the person's domain words: why no behaviour comparison was made for this pair",
+                                        "equivalence": {"status": "omitted", "bounds": {},
+                                                        "reason": f"{type(exc).__name__}: {exc}"}}}
+                    mr.equivalence[k] = {kk: vv for kk, vv in eq.items() if kk != "run"}
+                    if eq.get("status") == "diverges":
+                        implications.append(eq["entry"])
+                        if k not in mr.origins:
+                            mr.origins[k] = "introduced"
+                            mr.origin_reasons[k] = ("head has a behaviour the base spec does not allow "
+                                                    "(confirmed against both versions' code)")
+                    # diverges-unconfirmed and omitted stay named in mr.equivalence
+                    # only (design s2/s4): they are not breaks, and owe no report
+                    # sentence; only a confirmed divergence joins implications.
             elif mr.checks[k].get("outcome") in ("violated", "deadlock"):
                 mr.origins[k] = "no-base"
             elif mr.checks[k].get("outcome") == "unmodelled":

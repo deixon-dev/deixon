@@ -2734,6 +2734,23 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         return {"exit": code, "report": report, "stats": stats}
 
     @server.tool()
+    @_needs_run("repo")
+    def propose_contracts(repo: str, pkg: str, proposals: list[dict] | None = None) -> dict:
+        """Propose contract properties for the golden store: list the stated contract claims readable
+        at ``<repo>/<pkg>`` (docstring thread-safety claims, stated preconditions, stated contracts)
+        and check each authored candidate in ``proposals`` (``spec``/``cfg``/``name`` in
+        ``<pkg>/.deixon/``, with its English claim comment above the definition) against the checker.
+        ``offerable`` holds only candidates that held in a bounded run and a mutant refuted -- so each
+        can fail; a falsified candidate is dropped (a finding about the proposal, not a filed finding),
+        an unrefuted or claim-less one is not offered. Returns ``golden_review_properties`` for
+        ``golden_review``; nothing joins the store here -- the person's accept there is the only intake."""
+        from ..survey.contract_proposals import propose_contracts as _propose
+        try:
+            return _propose(repo, pkg, proposals or [])
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
     def tla_check(module: str, cfg: str, profile: str = "none", neighbours: dict | None = None) -> dict:
         """Lint, model-check and falsify a TLA+ module. Returns a verdict that names its bounds (with TLC's
         counterexample under ``trace`` when a property is violated or the model deadlocks), or a refusal.
@@ -4525,7 +4542,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``backend`` selects the checker: "tlc" (default behaviour), "apalache" (symbolic, bounded;
         needs Snowcat ``@type`` annotations in the spec), or omitted/"auto" (TLC first, with automatic
         escalation to Apalache when TLC times out on an annotated spec; only violations are adopted,
-        so a bounded hold never flows downstream dressed as exhaustive). ``apalache_length`` bounds
+        so a bounded hold never flows downstream dressed as exhaustive). A clean Apalache verdict
+        carries a ``grade``: ``inductive`` when Apalache's inductive check (Init, then one Next step
+        from the invariants' conjunction) passes, else ``bounded hold`` to the stated length; a
+        bounded hold never reads as exhaustive. ``apalache_length`` bounds
         the symbolic run in steps (default 10); ``apalache_timeout`` caps it in seconds.
         A cfg's ``Instances = N`` is checked as declared when the profile states no instance count (its worst case
         of 2 is a default); a profile that states its instances (a manifest's replicas, an answer) still sets the
@@ -4996,7 +5016,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                                profile: str | None = None) -> dict:
         """Statically confirm a module spec's counterexample against the code, without running anything:
         runs the spec to get TLC's trace, then checks each preemption and each step's writes against
-        the code. Steps are located by @at tags or <Spec>.points.json. Returns confirmed / refuted /
+        the code. A confirmed result carries `minimal_bounds` beside the trace: the smallest numeric
+        cfg bounds at which the same violation still reproduces, or the original bounds with a note saying
+        the search stopped. It never changes the verdict. Steps are located by @at tags or <Spec>.points.json. Returns confirmed / refuted /
         uncertain with reasons, assumptions and open questions; branch conditions are checked only in
         part. A confirmed result is "statically confirmed" evidence. The runtime is judged from the
         deployment model (service/profile), else the answers file, else the stored model, else unknown

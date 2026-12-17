@@ -383,6 +383,9 @@ class Confirmation:
     # artifact (outside the id hash: the hash inputs are enumerated explicitly)
     spec: str | None = None
     cfg: str | None = None
+    # the smallest numeric bounds at which a confirmed violation still reproduces (falsify.minimise_bounds,
+    # MinimisedBounds as a dict); filled after the verdict, outside the id hash: it reports, it decides nothing
+    minimal_bounds: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -10189,6 +10192,17 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
                                                          else f"{ck['kind']}: {ck['reason']}") + ")")
     else:
         kind, kind_reason, kind_order = None, f"not decided: the verdict is {v}", []
+    minimal_bounds: dict = {}
+    if v == "confirmed":
+        # Report-only, beside the trace: the smallest numeric bounds at which the violation still
+        # reproduces (design 2026-12-16-counterexample-minimisation). The verdict and the id hash
+        # above never see it; a budget-stopped search reports the original bounds and says so.
+        from dataclasses import asdict as _asdict
+        from .falsify import minimise_bounds as _minimise_bounds
+        try:
+            minimal_bounds = _asdict(_minimise_bounds(mod, conf, run))
+        except Exception:
+            minimal_bounds = {}
     return Confirmation(
         id=cid, subject=subject or mod.name, violated=run.violated, outcome=run.outcome, runtime=runtime,
         verdict=v, reasons=reasons, schedule=sched, locations=loc_out, preemptions=pres,
@@ -10198,4 +10212,4 @@ def confirm_counterexample(index: CodeIndex, run: TLCRun, spec: str | Path, cfg:
         evidence="statically confirmed" if v == "confirmed" else "model-level", kind=kind, kind_reason=kind_reason,
         kind_order=kind_order, diagnostics=diagnostics,
         branch_notes=_branch_notes(code, mod, steps, locs, pc_var),
-        spec=str(spec), cfg=str(cfg))
+        spec=str(spec), cfg=str(cfg), minimal_bounds=minimal_bounds)

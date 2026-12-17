@@ -205,6 +205,14 @@ resolve through the names the code actually reads, callee guards and
 loop entries demote rather than refute, and initial-state steps
 contradicting the constructors are demoted.
 
+Selected branch conditions can also be asked as properties (experimental):
+`survey.branch_properties` turns the guards it can decide into an Alloy model — a witness
+`run` per guard and `check`s for cover, disjointness, implication between guards, and
+reachability — and reports each verdict over the modelled guards only. Guards the
+abstraction abstains on (a call in the test, a disjunction, an unmapped read) are listed
+as not modelled; there is no whole-function cover claim and no region listing, and an
+unreachable guard is reported with the facts that contradict its witness.
+
 A structural counterexample becomes a *structural defect* only when
 `confirm_alloy_instance` maps every atom through `-- @code` tags and
 checks each trace step against the code, statically; filed defects list
@@ -226,7 +234,10 @@ When TLC times out on a spec carrying Snowcat `@type` annotations, the
 check escalates automatically: an Apalache violation is adopted with
 its trace (and faces the same confirmation bar before any bug status),
 while anything else keeps the timeout with a note — a bounded hold
-never flows downstream dressed as exhaustive. `module_check` takes
+never flows downstream dressed as exhaustive. A clean Apalache verdict
+says how the hold was established: `inductive` when the inductive check
+passes (Init, then one Next step from the invariants' conjunction), else
+`bounded hold` to the stated length. `module_check` takes
 `backend` (`tlc`, `apalache`, or omitted for auto) with `apalache_length`
 and `apalache_timeout` budgets. Ask for Apalache directly on data-heavy
 slices TLC cannot reach; annotate first (types inside the declaration

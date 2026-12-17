@@ -211,6 +211,11 @@ def test_narrowed_lock_breaks(pair):
     assert out["base"]["outcome"] == "clean"
     assert out["direction"] == "breaks"
 
+    # The two specs do not share an identity mapping (the head adds `seen`), so the
+    # version-to-version comparison is omitted and named, never passed or failed.
+    assert out["equivalence"]["status"] == "omitted"
+    assert "identity mapping" in out["equivalence"]["reason"]
+
 
 def test_atomic_head_against_racy_base_restores(pair):
     repo, head, base = pair
@@ -224,6 +229,14 @@ def test_unchanged_spec_is_same(pair):
     repo, head, base = pair
     out = _check(repo, base, base)
     assert out["direction"] == "same"
+
+
+def test_identical_pair_is_behaviour_preserving_within_bounds(pair):
+    repo, head, base = pair
+    out = _check(repo, base, base)
+    assert out["direction"] == "same"
+    assert out["equivalence"]["status"] == "equivalent"
+    assert "behaviour-preserving within bounds" in out["equivalence"]["line"]
 
 
 def test_racy_both_sides_is_pre_existing(pair):
@@ -319,16 +332,22 @@ def test_new_specs_pass_the_edit_gate(pair):
 MUTATIONS = {
     "head-verdict-used-for-both-sides": (
         "review/bothsides.py",
-        '    return {"head": head_outcome, "base": base_outcome,\n            "direction": _direction(head_outcome, base_outcome)}\n',
-        '    base_outcome = head_outcome  # mutation: the head verdict is used for both sides\n    return {"head": head_outcome, "base": base_outcome,\n            "direction": _direction(head_outcome, base_outcome)}\n',
+        '    out = {"head": head_outcome, "base": base_outcome,\n           "direction": _direction(head_outcome, base_outcome)}\n',
+        '    base_outcome = head_outcome  # mutation: the head verdict is used for both sides\n    out = {"head": head_outcome, "base": base_outcome,\n           "direction": _direction(head_outcome, base_outcome)}\n',
         "test_narrowed_lock_breaks",
+    ),
+    "equivalence-line-dropped": (
+        "review/bothsides.py",
+        '    if eq is not None:\n        out["equivalence"] = {kk: vv for kk, vv in eq.items() if kk not in ("run", "entry")}\n',
+        '    if False:  # mutation: the equivalence line is dropped\n        out["equivalence"] = {kk: vv for kk, vv in eq.items() if kk not in ("run", "entry")}\n',
+        "test_identical_pair_is_behaviour_preserving_within_bounds",
     ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"head-verdict-used-for-both-sides"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {"head-verdict-used-for-both-sides", "equivalence-line-dropped"}
+    assert len(MUTATIONS) == 2
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

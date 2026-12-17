@@ -81,7 +81,8 @@ _TEMP_PREFIXES = (
     "dxe-ctl-", "dxe-gold-", "dxe-golden-", "dxe-graph-", "dxe-guard-", "dxe-impact-", "dxe-jreplay-",
     "dxe-jvm-", "dxe-kind-", "dxe-launcher-", "dxe-loop-", "dxe-mod-", "dxe-order-", "dxe-pause-", "dxe-plat-",
     "dxe-ref-", "dxe-replay-", "dxe-rev-", "dxe-review-", "dxe-step-", "dxe-tlc-", "dxe-touched-",
-    "dxe-var-", "golden-p5-", "golden-review-",
+    "dxe-var-", "dxe-eqv-", "dxe-eqvcfg-", "golden-p5-", "golden-review-",
+    "dxe-branch-", "contract-proposal-",
 )
 
 #: The supervisor a native checker runs under (``python -c <this>``). It is a string rather than a module

@@ -34,6 +34,7 @@ class Verdict:
     artefacts: tuple[str, ...] = field(default_factory=tuple)  # e.g. "bound artefact: ..."
     falsified: Mapping[str, str] = field(default_factory=dict)   # obligation -> mutant that broke it
     unrefuted: tuple[str, ...] = field(default_factory=tuple)    # obligations no mutant broke (principle 2)
+    grade: str | None = None    # clean Apalache holds only: "inductive" | "bounded hold"; None elsewhere
 
     def __post_init__(self):
         for name, kind in self.neighbours.items():
@@ -48,4 +49,5 @@ class Verdict:
         b = ", ".join(f"{k}={v}" for k, v in sorted(self.bounds.items())) or "no bounds declared"
         n = ", ".join(f"{k}: {v}" for k, v in sorted(self.neighbours.items())) or "no neighbours"
         u = f" | NOT shown able to fail: {', '.join(self.unrefuted)}" if self.unrefuted else ""
-        return f"bounded: {b} | profile: {self.profile} | neighbours: {n}{u}"
+        g = f" | grade: {self.grade}" if self.grade else ""
+        return f"bounded: {b} | profile: {self.profile} | neighbours: {n}{g}{u}"

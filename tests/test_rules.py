@@ -179,6 +179,7 @@ MUST_PAIRINGS = {
     ('change-guard', 'You MUST NOT re-approve to clear a BLOCKING or WARN item yourself'): ("exempt", 'tool cannot tell who asked (prose No check)'),
     ('change-guard', 'You MUST NOT waive for them'): ("checked_by", "deixon_engine.workflow.waivers.record_recheck_waiver"),
     ('change-guard', 'You MUST drop a property only when the person names it'): ("checked_by", "deixon_engine.guard.jit.approve", "golden_approve"),
+    ('change-guard', 'you MUST NOT file it'): ("checked_by", "deixon_engine.survey.contract_proposals.propose_contracts", "propose_contracts"),
     ('first-look', 'Every VARIABLE of every spec MUST be classified'): ("exempt", 'triage reports unclassified; confirmation refuses TODO-marked unclassified'),
     ('first-look', 'Every proposal ranked above your lowest choice MUST'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
     ('first-look', 'Every verdict you quote MUST carry its bounds'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
@@ -306,7 +307,7 @@ def test_every_skill_must_is_paired_or_exempt():
 
 #: Every MUST-bearing skill unit the pairing mapper covers. Pinned so a unit the mapper stops seeing is a count
 #: mismatch even when all the units it still sees are correctly paired.
-SKILL_MUST_UNIT_COUNT = 62
+SKILL_MUST_UNIT_COUNT = 63
 
 
 def _mapper_covers_every_unit(skills_dir, pairings) -> list[str]:

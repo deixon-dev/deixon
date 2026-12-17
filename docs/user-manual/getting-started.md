@@ -67,7 +67,7 @@ print('prereq problems:', check_prerequisites())
 print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
 ```
 
-Expect `prereq problems: []` and 117 tools. (The first checker run downloads
+Expect `prereq problems: []` and 118 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
 jars and set `DX_TOOLS_DIR`. While this repository is private, the TLC

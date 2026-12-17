@@ -99,8 +99,30 @@ def _run_apalache_path(module: Path, mod: TlaModule, conf: TlcConfig, neighbours
         for f in sorted(module.parent.glob("*.tla")):
             if f.name != module.name:
                 shutil.copyfile(f, dpath / f.name)
-        cinit = apalache_checker.stage_for_apalache(dpath, mod, conf, library)
+        cinit = apalache_checker.stage_for_apalache(dpath, mod, conf, library, invs=conf.invariants)
         staged = dpath / module.name
+        # The inductive check first (the eligibility test above already requires
+        # Snowcat annotations): if the conjunction of the cfg's invariants is
+        # inductive, the clean verdict below is graded `inductive` and the
+        # bounded loop is skipped. Any failure, error or timeout falls through
+        # to the bounded path and its label -- never to `violated`.
+        try:
+            ind = apalache_checker.run_apalache_inductive(staged, mod, init=init, next=next,
+                                                          invs=conf.invariants, cinit=cinit,
+                                                          timeout=timeout)
+        except BackendUnavailable:
+            ind = None
+        if ind is not None and ind.outcome == "clean":
+            run = TLCRun("clean", None, 0, None, None, None, (), None, {}, False,
+                         "no error: the invariants are inductive", None)
+            return (Verdict(tool="apalache", outcome="clean", subject=mod.name,
+                            bounds={k: str(v) for k, v in conf.constants.items()},
+                            profile=profile, neighbours=dict(neighbours), violated=None,
+                            detail="apalache: inductive check passed (Init and one Next step "
+                                   "preserve every invariant)",
+                            distinct_states=None, artefacts=(), falsified={},
+                            unrefuted=tuple(conf.invariants), grade=apalache_checker.INDUCTIVE),
+                    run)
         first_error: str | None = None
         for inv in conf.invariants:
             try:
@@ -138,14 +160,15 @@ def _run_apalache_path(module: Path, mod: TlaModule, conf: TlcConfig, neighbours
                             detail=first_error, distinct_states=None,
                             artefacts=(), falsified={}, unrefuted=()),
                     run)
+        grade = apalache_checker.BOUNDED_HOLD
         run = TLCRun("clean", None, 0, None, None, None, (), None, {}, False,
                      f"no error to depth {length}", None)
         return (Verdict(tool="apalache", outcome="clean", subject=mod.name,
                         bounds={**{k: str(v) for k, v in conf.constants.items()}, "length": str(length)},
                         profile=profile, neighbours=dict(neighbours), violated=None,
-                        detail=f"apalache: no error to depth {length} (bounded, not exhaustive)",
+                        detail=f"apalache: no error to depth {length} (bounded hold, not exhaustive)",
                         distinct_states=None, artefacts=(), falsified={},
-                        unrefuted=tuple(conf.invariants)),
+                        unrefuted=tuple(conf.invariants), grade=grade),
                 run)
 
 

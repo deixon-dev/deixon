@@ -21,7 +21,7 @@ second gets about 660 s of work and is cut short too. A queue-stopped run writes
 that read nothing of the commit stays out of the commit's own report. Otherwise nothing runs the guard
 unless you or the person run it, so say which applies when you report.
 
-## The three tools
+## The tools
 
 - `golden_review(repo, pkg, store, properties, alloy_properties, decision)` shows candidate
   properties. TLA ones are `"Spec.tla:Spec.cfg"` and Alloy ones `"Model.als:Check"`, both in
@@ -30,11 +30,30 @@ unless you or the person run it, so say which applies when you report.
   modelled slice, and every accepted property re-checked at `ref`.
 - `golden_run(repo, pkg, store, base, head, gate)` guards `base..head` and returns the
   ranked `report`, `stats` and `exit`.
+- `propose_contracts(repo, pkg, proposals)` lists the stated contract claims readable at
+  `<repo>/<pkg>` and checks each authored candidate property against the checker. It is the
+  proposal step only: it writes nothing.
 
 Feature pins (`pin_feature`) are the other guard system, not golden
 properties: per-feature Alloy regression checks that re-run the feature's
 done-gate. A pin guards its feature's model against later edits; the golden
 store guards curated properties across the system.
+
+## Proposing a contract property from a stated claim
+
+When a contract claim in the code -- a thread-safety docstring claim, a stated precondition, or
+a stated contract such as `@GuardedBy` -- should guard the change:
+
+1. Author the candidate property in `<pkg>/.deixon/` with its claim in plain English in a comment
+   directly above the definition, and name it in the cfg.
+2. The candidate goes to `propose_contracts` (`spec`, `cfg`, `name`, its claim, and the quoted
+   contract it came from). A candidate is **offerable** only when it held in a bounded checker
+   run and a mutant showed it can fail. A falsified candidate is dropped: it is a finding about
+   the proposal, not a bug, and you MUST NOT file it (**checked**: `propose_contracts` drops a
+   falsified candidate from `offerable`). An unrefuted or claim-less candidate is not offered.
+3. Offer an offerable survivor through `golden_review` exactly as in Adding a property below.
+   Nothing joins the golden store at the proposal step: `propose_contracts` writes no store and
+   no state record, and the person's accept in `golden_review` is still the only intake.
 
 ## Adding a property
 

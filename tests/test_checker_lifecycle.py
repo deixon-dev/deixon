@@ -248,19 +248,47 @@ def test_an_unwrapped_launch_is_still_recorded(monkeypatch, sleeper):
 
 @needs_jdk
 def test_an_interrupt_kills_the_group_while_the_parent_stays_alive(sleeper):
-    """Layer 2 alone: the parent survives the interrupt, so only the every-exit kill can stop it."""
+    """Layer 2 alone: the parent survives the interrupt, so only the every-exit kill can stop it.
+
+    This test proves its own SIGINT disposition, because it does not own the process it
+    runs in. A pytest worker is not started by a terminal: it inherits whatever SIGINT
+    disposition its launcher held, and Python installs ``default_int_handler`` only when
+    SIGINT arrives ignored-or-default at interpreter start. A launcher that ignores SIGINT
+    (``nohup``, a supershell running with SIGINT ignored, a CI wrapper) therefore leaves
+    the worker ignoring it, the interrupt thread's SIGINT never raises, and ``process.run``
+    sleeps to its own deadline instead (241s, only to report DID NOT RAISE). The same
+    failure arrives if an earlier test in the worker blocks SIGINT in the main thread or
+    installs a handler and does not restore it. So: save the handler and the main-thread
+    mask, install the default handler and unblock SIGINT for the duration, and restore
+    both on the way out, whatever happens. The assertion is unchanged: a SIGINT must
+    still raise KeyboardInterrupt in this (main) thread and leave no tagged process.
+    """
     import threading
 
     tag = f"dxe-layer2-{os.getpid()}-{int(time.time() * 1000)}"
 
+    previous_handler = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    if signal.SIGINT in previous_mask:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
     def interrupt_when_up():
-        if _await(lambda: _tagged(tag), 30):
+        if _await(lambda: _tagged(tag), 120):
             os.kill(os.getpid(), signal.SIGINT)
 
-    threading.Thread(target=interrupt_when_up, daemon=True).start()
-    with pytest.raises(KeyboardInterrupt):
-        process.run([process.java(), f"-Ddxe.tag={tag}", "-cp", str(sleeper), "Sleeper", "300000"],
-                    timeout=60)
+    watcher = threading.Thread(target=interrupt_when_up, daemon=True)
+    watcher.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            process.run([process.java(), f"-Ddxe.tag={tag}", "-cp", str(sleeper), "Sleeper", "300000"],
+                        timeout=240)
+    finally:
+        # restore the disposition this process arrived with, blocked mask included
+        if signal.SIGINT in previous_mask:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+        signal.signal(signal.SIGINT, previous_handler)
+        watcher.join(timeout=5)
     _assert_no_tag(tag)
 
 

@@ -366,6 +366,7 @@ class Report:
         out.append(f"  bound: {e['bound']}")
         out.append(f"  constants: {e['constants']}")
         out.append(f"  checked: {e['checked']}")
+        out.append(f"  grade: {e.get('grade') or 'not stated'}")
         out.append(f"  incomplete: {int(e.get('incomplete', len(self.refusals)))}")
         for line in self.refusal_lines():
             out.append(f"  {line}")
@@ -446,7 +447,7 @@ def build(round_label: str, currents: Sequence[Current], comparison: Comparison,
           incomplete: int | None = None, artefacts: Iterable[str] | None = None,
           sources: Mapping[str, str] | None = None,
           previous_unknown: int | None = None, bound: str = "", constants: str = "",
-          change: str = "", checked: str = "") -> Report:
+          change: str = "", checked: str = "", grade: str = "") -> Report:
     """Render one round: seven blocks, every count printed, six equations evaluated.
 
     The renderer is one of §2.2's four callers: a record the validator refuses is never rendered.
@@ -522,6 +523,7 @@ def build(round_label: str, currents: Sequence[Current], comparison: Comparison,
         "bound": bound or "none stated",
         "constants": constants or "none stated",
         "checked": checked or "not stated",
+        "grade": grade or "not stated",
     }
     return Report(round=round_label, rows=rows, extent=extent, refusals=list(refusals),
                   comparison=comparison, currents=list(currents))

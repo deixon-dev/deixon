@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import tarfile
+import types
 from pathlib import Path
 
 import pytest
@@ -218,9 +219,24 @@ def test_stage_for_apalache_copies_neighbours_and_appends_cinit(mod, tmp_path):
     stage = tmp_path / "stage"
     stage.mkdir()
     (stage / "TwoCounter.tla").write_text("---- MODULE TwoCounter ----\n====\n")
-    assert ap.stage_for_apalache(stage, mod, load_cfg(FIX / "TwoCounter.cfg"), [lib]) == "CInitAuto"
+    assert ap.stage_for_apalache(stage, mod, load_cfg(FIX / "TwoCounter.cfg"), [lib],
+                                 invs=["TypeOK", "Small"]) == "CInitAuto"
     assert (stage / "Ngb.tla").is_file() and not (stage / "notes.txt").exists()
-    assert "CInitAuto == Max = 3" in (stage / "TwoCounter.tla").read_text()
+    staged_text = (stage / "TwoCounter.tla").read_text()
+    assert "CInitAuto == Max = 3" in staged_text
+    assert "InvConjAuto == TypeOK /\\ Small" in staged_text, staged_text
+    assert ap.conjunction(["TypeOK", "Small"]) == "InvConjAuto"
+
+
+def test_stage_for_apalache_defines_conjunction_without_constants(tmp_path):
+    """2+ invariants stage ``InvConjAuto`` even when the cfg declares no constants
+    (no CInitAuto to add) -- the inductive queries reference it by name."""
+    m = types.SimpleNamespace(definitions={}, text="---- MODULE M ----\n====\n",
+                              path=tmp_path / "M.tla", name="M")
+    conf = TlcConfig(invariants=["TypeOK", "Small"])
+    assert ap.stage_for_apalache(tmp_path, m, conf, [], invs=conf.invariants) is None
+    assert "InvConjAuto == TypeOK /\\ Small" in (tmp_path / "M.tla").read_text()
+    assert "CInitAuto" not in (tmp_path / "M.tla").read_text()
 
 
 def test_stage_for_apalache_refuses_collisions_and_missing_terminator(tmp_path):
@@ -229,6 +245,10 @@ def test_stage_for_apalache_refuses_collisions_and_missing_terminator(tmp_path):
                               path=tmp_path / "M.tla", name="M")
     with pytest.raises(SpecError, match="already defines CInitAuto"):
         ap.stage_for_apalache(tmp_path, m, TlcConfig(constants={"N": "1"}), [])
+    m3 = types.SimpleNamespace(definitions={"InvConjAuto": _FakeDef("TRUE")}, text="---- MODULE M ----\n====\n",
+                               path=tmp_path / "M.tla", name="M")
+    with pytest.raises(SpecError, match="already defines InvConjAuto"):
+        ap.stage_for_apalache(tmp_path, m3, TlcConfig(constants={"N": "1"}), [], invs=["A", "B"])
     m2 = types.SimpleNamespace(definitions={}, text="no terminator here", path=tmp_path / "M.tla", name="M")
     with pytest.raises(SpecError, match="no module terminator"):
         ap.stage_for_apalache(tmp_path, m2, TlcConfig(constants={"N": "1"}), [])
@@ -421,6 +441,10 @@ def test_explicit_backend_refuses_unannotated_specs(tmp_path):
 def test_explicit_backend_marks_bounded_holds_unrefuted(monkeypatch, tmp_path, fake_bin):
     import shutil
     from deixon_engine.gates import check_tla
+    # The fake answers NoError to every query, inductive ones included, so the clean
+    # verdict is graded inductive and carries no length bound; the bounded wording and
+    # the `length` bound are pinned where the inductive check does not pass
+    # (tests/test_inductive_label.py).
     monkeypatch.setenv("APALACHE_FAKE_MODE", "clean")
     work = tmp_path / "w"
     work.mkdir()
@@ -429,7 +453,8 @@ def test_explicit_backend_marks_bounded_holds_unrefuted(monkeypatch, tmp_path, f
     v, _ = check_tla(work / "TwoCounter.tla", work / "TwoCounter.cfg",
                      profile="none", neighbours={}, backend="apalache")
     assert (v.tool, v.outcome) == ("apalache", "clean")
-    assert v.bounds["length"] == "10" and "bounded, not exhaustive" in v.detail
+    assert v.grade == "inductive" and "inductive check passed" in v.detail
+    assert "length" not in v.bounds
     assert tuple(v.unrefuted) == ("TypeOK", "Small")
 
 

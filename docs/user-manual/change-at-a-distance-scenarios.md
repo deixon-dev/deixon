@@ -69,7 +69,13 @@ Reviewing a change, `review_diff(base, head, service, store)` and the lazy check
    - **existing:** confirmed on both sides;
    - **neither**, or **open:** a side is uncertain.
 3. **Your specs and models.** Every spec and Alloy model in the bundle is re-checked on both sides. Anything violated
-   before and clean after is listed under `restores`; clean before and violated after, under `breaks`.
+   before and clean after is listed under `restores`; clean before and violated after, under `breaks`. Beside that,
+   each paired TLA+ spec whose base and head checks are both modelled gets a behaviour comparison
+   (`equivalence`): whether every head trace stays within the base trace set. A clean result reads
+   "behaviour-preserving within bounds" — with the bounds (the cfg constants) named, never as unqualified
+   equivalence. A diverging trace confirmed against both versions' code is reported as an introduced
+   break; one that cannot be confirmed on either side stays model-level, and a pair whose specs do not
+   share the identity mapping is named as omitted rather than passed or failed.
 4. **Drift and unmodelled change:**
    - **drift:** code changed under a spec that did not change;
    - **unmodelled:** changed code that no spec cites.

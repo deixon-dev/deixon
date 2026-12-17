@@ -208,7 +208,9 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   silently ignored) and re-run. Escalation is automatic on annotated specs; or pass
   `backend="apalache"` to `module_check` directly with `apalache_length`/`apalache_timeout`
   budgets. Only violations are adopted, so a bounded hold never passes as exhaustive.
-  Apalache needs z3.
+  Apalache needs z3. A clean Apalache verdict is graded: `inductive` when its inductive
+  check passes (Init, then one Next step from the invariants' conjunction), else `bounded
+  hold` to the stated length -- quote the grade, never stronger.
 - Every property definition MUST carry an English claim in the `\*` comment block
   directly above it (**checked**: `module_check` and `confirm_counterexample` refuse a
   cfg whose properties lack one, as `jit review` refuses the accept): one plain sentence
@@ -254,6 +256,12 @@ the code alone.
     is accepted and dropped (`paramiko.transport.Transport.run`); quote the fragment (`"..."`)
     to keep leading spaces; `within` and `occurrence` may come in either order. On Go code
     use plain fragments: `within` needs a Python parse and refuses on Go files.
+  - A **confirmed** result also carries `minimal_bounds` beside the trace: the smallest numeric cfg
+    bounds at which the same violation still reproduces (lowered one step at a time, the checker re-run
+    at each step), or the original bounds with a note saying the search stopped, when it did. Quote the
+    smaller configuration when you retell the finding; never call a budget-stopped search minimal, and
+    never let it change the verdict: it reports a shorter configuration, nothing else (**checked**: the
+    tests name the field `minimal_bounds`).
   - A thread's final `pc` label, when it names an action, ends that thread's last step's region at
     that action's `@at` line: name it after the lower-case action, in any spec, not only deadlocks.
     A `pc` over `1..N` prints as a tuple and is read as one.

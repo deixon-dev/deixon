@@ -1,7 +1,8 @@
 """Caller-owned screening judgments: contracts without moves.
 
-Three narrow judgments the first-look flow needs — screening one proposal,
-second-reading a falsified verdict, triaging one dud-marker — each as a fixed
+Four narrow judgments the first-look flow needs — screening one proposal,
+second-reading a falsified verdict, triaging one dud-marker, and deciding
+whether a stated contract claim is worth a candidate property — each as a fixed
 prompt version, a JSON output schema, and validation versioned as one (the
 judge plan's versioning rule: a change that could flip a verdict MUST bump the
 contract; new contracts start unknown to the calibration table and answer
@@ -29,6 +30,8 @@ SCREEN_CONTRACT = "screening-v1"
 SECOND_READ_CONTRACT = "screening-second-read-v2"
 #: Triaging one dud-marker's claim against the code (same versioning rule).
 MARKER_TRIAGE_CONTRACT = "screening-marker-triage-v1"
+#: Deciding whether a contract claim is worth proposing as a property (same rule).
+CONTRACT_PROPOSAL_CONTRACT = "contract-proposal-v1"
 
 #: screen verdicts: the nonce echoes the brief; ratings ride survivors the way
 #: choose_slices takes them (all three or none; falsified verdicts may omit them).
@@ -56,6 +59,13 @@ MARKER_SCHEMA = {"type": "object", "required": ["nonce", "marker", "holds", "rea
                                 "marker": {"type": "string", "minLength": 1},
                                 "holds": {"type": "boolean"},
                                 "reason": {"type": "string", "minLength": 1}}}
+
+#: contract-proposal answers: whether the claim is worth proposing, with cited evidence.
+CONTRACT_PROPOSAL_SCHEMA = {"type": "object", "required": ["nonce", "function", "worth_proposing", "reason"],
+                            "properties": {"nonce": {"type": "string"},
+                                           "function": {"type": "string", "minLength": 1},
+                                           "worth_proposing": {"type": "boolean"},
+                                           "reason": {"type": "string", "minLength": 1}}}
 
 #: the shared screening rules, quoted into every brief below. Changing this text
 #: MUST bump all three contract versions (brief text versions with the contract).
@@ -134,6 +144,22 @@ def marker_triage_brief(proposal: dict, marker: str, assist: str, excerpts: dict
              f"Proposal:\n{_render_proposal(proposal)}\n\nCode excerpts:\n{_render_files(excerpts)}\n")
     return {"brief": brief, "nonce": nonce, "version": MARKER_TRIAGE_CONTRACT}
 
+
+
+def contract_proposal_brief(claim: dict, excerpts: dict) -> dict:
+    """The fixed contract-proposal prompt: is this stated claim worth a candidate property?"""
+    nonce = secrets.token_hex(6)
+    brief = ("You are deciding whether one stated contract claim is worth proposing as a candidate "
+             "pre/post- or guard-contract property for the golden store.\n\n"
+             f"Claim: {claim.get('function', '')} ({claim.get('kind', '')}): \"{claim.get('quote', '')}\"\n\n"
+             "Worth proposing only when the code shows the claim could be stated as a falsifiable "
+             "property over a modelled slice; cite what you checked (a function, file, or line) in "
+             "reason. Never hedge: \"library code\", \"single-threaded\", \"probably\", \"likely\", "
+             "\"presumably\", \"assumed/assuming\" in a worth-proposing reason refuses the answer.\n\n"
+             f'Answer with JSON only:\n{{"nonce": "{nonce}", "function": "...", '
+             '"worth_proposing": true|false, "reason": "..."}\n\n'
+             f"Code excerpts:\n{_render_files(excerpts)}\n")
+    return {"brief": brief, "nonce": nonce, "version": CONTRACT_PROPOSAL_CONTRACT}
 
 def _ratings_error(output: dict, what: str, require: bool = False) -> str | None:
     """Why a verdict's ratings fail (integers 1-3; all three when require, else all-or-none), or None."""
@@ -231,6 +257,44 @@ def validate_marker_output(output, nonce: str, marker: str) -> dict:
     return {"marker": marker, "holds": output["holds"], "reason": output["reason"].strip()}
 
 
+
+def _contract_proposal_error(output, nonce: str, function: str) -> str | None:
+    """Why a contract-proposal judge answer fails (shape, nonce, grounding), or None."""
+    if not isinstance(output, dict):
+        return f"the contract-proposal answer must be a mapping, got {output!r}"
+    if output.get("nonce") != nonce:
+        return f"the contract-proposal answer echoes nonce {output.get('nonce')!r}, want {nonce!r}"
+    if output.get("function") != function:
+        return f"the contract-proposal answer names {output.get('function')!r}, want {function!r}"
+    worth = output.get("worth_proposing")
+    if not isinstance(worth, bool):
+        return f"the contract-proposal answer's worth_proposing must be a boolean, got {worth!r}"
+    reason = output.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return f"the contract-proposal reason must be non-empty text"
+    if worth:
+        for pat in UNGROUNDED:
+            hit = pat.search(reason)
+            if hit:
+                return f"contract claim {function!r} worth proposing on {hit.group(0)!r}: an unchecked " \
+                       f"assumption, not examined evidence: cite a function, file, or line or drop the claim"
+    return None
+
+
+def validate_contract_proposal_output(output, nonce: str, function: str) -> dict:
+    """Validate a ``contract-proposal-v1`` answer, returning the cleaned record."""
+    err = _contract_proposal_error(output, nonce, function)
+    if err is not None:
+        raise JudgeRefused(err)
+    return {"function": function, "worth_proposing": output["worth_proposing"],
+            "reason": output["reason"].strip()}
+
+
+def contract_proposal_agrees(a: dict, b: dict) -> bool:
+    """Agreement for ``contract-proposal-v1`` consensus (nonce, function, verdict)."""
+    return a.get("nonce") == b.get("nonce") and a.get("function") == b.get("function") \
+        and isinstance(a.get("worth_proposing"), bool) and a.get("worth_proposing") == b.get("worth_proposing")
+
 def _verdicts_agree(a: dict, b: dict) -> bool:
     """Whether two screen-shaped answers agree on what matters: the nonce, the verdict,
     and the ratings (present on both sides and equal, or absent on both). Reasons are
@@ -293,3 +357,14 @@ def marker_call(call_id: str, brief: dict, proposal: dict, marker: str, assist: 
                                          if proposal.get(k) not in (None, "", [], {})},
                             "marker": marker, "assist": assist, "files": dict(excerpts)},
                      timeout_s=timeout_s, compare=marker_agrees)
+
+
+def contract_proposal_call(call_id: str, brief: dict, claim: dict, excerpts: dict, *,
+                           timeout_s: float = 120.0) -> JudgeCall:
+    """A single-run ``contract-proposal-v1`` call."""
+    return JudgeCall(call_id=call_id, prompt_version=CONTRACT_PROPOSAL_CONTRACT, prompt=brief["brief"],
+                     schema=CONTRACT_PROPOSAL_SCHEMA,
+                     input={"claim": {k: claim.get(k) for k in ("function", "kind", "quote")
+                                      if claim.get(k) not in (None, "", [], {})},
+                            "files": dict(excerpts)},
+                     timeout_s=timeout_s, compare=contract_proposal_agrees)
