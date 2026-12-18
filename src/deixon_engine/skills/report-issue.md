@@ -1,8 +1,10 @@
 # Report an issue with the tool
 
-*Use when the agent hits a tool bug, or the person wants to report one.
-Nothing leaves the machine until the person has reviewed the bundle and
-approved the upload, each in their own words.*
+*Use when the agent hits a tool bug, or the person wants to report one —
+a bug in deixon itself. A finding in code outside deixon is not this
+skill; verify it with `issue-triage` and follow that skill's report
+steps instead. Nothing leaves the machine until the person has reviewed
+the bundle and approved the upload, each in their own words.*
 
 0. Collect first, with `collect_issue_bundle(root, tool, error, spec_paths, extra_files, args, note, impact)`.
    Name the failing tool, paste the error, attach the specs and logs. `impact`
@@ -36,35 +38,7 @@ approved the upload, each in their own words.*
    read and edit the bundle itself. Then call
    `review_issue_bundle(bundle, decision)` with their own word. You MUST NOT
    decide for them. Any bundle change after approval voids it. **No check.**
-5. Compose the body in this required order, then file only with
-   `file_issue(bundle, title, body_extra, repo, decision)`.
-
-   - **Provenance & Disclosure first.** The body opens with who the reporter
-     is (the person, in their own words — not a maintainer of the affected
-     code path and not claiming runtime experience with it), the tool and
-     engine version/commit that hit the bug, that deixon is static-only (it
-     read the code and did not run it), the evidence level for each claim
-     (`statically confirmed`, `model-level`, `uncertain`, or
-     `external-unverified`) with a one-line plain-language definition, any
-     observation from another AI tool or a runtime run kept in its own
-     paragraph and labelled `external-unverified`, and a plain "not run by
-     deixon" for the runtime behaviour.
-   - **Reproducer outline.** Entry point, preconditions, the exact step
-     sequence, inputs, and the expected observable — or an honest
-     "no isolated repro" with the reason. Mark it "not run by deixon"; a
-     human or CI executes it to confirm runtime behaviour.
-   - **Impact.** Consequence (a falsifiable end-state), trigger conditions
-     with a plausibility ordinal (no invented rates), reachability and
-     sharing assumptions, the counter-case, and an explicit NOT ESTABLISHED
-     list.
-   - **Own voice / no fix direction.** The person's own words for anything a
-     maintainer will read; no agent-authored PR unless a maintainer asks;
-     the fix direction and API contract are the maintainer's decision, not
-     deixon's.
-   - **Template compliance.** Read the target repo's issue template,
-     contributing guide, and AI policy first and render the body to them;
-     disclosure wording is finding-specific, not pasted boilerplate.
-
+5. File only with `file_issue(bundle, title, body_extra, repo, decision)`.
    First omit `decision` and show them the preview: title, body, zip contents,
    and whether `gh` is available. Then pass `decision="file"`: filings MUST come from
    the person's own yes, and the tool asks them, quoting title and repo (**checked**:
