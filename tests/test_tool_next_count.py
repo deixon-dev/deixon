@@ -22,7 +22,7 @@ credits every tool that *dispatches* to ``_judge_setup_status`` by tool name, wh
 tools returns. Both lists below are pinned, so a tool that starts (or stops) carrying ``next`` fails
 with the tool named, next to the sentence that has to change with it.
 
-The counts on the landed tree are 119 tools and 27 that return ``next``. The thread digest (E7) moved
+The counts on the landed tree are 120 tools and 27 that return ``next``. The thread digest (E7) moved
 both: ``read_thread_source`` is one more registration, and it returns its builder whole — its reply is
 ``{"path": rel, "changed": None, **body}`` where ``body`` is ``thread_index``'s dict (or the slice
 read's), whose ``next`` is a key of that dict, so it lands at the top level of the reply rather than
@@ -71,7 +71,7 @@ NEXT_TOOLS = frozenset({
     "waive_property", "withdraw_finding",
 })
 
-TOOL_COUNT = 119
+TOOL_COUNT = 120
 
 
 def _module_name(path: Path) -> str:

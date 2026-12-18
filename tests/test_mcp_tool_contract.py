@@ -16,7 +16,7 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **119 tools, 480 parameter slots (283 required), 53 distinct
+   than copied from prose: **120 tools, 490 parameter slots (285 required), 53 distinct
    structured parameter names over 60 tool x parameter slots** (27 array / 14 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
@@ -76,9 +76,9 @@ SERVER = SERVER_MODULE.build_server(prerequisite_problems=[])
 TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
-TOOL_COUNT = 119
-PARAM_SLOTS = 480
-REQUIRED_SLOTS = 283
+TOOL_COUNT = 120
+PARAM_SLOTS = 490
+REQUIRED_SLOTS = 285
 STRUCTURED_SLOTS = 60
 STRUCTURED_NAMES = 53
 STRUCTURED_BY_TYPE = {"array": 27, "object": 14, "integer": 12}
@@ -597,7 +597,7 @@ def protocol_contract(tmp_path_factory) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_refusals(tmp_path_factory) -> dict:
-    """One session calls all 119 tools against one malformed fixture."""
+    """One session calls all 120 tools against one malformed fixture."""
     base = tmp_path_factory.mktemp("mcp-tool-refusal")
     fx = _refusal_fixture(base)
     return asyncio.run(_call_matrix(fx, _refusal_arguments, person=True))

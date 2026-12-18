@@ -149,6 +149,7 @@ TOOL_DEFAULTS = {
     ('run_fresh_readers', 'readers'): 2,
     ('tla_check', 'profile'): 'none',
     ('tutorial_spec', 'side_by_side'): False,
+    ('verify_external_finding', 'source'): 'external observation',
     ('verify_issue_repro', 'raw_cfg'): '',
     ('verify_issue_repro', 'raw_spec'): '',
     ('verify_issue_repro', 'reason'): '',

@@ -52,6 +52,7 @@ from ..findings import contract as FC
 from ..findings import report as FR
 from ..findings import store as FS
 from .. import progress
+from .. import provenance as P
 from .. import rundir
 from ..progress import ProgressMiddleware
 from ..refine.analysis import QUESTION_KINDS, analyse_alloy, done
@@ -1885,7 +1886,8 @@ def _tree_changes(base_root: str, head_root: str) -> FR.Diff:
 # registered even when the prerequisites fail, so a finding can still be recorded without Java
 ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "record_disposition", "withdraw_finding", "open_questions",
                                     "hunt_symptoms",
-                                           "gate_change", "mine_history", "gate_hook", "collect_issue_bundle",
+                                           "gate_change", "mine_history", "gate_hook",
+                                           "collect_issue_bundle",
                                            "redact_issue_bundle", "review_issue_bundle", "file_issue",
                                            "driver_envelope_info", "accept_intent_item",   # the gate's companion
                                            "note_stateless",   # the session bypass needs no checker
@@ -1939,6 +1941,68 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
     if block:
         out["admission"] = block
     return out
+
+
+def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str | None,
+                        bundle: str | None, problems: list[str], confirm) -> dict:
+    """The deixon static check ``verify_external_finding`` maps an external claim to.
+
+    A TLA+ pair (``spec``+``cfg``) runs through ``confirm_counterexample`` when ``bundle`` names a
+    bundle to bind against, else through ``check_tla``; an Alloy ``model`` runs through ``check_alloy``
+    (structural findings are model-level only, never reproduced on code). The returned record is the
+    one ``external.verify`` consumes: ``evidence`` is a deixon provenance record, ``verdict`` is the
+    checker's word, and ``confirmation`` carries the schedule a static confirmation recorded (or
+    ``None``). Nothing is run against the user's code: these are model/static checks only.
+    """
+    if problems:
+        raise Refusal(f"checkers unavailable: {'; '.join(problems[:3])}")
+    if model:
+        mpath = Path(model) if Path(model).is_absolute() else Path(root) / model
+        if not mpath.is_file():
+            raise Refusal(f"the Alloy model is not a file: {model}")
+        _v, cmds = check_alloy(str(mpath), profile="none", neighbours={}, mode="code")
+        if any(getattr(c, "counterexample", None) for c in cmds):
+            return {"evidence": P.evidence(level="model-level"),
+                    "verdict": "violated", "confirmation": None,
+                    "reasons": ["an Alloy counterexample exists (model-level)"]}
+        return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                "confirmation": None, "reasons": ["no Alloy counterexample found"]}
+    if spec and cfg:
+        module = Path(spec) if Path(spec).is_absolute() else Path(root) / spec
+        cpath = Path(cfg) if Path(cfg).is_absolute() else Path(root) / cfg
+        if not module.is_file():
+            raise Refusal(f"the TLA+ spec is not a file: {spec}")
+        if not cpath.is_file():
+            raise Refusal(f"the TLA+ cfg is not a file: {cfg}")
+        if bundle:
+            try:
+                confirmed = confirm(root=root, bundle=bundle, module=str(module), cfg=str(cpath))
+            except Refusal:
+                confirmed = None
+            if confirmed is not None and not confirmed.get("refused"):
+                conf = confirmed.get("confirmation") or {}
+                if conf.get("verdict") == "confirmed":
+                    return {"evidence": P.evidence(level="statically-confirmed"),
+                            "verdict": "confirmed", "confirmation": conf,
+                            "reasons": conf.get("reasons") or ["statically confirmed against the code"]}
+                verdict = (confirmed.get("verdict") or {}).get("outcome")
+                if verdict in ("violated", "deadlock"):
+                    return {"evidence": P.evidence(level="model-level"), "verdict": str(verdict),
+                            "confirmation": conf, "reasons": conf.get("reasons") or []}
+                return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                        "confirmation": conf, "reasons": conf.get("reasons") or []}
+        v, run = check_tla(str(module), str(cpath), profile="none", neighbours={})
+        outcome = str(getattr(v, "outcome", ""))
+        if outcome in ("violated", "deadlock"):
+            return {"evidence": P.evidence(level="model-level"), "verdict": outcome,
+                    "confirmation": None,
+                    "reasons": [f"TLC {outcome}: a counterexample exists (model-level)"]}
+        if outcome == "clean":
+            return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                    "confirmation": None, "reasons": ["the model held: no counterexample"]}
+        return {"evidence": P.evidence(level="uncertain"), "verdict": outcome or "unknown",
+                "confirmation": None, "reasons": []}
+    raise Refusal("one check target is required: spec+cfg (TLA+) or model (Alloy)")
 
 
 def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer:
@@ -2513,6 +2577,35 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
 
     if problems:
         return server
+
+    @server.tool()
+    @_needs_run()
+    def verify_external_finding(root: str, text: str, source: str = "external observation",
+                                trace: str | None = None, issue: str | None = None,
+                                revision: str | None = None, spec: str | None = None,
+                                cfg: str | None = None, model: str | None = None,
+                                bundle: str | None = None) -> dict:
+        """Verify an external finding (another tool's claim, a pasted trace, an issue reference) against the
+        code statically, never running it. Returns confirmed / model-level / uncertain with a provenance note,
+        assumptions, limits, the T5 reproducer outline and the T6 impact block; the external claim stays
+        labelled external-unverified and is printed beside, never as, deixon's evidence. Preview only: it
+        never posts or files an issue, but a bundle run may record a local confirmation under the tree.
+        Map it with spec+cfg (TLA+) or model (Alloy); bundle adds a static confirmation.
+        Refused for a missing target, an empty claim, a half-pair (spec without cfg) or an unmappable check
+        target; the text-only path needs no checkers."""
+        from .. import external as X
+        finding = X.ExternalFinding(text=text, source=source, trace=trace, issue=issue, root=root,
+                                    revision=revision, spec=spec, cfg=cfg, model=model, bundle=bundle)
+        check = None
+        if spec or model:
+            def check():
+                def _confirm(**kw):
+                    return confirm_counterexample(**kw)
+                return _run_external_check(root, spec, cfg, model, bundle, problems, _confirm)
+        try:
+            return X.verify(finding, deixon_check=check).to_dict()
+        except Refusal as exc:
+            return _refusal(exc)
 
     @server.tool()
     def verify_issue_repro(bundle: str, entry: str, raw_spec: str = "", redacted_spec: str = "",

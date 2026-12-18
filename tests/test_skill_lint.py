@@ -112,6 +112,7 @@ RATCHET_BASELINE = {
     "bot-team.md": (0, 8),
     "change-guard.md": (0, 18),
     "first-look.md": (2, 53),
+    "issue-triage.md": (0, 0),
     "judge-setup.md": (0, 8),
     "model-slice.md": (1, 99),
     "refine-requirements.md": (0, 0),

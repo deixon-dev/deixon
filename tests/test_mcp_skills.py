@@ -132,6 +132,7 @@ SKILL_PINS = {
     "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
     "change-guard": "33261173e476c2274e4c94239ca03d873b37c951638cbc054fd2e877309f1ec1",
     "first-look": "16d4daae236d1020eeeeadc91f5f0838c1d56a7e24b23c6cd7e0e526805e4803",
+    "issue-triage": "3ba9f6cdb78ac4a5a274be5bf2abb2ea12b3c261af9e8537f3a7c8fa167f02da",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
     "model-slice": "cab32df6a49a329eedc37d139d030655c76063a2db7f2a95cbc27619fcaa0445",
     "refine-requirements": "114e0202fa3910e63e0a332ddf29258ae8357f55329cecff7f579d491775ffe1",
