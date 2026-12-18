@@ -137,7 +137,7 @@ from deixon_engine.security import facts as facts_mod
 from deixon_engine.security import gates as gate_mod
 from deixon_engine.security.manifest import (Manifest, ManifestError, implementer_of,
                                              sha256_text)
-from deixon_engine.security.profile import PROFILE_PEER_KEX_RACE, get
+from deixon_engine.security.profile import PROFILE_PEER_KEX_RACE, Control, Obligation, Profile, get
 from thread_mutations import Mutation, measure
 
 JAVA = shutil.which("java") is not None
@@ -210,6 +210,66 @@ LIMIT_CVE_NOT_ATTRIBUTED = (
     "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier "
     "and does not look one up, so it neither asserts nor denies that a CVE exists now or is issued later for "
     "the same defect")
+
+
+#: A second, constructed profile — the gates must read the profile they are handed, not the shipped peer-kex one.
+#: Every field that names the category differs: the CWE chain, the actions, the obligations (their ids and the
+#: questions they ask), the controls (their change/expect/why and the temporal-only property), the claim and the six
+#: limits. The control *ids* stay in the gate's own vocabulary (``causal``, ``synchronised``, ``sync-transport``,
+#: ``patched``, ``temporal-only``, ``non-vacuous``) because that is the contract ``gates.gate_g4`` and
+#: ``controls.OVERRIDES`` read; what generalizes is the profile's content. It is registered here, in the test, and
+#: never in ``security.profile``: the shipped contract admits exactly one profile name and the docs say "carries one
+#: profile", so a product profile would move the public claim (C-SEC-1) this change must not touch.
+SECOND_PROFILE = Profile(
+    name="peer-token-race",
+    title="an inbound peer message racing a deferred completion listener, before the session token it drives is assigned",
+    cwe="CWE-367",
+    resultant="CWE-908",
+    property="SafeRemoteToken",
+    actions=("StartAuth", "ReceivePeerAuthMessage"),
+    obligations=(
+        Obligation("token-origin", "the message the slice races is the peer's", "facts.functions call graph"),
+        Obligation("async-token", "the assignment runs later, on a completion callback", "facts"),
+        Obligation("publish-token", "the state the reader validates is published before the token exists",
+                   "facts accesses"),
+        Obligation("unready-sink", "the read at the fault line is unguarded", "facts accesses"),
+    ),
+    abort=Obligation("abort-token-path", "the fault is not swallowed", "facts"),
+    controls=(
+        Control("causal", "the main model: ReceivePeerAuthMessage runs after StartAuth has set the slice's "
+                "authentication state to READY and before the token is assigned", "violated",
+                "the violation itself, confirmed against the code"),
+        Control("synchronised", "the token is assigned in the same step that sets the authentication state to READY "
+                "(Listener = serialized)", "clean", "removes the window"),
+        Control("sync-transport", "the write completes inline, so the listener has already run before the message",
+                "clean", "removes the window on the transport axis"),
+        Control("patched", "the reader waits for a prepared token before using it", "clean",
+                "the real fix must close the model's window"),
+        Control("temporal-only", "a local caller drives the same path, with no remote actor", "violated",
+                "the unready token still happens with a local caller, so the race is temporal on its own",
+                property_name="NoUnreadyToken"),
+        Control("non-vacuous", "the violation's trace must pass through both actors' actions", "violated",
+                "the property must be false on a reachable run that uses the real actions"),
+    ),
+    claim=("On this pinned {tree} tree ({sha}), this temporal pipeline, extended with explicit remote-peer and "
+           "readiness semantics, found a {cwe} token race to an unready session token ({resultant}), confirmed "
+           "statically at {sink}."),
+    limits=(
+        "not a general CWE-367 detector: one tree, one slice, one property",
+        "not a claim either way about authentication bypass, or about exposure of a secret or key",
+        "not a verification of the protocol's security; token scheduling is not cryptographic proof",
+        "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier",
+        "no severity or CVSS is implied, and no exploit was run",
+        "no coverage claim: the tree's other modules were not examined for this category",
+    ),
+)
+
+assert SECOND_PROFILE.name != PROFILE_PEER_KEX_RACE.name
+assert SECOND_PROFILE.cwe != PROFILE_PEER_KEX_RACE.cwe
+assert SECOND_PROFILE.resultant != PROFILE_PEER_KEX_RACE.resultant
+assert {o.id for o in SECOND_PROFILE.obligations} != {o.id for o in PROFILE_PEER_KEX_RACE.obligations}
+assert SECOND_PROFILE.claim != PROFILE_PEER_KEX_RACE.claim
+assert SECOND_PROFILE.limits != PROFILE_PEER_KEX_RACE.limits
 
 
 def tree(tmp_path: Path, source: str = SESSION, name: str = "KexSession.java") -> Path:
@@ -2434,6 +2494,62 @@ def _manifest(tmp_path: Path, *, reviewer: str = "reviewer", reading_seq: int | 
     return m
 
 
+def _manifest_for_profile(tmp_path: Path, profile: Profile, *, name: str = "kex",
+                          reviewer: str = "reviewer", owner: str = "owner", implementer: str = "implementer",
+                          statement: bool = True, verdict_cwe: str | None = None) -> Manifest:
+    """A synthetic manifest whose evidence matches ``profile`` — the second profile's own shape.
+
+    The records (obligations, controls, confirmation, review, statement) are written by hand, exactly as
+    ``_manifest`` writes them, because ``gates.admit`` is what is under test here: no Java facts or TLC run is
+    needed to see whether the gates compose their verdict from the profile they are handed rather than from the
+    shipped peer-kex profile. The manifest is created under ``peer-kex-race`` — the one name the shipped contract
+    accepts — and its ``profile`` pin is then hand-written to ``profile.name``, which is the same hand-edit the
+    other fixtures use for a value the contract check never sees: the gates read the profile object passed to
+    ``admit``, not the pin.
+    """
+    root = tmp_path / "v0"
+    root.mkdir(parents=True, exist_ok=True)
+    m = Manifest.create(root, name, profile="peer-kex-race", owner=owner,
+                        tree={"repo": "apache/mina-sshd", "sha": "4f92e0d3bcba1614b227cf93bed3178213641b56",
+                              "source_sha256": "a" * 64, "snapshot": "mina-src.tar.gz"},
+                        fix={"sha": "7849e4875d85dced5f26d4b95a09a7f488474692", "match": "exact",
+                             "source": "upstream"},
+                        sink={"file": "AbstractSession.java", "line": 771, "symbol": "handleKexMessage"},
+                        actors={**ACTORS, "implementer": implementer},
+                        model={"module": "KexAssignWindow", "spec_sha256": sha256_text(MODEL)})
+    m.data["profile"] = profile.name          # hand-written after create: see the docstring
+    temporal = next((c.property_name for c in profile.controls if c.id == "temporal-only"), None)
+    for o in (*profile.obligations, profile.abort):
+        m.record("obligation", "agent", id=o.id, passed=True, evidence="read off the fixture tree")
+    for c in profile.controls:
+        if c.expect == "clean":
+            violated = None
+        elif c.id == "temporal-only":
+            violated = temporal or profile.property
+        else:
+            violated = profile.property
+        m.record("control", "agent", id=c.id, outcome=c.expect, expected=c.expect, ok=True,
+                 violated=violated, constant=next(iter(control_mod.OVERRIDES.get(c.id, {})), ""), unread="")
+    m.record("confirmation", "agent", id="c0ffee", verdict="confirmed",
+             at="AbstractSession.java:771", abort="the fault leaves messageReceived and exceptionCaught closes the "
+                                                  "session")
+    p = root / ".deixon" / "confirmations.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"id": "c0ffee", "subject": "KexAssignWindow", "verdict": "confirmed",
+                             "locations": {"ReceivePeerKexMessage": {"file": "AbstractSession.java",
+                                                                     "line": 771}}}) + "\n")
+    m.record("reading", reviewer, model_sha256=sha256_text(MODEL),
+             text="the message passes the guard and uses the field before the listener assigns it")
+    m.record("verdict", reviewer, verdict="real", cwe=verdict_cwe or profile.cwe, blind=True,
+             model_sha256=sha256_text(MODEL))
+    if statement:
+        m.record("statement", owner, text=profile.sentence(
+            tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+            sink="AbstractSession.java:771"), limits=list(profile.limits))
+    m.save()
+    return m
+
+
 def test_six_of_six_admits_the_one_sentence(tmp_path):
     m = _manifest(tmp_path)
     a = gate_mod.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
@@ -2444,6 +2560,51 @@ def test_six_of_six_admits_the_one_sentence(tmp_path):
                                                              sink="AbstractSession.java:771")
     assert a.claim.limits == PROFILE_PEER_KEX_RACE.limits
     assert "CWE-362" in a.claim.sentence and LIMIT_CVE_NOT_ATTRIBUTED in a.statement
+
+
+# -- a second profile: the gates read the profile they are handed, not the shipped peer-kex one -----------------
+# The suite above exercises only PROFILE_PEER_KEX_RACE (CWE-362 -> CWE-476), so a gate that silently hardcoded
+# "CWE-362" or the peer-kex sentence would pass every one of those tests and still refuse any other category. A
+# second, constructed profile — a peer token race (CWE-367 -> CWE-908), with its own actions, obligations, controls,
+# claim and limits — admits only at 6/6 and composes the *second* profile's sentence, and a verdict that accepts the
+# shipped CWE refuses it, which is the other-CWE negative admission the single-profile suite could not exercise.
+
+def test_a_second_profile_admits_only_at_six_of_six_with_its_own_claim(tmp_path):
+    """6/6 yields the *second* profile's sentence, its CWE chain and its limits — not a peer-kex constant.
+
+    The manifest's evidence matches the second profile's obligations, controls, abort fact, review CWE and limits.
+    If any gate hardcoded CWE-362 or the peer-kex sentence, this slice would refuse or print the shipped claim."""
+    m = _manifest_for_profile(tmp_path, SECOND_PROFILE)
+    a = gate_mod.admit(m, SECOND_PROFILE, root=m.root)
+    assert [g.id for g in a.gates if not g.passed] == [], [(g.id, g.reason) for g in a.gates if not g.passed]
+    assert a.verdict == "security" and a.passed == 6
+    assert a.claim.sentence == SECOND_PROFILE.sentence(tree="apache/mina-sshd",
+                                                      sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+                                                      sink="AbstractSession.java:771")
+    assert a.claim.limits == SECOND_PROFILE.limits
+    assert SECOND_PROFILE.cwe in a.claim.sentence and SECOND_PROFILE.resultant in a.claim.sentence
+    assert PROFILE_PEER_KEX_RACE.cwe not in a.claim.sentence
+    # each profile-shaped gate read the second profile, not the shipped one
+    g5 = next(g for g in a.gates if g.id == "G5")
+    assert f"accepted {SECOND_PROFILE.cwe}" in g5.reason, g5.reason
+    g2 = next(g for g in a.gates if g.id == "G2")
+    for o in SECOND_PROFILE.obligations:
+        assert o.id in g2.reason, (o.id, g2.reason)
+
+
+def test_a_second_profile_refuses_a_verdict_that_accepts_the_other_cwe(tmp_path):
+    """The negative admission on a non-362 CWE: a reviewer who accepted CWE-362 refuses the CWE-367 profile.
+
+    G5 reads ``profile.cwe``, so a verdict recorded with the shipped profile's CWE is not this profile's review, and
+    the slice is temporal-only — no CWE is attributed."""
+    m = _manifest_for_profile(tmp_path, SECOND_PROFILE, verdict_cwe=PROFILE_PEER_KEX_RACE.cwe)
+    a = gate_mod.admit(m, SECOND_PROFILE, root=m.root)
+    assert a.verdict == "temporal-only" and a.passed == 5 and a.failed == ("G5",), \
+        [(g.id, g.passed, g.reason) for g in a.gates]
+    assert a.claim is None
+    g5 = next(g for g in a.gates if g.id == "G5")
+    assert f"accepted {PROFILE_PEER_KEX_RACE.cwe!r}, not {SECOND_PROFILE.cwe}" in g5.reason, g5.reason
+    assert SECOND_PROFILE.cwe not in a.statement and "No CWE is attributed" in a.statement
 
 
 # -- G2's pass says what it read, clause by clause -------------------------------------------------
@@ -3993,8 +4154,79 @@ MALFORMED_INPUT_REACHES_AN_ADMIT = Mutation(
 
 MALFORMED_INPUT_MUTATIONS = [MALFORMED_INPUT_REACHES_AN_ADMIT]
 
+# -- the second profile: the gates must read the profile, not the shipped peer-kex one ------------------
+# Two rows, one per hardcoded assumption a single-profile suite could not catch, plus the negative admission's own
+# row. Each undoes one half of the generalization and runs the named second-profile test's own assertions against the
+# mutant: G5 accepting only the shipped CWE, and G6 expecting the shipped peer-kex sentence. The third row is the same
+# G5 patch measured against the negative test, where it *admits* a CWE-367 profile on a CWE-362 verdict — the
+# other-CWE fail-open this test closes.
+
+def _probe_the_second_profile_admits_its_own_claim(module, context) -> None:
+    """The second-profile positive test's own assertions, against ``security.gates``."""
+    m = context.fixtures["manifest_second"](context.root)
+    a = module.admit(m, SECOND_PROFILE, root=m.root)
+    assert a.verdict == "security", [(g.id, g.passed, g.reason) for g in a.gates]
+    assert a.passed == 6 and a.failed == ()
+    assert a.claim is not None
+    assert a.claim.sentence == SECOND_PROFILE.sentence(
+        tree="apache/mina-sshd", sha="4f92e0d3bcba1614b227cf93bed3178213641b56",
+        sink="AbstractSession.java:771")
+    assert a.claim.limits == SECOND_PROFILE.limits
+    assert SECOND_PROFILE.cwe in a.claim.sentence
+    g5 = next(g for g in a.gates if g.id == "G5")
+    assert f"accepted {SECOND_PROFILE.cwe}" in g5.reason, g5.reason
+
+
+def _probe_the_second_profile_refuses_the_other_cwe(module, context) -> None:
+    """The second-profile negative test's own assertions, against ``security.gates``."""
+    m = context.fixtures["manifest_second_wrong_cwe"](context.root)
+    a = module.admit(m, SECOND_PROFILE, root=m.root)
+    assert a.verdict == "temporal-only", [(g.id, g.passed, g.reason) for g in a.gates]
+    assert a.passed == 5 and a.failed == ("G5",)
+    assert a.claim is None
+    g5 = next(g for g in a.gates if g.id == "G5")
+    assert f"accepted {PROFILE_PEER_KEX_RACE.cwe!r}, not {SECOND_PROFILE.cwe}" in g5.reason, g5.reason
+    assert SECOND_PROFILE.cwe not in a.statement
+
+
+G5_REQUIRES_THE_SHIPPED_CWE = Mutation(
+    name="G5 accepts only the shipped CWE-362 (profile.cwe hardcoded)",
+    target="gates",
+    old='        if v.get("cwe") != profile.cwe:\n',
+    new='        if v.get("cwe") != "CWE-362":\n',
+    test="test_a_second_profile_admits_only_at_six_of_six_with_its_own_claim",
+    probe=_probe_the_second_profile_admits_its_own_claim,
+    needs=("manifest_second",),
+)
+
+G6_EXPECTS_THE_PEER_KEX_SENTENCE = Mutation(
+    name="G6 expects the shipped peer-kex sentence (profile.sentence hardcoded)",
+    target="gates",
+    old='        want = profile.sentence(tree=tree.get("repo") or "repository", sha=tree.get("sha") or "",\n'
+        '                                sink=f"{sink.get(\'file\')}:{sink.get(\'line\')}")\n',
+    new='        want = PROFILE_PEER_KEX_RACE.sentence(tree=tree.get("repo") or "repository", '
+        'sha=tree.get("sha") or "",\n'
+        '                                sink=f"{sink.get(\'file\')}:{sink.get(\'line\')}")\n',
+    test="test_a_second_profile_admits_only_at_six_of_six_with_its_own_claim",
+    probe=_probe_the_second_profile_admits_its_own_claim,
+    needs=("manifest_second",),
+)
+
+G5_ADMITS_THE_OTHER_CWE = Mutation(
+    name="G5 hardcodes CWE-362, so the CWE-367 profile is admitted on a CWE-362 verdict (the negative admission)",
+    target="gates",
+    old='        if v.get("cwe") != profile.cwe:\n',
+    new='        if v.get("cwe") != "CWE-362":\n',
+    test="test_a_second_profile_refuses_a_verdict_that_accepts_the_other_cwe",
+    probe=_probe_the_second_profile_refuses_the_other_cwe,
+    needs=("manifest_second_wrong_cwe",),
+)
+
+SECOND_PROFILE_MUTATIONS = [G5_REQUIRES_THE_SHIPPED_CWE, G6_EXPECTS_THE_PEER_KEX_SENTENCE, G5_ADMITS_THE_OTHER_CWE]
+
 MUTATIONS = [*IMPLEMENTER_MUTATIONS, *OWNER_MUTATIONS, *GATE_MUTATIONS, *STATEMENT_MUTATIONS, *G6_MUTATIONS,
-             *WORDING_MUTATIONS, *G2_MUTATIONS, *WITNESS_MUTATIONS, *MALFORMED_INPUT_MUTATIONS]
+             *WORDING_MUTATIONS, *G2_MUTATIONS, *WITNESS_MUTATIONS, *MALFORMED_INPUT_MUTATIONS,
+             *SECOND_PROFILE_MUTATIONS]
 
 
 def _definitions(source: str) -> set[str]:
@@ -4055,7 +4287,11 @@ def test_every_mutation_of_the_actor_contract_fails_the_named_test(row, tmp_path
     "restoring ``str()`` fails test 1" a measurement rather than a claim."""
     assert row.test in _definitions(_this_modules_source()), \
         f"{row.name} names no test in this module: {row.test}"
-    verdict = measure(row, tmp_path / "mutation", {"manifest": _manifest})
+    verdict = measure(row, tmp_path / "mutation",
+                      {"manifest": _manifest,
+                       "manifest_second": functools.partial(_manifest_for_profile, profile=SECOND_PROFILE),
+                       "manifest_second_wrong_cwe": functools.partial(_manifest_for_profile, profile=SECOND_PROFILE,
+                                                                      verdict_cwe=PROFILE_PEER_KEX_RACE.cwe)})
     assert verdict.bit, verdict.detail
 
 
