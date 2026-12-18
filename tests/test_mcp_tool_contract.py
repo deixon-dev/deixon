@@ -16,8 +16,8 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **119 tools, 479 parameter slots (283 required), 52 distinct
-   structured parameter names over 59 tool x parameter slots** (27 array / 13 object / 12
+   than copied from prose: **119 tools, 480 parameter slots (283 required), 53 distinct
+   structured parameter names over 60 tool x parameter slots** (27 array / 14 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
    that rule; ``record_reading.reading`` (``dict | str``) resolves to object; ``screen_slices``
@@ -77,11 +77,11 @@ TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
 TOOL_COUNT = 119
-PARAM_SLOTS = 479
+PARAM_SLOTS = 480
 REQUIRED_SLOTS = 283
-STRUCTURED_SLOTS = 59
-STRUCTURED_NAMES = 52
-STRUCTURED_BY_TYPE = {"array": 27, "object": 13, "integer": 12}
+STRUCTURED_SLOTS = 60
+STRUCTURED_NAMES = 53
+STRUCTURED_BY_TYPE = {"array": 27, "object": 14, "integer": 12}
 MIN_DESCRIPTION = 40
 
 #: The two tools that read no state a refusal can come from, so they answer a pass on the
