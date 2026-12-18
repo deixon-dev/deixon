@@ -20,7 +20,8 @@ import zipfile
 from pathlib import Path
 
 from . import IssueRefused
-from .bundle import bundle_digest, load_manifest, save_manifest, validate_bundle_evidence
+from .bundle import bundle_digest, load_manifest, save_manifest, validate_bundle_evidence, validate_bundle_impact
+from .. import impact as I
 from .. import provenance as P
 from .redact import _apply_to_text, leak_scan
 
@@ -120,6 +121,29 @@ def _disclosure_lines(manifest: dict) -> list[str]:
     return lines
 
 
+def _impact_lines(manifest: dict, mapping: dict | None = None) -> list[str]:
+    """The Reported impact block for an issue body, after the repro summary.
+
+    The not-established form prints the explicit reason; a full form prints the five sections.
+    Impact text is finding-specific, so it is run through the rename map when one is supplied.
+    """
+    apply = (lambda s: _apply_to_text(s, mapping)) if mapping else (lambda s: s)
+    imp = manifest.get("impact") or I.not_established_default()
+    lines = ["Reported impact"]
+    if I.is_not_established(imp):
+        lines.append(f"- not established: {apply(imp['not_established'])}")
+        return lines
+    lines.append(f"- consequence: {apply(imp['consequence'])}")
+    for trigger in imp.get("triggers", []):
+        lines.append(f"- trigger: {apply(trigger['condition'])} [{trigger['plausibility']}]")
+    if str(imp.get("reachability", "")).strip():
+        lines.append(f"- reachability: {apply(imp['reachability'])}")
+    if str(imp.get("counter_case", "")).strip():
+        lines.append(f"- counter-case: {apply(imp['counter_case'])}")
+    lines.append("- not established: " + "; ".join(apply(x) for x in imp.get("not_established", [])))
+    return lines
+
+
 def render_body(bundle: str | Path, gist_url: str | None, body_extra: str = "") -> str:
     manifest = load_manifest(bundle)
     mapping = _mapping_of(Path(bundle))
@@ -132,6 +156,7 @@ def render_body(bundle: str | Path, gist_url: str | None, body_extra: str = "") 
               + (f" (redacted matches raw: {repro.get('match')})" if repro.get("entry") not in (None, "none")
                  else (f" — no isolated repro: {repro.get('reason', '')}" if repro else "")),
               "Redaction: leak scan clean, person-approved."]
+    lines += ["", *(_impact_lines(manifest, mapping))]
     if note:
         lines += ["", note]
     if body_extra:
@@ -163,6 +188,9 @@ def filing_gates(bundle: str | Path, repo: str, title: str, body_extra: str = ""
     causes = validate_bundle_evidence(manifest)
     if causes:
         raise IssueRefused("provenance record refused: " + "; ".join(causes))
+    causes = validate_bundle_impact(manifest)
+    if causes:
+        raise IssueRefused("impact record refused: " + "; ".join(causes))
     approvals = manifest.get("approvals", [])
     if not approvals or approvals[-1].get("decision") != "approve":
         raise IssueRefused("not approved: the person's latest review decision must be approve")

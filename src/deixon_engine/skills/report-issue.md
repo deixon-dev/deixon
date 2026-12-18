@@ -4,8 +4,12 @@
 Nothing leaves the machine until the person has reviewed the bundle and
 approved the upload, each in their own words.*
 
-0. Collect first, with `collect_issue_bundle(root, tool, error, spec_paths, extra_files, args, note)`.
-   Name the failing tool, paste the error, attach the specs and logs. The bundle
+0. Collect first, with `collect_issue_bundle(root, tool, error, spec_paths, extra_files, args, note, impact)`.
+   Name the failing tool, paste the error, attach the specs and logs. `impact`
+   is the structured reported-impact record (consequence, triggers, reachability,
+   counter-case, not-established); omitted, the honest not-established form is
+   recorded and a vague "may cause issues" consequence is refused at filing
+   (**checked**: `validate_bundle_impact` and the filing gate). The bundle
    lives under `<root>/.deixon/issues/`; `raw/` inside it is local-only and
    never ships (**checked**: the upload zip excludes `raw/`).
 1. Minimize to an isolated repro and add it to the bundle's `raw/`. For a TLA+

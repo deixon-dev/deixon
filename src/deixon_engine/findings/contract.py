@@ -40,19 +40,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .. import impact as I
 from .. import provenance as P
 from ..index.patterns import KINDS as CODE_KINDS
 from ..refine.analysis import QUESTION_KINDS
 
 # --- the closed vocabularies (§2.1, §2.3, §2.6) -------------------------------------------------------------
 
-SCHEMA = "2.1"
+SCHEMA = "2.2"
 SCHEMA_MAJORS = (1, 2)
 
 #: §2.1b introduced the required provenance record at 2.1.  A finding persisted at schema 1.x or
 #: 2.0 before that carries no ``evidence``; it is migrated to a conservative default (never a fresh
 #: confirmation) rather than refused.  New records — schema 2.1 and later — still require the field.
 EVIDENCE_MINOR = 1
+
+#: §2.1c introduced the required reported-impact record at 2.2.  A finding persisted at schema
+#: 2.1 or earlier carries no ``impact``; it is migrated to the not-established form (never a
+#: fabricated consequence) rather than refused.  New records — schema 2.2 and later — require it.
+IMPACT_MINOR = 2
 MODES = ("code", "requirements")
 DIRECTIONS = ("weaker", "stronger", "both", "none")
 BASES = ("confirmed", "proposed", "read")
@@ -78,7 +84,7 @@ DIRECTION_KINDS = frozenset({"spec-unfaithful"})
 
 #: §2.1's closed field set, and §2.6's five refused names.
 FIELDS = ("schema", "mode", "kind", "unit", "direction", "witness", "locator", "basis",
-          "confirm_ref", "fingerprint", "shape", "evidence")
+          "confirm_ref", "fingerprint", "shape", "evidence", "impact")
 CONDITIONAL_FIELDS = {"confirm_ref": "confirmed"}          # present iff basis == confirmed
 REFUSED_FIELDS = ("severity", "confidence", "priority", "message", "title")
 
@@ -153,6 +159,31 @@ def legacy_evidence(basis: str) -> dict:
             "not_run": ["nothing was run"],
         },
     )
+
+
+def is_legacy_without_impact(record: Mapping[str, Any]) -> bool:
+    """Whether a record predates the impact field and is migrated, not refused (§2.1c).
+
+    A pre-T6 finding carries no ``impact``; its schema is 1.x, 2.0 or 2.1.  A schema-2.2 (or
+    later) record that omits ``impact`` is refused — the field is required on new records.
+    """
+    if "impact" in record:
+        return False
+    version = schema_version(record)
+    if version is None:
+        return False
+    major, minor = version
+    return major in SCHEMA_MAJORS and (major == 1 or (major == 2 and minor < IMPACT_MINOR))
+
+
+def legacy_impact() -> dict:
+    """The honest impact a pre-T6 record is migrated to.
+
+    Nothing is invented: the block is the not-established form, and the reason says why —
+    consequence, triggers and reachability were not recorded at first sighting.
+    """
+    return {"not_established": "impact not established: legacy/pre-T6 record; consequence, "
+                               "triggers, reachability and counter-case were not recorded"}
 
 
 # --- §2.4 identity: the two functions, and the unit key ------------------------------------------------------
@@ -770,7 +801,8 @@ def probe_budget_refusal(record: Mapping[str, Any], probes: int, budget: int | N
 def mint_record(*, mode: str, kind: str, unit: Mapping[str, Any], basis: str,
                 direction: str = "none", witness: Any = "none", locator: Mapping[str, Any] | None = None,
                 confirm_ref: Mapping[str, Any] | None = None, schema: str = SCHEMA,
-                evidence: Mapping[str, Any] | None = None) -> dict:
+                evidence: Mapping[str, Any] | None = None,
+                impact: Mapping[str, Any] | None = None) -> dict:
     """§2.1's record, with ``fingerprint`` and ``shape`` computed and never supplied.
 
     This is the only constructor of a finding record ("nothing else in the tree may construct a
@@ -778,6 +810,8 @@ def mint_record(*, mode: str, kind: str, unit: Mapping[str, Any], basis: str,
     §2.2 clause 5 fails the caller that tries.  ``evidence`` is the provenance record (§2.1b):
     when a caller passes none, the honest default for the stated ``basis`` is minted — an
     external observation is never a default and must be passed, labelled ``external-unverified``.
+    ``impact`` is the reported-impact record (§2.1c): when a caller passes none, the honest
+    not-established form is minted — a consequence is never fabricated.
     """
     if mode == "code":
         unit = {"path": normalise_path(unit["path"]), "function": unit["function"],
@@ -788,7 +822,8 @@ def mint_record(*, mode: str, kind: str, unit: Mapping[str, Any], basis: str,
                               "direction": direction, "witness": witness,
                               "locator": dict(locator) if locator is not None else no_locator("read"),
                               "basis": basis,
-                              "evidence": dict(evidence) if evidence is not None else P.evidence(basis=basis)}
+                              "evidence": dict(evidence) if evidence is not None else P.evidence(basis=basis),
+                              "impact": dict(impact) if impact is not None else I.not_established_default()}
     if confirm_ref is not None:
         record["confirm_ref"] = dict(confirm_ref)
     record["fingerprint"] = finding_fingerprint(record)
@@ -917,6 +952,8 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
     missing = [f for f in FIELDS if f not in record and f not in CONDITIONAL_FIELDS]
     if is_legacy_without_evidence(record):
         missing = [f for f in missing if f != "evidence"]
+    if is_legacy_without_impact(record):
+        missing = [f for f in missing if f != "impact"]
     for f in missing:
         out.append(_refuse(record, f, "required field absent"))
     if out:
@@ -1042,6 +1079,17 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
         evidence = legacy_evidence(record["basis"])
     for cause in P.validate(evidence, basis=record["basis"]):
         out.append(_refuse(record, "evidence", cause))
+    if out:
+        return out
+
+    # the reported impact (§2.1c): one validator, and the caller names the field it failed on.
+    # A vague consequence ("may cause issues") is refused here, never rendered.  A pre-T6 record
+    # carries no impact and is migrated to the not-established form rather than refused.
+    impact = record.get("impact")
+    if impact is None and is_legacy_without_impact(record):
+        impact = legacy_impact()
+    for cause in I.validate(impact):
+        out.append(_refuse(record, "impact", cause))
     if out:
         return out
 

@@ -2309,13 +2309,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     def collect_issue_bundle(root: str, tool: str, error: str, spec_paths: list[str] | None = None,
                              extra_files: list[str] | None = None, args: dict | None = None,
-                             note: str = "") -> dict:
+                             note: str = "", impact: dict | None = None) -> dict:
         """Start an issue report: copy the failing tool's context into a local bundle under
         <root>/.deixon/issues/. Nothing leaves the machine; raw files stay local-only and
-        are never zipped. Needs no checkers."""
+        are never zipped. ``impact`` is the reported-impact record (consequence, triggers,
+        reachability, counter-case, not-established); omitted, the honest not-established
+        form is recorded. Needs no checkers."""
         from ..diagnostics.bundle import collect_bundle
         try:
-            return collect_bundle(root, tool, error, spec_paths, extra_files, args, note)
+            return collect_bundle(root, tool, error, spec_paths, extra_files, args, note, impact=impact)
         except Refusal as exc:
             return _refusal(exc)
 

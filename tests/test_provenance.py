@@ -51,9 +51,9 @@ def report_of(records: list[dict]) -> R.Report:
 # ---------------------------------------------------------------- the schema-2.1 legacy migration
 
 
-def test_the_schema_minor_is_2_1_and_a_new_record_carries_it():
-    assert C.SCHEMA == "2.1"
-    assert code_record("read")["schema"] == "2.1"
+def test_the_schema_minor_is_2_2_and_a_new_record_carries_it():
+    assert C.SCHEMA == "2.2"
+    assert code_record("read")["schema"] == "2.2"
 
 
 def test_a_pre_t4_record_without_evidence_validates_and_exports_migrated(tmp_path):

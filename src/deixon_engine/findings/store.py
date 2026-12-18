@@ -141,6 +141,8 @@ class Entry:
         out = dict(self.record)
         if "evidence" not in out and C.is_legacy_without_evidence(self.record):
             out["evidence"] = C.legacy_evidence(out["basis"])
+        if "impact" not in out and C.is_legacy_without_impact(self.record):
+            out["impact"] = C.legacy_impact()
         out["sightings"] = [s.as_dict() for s in self.sightings]
         out["sighting_rounds"] = [s.round for s in self.sightings]
         out["shape"] = self.shape

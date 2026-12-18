@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from . import contract as C
+from .. import impact as I
 from .. import provenance as P
 from .store import Comparison, Current, Refused, Sighting, Store
 
@@ -356,6 +357,40 @@ class Report:
             "  limits: assumptions/unchecked/not-run are carried per finding (see each row's level); nothing was run",
         ]
 
+    # reported impact ----------------------------------------------------------------------------------------
+    def impact_block(self) -> list[str]:
+        """The Reported impact block, one entry per handed-in finding, before technical detail.
+
+        It is always emitted, even for an empty round, because the impact is the part of the
+        report that says why a finding matters.  A finding migrated from a pre-T6 record, or one
+        whose producer could not state a consequence honestly, prints the not-established form
+        and never a fabricated end-state.
+        """
+        lines = ["Reported impact"]
+        if not self.currents:
+            lines.append("  (no findings this round)")
+            return lines
+        for current in self.currents:
+            rec = current.record
+            unit = rec["unit"]
+            subject = (unit.get("path", "") + "::" + unit.get("function", "")
+                       if rec["mode"] == "code" else unit["req"])
+            short = current.fingerprint[:12]
+            imp = rec.get("impact") or I.not_established_default()
+            if I.is_not_established(imp):
+                lines.append(f"  {short} {rec['kind']} {subject}: not established — {imp['not_established']}")
+                continue
+            lines.append(f"  {short} {rec['kind']} {subject}:")
+            lines.append(f"    consequence: {imp['consequence']}")
+            for trigger in imp.get("triggers", []):
+                lines.append(f"    trigger: {trigger['condition']} [{trigger['plausibility']}]")
+            if str(imp.get("reachability", "")).strip():
+                lines.append(f"    reachability: {imp['reachability']}")
+            if str(imp.get("counter_case", "")).strip():
+                lines.append(f"    counter-case: {imp['counter_case']}")
+            lines.append("    not established: " + "; ".join(imp.get("not_established", [])))
+        return lines
+
     # §5's assertion -----------------------------------------------------------------------------------------
     def link_identity_failures(self) -> list[str]:
         """§5's exactly-one row: every row prints the predecessor recorded for its finding, and no other.
@@ -403,6 +438,8 @@ class Report:
                    f", suppressed {e['suppressed']}, refusals {len(self.refusals)}, unknown {e['unknown']}")
         out.append("")
         out.extend(self.provenance_block())
+        out.append("")
+        out.extend(self.impact_block())
         out.append("")
         out.append(f"(1) extent — {e['change']}")
         out.append(f"  bound: {e['bound']}")
