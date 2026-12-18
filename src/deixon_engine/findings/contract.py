@@ -46,8 +46,13 @@ from ..refine.analysis import QUESTION_KINDS
 
 # --- the closed vocabularies (§2.1, §2.3, §2.6) -------------------------------------------------------------
 
-SCHEMA = "2.0"
+SCHEMA = "2.1"
 SCHEMA_MAJORS = (1, 2)
+
+#: §2.1b introduced the required provenance record at 2.1.  A finding persisted at schema 1.x or
+#: 2.0 before that carries no ``evidence``; it is migrated to a conservative default (never a fresh
+#: confirmation) rather than refused.  New records — schema 2.1 and later — still require the field.
+EVIDENCE_MINOR = 1
 MODES = ("code", "requirements")
 DIRECTIONS = ("weaker", "stronger", "both", "none")
 BASES = ("confirmed", "proposed", "read")
@@ -102,6 +107,52 @@ def sha256_hex(text: str) -> str:
 
 def check_hex64(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def schema_version(record: Mapping[str, Any]) -> tuple[int, int] | None:
+    """The record's ``(major, minor)``, or ``None`` where the schema field does not parse to one."""
+    schema = record.get("schema")
+    if not isinstance(schema, str) or "." not in schema:
+        return None
+    try:
+        major, minor = schema.split(".", 1)
+        return int(major), int(minor)
+    except ValueError:
+        return None
+
+
+def is_legacy_without_evidence(record: Mapping[str, Any]) -> bool:
+    """Whether a record predates the provenance field and is migrated, not refused (§2.1b).
+
+    A pre-T4 finding carries no ``evidence``; its schema is 1.x or 2.0.  A schema-2.1 (or later)
+    record that omits ``evidence`` is refused — the field is required on new records.
+    """
+    if "evidence" in record:
+        return False
+    version = schema_version(record)
+    if version is None:
+        return False
+    major, minor = version
+    return major in SCHEMA_MAJORS and (major == 1 or (major == 2 and minor < EVIDENCE_MINOR))
+
+
+def legacy_evidence(basis: str) -> dict:
+    """The conservative provenance a pre-T4 record is migrated to.
+
+    Nothing is re-claimed: the level is the weakest its basis still admits — ``model-level`` for a
+    confirmed record, never ``statically-confirmed`` — and the limits name the record as a
+    legacy/pre-T4 one, so a reader never takes the default for a fresh confirmation.
+    """
+    level = "model-level" if basis == "confirmed" else P.default_level(basis)
+    return P.evidence(
+        level=level,
+        basis=basis,
+        limits={
+            "assumptions": ["legacy/pre-T4 record: provenance was not recorded at first sighting"],
+            "unchecked": ["pre-T4 record: not re-checked under the provenance contract"],
+            "not_run": ["nothing was run"],
+        },
+    )
 
 
 # --- §2.4 identity: the two functions, and the unit key ------------------------------------------------------
@@ -864,6 +915,8 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
 
     # clause 1: presence, typing, closed enums, and a kind from this mode and not the other
     missing = [f for f in FIELDS if f not in record and f not in CONDITIONAL_FIELDS]
+    if is_legacy_without_evidence(record):
+        missing = [f for f in missing if f != "evidence"]
     for f in missing:
         out.append(_refuse(record, f, "required field absent"))
     if out:
@@ -982,8 +1035,12 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
 
     # the provenance record (§2.1b): one validator, and the caller names the field it failed on.
     # An external observation that would serialize as a deixon-confirmed result is refused here,
-    # never silently upgraded.
-    for cause in P.validate(record.get("evidence"), basis=record["basis"]):
+    # never silently upgraded.  A pre-T4 record carries no evidence and is migrated to the
+    # conservative default rather than refused.
+    evidence = record.get("evidence")
+    if evidence is None and is_legacy_without_evidence(record):
+        evidence = legacy_evidence(record["basis"])
+    for cause in P.validate(evidence, basis=record["basis"]):
         out.append(_refuse(record, "evidence", cause))
     if out:
         return out

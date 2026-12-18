@@ -172,6 +172,18 @@ def test_an_unknown_schema_major_is_refused():
     assert any("unknown schema major" in line for line in refusal_of(record, language="Python"))
 
 
+def test_the_schema_minor_is_2_1_and_pre_t4_records_migrate():
+    assert C.SCHEMA == "2.1"
+    assert confirmed_code()["schema"] == "2.1"
+    # a pre-T4 2.0 record with no evidence validates through the legacy path, not refused
+    legacy = {k: v for k, v in confirmed_code().items() if k != "evidence"}
+    legacy["schema"] = "2.0"
+    assert refusal_of(legacy, language="Python") == []
+    # a 2.1 record with no evidence is still refused: the field is required on new records
+    missing = {k: v for k, v in confirmed_code().items() if k != "evidence"}
+    assert any("evidence" in line for line in refusal_of(missing, language="Python"))
+
+
 def test_confirm_ref_is_present_exactly_where_the_record_is_confirmed():
     record = confirmed_code()
     assert not refusal_of(record, language="Python")

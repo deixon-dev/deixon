@@ -139,6 +139,8 @@ class Entry:
         contract made correctly, and nothing on either side would be red.
         """
         out = dict(self.record)
+        if "evidence" not in out and C.is_legacy_without_evidence(self.record):
+            out["evidence"] = C.legacy_evidence(out["basis"])
         out["sightings"] = [s.as_dict() for s in self.sightings]
         out["sighting_rounds"] = [s.round for s in self.sightings]
         out["shape"] = self.shape
@@ -335,9 +337,9 @@ class DispositionLog:
 
     def append(self, ruling: Mapping[str, Any]) -> dict:
         line = dict(ruling)
-        if line.get("schema") not in (None, "2.0"):
+        if line.get("schema") not in (None, C.SCHEMA):
             raise Refused("a disposition line is written to this contract's schema")
-        line.setdefault("schema", "2.0")
+        line.setdefault("schema", C.SCHEMA)
         for key in ("fingerprint", "disposition", "who", "round", "reason"):
             if not str(line.get(key) or "").strip():
                 raise Refused(f"a ruling carries {key}")

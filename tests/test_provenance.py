@@ -48,6 +48,50 @@ def report_of(records: list[dict]) -> R.Report:
     return R.build("r1", currents, comparison, diff=R.Diff(), head=head)
 
 
+# ---------------------------------------------------------------- the schema-2.1 legacy migration
+
+
+def test_the_schema_minor_is_2_1_and_a_new_record_carries_it():
+    assert C.SCHEMA == "2.1"
+    assert code_record("read")["schema"] == "2.1"
+
+
+def test_a_pre_t4_record_without_evidence_validates_and_exports_migrated(tmp_path):
+    record = code_record("read")
+    legacy = {k: v for k, v in record.items() if k != "evidence"}
+    legacy["schema"] = "2.0"
+    store = S.Store(tmp_path)
+    sighting = S.Sighting(round="r0", shape=legacy["shape"],
+                          text_digest=legacy["unit"]["text_digest"], locator=legacy["locator"])
+    store.write(legacy, sighting)                     # the write validates the legacy record, not refused
+    assert C.validate(legacy, language="Python") == []
+    exported = store.export_records("r0")
+    assert len(exported) == 1
+    ev = exported[0]["evidence"]
+    assert ev["level"] == "uncertain"
+    assert ev["tool"] == "deixon"
+    assert ev["runtime_executed"] is False
+    assert ev["level"] != "statically-confirmed"
+    assert any("legacy" in note for note in ev["limits"]["assumptions"])
+
+
+def test_a_pre_t4_confirmed_record_migrates_to_model_level_not_statically_confirmed():
+    record = code_record("confirmed")
+    legacy = {k: v for k, v in record.items() if k != "evidence"}
+    legacy["schema"] = "2.0"
+    assert C.validate(legacy, language="Python") == []
+    migrated = C.legacy_evidence("confirmed")
+    assert migrated["level"] == "model-level"
+    assert migrated["level"] != "statically-confirmed"
+
+
+def test_a_new_record_without_evidence_is_refused():
+    record = code_record("read")
+    missing = {k: v for k, v in record.items() if k != "evidence"}
+    lines = [r.line() for r in C.validate(missing, language="Python")]
+    assert any("evidence" in line for line in lines)
+
+
 # ---------------------------------------------------------------- the four levels
 
 
@@ -229,6 +273,14 @@ def _assert_external_confirmed_refused(contract_module, tmp_path):
         "a confirmed record carrying an external-unverified observation was accepted")
 
 
+def _assert_new_record_without_evidence_refused(contract_module, tmp_path):
+    """A new (schema 2.1) record without evidence is refused; the legacy path does not widen to it."""
+    record = code_record("read")
+    missing = {k: v for k, v in record.items() if k != "evidence"}
+    lines = [r.line() for r in contract_module.validate(missing, language="Python")]
+    assert any("evidence" in line for line in lines), "a new record without evidence was accepted"
+
+
 MUTATIONS = {
     "external-upgrade-filing-gate": {
         "module": "deixon_engine.diagnostics.github",
@@ -242,7 +294,7 @@ MUTATIONS = {
     },
     "external-upgrade-finding-gate": {
         "module": "deixon_engine.findings.contract",
-        "old": '    for cause in P.validate(record.get("evidence"), basis=record["basis"]):\n'
+        "old": '    for cause in P.validate(evidence, basis=record["basis"]):\n'
                '        out.append(_refuse(record, "evidence", cause))\n'
                '    if out:\n'
                '        return out\n',
@@ -251,6 +303,12 @@ MUTATIONS = {
                '    if out:\n'
                '        return out\n',
         "probe": _assert_external_confirmed_refused,
+    },
+    "legacy-migration-widened-past-new-records": {
+        "module": "deixon_engine.findings.contract",
+        "old": '    return major in SCHEMA_MAJORS and (major == 1 or (major == 2 and minor < EVIDENCE_MINOR))\n',
+        "new": '    return True   # mutation: every record without evidence is treated as legacy\n',
+        "probe": _assert_new_record_without_evidence_refused,
     },
 }
 
@@ -283,7 +341,8 @@ def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path
 
 
 def test_every_mutation_row_bites(tmp_path):
-    expected = {"external-upgrade-filing-gate", "external-upgrade-finding-gate"}
+    expected = {"external-upgrade-filing-gate", "external-upgrade-finding-gate",
+                "legacy-migration-widened-past-new-records"}
     assert set(MUTATIONS) == expected
     for name, row in sorted(MUTATIONS.items()):
         healthy = importlib.import_module(row["module"])
