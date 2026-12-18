@@ -250,7 +250,7 @@ KINDS = ("wait-without-predicate-loop", "late-binding-closure-in-loop", "create-
          "blocking-under-lock", "stop-without-join", "sync-lock-across-await", "thread-local-across-await",
          "conditional-store-unconditional-read", "restore-skipped-on-error", "terminate-under-guard",
          "blocking-under-guard", "discarded-task", "db-read-modify-write",
-         "sql-shared-write")
+         "sql-shared-write", "reentrant-protocol-mutates-shared-resource")
 PROPERTY = {
     "wait-without-predicate-loop": "eventual progress",
     "late-binding-closure-in-loop": "exactly-once",
@@ -270,6 +270,7 @@ PROPERTY = {
     "discarded-task": "ordering",
     "db-read-modify-write": "lost update",
     "sql-shared-write": "lost update",
+    "reentrant-protocol-mutates-shared-resource": "exactly-once",
 }
 # process-global interpreter state changed through stdlib APIs that take no lock: resolved name -> what changes
 GLOBAL_STATE = {
@@ -336,6 +337,10 @@ _COROUTINE_DECORATORS = {"coroutine"}
 # discarded-task: the concurrency layer's task starts that hand back a Task (``async_``: ``asyncio.async`` after the
 # Python 2 rewrite); gather and run_coroutine_threadsafe are starts too, but not this rule's
 _TASK_STARTS = {"create_task", "ensure_future", "async_"}          # types.coroutine / asyncio.coroutine: a generator-based coroutine
+# reentrant-protocol-mutates-shared-resource: protocol/lifecycle methods that, called again while an
+# instance is active, reset shared state. A hit is a place to look, not a bug.
+_REENTRANT_METHODS = {"__iter__", "__next__", "__aiter__", "__anext__"}
+_REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
 
 
 @dataclass(frozen=True)
@@ -359,7 +364,8 @@ def bug_patterns(index: CodeIndex, analysis: _Analysis | None = None) -> list[Pa
     out = d.waits() + d.closures() + d.cleanup() + d.lock_cycles() + d.callbacks_under_lock() + d.own_joins() \
         + d.process_global() + d.blocking_under_lock() + d.stops_without_join() + d.sync_locks_across_await() \
         + d.thread_locals_across_await() + d.attr_inits() + d.save_restore() + d.terminates_under_guard() \
-        + d.blocking_under_guard() + d.discarded_tasks() + db_read_modify_writes(d.an.index) \
+        + d.blocking_under_guard() + d.discarded_tasks() + d.reentrant_protocols() \
+        + db_read_modify_writes(d.an.index) \
         + sql_shared_writes(d.an.index)
     return sorted(set(out), key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))
 
@@ -2630,6 +2636,51 @@ class _Detectors:
                     f"callers do next, in no promised order.",
                     tuple(r for r in runs if r != fn.base)))
         return out
+
+    # -- reentrant protocol mutates shared resource ----------------------------------------------
+    def reentrant_protocols(self) -> list[Pattern]:
+        """A protocol/lifecycle method (``__iter__``/``__next__``/``__aiter__``/``__anext__``/``reset``/
+        ``restart``/``reopen``) that stores a shared ``self`` attribute with no re-entry guard: a second call
+        while an instance is active re-enters and resets or duplicates the shared resource (the PyTorch
+        DataLoader ``iter(loader)``-twice shape). A bare iterator that stores nothing, and a method that reads an
+        active flag (``if self._active: raise``/``return``) before its stores, do not match. A hit is a place to
+        look, not a bug."""
+        out = []
+        for fn in self.fns:
+            if fn.kind != "method" or fn.node.name not in _REENTRANT_METHODS or fn.self_name is None:
+                continue
+            stores = [t for t, _v, _a in fn.attr_assigns
+                      if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name)
+                      and t.value.id == fn.self_name]
+            if not stores:
+                continue                                   # a bare iterator/lifecycle method: not this family
+            state = ""
+            keys, _ = self.e.state_keys(stores[0], fn)
+            if keys:
+                state = keys[0]
+            if self._reentrant_guard(fn):
+                continue                                   # guarded: refuses or returns while active
+            t = stores[0]
+            out.append(self.pat(
+                "reentrant-protocol-mutates-shared-resource", fn, t.lineno, state,
+                f"`{fn.base}` is a reentrant protocol method that resets shared state "
+                f"(`{_text(t)}` at line {t.lineno}) with no re-entry guard: a second call while an "
+                f"instance is active re-enters and resets or duplicates the resource."))
+        return out
+
+    def _reentrant_guard(self, fn: _Fn) -> bool:
+        """An ``if`` in the method whose test reads a ``self`` active flag (``_active``/``_running``/...) and
+        whose body exits (``raise``/``return``): the refuse half of the reentrant contract."""
+        for n in _own(fn.node):
+            if not isinstance(n, ast.If):
+                continue
+            if not any(isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name)
+                       and x.value.id == fn.self_name and x.attr.lstrip("_") in _REENTRANT_FLAGS
+                       for x in ast.walk(n.test)):
+                continue
+            if any(isinstance(s, (ast.Raise, ast.Return)) for s in n.body):
+                return True
+        return False
 
     # -- 9. stop without join -------------------------------------------------------------------
     def thread_entries(self) -> dict[str, str]:

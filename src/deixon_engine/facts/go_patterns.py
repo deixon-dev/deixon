@@ -27,7 +27,14 @@ from __future__ import annotations
 
 from ..index.patterns import Pattern
 
-KINDS = ("double-close", "send-on-closed", "waitgroup-add-after-go", "once-reentrant")
+KINDS = ("double-close", "send-on-closed", "waitgroup-add-after-go", "once-reentrant",
+         "reentrant-protocol-mutates-shared-resource")
+_REENTRANT_METHODS = {"Next", "Reset", "Close", "Start", "Stop", "Restart", "Reopen"}
+_REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
+
+
+def _reentrant_flag(state: str) -> bool:
+    return (state or "").rsplit(".", 1)[-1] in _REENTRANT_FLAGS
 
 
 def _root(value: str) -> str:
@@ -215,8 +222,36 @@ def once_reentrant(raw: dict) -> list[Pattern]:
     return out
 
 
+def reentrant_protocols(raw: dict) -> list[Pattern]:
+    """A protocol/lifecycle method (``Next``/``Reset``/``Close``/``Start``/``Stop``/...) that writes
+    shared struct-field state with no active-flag read before the write: a second call while an
+    instance is active re-enters and resets or duplicates the resource. A hit is a place to look, not
+    a bug."""
+    out = []
+    for f in raw.get("functions", []):
+        name = f["q"].rsplit(".", 1)[-1]
+        if name not in _REENTRANT_METHODS:
+            continue
+        writes = [a for a in f.get("accesses", []) if a.get("rw") == "write" and not a.get("construction")]
+        if not writes:
+            continue
+        first = min(a["line"] for a in writes)
+        reads = [a for a in f.get("accesses", []) if a.get("rw") == "read"
+                 and _reentrant_flag(a.get("state") or "") and a.get("line", 0) < first]
+        if reads:
+            continue                                    # guarded: reads an active flag before the write
+        w = writes[0]
+        out.append(Pattern("reentrant-protocol-mutates-shared-resource", f["q"], f.get("file", ""), w["line"],
+                           w.get("state") or "", "exactly-once",
+                           f"`{f['q']}` is a reentrant protocol method that resets shared state "
+                           f"(`{w['state']}` at line {w['line']}) with no active-flag read before it: a "
+                           f"second call while an instance is active re-enters and resets or duplicates "
+                           f"the resource."))
+    return out
+
+
 def go_patterns(raw: dict, root=None, built=None) -> list[Pattern]:
     """Every Go bug pattern of the tree (``raw``: the extractor's document)."""
     return sorted(double_closes(raw) + sends_on_closed(raw) + waitgroup_add_after_go(raw)
-                  + once_reentrant(raw),
+                  + once_reentrant(raw) + reentrant_protocols(raw),
                   key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))

@@ -560,6 +560,7 @@ PATTERN_PROPERTY = {
     "conditional-store-unconditional-read": "defined before use",
     "restore-skipped-on-error": "orphaned reference",
     "db-read-modify-write": "lost update",                   # Python (Django) only
+    "reentrant-protocol-mutates-shared-resource": "exactly-once",  # Python/Java/Go/Node
 }
 _ADDS = {"append", "appendleft", "extend", "extendleft", "insert", "add", "put", "put_nowait", "setdefault",
          "update", "item"}

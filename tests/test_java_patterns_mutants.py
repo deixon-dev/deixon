@@ -38,6 +38,7 @@ DETECTOR_KINDS = (
     "stale-install",
     "arithmetic-retry",
     "wait-cycle",
+    "reentrant-protocol-mutates-shared-resource",
 )
 
 PROPERTIES = {
@@ -49,6 +50,7 @@ PROPERTIES = {
     "stale-install": "lost update",
     "arithmetic-retry": "lost update",
     "wait-cycle": "deadlock freedom",
+    "reentrant-protocol-mutates-shared-resource": "exactly-once",
 }
 
 FIXTURE_FILES = {
@@ -322,6 +324,33 @@ public class BareSluice {
     }
 }
 """,
+    "reentrant/GoodSession.java": """package reentrant;
+
+public class GoodSession {
+    private boolean active = false;
+    private int cursor = 0;
+
+    public GoodSession iterator() {
+        if (active) {
+            return this;
+        }
+        active = true;
+        cursor = 0;
+        return this;
+    }
+}
+""",
+    "reentrant/BadSession.java": """package reentrant;
+
+public class BadSession {
+    private int cursor = -1;
+
+    public BadSession iterator() {
+        cursor = 0;
+        return this;
+    }
+}
+""",
 }
 
 #: The hand-written positives: one ``(kind, function)`` per detector, matching the fixture.
@@ -334,6 +363,7 @@ EXPECTED = {
     ("stale-install", "pump.Pump.place"),
     ("arithmetic-retry", "retry.Backoff.schedule"),
     ("wait-cycle", "harbor.Sluice.awaitOpen"),
+    ("reentrant-protocol-mutates-shared-resource", "reentrant.BadSession.iterator"),
 }
 
 #: The fixture pair per detector: (positive function, negative control function).
@@ -346,6 +376,7 @@ FIXTURE_PAIRS = {
     "stale-install": ("pump.Pump.place", "pump.Pump.guarded"),
     "arithmetic-retry": ("retry.Backoff.schedule", "retry.Backoff.scheduleJittered"),
     "wait-cycle": ("harbor.Sluice.awaitOpen", "harbor.TimedSluice.awaitBriefly"),
+    "reentrant-protocol-mutates-shared-resource": ("reentrant.BadSession.iterator", "reentrant.GoodSession.iterator"),
 }
 
 #: Extra negative shapes that must draw no finding at all.
@@ -362,6 +393,7 @@ QUIET = {
     "retry.Backoff.plainWrite",
     "harbor.TimedSluice.awaitBriefly",
     "harbor.BareSluice.awaitAlways",
+    "reentrant.GoodSession.iterator",
 }
 
 #: One source patch per detector, plus one fixture-pair patch. The keys are the rows the replay drives.
@@ -390,6 +422,9 @@ MUTANTS = {
     "wait-cycle rule deleted": (
         "            if not (states and notifies and writes):",
         "            if True:"),
+    "reentrant-rule-deleted": (
+        "        if reads:\n            continue                                    # guarded: reads an active flag before the write\n",
+        "        if False:\n            continue\n"),
     "fixture-pair-reduced-to-one": (
         "    void solo() {\n        synchronized (alpha) {\n            counter++;\n        }\n    }",
         ""),
@@ -406,6 +441,7 @@ ROW_LABELS = {
     "stale-install rule deleted",
     "arithmetic-retry rule deleted",
     "wait-cycle rule deleted",
+    "reentrant-rule-deleted",
     "fixture-pair-reduced-to-one",
 }
 
@@ -564,6 +600,14 @@ def test_wait_cycle(found):
     assert "beacon.Agent.onTick" in p.evidence
     assert not by(found, "wait-cycle", "harbor.TimedSluice.awaitBriefly")
     assert not by(found, "wait-cycle", "harbor.BareSluice.awaitAlways")
+
+
+def test_reentrant_protocol_mutates_shared_resource(found):
+    [p] = by(found, "reentrant-protocol-mutates-shared-resource", "reentrant.BadSession.iterator")
+    assert p.line == line_of("reentrant/BadSession.java", "cursor = 0;")
+    assert p.state == "reentrant.BadSession.cursor"
+    assert p.property == "exactly-once" and "reentrant protocol method" in p.evidence
+    assert not by(found, "reentrant-protocol-mutates-shared-resource", "reentrant.GoodSession.iterator")
 
 
 # ----------------------------------------------------------------------------- mutation checks

@@ -43,6 +43,7 @@ EXPECTED = {
     "deadlock": (("NoWaitCycle",), None),
     "livelock": (("NoLivelock",), "NoLivelock"),
     "sequential-invariant": (("TypeOK", "ShippedOnlyIfPaid"), "ShippedOnlyIfPaid"),
+    "reentrant-resource-lifecycle": (("PoolCardinality", "NoDuplicateDelivery", "NoLostItem"), "NoLostItem"),
 }
 
 IDS = [m.id for m in TLA_ENTRIES]

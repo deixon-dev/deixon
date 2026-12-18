@@ -8,8 +8,8 @@ from deixon_engine.catalogue import (PATH, RACE_PROPERTIES, CatalogueError, by_i
                                         parse)
 from deixon_engine.index.patterns import KINDS as PATTERN_KINDS
 
-# the meta-patterns' fixed numbers (18 and 20 are unused)
-REGISTRY_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 21}
+# the meta-patterns' fixed numbers
+REGISTRY_NUMBERS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
 
 
 def test_the_catalogue_covers_the_corpus_meta_patterns():

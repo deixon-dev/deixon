@@ -33,7 +33,15 @@ import fnmatch
 
 from ..index.patterns import Pattern
 
-KINDS = ("listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive")
+KINDS = ("listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive",
+         "reentrant-protocol-mutates-shared-resource")
+
+_REENTRANT_METHODS = {"next", "reset", "restart", "reopen", "start", "stop"}
+_REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
+
+
+def _reentrant_flag(state: str) -> bool:
+    return (state or "").rsplit(".", 1)[-1] in _REENTRANT_FLAGS
 
 _TEARDOWN = ("release", "close", "destroy", "complete", "finalize", "abort")
 _REDRIVE = ("resum*", "connect", "dispatch", "drain", "retry", "redrive")
@@ -203,7 +211,36 @@ def destroy_redrives(raw: dict) -> list[Pattern]:
     return out
 
 
+def reentrant_protocols(raw: dict) -> list[Pattern]:
+    """A protocol/lifecycle method (``next``/``reset``/``restart``/``reopen``/``start``/``stop``) that
+    writes shared field state with no active-flag read before the write: a second call while an
+    instance is active re-enters and resets or duplicates the resource. A hit is a place to look, not
+    a bug."""
+    out = []
+    for f in raw.get("functions", []):
+        name = f["q"].rsplit(".", 1)[-1]
+        if name not in _REENTRANT_METHODS:
+            continue
+        writes = [a for a in f.get("accesses", []) if a.get("rw") == "write" and not a.get("construction")]
+        if not writes:
+            continue
+        first = min(a["line"] for a in writes)
+        reads = [a for a in f.get("accesses", []) if a.get("rw") == "read"
+                 and _reentrant_flag(a.get("state") or "") and a.get("line", 0) < first]
+        if reads:
+            continue                                    # guarded: reads an active flag before the write
+        w = writes[0]
+        out.append(Pattern("reentrant-protocol-mutates-shared-resource", f["q"], f.get("file", ""), w["line"],
+                           w.get("state") or "", "exactly-once",
+                           f"`{f['q']}` is a reentrant protocol method that resets shared state "
+                           f"(`{w['state']}` at line {w['line']}) with no active-flag read before it: a "
+                           f"second call while an instance is active re-enters and resets or duplicates "
+                           f"the resource."))
+    return out
+
+
 def node_patterns(raw: dict, root=None, built=None) -> list[Pattern]:
     """Every Node dispatcher bug pattern of the tree (``raw``: the extractor's document)."""
-    return sorted(uneven_removals(raw) + shared_teardowns(raw) + destroy_redrives(raw),
+    return sorted(uneven_removals(raw) + shared_teardowns(raw) + destroy_redrives(raw)
+                  + reentrant_protocols(raw),
                   key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))

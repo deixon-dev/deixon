@@ -116,6 +116,7 @@ EXPECTED = {
     ("sql-shared-write", "pat.dbrows.bad_withdraw"),            # same bug via raw-SQL sharing
     ("sql-shared-write", "pat.sqlqueue.reclaim_job"),           # raw-SQL lease, shared column
     ("sql-shared-write", "pat.sqlqueue.fail_job"),
+    ("reentrant-protocol-mutates-shared-resource", "pat.reentrant.BadLoader.__iter__"),
 }
 
 #: One positive and one negative fixture per kind: the pair the positive's detector must distinguish.
@@ -141,6 +142,8 @@ FIXTURE_PAIRS = {
     "discarded-task": ("pat.tasks.Conn.bad_nested_cancel", "pat.tasks.Conn.good_kept"),
     "db-read-modify-write": ("pat.dbrows.bad_withdraw", "pat.dbrows.good_locked"),
     "sql-shared-write": ("pat.sqlqueue.reclaim_job", "pat.sqlqueue.fetch_job"),
+    "reentrant-protocol-mutates-shared-resource": ("pat.reentrant.BadLoader.__iter__",
+                                                   "pat.reentrant.GoodLoader.__iter__"),
 }
 
 FIXTURE_ROW = "fixture-pair-reduced-to-one"
@@ -660,6 +663,15 @@ def test_discarded_task(found):
     assert not [p for p in found if p.function.startswith("pat.tasks.Conn.good_")]
 
 
+def test_reentrant_protocol_mutates_shared_resource(found):
+    [p] = by(found, "reentrant-protocol-mutates-shared-resource", "pat.reentrant.BadLoader.__iter__")
+    # the first store in BadLoader.__iter__ (the unguarded reset of the epoch)
+    assert p.line == 26
+    assert p.state == "pat.reentrant.BadLoader._epoch"
+    assert p.property == "exactly-once" and "reentrant protocol method" in p.evidence
+    assert not by(found, "reentrant-protocol-mutates-shared-resource", "pat.reentrant.GoodLoader.__iter__")
+
+
 def test_module_has_no_dynamic_import_or_exec():
     tree = ast.parse(SRC.read_text())
     names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
@@ -915,6 +927,11 @@ REVERSIONS = {
         "test_only_an_init_the_construction_runs_refutes_the_conditional_store"),
 }
 MUTANTS.update({f"fix reverted: {k}": (v[0], v[1]) for k, v in REVERSIONS.items()})
+# reentrant-protocol-mutates-shared-resource: without the re-entry guard check, the guarded
+# GoodLoader.__iter__ is reported (the positive is held by the guard, not by the fixture).
+MUTANTS["reentrant: guard check deleted"] = (
+    "            if self._reentrant_guard(fn):\n                continue",
+    "            if False:\n                continue")
 
 
 def load_mutant(source: str):
@@ -967,7 +984,7 @@ def test_reverting_a_fix_reddens_its_named_test(label, index):
 def test_lock_order_cycle_detector_removed_reddens_its_named_test(index):
     """The row deletes the lock-order-cycle detector; the named positive test must pass healthy and fail patched."""
     label = "lock-order-cycle-detector-removed"
-    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 51
+    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 52
     old, new = MUTANTS[label]
     source = SRC.read_text()
     assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"

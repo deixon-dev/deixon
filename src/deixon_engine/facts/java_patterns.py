@@ -103,7 +103,7 @@ MAX_PER_START = 20
 _SIMPLE = re.compile(r"^[a-z_$][\w$]*$")
 #: the pattern kinds only Java emits (Python's are ``index.patterns.KINDS``); the catalogue's signal vocabulary reads both
 JAVA_KINDS = ("split-critical-section", "partial-update-on-throw", "dynamic-lock-order", "argument-reread",
-              "wait-cycle", "stale-install", "arithmetic-retry")
+              "wait-cycle", "stale-install", "arithmetic-retry", "reentrant-protocol-mutates-shared-resource")
 #: JDK readers whose result another thread may change between two calls -> the state they read
 SNAPSHOT = {("java.lang.Throwable", "getStackTrace"): "stackTrace", ("java.lang.Throwable", "getSuppressed"): "suppressed",
             ("java.lang.Thread", "getStackTrace"): "stackTrace", ("java.lang.Thread", "getState"): "state",
@@ -111,6 +111,14 @@ SNAPSHOT = {("java.lang.Throwable", "getStackTrace"): "stackTrace", ("java.lang.
             ("java.util.Vector", "toArray"): "elements", ("java.util.Hashtable", "size"): "elements",
             ("java.util.Hashtable", "isEmpty"): "elements"}
 _CONCURRENT_READS = ("size", "isEmpty", "toArray", "peek")
+# reentrant-protocol-mutates-shared-resource: a protocol/lifecycle method that writes shared field
+# state with no active-flag read before the write. A hit is a place to look, not a bug.
+_REENTRANT_METHODS = {"iterator", "next", "reset", "restart", "reopen", "close", "start", "stop"}
+_REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
+
+
+def _reentrant_flag(state: str) -> bool:
+    return (state or "").rsplit(".", 1)[-1] in _REENTRANT_FLAGS
 
 
 def _edges(q) -> dict[tuple[str, str], list[tuple[str, int, str]]]:
@@ -928,11 +936,40 @@ def wait_cycles(q) -> list[Pattern]:
     return out
 
 
+def reentrant_protocols(q) -> list[Pattern]:
+    """A protocol/lifecycle method that writes shared field state with no active-flag read before the
+    write: a second call while an instance is active re-enters and resets or duplicates the resource.
+    A bare lifecycle method that writes nothing, and a method that reads an active flag before its
+    first write, do not match. A hit is a place to look, not a bug."""
+    out = []
+    for f, g in q.r.fns.items():
+        name = f.rsplit(".", 1)[-1]
+        if name not in _REENTRANT_METHODS:
+            continue
+        writes = [a for a in g.get("accesses", []) if a.get("rw") == "write" and not a.get("construction")]
+        if not writes:
+            continue
+        first = min(a["line"] for a in writes)
+        reads = [a for a in g.get("accesses", []) if a.get("rw") == "read"
+                 and _reentrant_flag(a.get("state") or "") and a.get("line", 0) < first]
+        if reads:
+            continue                                    # guarded: reads an active flag before the write
+        w = writes[0]
+        out.append(Pattern("reentrant-protocol-mutates-shared-resource", f, g["file"], w["line"],
+                           w.get("state") or "", "exactly-once",
+                           f"`{f}` is a reentrant protocol method that resets shared state "
+                           f"(`{w['state']}` at line {w['line']}) with no active-flag read before it: a "
+                           f"second call while an instance is active re-enters and resets or duplicates "
+                           f"the resource."))
+    return out
+
+
 def java_patterns(raw: dict, root, built=None) -> list[Pattern]:
     """Every Java bug pattern of the tree (``raw``: the extractor's document; ``built``: its ``_Raw`` and ``_Build``
     when the caller has them)."""
     from ..queries import JavaQueries
     q = JavaQueries(root, raw, built)
     return sorted(lock_order_cycles(q) + split_sections(q) + partial_updates(q) + dynamic_lock_order(q)
-                  + argument_rereads(q) + wait_cycles(q) + stale_installs(q) + arithmetic_retries(q),
+                  + argument_rereads(q) + wait_cycles(q) + stale_installs(q) + arithmetic_retries(q)
+                  + reentrant_protocols(q),
                   key=lambda p: (p.file, p.line, p.kind, p.function, p.state, p.evidence))

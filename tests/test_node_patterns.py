@@ -21,6 +21,7 @@ FIXTURE_PAIRS = {
     "listener-removed-unevenly": ("lane.severLane", "lane.unlinkDuct"),
     "sibling-teardown-sharing": ("gate.onOpen", "gate.onShut"),
     "destroy-then-redrive": ("revive.revive", "revive.reviveClean"),
+    "reentrant-protocol-mutates-shared-resource": ("reentrant.BadPool.start", "reentrant.GoodPool.start"),
 }
 
 FIXTURE_ROW = "fixture-pair-reduced-to-one"
@@ -115,6 +116,7 @@ def test_the_fixture_fires_exactly_these_patterns(patterns):
         ("destroy-then-redrive", "revive.revive"),
         ("destroy-then-redrive", "revive.quench"),
         ("destroy-then-redrive", "revive.reviveAfterNew"),
+        ("reentrant-protocol-mutates-shared-resource", "reentrant.BadPool.start"),
     }
 
 
@@ -143,7 +145,15 @@ def test_node_arm_wires_all_three_kinds(raw):
     from deixon_engine.facts.raw import inputs_from_raw
     pats = inputs_from_raw(raw, FIX).patterns
     assert {p.kind for p in pats} == {
-        "listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive"}
+        "listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive",
+        "reentrant-protocol-mutates-shared-resource"}
+
+
+def test_reentrant_protocol_mutates_shared_resource(patterns):
+    assert ("reentrant-protocol-mutates-shared-resource", "reentrant.BadPool.start") in patterns
+    p = patterns["reentrant-protocol-mutates-shared-resource", "reentrant.BadPool.start"]
+    assert p.property == "exactly-once" and "reentrant protocol method" in p.evidence
+    assert ("reentrant-protocol-mutates-shared-resource", "reentrant.GoodPool.start") not in patterns
 
 
 # ------------------------------------------------------------------------- rule 12: the mutation row and replay
@@ -173,6 +183,11 @@ MUTANTS = {
         "            continue\n",
         "test_destroy_then_redrive_fires_and_guarded_is_quiet",
     ),
+    "reentrant-rule-deleted": (
+        "        if reads:\n            continue                                    # guarded: reads an active flag before the write\n",
+        "        if False:\n            continue\n",
+        "test_reentrant_protocol_mutates_shared_resource",
+    ),
 }
 
 
@@ -193,9 +208,10 @@ def test_mutants_have_unique_anchors_and_named_tests():
         "listener-removed-unevenly-rule-deleted",
         "sibling-teardown-sharing-rule-deleted",
         "destroy-then-redrive-rule-deleted",
+        "reentrant-rule-deleted",
     }
     assert set(MUTANTS) == expected
-    assert len(MUTANTS) == len(node_mod.KINDS) == 3
+    assert len(MUTANTS) == len(node_mod.KINDS) == 4
     for name, (old, new, test_name) in MUTANTS.items():
         text = SRC.read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"

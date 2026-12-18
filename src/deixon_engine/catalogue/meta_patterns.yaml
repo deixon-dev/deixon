@@ -408,6 +408,31 @@ meta_patterns:
       - "Enforce the shape at write time: reject cycles and non-functional links."
       - Check the shape periodically and repair with a defined rule.
 
+  - id: reentrant-resource-lifecycle
+    number: 18
+    domain: temporal
+    kind: safety
+    formalism: tla
+    summary: A protocol or lifecycle method called again while an instance is active keeps the resource bounded and neither duplicates nor drops the first lifetime's items.
+    template: |
+      PoolCardinality == Cardinality(<Workers>) <= <Configured>
+      NoDuplicateDelivery == \A i \in <Items> : <TimesDelivered>(i) <= 1
+      NoLostItem == \A i \in <Items> : <Assigned>(i) => <Delivered>(i) \/ <Cancelled>(i)
+    assumptions:
+      - Model each protocol or lifecycle method (iterator, reset, close, start) as an action a caller can invoke again while an instance is active.
+      - The configured bound and the item set come from the deployment profile and the code's own bounds.
+      - The reentrant family's detector maps to the existing exactly-once property label (the duplicate/lost half); PoolCardinality is the bounded-fleet half carried by this same template, not a new rankable label.
+      - Lean has no runtime detector for this family (0 pattern kinds), so the family reaches Lean only from a requirement or the agent's own reading.
+    questions:
+      - When a second call arrives while the first is active on this resource, must it (1) refuse, (2) serialize (block or queue until the first finishes), or (3) create independent resources (a fresh pool per lifetime)? Refuse becomes an active-to-reenter guard; serialize becomes a lock or queue between the two calls; independent resources becomes a fresh pool with no shared cursor.
+      - Which shared state does the re-entered method reset or duplicate, and what is the configured bound?
+    code_signals: [pattern:reentrant-protocol-mutates-shared-resource]
+    aliases: []
+    overlaps: [data-consistency, constraint-satisfaction, interleaving]
+    remedies:
+      - Guard the re-entered method with an active flag that refuses or returns the existing cursor while one lifetime is live.
+      - Serialize the two calls through one lock or queue, or give each lifetime its own pool with no shared cursor.
+
   - id: hierarchy-containment
     number: 19
     domain: structural
@@ -427,6 +452,26 @@ meta_patterns:
     remedies:
       - Cascade or reparent children on delete or move, in the same transaction.
       - Forbid deleting a parent that still has children.
+
+  - id: reentrant-resource-shape
+    number: 20
+    domain: structural
+    kind: safety
+    formalism: alloy
+    summary: The worker, queue or session shape stays unique and within its configured bound even when a reentrant call re-enters it.
+    template: |
+      assert <NoDuplicateWorker> { all disj w, w': <LiveWorker> | w.<workerId> != w'.<workerId> }
+      assert <BoundedFleet> { #<LiveWorker> <= <Configured> }
+    assumptions:
+      - Worker identity and the configured bound are read from the schema or the code's state/writer facts, each citing its source.
+      - A reentrant call that spawns a fresh worker without a uniqueness or bound check is the shape the bad model removes.
+    questions:
+      - May two live workers or sessions share one identity? What is the configured bound on the fleet or queue?
+    code_signals: [pattern:reentrant-protocol-mutates-shared-resource]
+    aliases: []
+    overlaps: [constraint-satisfaction, consistency-coherence]
+    remedies:
+      - "Enforce the bound and the unique id at write time: reject or refuse the reentrant call instead of spawning a fresh worker."
 
   - id: consistency-coherence
     number: 21

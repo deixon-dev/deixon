@@ -22,6 +22,7 @@ FIXTURE_PAIRS = {
     "send-on-closed": ("SendAfterClose", "DeferredCloseFallback"),
     "waitgroup-add-after-go": ("LateAdd", "EarlyAdd"),
     "once-reentrant": ("NestedDo", "Init"),
+    "reentrant-protocol-mutates-shared-resource": ("BadPool.Reset", "GoodPool.Reset"),
 }
 
 FIXTURE_ROW = "fixture-pair-reduced-to-one"
@@ -120,6 +121,14 @@ def test_identity_resolves_same_function_allocs(raw):
     assert ident[("SelectLoop", 32, "recv")] == "param:SelectLoop:work"
 
 
+def test_reentrant_protocol_mutates_shared_resource(patterns):
+    assert ("reentrant-protocol-mutates-shared-resource", "BadPool.Reset") in patterns
+    p = patterns["reentrant-protocol-mutates-shared-resource", "BadPool.Reset"]
+    assert p.state == "BadPool.cursor" and p.property == "exactly-once"
+    assert "reentrant protocol method" in p.evidence
+    assert ("reentrant-protocol-mutates-shared-resource", "GoodPool.Reset") not in patterns
+
+
 def test_identity_never_guesses(raw):
     ident = channel_identity(raw)
     assert all(v is None or v.split(":")[0] in ("alloc", "param", "field") for v in ident.values())
@@ -157,6 +166,11 @@ MUTANTS = {
         "                if False and lq.startswith(q + \"$func@\") and lf.get(\"start\") == c.get(\"line\") and any(\n",
         "test_nested_do_fires_and_single_do_is_quiet",
     ),
+    "reentrant-rule-deleted": (
+        "        if reads:\n            continue                                    # guarded: reads an active flag before the write\n",
+        "        if False:\n            continue\n",
+        "test_reentrant_protocol_mutates_shared_resource",
+    ),
 }
 
 
@@ -178,9 +192,10 @@ def test_mutants_have_unique_anchors_and_named_tests():
         "send-on-closed-rule-deleted",
         "waitgroup-add-after-go-rule-deleted",
         "once-reentrant-rule-deleted",
+        "reentrant-rule-deleted",
     }
     assert set(MUTANTS) == expected
-    assert len(MUTANTS) == len(go_mod.KINDS) == 4
+    assert len(MUTANTS) == len(go_mod.KINDS) == 5
     for name, (old, new, test_name) in MUTANTS.items():
         text = SRC.read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {SRC}"
