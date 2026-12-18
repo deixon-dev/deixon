@@ -9,7 +9,7 @@ some is reported temporal-only.
 
 The claim a 6/6 admission allows is one exact sentence, with the tree pin and the fault site filled in.
 It is deliberately narrow: it names the repository tree, the pipeline, the weakness chain and the
-evidence level, and it says "CVE not attributed" rather than "no CVE exists". Everything the sentence
+evidence level, and it claims no CVE identifier either way rather than saying "no CVE exists". Everything the sentence
 does not say is in ``limits`` and must survive into any public restatement, so the admission hands the two
 out as one value (``gates.ClaimWithLimits``) rather than as a sentence a caller could print alone.
 """
@@ -80,8 +80,9 @@ PROFILE_PEER_KEX_RACE = Profile(
         Obligation(
             "peer-origin",
             "the message the slice races is the peer's: the function the manifest pins as the peer-message entry "
-            "reaches the fault site over calls the extractor resolved to code inside this tree (calls into "
-            "libraries, the JDK and the network framework are not followed); that the transport calls that entry "
+            "reaches the fault site over calls the extractor resolved to code inside the project's own tree (calls "
+            "out of the project, into libraries, the JDK and the network framework, are not followed); that the "
+            "transport calls that entry "
             "is the manifest's pin, which the facts do not show",
             "facts.functions call graph: the pinned entry, its resolved call chain to the sink (at most six calls; "
             "the entry is not checked to be public), and the sink's read of the racing field at the fault line"),
@@ -126,11 +127,14 @@ PROFILE_PEER_KEX_RACE = Profile(
         "facts: the entry's caller hands the throwable on (a wrapping exception, exceptionCaught or close), and a "
         "function named exceptionCaught reaches close over resolved calls"),
     controls=(
-        Control("causal", "the main model: ReceivePeerKexMessage runs after StartKex has set the key-exchange state "
-                "to RUN (the value the reader's guard requires) and before the exchange object is assigned",
+        Control("causal", "the main model: ReceivePeerKexMessage runs after StartKex has set the slice's "
+                "key-exchange state value to RUN (the value the reader's guard requires; RUN is the literal the "
+                "modelled slice's kexState carries, not a universal engine constant) and before the exchange object "
+                "is assigned",
                 "violated", "the violation itself, confirmed against the code; a control run alone proves nothing"),
-        Control("synchronised", "the exchange object is assigned in the same step that sets the state to RUN "
-                "(Listener = serialized), so the state is never RUN while the exchange is unset", "clean",
+        Control("synchronised", "the exchange object is assigned in the same step that sets the slice's "
+                "key-exchange state value to RUN (Listener = serialized), so the state is never RUN while the "
+                "exchange is unset", "clean",
                 "removes the window: the same reader, the same write, no interval between them"),
         Control("sync-transport", "the write completes inline, so the listener has already run before the message",
                 "clean", "removes the window on the transport axis alone; a control that still violates means the "
@@ -139,8 +143,9 @@ PROFILE_PEER_KEX_RACE = Profile(
                 "clean", "the real fix must close the model's window, or the model is not modelling the defect"),
         Control("temporal-only", "a local caller drives the same path, with no remote actor", "violated",
                 "with a local caller instead of a remote peer the null exchange still happens (NoNullExchange is "
-                "violated): the race is a temporal defect on its own, and SafeRemoteKex is that same null-exchange "
-                "condition restricted to a remote peer, so the remote peer is what the security reading adds",
+                "violated): the race itself is a temporal defect on its own, and the security category is the same "
+                "null-exchange condition restricted to the remote-peer actor — the category depends on the remote "
+                "actor, not on the race alone",
                 property_name="NoNullExchange"),
         Control("non-vacuous", "the violation's trace must pass through both actors' actions", "violated",
                 "the property must be false on a reachable run that uses the real actions, not because a guard was "
@@ -151,11 +156,12 @@ PROFILE_PEER_KEX_RACE = Profile(
            "statically at {sink}."),
     limits=(
         "not a general CWE-362 detector: one tree, one slice, one property",
-        "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "
-        "admission gate tests for either",
+        "not a claim either way about authentication bypass, or about exposure of a secret or key: the admission "
+        "neither asserts nor excludes either, and no admission gate tests for them",
         "not a verification of the SSH protocol's security; key-exchange scheduling is not cryptographic proof",
-        "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so "
-        "this says nothing about whether a CVE exists now or is issued later for the same defect",
+        "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier "
+        "and does not look one up, so it neither asserts nor denies that a CVE exists now or is issued later for "
+        "the same defect",
         "no severity or CVSS is implied, and no exploit was run",
         "no coverage claim: the tree's other modules were not examined for this category",
     ),

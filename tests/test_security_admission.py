@@ -204,11 +204,12 @@ SINK_FRAGMENT = "kex.hashCode();"
 # profile: a pin that took them from ``PROFILE_PEER_KEX_RACE.limits`` would agree with whatever the profile said,
 # which is the shape G6 refuses a statement for. Editing either limit in ``security/profile.py`` fails these.
 LIMIT_NO_ADMISSION_AUTHORITY = (
-    "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "
-    "admission gate tests for either")
+    "not a claim either way about authentication bypass, or about exposure of a secret or key: the admission "
+    "neither asserts nor excludes either, and no admission gate tests for them")
 LIMIT_CVE_NOT_ATTRIBUTED = (
-    "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so this "
-    "says nothing about whether a CVE exists now or is issued later for the same defect")
+    "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier "
+    "and does not look one up, so it neither asserts nor denies that a CVE exists now or is issued later for "
+    "the same defect")
 
 
 def tree(tmp_path: Path, source: str = SESSION, name: str = "KexSession.java") -> Path:
@@ -3878,8 +3879,8 @@ def _probe_limit_four_is_the_approved_words(module, context) -> None:
 LIMIT_TWO_REVERTED = Mutation(
     name='limit 2 back to the words it replaced ("not authentication bypass, and not secret or key exposure")',
     target="profile",
-    old='        "not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no "\n'
-        '        "admission gate tests for either",\n',
+    old='        "not a claim either way about authentication bypass, or about exposure of a secret or key: the admission "\n'
+        '        "neither asserts nor excludes either, and no admission gate tests for them",\n',
     new='        "not authentication bypass, and not secret or key exposure",\n',
     test="test_the_two_reworded_limits_are_the_approved_words",
     probe=_probe_limit_two_is_the_approved_words,
@@ -3888,8 +3889,9 @@ LIMIT_TWO_REVERTED = Mutation(
 LIMIT_FOUR_REVERTED = Mutation(
     name='limit 4 back to the words it replaced ("CVE not attributed")',
     target="profile",
-    old='        "CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so "\n'
-        '        "this says nothing about whether a CVE exists now or is issued later for the same defect",\n',
+    old='        "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier "\n'
+        '        "and does not look one up, so it neither asserts nor denies that a CVE exists now or is issued later for "\n'
+        '        "the same defect",\n',
     new='        "CVE not attributed",\n',
     test="test_the_two_reworded_limits_are_the_approved_words",
     probe=_probe_limit_four_is_the_approved_words,

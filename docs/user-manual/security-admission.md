@@ -35,7 +35,7 @@ The four obligations G2 reads, and the abort fact G3 reads:
 
 | obligation | what it asks |
 |---|---|
-| `peer-origin` | the message the slice races is the peer's: the manifest's pinned peer-message entry reaches the fault site over calls the extractor resolved to code inside this tree (calls into libraries, the JDK and the network framework are not followed). That the transport calls that entry is the manifest's pin; the facts do not show it. |
+| `peer-origin` | the message the slice races is the peer's: the manifest's pinned peer-message entry reaches the fault site over calls the extractor resolved to code inside the project's own tree (calls out of the project, into libraries, the JDK and the network framework, are not followed). That the transport calls that entry is the manifest's pin; the facts do not show it. |
 | `async-transport` | the assignment runs later, on a completion callback: the writer of the racing field is a listener registered on a future, and nothing the publisher does at or after the registration is recorded as a wait. A publisher that makes any call after the registration on a tree that records no blocking facts is refused rather than passed, and a publisher that touches any state after the registration is refused on any tree, whether or not it records blocking facts: an undecidable fact is a refusal, not a pass. |
 | `publish-before-assign` | the state the reader validates is published before the field exists: a write to that state is on a line before the listener registration, reached by a call the publisher itself makes before it, read by the path to the fault site before the use, and is not the field the fault line reads. The assignment to that field is the window itself, not a publication before it. |
 | `null-sink` | the read at the fault line is unguarded: nothing between the sink's entry and the use tests the field for null, so the use is the null dereference |
@@ -101,9 +101,9 @@ The six limits, verbatim from the profile — any public restatement must carry 
 sentence:
 
 1. not a general CWE-362 detector: one tree, one slice, one property
-2. not a claim, in either direction, about authentication bypass or exposure of a secret or key, and no admission gate tests for either
+2. not a claim either way about authentication bypass, or about exposure of a secret or key: the admission neither asserts nor excludes either, and no admission gate tests for them
 3. not a verification of the SSH protocol's security; key-exchange scheduling is not cryptographic proof
-4. CVE not attributed: this pipeline links the defect to no CVE identifier and does not look one up, so this says nothing about whether a CVE exists now or is issued later for the same defect
+4. no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier and does not look one up, so it neither asserts nor denies that a CVE exists now or is issued later for the same defect
 5. no severity or CVSS is implied, and no exploit was run
 6. no coverage claim: the tree's other modules were not examined for this category
 
@@ -131,19 +131,18 @@ is refused — a sentence a run wrote to itself is not evidence that somebody el
 claim. So a slice whose facts, controls, confirmation and review are all green sits at 5/6
 until its owner writes the statement, and G6 names the missing record.
 
-## "CVE not attributed"
+## "no CVE identifier is claimed or checked either way"
 
-`CVE not attributed` is one of the six limits, and it has one reading: the pipeline links the
-defect to no CVE identifier and does not look one up. So the sentence says nothing about
-whether a CVE exists now or is issued later for the same defect. It is not the statement "no
-CVE exists", and it is not a claim that a CVE exists.
+This limit has one reading: the pipeline links the defect to no CVE identifier and does not look
+one up. So it neither asserts nor denies that a CVE exists now or is issued later for the same
+defect. It is not the statement "no CVE exists", and it is not a claim that a CVE exists.
 
 ## What the claim is not
 
 The six limits are the shape of the evidence, not hedges added for caution. In plain words:
 the claim is about one tree, one slice and one property — a general CWE-362 detector is not
-what was tested; the gates test neither authentication bypass nor secret or key exposure in
-either direction; key-exchange scheduling is not a verification of the SSH protocol's
+what was tested; the admission neither asserts nor excludes authentication bypass or secret or
+key exposure, and the gates test neither; key-exchange scheduling is not a verification of the SSH protocol's
 security; no severity or CVSS is implied and no exploit was run; and the tree's other modules
 were not examined for this category. A statement carrying the six limits plus a hedge of its
 own is refused by G6, and so is one missing any of them.
