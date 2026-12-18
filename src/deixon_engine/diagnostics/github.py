@@ -20,7 +20,8 @@ import zipfile
 from pathlib import Path
 
 from . import IssueRefused
-from .bundle import bundle_digest, load_manifest, save_manifest
+from .bundle import bundle_digest, load_manifest, save_manifest, validate_bundle_evidence
+from .. import provenance as P
 from .redact import _apply_to_text, leak_scan
 
 # Where the tool files issues about itself; the MCP tool file_issue takes it as its default repo.
@@ -92,17 +93,45 @@ def build_zip(bundle: str | Path) -> dict:
     return {"zip": str(zp), "sha256": h.hexdigest(), "bytes": zp.stat().st_size}
 
 
+def _disclosure_lines(manifest: dict) -> list[str]:
+    """The fixed Provenance & Disclosure block for an issue body, always first and always present.
+
+    An external observation stays in its own labelled paragraph and is never presented as a
+    deixon-confirmed result.
+    """
+    ev = manifest.get("evidence") or P.evidence(basis="read")
+    engine = ev.get("engine") or {}
+    version = engine.get("version") or manifest.get("engine", {}).get("version") or "unknown"
+    digest = engine.get("digest") or manifest.get("engine", {}).get("digest")
+    tool = f"deixon {version}" + (f" ({digest})" if digest else "")
+    level = ev.get("level", "uncertain")
+    lines = ["Provenance & Disclosure",
+             f"- reporter: {tool} — automated static analysis; not a maintainer, not a runtime user",
+             "- static-only: deixon read the code/model and did not run it",
+             "- runtime_executed: false",
+             f"- evidence level: {level}",
+             f"- source: {ev.get('source', '')}"]
+    if level == "external-unverified":
+        lines.append("- this observation is from another tool or a runtime run and is NOT verified by "
+                     "deixon; it is kept separate from any deixon evidence")
+    for key in ("assumptions", "unchecked", "not_run"):
+        for item in (ev.get("limits") or {}).get(key, []):
+            lines.append(f"- {key}: {item}")
+    return lines
+
+
 def render_body(bundle: str | Path, gist_url: str | None, body_extra: str = "") -> str:
     manifest = load_manifest(bundle)
     mapping = _mapping_of(Path(bundle))
     note = _apply_to_text(manifest.get("note", ""), mapping)
     repro = manifest.get("repro") or {}
-    lines = [f"Tool: `{manifest['tool']}`",
-             f"Engine: {manifest['engine']['version']} ({manifest['engine']['digest']})",
-             f"Repro: {repro.get('entry', 'unrecorded')}"
-             + (f" (redacted matches raw: {repro.get('match')})" if repro.get("entry") not in (None, "none")
-                else (f" — no isolated repro: {repro.get('reason', '')}" if repro else "")),
-             "Redaction: leak scan clean, person-approved."]
+    lines = _disclosure_lines(manifest)
+    lines += ["", f"Tool: `{manifest['tool']}`",
+              f"Engine: {manifest['engine']['version']} ({manifest['engine']['digest']})",
+              f"Repro: {repro.get('entry', 'unrecorded')}"
+              + (f" (redacted matches raw: {repro.get('match')})" if repro.get("entry") not in (None, "none")
+                 else (f" — no isolated repro: {repro.get('reason', '')}" if repro else "")),
+              "Redaction: leak scan clean, person-approved."]
     if note:
         lines += ["", note]
     if body_extra:
@@ -131,6 +160,9 @@ def filing_gates(bundle: str | Path, repo: str, title: str, body_extra: str = ""
         raise IssueRefused("title is blank: say what the issue is")
     bundle = Path(bundle)
     manifest = load_manifest(bundle)
+    causes = validate_bundle_evidence(manifest)
+    if causes:
+        raise IssueRefused("provenance record refused: " + "; ".join(causes))
     approvals = manifest.get("approvals", [])
     if not approvals or approvals[-1].get("decision") != "approve":
         raise IssueRefused("not approved: the person's latest review decision must be approve")

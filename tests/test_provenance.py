@@ -1,0 +1,194 @@
+"""T4: the provenance & disclosure record — four levels, one honest default, one non-upgrade rule.
+
+Every row here is about the boundary deixon may not cross: a result is static-only
+(``runtime_executed: false``), and an observation from another tool or a runtime run stays
+``external-unverified`` — it can never serialize as a deixon-confirmed result.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from deixon_engine import provenance as P
+from deixon_engine.diagnostics import IssueRefused
+from deixon_engine.diagnostics import bundle as B
+from deixon_engine.diagnostics import github as G
+from deixon_engine.findings import contract as C
+from deixon_engine.findings import report as R
+from deixon_engine.findings import store as S
+
+KIND = "wait-without-predicate-loop"
+
+
+def code_record(basis: str, *, evidence: dict | None = None) -> dict:
+    """A code-mode record whose locator follows §2.3's cell for its basis."""
+    unit = {"path": "svc/worker.py", "function": "Worker.run", "text_digest": "t1"}
+    if basis == "confirmed":
+        loc = C.sites_locator("svc/worker.py", (1, 2), "d" * 64, 3)
+        return C.mint_record(mode="code", kind=KIND, unit=unit, basis=basis, locator=loc,
+                             witness={"artifact": "r/w.json", "digest": "w1",
+                                      "scope": {"profile": "default"}},
+                             confirm_ref={"checker": "confirm", "scope": "Worker.run", "tree": "head"},
+                             evidence=evidence)
+    reason = "unconfirmed" if basis == "proposed" else "read"
+    return C.mint_record(mode="code", kind=KIND, unit=unit, basis=basis,
+                         locator=C.no_locator(reason), evidence=evidence)
+
+
+def report_of(records: list[dict]) -> R.Report:
+    currents = [S.current_from(r) for r in records]
+    comparison = S.compare({}, currents)
+    head = R.MappingHead(units={C.unit_key(r): () for r in records})
+    return R.build("r1", currents, comparison, diff=R.Diff(), head=head)
+
+
+# ---------------------------------------------------------------- the four levels
+
+
+@pytest.mark.parametrize("basis,level,source", [
+    ("confirmed", "statically-confirmed", "deixon statically-confirmed"),
+    ("confirmed", "model-level", "deixon model-level"),
+    ("proposed", "model-level", "deixon model-level"),
+    ("read", "uncertain", "deixon uncertain"),
+    ("read", "external-unverified", "external observation: another tool"),
+])
+def test_each_level_serializes_cleanly(basis, level, source):
+    record = code_record(basis, evidence=P.evidence(level=level, source=source))
+    assert C.validate(record, language="Python") == []
+    assert record["evidence"]["level"] == level
+    assert record["evidence"]["runtime_executed"] is False
+
+
+def test_the_honest_default_level_follows_the_basis():
+    assert code_record("confirmed")["evidence"]["level"] == "statically-confirmed"
+    assert code_record("proposed")["evidence"]["level"] == "model-level"
+    assert code_record("read")["evidence"]["level"] == "uncertain"
+
+
+def test_external_unverified_is_never_a_default():
+    # every default level and source are deixon's own; an external observation must be chosen and named
+    for basis in ("confirmed", "proposed", "read"):
+        ev = code_record(basis)["evidence"]
+        assert ev["level"] != "external-unverified"
+        assert not ev["source"].lower().startswith("external")
+
+
+# ---------------------------------------------------------------- the non-upgrade rule
+
+
+def test_an_external_observation_cannot_serialize_as_confirmed():
+    record = code_record("confirmed",
+                         evidence=P.evidence(level="external-unverified",
+                                             source="external observation: another tool"))
+    lines = [r.line() for r in C.validate(record, language="Python")]
+    assert any("evidence" in line and "confirmed" in line for line in lines)
+
+
+def test_a_confirmed_finding_cannot_be_labelled_uncertain():
+    record = code_record("confirmed", evidence=P.evidence(level="uncertain"))
+    assert C.validate(record, language="Python")
+
+
+def test_a_deixon_level_cannot_carry_an_external_source():
+    record = code_record("read", evidence=P.evidence(level="uncertain",
+                                                     source="external observation: another tool"))
+    assert C.validate(record, language="Python")
+
+
+def test_runtime_executed_true_is_refused():
+    record = code_record("read", evidence=P.evidence(level="uncertain", runtime_executed=True))
+    lines = [r.line() for r in C.validate(record, language="Python")]
+    assert any("runtime_executed" in line for line in lines)
+
+
+# ---------------------------------------------------------------- the renderer block
+
+
+def test_the_renderer_always_emits_the_disclosure_block(tmp_path):
+    empty = report_of([])
+    text = empty.render()
+    assert "Provenance & Disclosure" in text
+    assert "runtime_executed: false" in text
+    assert "(1) extent" in text
+    assert text.index("Provenance & Disclosure") < text.index("(1) extent")
+
+
+def test_the_renderer_counts_each_level_before_technical_detail():
+    records = [
+        code_record("confirmed"),
+        code_record("proposed"),
+        code_record("read"),
+        code_record("read", evidence=P.evidence(level="external-unverified",
+                                                source="external observation: another tool")),
+    ]
+    text = report_of(records).render()
+    assert "statically-confirmed 1" in text
+    assert "model-level 1" in text
+    assert "uncertain 1" in text
+    assert "external-unverified 1" in text
+    # the per-row disclosure is printed with each finding, not only in the aggregate
+    assert "level: external-unverified" in text
+
+
+def test_a_row_prints_its_level():
+    record = code_record("read", evidence=P.evidence(level="external-unverified",
+                                                     source="external observation: another tool"))
+    report = report_of([record])
+    row = report.rows["outside"][0]
+    assert "level: external-unverified" in row.line()
+
+
+# ---------------------------------------------------------------- the bundle record
+
+
+def _proj(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    return root
+
+
+def test_bundle_evidence_defaults_to_uncertain_and_validates(tmp_path):
+    out = B.collect_bundle(str(_proj(tmp_path)), "tla_check", "boom")
+    mf = B.load_manifest(out["bundle"])
+    ev = mf["evidence"]
+    assert ev["level"] == "uncertain"
+    assert ev["tool"] == "deixon" and ev["runtime_executed"] is False
+    assert ev["engine"]["version"] and set(ev["limits"]) == {"assumptions", "unchecked", "not_run"}
+    assert B.validate_bundle_evidence(mf) == []
+
+
+def test_bundle_external_unverified_renders_its_own_labelled_paragraph(tmp_path):
+    ev = P.evidence(level="external-unverified", source="external observation: another tool")
+    out = B.collect_bundle(str(_proj(tmp_path)), "tla_check", "boom", evidence=ev)
+    mf = B.load_manifest(out["bundle"])
+    text = "\n".join(G._disclosure_lines(mf))
+    assert text.startswith("Provenance & Disclosure")
+    assert "evidence level: external-unverified" in text
+    assert "NOT verified by deixon" in text
+
+
+def test_a_bundle_external_unverified_without_an_external_source_is_refused(tmp_path):
+    root = _proj(tmp_path)
+    out = B.collect_bundle(str(root), "tla_check", "boom",
+                           evidence=P.evidence(level="external-unverified",
+                                               source="external observation: another tool"))
+    bundle = Path(out["bundle"])
+    mf = B.load_manifest(bundle)
+    mf["evidence"]["source"] = "deixon statically-confirmed"   # the upgrade attempt
+    B.save_manifest(bundle, mf)
+    assert B.validate_bundle_evidence(mf)
+    with pytest.raises(IssueRefused, match="provenance record refused"):
+        G.filing_gates(bundle, "o/r", "t")
+
+
+def test_a_bundle_with_runtime_executed_true_is_refused(tmp_path):
+    root = _proj(tmp_path)
+    out = B.collect_bundle(str(root), "tla_check", "boom",
+                           evidence=P.evidence(level="uncertain", runtime_executed=True))
+    bundle = Path(out["bundle"])
+    assert B.validate_bundle_evidence(B.load_manifest(bundle))
+    with pytest.raises(IssueRefused, match="provenance record refused"):
+        G.filing_gates(bundle, "o/r", "t")

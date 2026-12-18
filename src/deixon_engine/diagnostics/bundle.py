@@ -19,6 +19,7 @@ import shutil
 from pathlib import Path
 
 from .. import __version__
+from .. import provenance as P
 from ..layout import state_dir
 from . import IssueRefused
 
@@ -64,8 +65,13 @@ def sanitize_args(args: dict) -> dict:
 
 def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str] | None = None,
                    extra_files: list[str] | None = None, args: dict | None = None,
-                   note: str = "") -> dict:
-    """Copy context into a new local bundle. Nothing leaves the machine."""
+                   note: str = "", evidence: dict | None = None) -> dict:
+    """Copy context into a new local bundle. Nothing leaves the machine.
+
+    ``evidence`` is the bundle's provenance record (default ``uncertain``: the report is
+    collected, not yet confirmed).  An external observation is never a default and must be
+    passed with ``level: external-unverified`` and its origin in ``source``.
+    """
     if not Path(root).is_dir():
         raise IssueRefused(f"not a directory: {root}")
     issues = state_dir(root) / "issues"
@@ -86,12 +92,24 @@ def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str
         shutil.copy(p, dest)
         files.append({"name": dest.name, "sha256": _sha256_file(dest)})
     (raw / "error.txt").write_text(error)
+    engine = {"version": __version__, "digest": engine_digest()}
     manifest = {"id": bundle.name, "created": _utcnow(), "tool": tool,
                 "args": sanitize_args(args or {}), "note": note,
-                "engine": {"version": __version__, "digest": engine_digest()},
+                "engine": engine, "evidence": dict(evidence) if evidence is not None
+                else P.evidence(basis="read", engine=engine),
                 "files": files, "repro": None, "approvals": [], "filed": None}
     (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2))
     return {"bundle": str(bundle), "id": bundle.name, "files": [f["name"] for f in files]}
+
+
+def validate_bundle_evidence(manifest: dict, *, basis: str | None = None) -> list[str]:
+    """The bundle's provenance record through the one validator; the filing gate refuses on any cause.
+
+    An ``external-unverified`` bundle carries an external claim and must not be filed as if deixon
+    had confirmed it — the renderer labels it, and the gate refuses a record that crosses the
+    boundary.
+    """
+    return P.validate(manifest.get("evidence"), basis=basis)
 
 
 def load_manifest(bundle: str | Path) -> dict:
