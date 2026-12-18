@@ -7,7 +7,10 @@ Every row here is about the boundary deixon may not cross: a result is static-on
 
 from __future__ import annotations
 
-import json
+import importlib
+import importlib.util
+import itertools
+import sys
 from pathlib import Path
 
 import pytest
@@ -146,7 +149,7 @@ def test_a_row_prints_its_level():
 
 def _proj(tmp_path):
     root = tmp_path / "proj"
-    root.mkdir()
+    root.mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -192,3 +195,102 @@ def test_a_bundle_with_runtime_executed_true_is_refused(tmp_path):
     assert B.validate_bundle_evidence(B.load_manifest(bundle))
     with pytest.raises(IssueRefused, match="provenance record refused"):
         G.filing_gates(bundle, "o/r", "t")
+
+
+# ---------------------------------------------------------------- the mutation rows (rule 12)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _assert_external_upgrade_refused(github_module, tmp_path):
+    """An external claim whose origin was edited away is refused at filing, not uploaded."""
+    root = _proj(tmp_path)
+    out = B.collect_bundle(str(root), "tla_check", "boom",
+                           evidence=P.evidence(level="external-unverified",
+                                               source="external observation: another tool"))
+    bundle = Path(out["bundle"])
+    mf = B.load_manifest(bundle)
+    mf["evidence"]["source"] = "deixon statically-confirmed"
+    B.save_manifest(bundle, mf)
+    try:
+        github_module.filing_gates(bundle, "o/r", "t")
+    except IssueRefused as exc:
+        assert "provenance record refused" in str(exc), f"refused for another reason: {exc}"
+        return
+    raise AssertionError("a bundle whose external claim lost its external source was not refused")
+
+
+def _assert_external_confirmed_refused(contract_module, tmp_path):
+    """A confirmed record carrying an external-unverified observation is refused by the validator."""
+    record = code_record("confirmed", evidence=P.evidence(level="external-unverified",
+                                                          source="external observation: another tool"))
+    lines = [r.line() for r in contract_module.validate(record, language="Python")]
+    assert any("evidence" in line and "confirmed" in line for line in lines), (
+        "a confirmed record carrying an external-unverified observation was accepted")
+
+
+MUTATIONS = {
+    "external-upgrade-filing-gate": {
+        "module": "deixon_engine.diagnostics.github",
+        "old": '    causes = validate_bundle_evidence(manifest)\n'
+               '    if causes:\n'
+               '        raise IssueRefused("provenance record refused: " + "; ".join(causes))\n',
+        "new": '    causes = validate_bundle_evidence(manifest)\n'
+               '    if False:   # mutation: an external claim lost its external source and still files\n'
+               '        raise IssueRefused("provenance record refused: " + "; ".join(causes))\n',
+        "probe": _assert_external_upgrade_refused,
+    },
+    "external-upgrade-finding-gate": {
+        "module": "deixon_engine.findings.contract",
+        "old": '    for cause in P.validate(record.get("evidence"), basis=record["basis"]):\n'
+               '        out.append(_refuse(record, "evidence", cause))\n'
+               '    if out:\n'
+               '        return out\n',
+        "new": '    for cause in []:   # mutation: an external observation serializes as a confirmed finding\n'
+               '        out.append(_refuse(record, "evidence", cause))\n'
+               '    if out:\n'
+               '        return out\n',
+        "probe": _assert_external_confirmed_refused,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    real = Path(importlib.import_module(qualname).__file__)
+    source = real.read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    for data in real.parent.glob("*.yaml"):          # sealed records read from ``__file__``'s directory
+        (folder / data.name).write_text(data.read_text(encoding="utf-8"))
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    expected = {"external-upgrade-filing-gate", "external-upgrade-finding-gate"}
+    assert set(MUTATIONS) == expected
+    for name, row in sorted(MUTATIONS.items()):
+        healthy = importlib.import_module(row["module"])
+        row["probe"](healthy, tmp_path / name / "healthy")
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, tmp_path / name / "mutant")
+        finally:
+            sys.modules.pop(mutant.__name__, None)
