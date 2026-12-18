@@ -42,16 +42,29 @@ def test_python_outline_parses_and_skips():
     assert "pytest.skip" in outline_test(CONF, "python")
 
 
-@pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
+#: The outline compile checks gate on the real toolchain. A missing toolchain is a strict xfail naming the
+#: prerequisite, never a skip: a skip in CI would be a lie (the compile never happened), and strict xfail turns
+#: a test that passes despite the gate into a failure instead of a fake pass.
+GO_PRESENT = shutil.which("go") is not None
+JAVAC_PRESENT = shutil.which("javac") is not None
+
+
+@pytest.mark.xfail(strict=True, condition=not GO_PRESENT,
+                   reason="needs the Go toolchain (go is not on PATH)")
 def test_go_outline_is_gofmt_clean_and_skips(tmp_path):
+    if not GO_PRESENT:
+        raise AssertionError("the Go toolchain is missing (go is not on PATH)")
     p = tmp_path / "outline_test.go"
     p.write_text(outline_test(CONF, "go"))
     assert subprocess.run(["gofmt", "-l", str(p)], capture_output=True, text=True).stdout == ""
     assert "t.Skip(" in p.read_text() and "TestCounterNoLostUpdate" in p.read_text()
 
 
-@pytest.mark.skipif(shutil.which("javac") is None, reason="needs javac")
+@pytest.mark.xfail(strict=True, condition=not JAVAC_PRESENT,
+                   reason="needs javac (javac is not on PATH)")
 def test_java_outline_compiles_and_throws(tmp_path):
+    if not JAVAC_PRESENT:
+        raise AssertionError("javac is missing (javac is not on PATH)")
     (tmp_path / "CounterOutline.java").write_text(outline_test(CONF, "java"))
     r = subprocess.run(["javac", str(tmp_path / "CounterOutline.java")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -77,9 +90,12 @@ def test_a_static_bug_carries_its_outline(tmp_path):
     assert "NOT EXECUTED" in f["outline"] and "pytest.skip" in f["outline"]
 
 
+@pytest.mark.xfail(strict=True, condition=not GO_PRESENT,
+                   reason="needs the Go toolchain (go is not on PATH)")
 def test_a_go_confirmation_renders_a_go_outline(tmp_path):
     """A real Go confirmation carries a Go outline."""
-    import shutil
+    if not GO_PRESENT:
+        raise AssertionError("the Go toolchain is missing (go is not on PATH)")
 
     from test_go_confirm import FIX as GOFIX
     from test_go_confirm import LIT, TEMPLATE
@@ -88,8 +104,6 @@ def test_a_go_confirmation_renders_a_go_outline(tmp_path):
     from deixon_engine.confirm_go import confirm_counterexample
     from deixon_engine.queries import GoQueries
 
-    if shutil.which("go") is None:
-        pytest.skip("needs the Go toolchain")
     q = GoQueries(GOFIX)
     spec = tmp_path / "G5.tla"
     at = '\\* @at counter.go: "Total++" occurrence 1'
