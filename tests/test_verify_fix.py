@@ -13,6 +13,9 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import itertools
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -198,6 +201,15 @@ def test_an_unreadable_tracker_line_is_refused(tmp_path):
         log.lines()
 
 
+def test_fix_log_record_survives_a_second_process(tmp_path):
+    """A verify-fix record written by one interpreter is re-read by a fresh interpreter from the same root.
+
+    The tracker line is ``.deixon/verify-fix.jsonl`` on disk, so the second process must see the
+    exact recorded fields (filing, verdict, resolution) the first process wrote — a per-process
+    path would strand the record."""
+    _probe_fix_log_across_processes(ROOT / "src", tmp_path)
+
+
 # ---------------------------------------------------------------- the MCP tool
 
 def _tools():
@@ -234,6 +246,86 @@ def test_the_tool_maps_a_clean_check_to_fixed_confirmed(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- the mutation rows (rule 12)
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: A second interpreter writes a verify-fix record to ``.deixon/verify-fix.jsonl`` (process 1),
+#: using the source tree it is pointed at; a third prints the record it re-reads (process 2).
+_WRITE_FIX_LOG_IN_A_PROCESS = '''\
+import json, sys
+from pathlib import Path
+from deixon_engine import provenance as P
+from deixon_engine import verify_fix as VF
+
+root = Path(sys.argv[1])
+(root / "Spec.tla").write_text("x", encoding="utf-8")
+(root / "Spec.cfg").write_text("y", encoding="utf-8")
+log = VF.FixLog(root)
+v = VF.verify(VF.FixRequest(root=str(root), spec="Spec.tla", cfg="Spec.cfg",
+                            filing="issue #42", merged=True, on_main=True),
+              check=lambda: {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                             "confirmation": None},
+              log=log)
+print(json.dumps({"recorded": v.recorded, "module": VF.__file__}, sort_keys=True))
+'''
+
+_READ_FIX_LOG_IN_A_PROCESS = '''\
+import json, sys
+from pathlib import Path
+from deixon_engine import verify_fix as VF
+
+root = Path(sys.argv[1])
+print(json.dumps({"lines": VF.FixLog(root).lines(), "module": VF.__file__}, sort_keys=True))
+'''
+
+
+def _run_child(src_root: Path, code: str, root: Path) -> dict:
+    """Run ``code`` in a fresh interpreter importing ``deixon_engine`` from ``src_root``."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = os.pathsep.join([str(src_root), str(ROOT / "shims" / "python")])
+    proc = subprocess.run([sys.executable, "-B", "-c", code, str(root)],
+                          capture_output=True, text=True, env=env, timeout=120)
+    assert proc.returncode == 0, f"child failed ({proc.returncode}):\n{proc.stderr[-2000:]}"
+    return json.loads(proc.stdout)
+
+
+def _probe_fix_log_across_processes(src_root: Path, tmp_path: Path):
+    """One interpreter writes the verify-fix record; a fresh interpreter re-reads it from the same root.
+
+    The second read must return the exact recorded fields the first wrote — a per-process tracker
+    path (or a record held only in memory) strands the record."""
+    tree = tmp_path / "tree"
+    tree.mkdir(parents=True, exist_ok=True)
+    written = _run_child(src_root, _WRITE_FIX_LOG_IN_A_PROCESS, tree)
+    assert Path(written["module"]).resolve().is_relative_to(src_root.resolve()), (
+        f"the child imported {written['module']}, not the source under test {src_root}")
+    assert written["recorded"]["resolution"] == "verified"
+    assert written["recorded"]["verdict"] == "fixed-confirmed"
+    assert written["recorded"]["filing"] == "issue #42"
+    read = _run_child(src_root, _READ_FIX_LOG_IN_A_PROCESS, tree)
+    assert Path(read["module"]).resolve().is_relative_to(src_root.resolve()), (
+        f"the child imported {read['module']}, not the source under test {src_root}")
+    assert read["lines"] == [written["recorded"]]
+
+
+def _src_overlay(workspace: Path, row: dict) -> Path:
+    """A copy of ``src`` of symlinks with the row's file rewritten: the real package, one patched module."""
+    source = ROOT / "src"
+    dst = workspace / "src"
+    for path in sorted(source.rglob("*")):
+        rel = path.relative_to(source)
+        if "__pycache__" in rel.parts:
+            continue
+        target = dst / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(path)
+    path = dst / row["file"]
+    text = (source / row["file"]).read_text(encoding="utf-8")
+    assert text.count(row["old"]) == 1, f"the row patches {row['file']} {text.count(row['old'])} times, not once"
+    path.unlink()
+    path.write_text(text.replace(row["old"], row["new"], 1), encoding="utf-8")
+    return dst
 
 
 def _assert_uncertain_stays_uncertain(module, tmp_path):
@@ -298,6 +390,14 @@ MUTATIONS = {
         "new": '    return result   # mutation: the tracker record is dropped\n',
         "probe": _assert_record_written,
     },
+    "tracker-path-is-per-process": {
+        "file": "deixon_engine/verify_fix.py",
+        "old": '        self.path = self.dir / "verify-fix.jsonl"\n',
+        "new": ("        self.path = self.dir / f\"verify-fix-{__import__('os').getpid()}.jsonl\"   "
+                "# mutation: the tracker path is per-process\n"),
+        "test": "test_fix_log_record_survives_a_second_process",
+        "probe": _probe_fix_log_across_processes,
+    },
 }
 
 _SERIAL = itertools.count()
@@ -328,9 +428,17 @@ def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path
 
 def test_every_mutation_row_bites(tmp_path):
     expected = {"any-clean-check-counts-as-fixed", "merged-ignored-in-the-resolution",
-                "external-claim-labelled-confirmed", "tracker-record-dropped"}
+                "external-claim-labelled-confirmed", "tracker-record-dropped",
+                "tracker-path-is-per-process"}
     assert set(MUTATIONS) == expected
     for name, row in sorted(MUTATIONS.items()):
+        if "file" in row:
+            assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
+            row["probe"](ROOT / "src", tmp_path / name / "healthy")
+            overlay = _src_overlay(tmp_path / name / "mutant", row)
+            with pytest.raises(AssertionError):
+                row["probe"](overlay, tmp_path / name / "mutant-run")
+            continue
         healthy_dir = tmp_path / name / "healthy"
         healthy_dir.mkdir(parents=True)
         healthy = importlib.import_module(row["module"])
