@@ -267,6 +267,7 @@ from .checker.tlc import TLCRun
 from .errors import Refusal
 from .layout import state_dir
 from .outline import outline_test
+from . import reproducer as RP
 from .rundir import child_env
 
 
@@ -2707,6 +2708,15 @@ class FindingLog:
         if conf is not None and rep is None and status in ("bug", DETERMINISTIC_STATUS):
             # OUT: a statically confirmed finding carries its test outline (not executed)
             rec["outline"] = outline_test(conf, _tree_language(self.dir.parent))
+        # T5: a model counterexample rendered as a human-runnable recipe, never a runtime claim.
+        # A reproduced finding already ran on the code (its runtime evidence is the reproduction);
+        # a static confirmation carries the full outline, and a schedule-less finding gets the
+        # honest ``entry: none`` path rather than an invented entry point.
+        if conf is not None:
+            rec["reproducer_outline"] = RP.build(conf, runtime=conf.get("runtime")).to_dict()
+        elif rep is None:
+            rec["reproducer_outline"] = RP.entry_none(
+                "no model counterexample schedule was recorded for this finding").to_dict()
         if old is not None:
             prev = self._indexed()[old]
             weaker = (prev.get("status") in ("bug", DETERMINISTIC_STATUS) and status not in ("bug", DETERMINISTIC_STATUS))

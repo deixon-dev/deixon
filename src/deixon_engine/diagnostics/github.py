@@ -23,6 +23,7 @@ from . import IssueRefused
 from .bundle import bundle_digest, load_manifest, save_manifest, validate_bundle_evidence, validate_bundle_impact
 from .. import impact as I
 from .. import provenance as P
+from .. import reproducer as RP
 from .redact import _apply_to_text, leak_scan
 
 # Where the tool files issues about itself; the MCP tool file_issue takes it as its default repo.
@@ -157,6 +158,8 @@ def render_body(bundle: str | Path, gist_url: str | None, body_extra: str = "") 
                  else (f" — no isolated repro: {repro.get('reason', '')}" if repro else "")),
               "Redaction: leak scan clean, person-approved."]
     lines += ["", *(_impact_lines(manifest, mapping))]
+    if manifest.get("reproducer_outline"):
+        lines += ["", _apply_to_text(RP.render_outline(manifest["reproducer_outline"]), mapping).rstrip()]
     if note:
         lines += ["", note]
     if body_extra:

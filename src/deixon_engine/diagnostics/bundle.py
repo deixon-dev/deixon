@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import __version__
 from .. import impact as I
 from .. import provenance as P
+from .. import reproducer as RP
 from ..layout import state_dir
 from . import IssueRefused
 
@@ -67,7 +68,8 @@ def sanitize_args(args: dict) -> dict:
 def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str] | None = None,
                    extra_files: list[str] | None = None, args: dict | None = None,
                    note: str = "", evidence: dict | None = None,
-                   impact: dict | None = None) -> dict:
+                   impact: dict | None = None,
+                   reproducer_outline: dict | None = None) -> dict:
     """Copy context into a new local bundle. Nothing leaves the machine.
 
     ``evidence`` is the bundle's provenance record (default ``uncertain``: the report is
@@ -75,9 +77,19 @@ def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str
     passed with ``level: external-unverified`` and its origin in ``source``.  ``impact`` is the
     bundle's reported-impact record (default the not-established form: a consequence is never
     fabricated).
+
+    ``reproducer_outline`` (T5) is the human-runnable recipe a finding carries; it is stored
+    in the manifest and ships redacted. An outline whose ``not_run`` is not true, or whose
+    ``entry: none`` has no reason, is refused here, and the rendered block always carries the
+    ``NOT_RUN`` marker.
     """
     if not Path(root).is_dir():
         raise IssueRefused(f"not a directory: {root}")
+    outline = dict(reproducer_outline) if reproducer_outline is not None else None
+    if outline is not None:
+        causes = RP.validate(outline)
+        if causes:
+            raise IssueRefused("reproducer outline refused: " + "; ".join(causes))
     issues = state_dir(root) / "issues"
     issues.mkdir(parents=True, exist_ok=True)
     bundle = issues / _next_id(issues)
@@ -102,6 +114,7 @@ def collect_bundle(root: str | Path, tool: str, error: str, spec_paths: list[str
                 "engine": engine, "evidence": dict(evidence) if evidence is not None
                 else P.evidence(basis="read", engine=engine),
                 "impact": dict(impact) if impact is not None else I.not_established_default(),
+                "reproducer_outline": outline,
                 "files": files, "repro": None, "approvals": [], "filed": None}
     (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2))
     return {"bundle": str(bundle), "id": bundle.name, "files": [f["name"] for f in files]}
@@ -165,7 +178,8 @@ def review_sheet(bundle: str | Path) -> dict:
                    "raw_files": [f["name"] for f in manifest.get("files", [])],
                    "redacted_files": sorted(str(p.relative_to(red)) for p in red.rglob("*")
                                             if p.is_file()) if red.is_dir() else [],
-                   "repro": manifest.get("repro"), "approvals": manifest.get("approvals", [])}
+                   "repro": manifest.get("repro"), "approvals": manifest.get("approvals", []),
+                   "reproducer_outline": manifest.get("reproducer_outline")}
     for name in ("map.json", "leak.json"):
         f = bundle / name
         sheet[name.removesuffix(".json")] = json.loads(f.read_text()) if f.is_file() else None
