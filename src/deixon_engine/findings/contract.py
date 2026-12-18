@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .. import provenance as P
 from ..index.patterns import KINDS as CODE_KINDS
 from ..refine.analysis import QUESTION_KINDS
 
@@ -72,7 +73,7 @@ DIRECTION_KINDS = frozenset({"spec-unfaithful"})
 
 #: §2.1's closed field set, and §2.6's five refused names.
 FIELDS = ("schema", "mode", "kind", "unit", "direction", "witness", "locator", "basis",
-          "confirm_ref", "fingerprint", "shape")
+          "confirm_ref", "fingerprint", "shape", "evidence")
 CONDITIONAL_FIELDS = {"confirm_ref": "confirmed"}          # present iff basis == confirmed
 REFUSED_FIELDS = ("severity", "confidence", "priority", "message", "title")
 
@@ -717,12 +718,15 @@ def probe_budget_refusal(record: Mapping[str, Any], probes: int, budget: int | N
 
 def mint_record(*, mode: str, kind: str, unit: Mapping[str, Any], basis: str,
                 direction: str = "none", witness: Any = "none", locator: Mapping[str, Any] | None = None,
-                confirm_ref: Mapping[str, Any] | None = None, schema: str = SCHEMA) -> dict:
+                confirm_ref: Mapping[str, Any] | None = None, schema: str = SCHEMA,
+                evidence: Mapping[str, Any] | None = None) -> dict:
     """§2.1's record, with ``fingerprint`` and ``shape`` computed and never supplied.
 
     This is the only constructor of a finding record ("nothing else in the tree may construct a
     finding record"), so a caller cannot hand in a fingerprint that does not recompute — and
-    §2.2 clause 5 fails the caller that tries.
+    §2.2 clause 5 fails the caller that tries.  ``evidence`` is the provenance record (§2.1b):
+    when a caller passes none, the honest default for the stated ``basis`` is minted — an
+    external observation is never a default and must be passed, labelled ``external-unverified``.
     """
     if mode == "code":
         unit = {"path": normalise_path(unit["path"]), "function": unit["function"],
@@ -732,7 +736,8 @@ def mint_record(*, mode: str, kind: str, unit: Mapping[str, Any], basis: str,
     record: dict[str, Any] = {"schema": schema, "mode": mode, "kind": kind, "unit": unit,
                               "direction": direction, "witness": witness,
                               "locator": dict(locator) if locator is not None else no_locator("read"),
-                              "basis": basis}
+                              "basis": basis,
+                              "evidence": dict(evidence) if evidence is not None else P.evidence(basis=basis)}
     if confirm_ref is not None:
         record["confirm_ref"] = dict(confirm_ref)
     record["fingerprint"] = finding_fingerprint(record)
@@ -974,6 +979,14 @@ def validate(record: Mapping[str, Any], *, language: str | None = None,
     mismatch = _recompute_mismatch(record, sighting)
     if mismatch:
         return [_refuse(record, "fingerprint" if "fingerprint" in mismatch else "shape", mismatch)]
+
+    # the provenance record (§2.1b): one validator, and the caller names the field it failed on.
+    # An external observation that would serialize as a deixon-confirmed result is refused here,
+    # never silently upgraded.
+    for cause in P.validate(record.get("evidence"), basis=record["basis"]):
+        out.append(_refuse(record, "evidence", cause))
+    if out:
+        return out
 
     # clause 7: no clock; a round label is allowed and a timestamp is not, wherever it is planted
     for name, value in _walk_strings(record):

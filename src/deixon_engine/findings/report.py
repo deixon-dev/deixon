@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from . import contract as C
+from .. import provenance as P
 from .store import Comparison, Current, Refused, Sighting, Store
 
 BLOCKS = ("introduced", "in-touched", "outside", "unknown", "suppressed", "gone")
@@ -211,6 +212,9 @@ class Row:
         if self.record["direction"] != "none":
             bits.append(f"direction: {self.record['direction']}")
         bits.append(f"[{self.short}]")
+        evidence = self.record.get("evidence") or {}
+        if evidence.get("level"):
+            bits.append(f"level: {evidence['level']}")
         bits.append(f"{self.state}{' (' + ', '.join(self.components) + ')' if self.components else ''}")
         if self.rule:
             bits.append(f"rule: {self.rule}")
@@ -316,6 +320,42 @@ class Report:
     def refusal_lines(self) -> list[str]:
         return [r.line() for r in self.refusals]
 
+    # provenance & disclosure --------------------------------------------------------------------------------
+    def evidence_counts(self) -> dict[str, int]:
+        """One count per level, over this round's handed-in findings (``currents``)."""
+        counts = {lv: 0 for lv in P.LEVELS}
+        for current in self.currents:
+            lvl = (current.record.get("evidence") or {}).get("level")
+            if lvl in counts:
+                counts[lvl] += 1
+        return counts
+
+    def provenance_block(self) -> list[str]:
+        """The fixed Provenance & Disclosure block, rendered before any technical detail.
+
+        It is always emitted — even for an empty round — because the disclosure is about the
+        reporter, not about any one finding.  External observations are counted but never folded
+        into a deixon level.
+        """
+        counts = self.evidence_counts()
+        engine = P.engine_identity()
+        for current in self.currents:
+            eng = (current.record.get("evidence") or {}).get("engine") or {}
+            if eng.get("version"):
+                engine = {"version": eng.get("version"), "digest": eng.get("digest")}
+                break
+        tool = f"deixon {engine['version']}" + (f" ({engine['digest']})" if engine.get("digest") else "")
+        levels = " · ".join(f"{lv} {counts[lv]}" for lv in P.LEVELS)
+        return [
+            "Provenance & Disclosure",
+            f"  reporter: {tool} — automated static analysis; not a maintainer, not a runtime user",
+            "  static-only: deixon read the code/model and did not run it",
+            "  runtime_executed: false",
+            f"  evidence levels: {levels}",
+            "  external observations stay labelled external-unverified and are never counted as deixon confirmation",
+            "  limits: assumptions/unchecked/not-run are carried per finding (see each row's level); nothing was run",
+        ]
+
     # §5's assertion -----------------------------------------------------------------------------------------
     def link_identity_failures(self) -> list[str]:
         """§5's exactly-one row: every row prints the predecessor recorded for its finding, and no other.
@@ -361,6 +401,8 @@ class Report:
         out: list[str] = []
         out.append(f"round {self.round} — findings {e['handed_in']}, rows {self.rows_in('introduced','in-touched','outside','unknown')}"
                    f", suppressed {e['suppressed']}, refusals {len(self.refusals)}, unknown {e['unknown']}")
+        out.append("")
+        out.extend(self.provenance_block())
         out.append("")
         out.append(f"(1) extent — {e['change']}")
         out.append(f"  bound: {e['bound']}")
