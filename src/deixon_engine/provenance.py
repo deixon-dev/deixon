@@ -1,6 +1,6 @@
 """Provenance & disclosure: one record, four levels, one honest default.
 
-deixon is static-only (owner ruling): it reads code and models and never
+deixon is static-only: it reads code and models and never
 executes the user's code, so every deixon provenance record carries
 ``runtime_executed: false`` and a result can never claim a runtime
 reproduction.  The four levels are a disclosure axis, from strongest to
