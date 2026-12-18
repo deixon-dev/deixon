@@ -162,14 +162,3 @@ a control that stops distinguishing failing G4; the same manifest refused when t
 the implementer; no claim at all without the limits; the run writing no statement and the
 slice staying at 5/6 until the owner's statement is there; a statement from another actor or
 carrying an extra limit refused; a malformed owner refused at creation, validation and G6.
-
-The gates are profile-shaped, not shipped as one CWE: the suite also constructs a **second**
-profile — a peer token race (`CWE-367` → `CWE-908`), with its own actions, obligations,
-controls, claim and limits — and proves `gates.admit` composes the verdict from the profile it
-is handed rather than from `peer-kex-race`. It admits only at 6/6 with the second profile's own
-sentence, and a reviewer who accepts the shipped `CWE-362` instead of `CWE-367` is refused on
-G5 as `temporal-only`, which is the other-CWE negative admission the single-profile fixture
-could not exercise. That second profile is a **test fixture, not a product profile**: 0.7.0
-carries one profile, `peer-kex-race`, and the manifest contract admits exactly that name, so
-registering another profile would change the public surface behind `C-SEC-1`; the fixture is
-kept in the test and the manifest under it is written by hand for the same reason.

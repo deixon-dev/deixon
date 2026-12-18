@@ -260,7 +260,7 @@ SECOND_PROFILE = Profile(
         "not a verification of the protocol's security; token scheduling is not cryptographic proof",
         "no CVE identifier is claimed or checked either way: this pipeline links the defect to no CVE identifier",
         "no severity or CVSS is implied, and no exploit was run",
-        "no coverage claim: the tree's other modules were not examined for this category",
+        "no generalisation claim: the tree's other modules were not examined for this category",
     ),
 )
 
