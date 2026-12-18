@@ -310,12 +310,18 @@ class LoopThreadAnswer(BaseModel):
     comment: str = Field(default="", description="Anything that qualifies the answer")
 
 
+class ReentrantAnswer(BaseModel):
+    choice: Literal["refuse", "serialize", "independent-resources"] = Field()   # the question and choices say it
+    comment: str = Field(default="", description="Anything that qualifies the answer")
+
+
 TYPED_SCHEMA = {"loop_thread": (LoopThreadAnswer, "who"),
                 "scope": (ScopeAnswer, "status"), "start_method": (StartMethodAnswer, "method"), "process_target": (TargetAnswer, "function"),
                 "process_lock": (YesNoUnknownAnswer, "yes"), "loop": (YesNoUnknownAnswer, "yes"),
                 "lifecycle": (YesNoUnknownAnswer, "yes"),
                 "usage": (UsageAnswer, "use"), "option": (OptionAnswer, "value"),
-                "progress": (ProgressAnswer, None), "failure": (YesNoUnknownAnswer, "yes")}
+                "progress": (ProgressAnswer, None), "failure": (YesNoUnknownAnswer, "yes"),
+                "reentrant": (ReentrantAnswer, "choice")}
 
 
 def _typed_schema(kind: str, subject: str):

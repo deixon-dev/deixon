@@ -110,9 +110,10 @@ USAGES = ("none", "loop", "threads", "both", UNKNOWN)
 LOOP_THREADS = ("library_thread", "own_thread", "caller_thread", UNKNOWN)     # who runs an object's loop
 SCOPES = ("used", "unused")        # section keys too: scope answers take UNKNOWN separately
 SUBJECT_KINDS = ("start_method", "process_target", "process_lock", "loop", "option", "usage", "lifecycle",
-                 "progress", "failure", "scope", "loop_thread")
+                 "progress", "failure", "scope", "loop_thread", "reentrant")
 _SECTIONS = {"decided_by", "deployment", "evidence", "sharing", "usage", "start_method", "process_target",
-             "process_lock", "loop", "options", "progress", "failure", "scope", "scenarios", "questions", "judge"}
+             "process_lock", "loop", "options", "progress", "failure", "scope", "scenarios", "questions",
+             "judge", "reentrant"}
 _DIGEST = re.compile(r"[0-9a-f]{12}")
 _DOTTED = re.compile(r"[A-Za-z_][\w]*(\.[A-Za-z_][\w]*)*")
 _DEPLOY_KEYS = {"profile", "service", "dimensions", "confirm"}
@@ -140,6 +141,13 @@ def yes_no_unknown(v) -> bool | str | None:
     if s == UNKNOWN:
         return UNKNOWN
     return True if s in _YES else False if s in _NO else None
+
+
+def reentrant_choices() -> tuple[str, ...]:
+    """The three reentrant-contract answers (refuse / serialize / independent-resources), from the
+    catalogue's single source of truth (``catalogue/reentrant.py``), so a choice cannot drift."""
+    from ..catalogue.reentrant import CHOICES
+    return tuple(CHOICES)
 
 
 def answers_path(root: str | Path) -> Path:
@@ -210,6 +218,11 @@ def load_answers_file(root: str | Path, *, frozen: bool = True) -> dict | None:
             raise AnswersFileError(f"{p}: usage.{k}.close_concurrent must be yes, no or unknown")
         if isinstance(v, dict) and "loop" in v and _usage_loop(v) is None:
             raise AnswersFileError(f"{p}: usage.{k}.loop must be one of {list(LOOP_THREADS)}, got {v['loop']!r}")
+    for k, v in (data.get("reentrant") or {}).items():
+        if not re.fullmatch(r"[A-Za-z_][\w.]*", str(k)):
+            raise AnswersFileError(f"{p}: reentrant.{k}: a resource is a dotted state name")
+        if str(v).strip().lower() not in reentrant_choices():
+            raise AnswersFileError(f"{p}: reentrant.{k} must be one of {list(reentrant_choices())}, got {v!r}")
     # F4 / F5 (step 3)
     from .temporal import FAILURES, failure_value, progress_value
     for k, v in (data.get("progress") or {}).items():
@@ -372,6 +385,8 @@ def file_subjects(af: dict | None) -> dict[str, object]:
     for k in SCOPES:
         for x in (af.get("scope") or {}).get(k) or []:
             out[f"scope:{x.strip()}"] = k
+    for k, v in (af.get("reentrant") or {}).items():
+        out[f"reentrant:{k}"] = str(v).strip().lower()
     return out
 
 
@@ -437,6 +452,11 @@ def validate(subject: str, answer):
         if (a not in SCOPES and a != UNKNOWN) or not _DOTTED.fullmatch(subject.split(":", 1)[1]):
             raise Refusal(f"a scope answer is 'used', 'unused' or 'unknown' for a dotted module or class, got "
                           f"{answer!r} for {subject!r}")
+        return a
+    if kind == "reentrant":
+        a = str(answer).strip().lower()
+        if a not in reentrant_choices():
+            raise Refusal(f"a reentrant answer is one of {list(reentrant_choices())}, got {answer!r}")
         return a
     return str(answer)                      # option: the value the person sets
 
@@ -562,6 +582,9 @@ def _question_text(kind: str, x: str) -> str:
         # sigterm's answers are the form's numbered choices, explained by its schema
         return (f"Must the code survive this failure: {FAILURES[x][3]}?"
                 + ("" if x == "sigterm" else " Answer yes, no or unknown."))
+    if kind == "reentrant":
+        from ..catalogue.reentrant import QUESTION
+        return QUESTION
     return QUESTION_TEXT.get(kind, "{x}?").format(x=x)
 
 

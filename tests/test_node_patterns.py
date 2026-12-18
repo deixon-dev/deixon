@@ -117,6 +117,7 @@ def test_the_fixture_fires_exactly_these_patterns(patterns):
         ("destroy-then-redrive", "revive.quench"),
         ("destroy-then-redrive", "revive.reviveAfterNew"),
         ("reentrant-protocol-mutates-shared-resource", "reentrant.BadPool.start"),
+        ("reentrant-protocol-mutates-shared-resource", "reentrant.BadCursor.symbol:iterator"),
     }
 
 
@@ -154,6 +155,11 @@ def test_reentrant_protocol_mutates_shared_resource(patterns):
     p = patterns["reentrant-protocol-mutates-shared-resource", "reentrant.BadPool.start"]
     assert p.property == "exactly-once" and "reentrant protocol method" in p.evidence
     assert ("reentrant-protocol-mutates-shared-resource", "reentrant.GoodPool.start") not in patterns
+    # ``[Symbol.iterator]`` is the directive's Node shape: the unguarded one fires, the guarded one is quiet.
+    assert ("reentrant-protocol-mutates-shared-resource", "reentrant.BadCursor.symbol:iterator") in patterns
+    q = patterns["reentrant-protocol-mutates-shared-resource", "reentrant.BadCursor.symbol:iterator"]
+    assert q.property == "exactly-once" and "reentrant protocol method" in q.evidence
+    assert ("reentrant-protocol-mutates-shared-resource", "reentrant.GoodCursor.symbol:iterator") not in patterns
 
 
 # ------------------------------------------------------------------------- rule 12: the mutation row and replay

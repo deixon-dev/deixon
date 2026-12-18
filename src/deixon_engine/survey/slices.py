@@ -329,6 +329,7 @@ import yaml
 
 from ..catalogue import by_id as _catalogue_by_id
 from ..catalogue import for_signal
+from ..catalogue.reentrant import contract_question_for as _reentrant_contract_question
 
 from ..errors import Refusal
 from ..index import py2 as _py2
@@ -2190,6 +2191,14 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
                         "detail": "Skip with a recorded reason (choose_slices skipped): "
                                   "the judgement stays as data."})
         cyc = list(dict.fromkeys(q for m in members for q in (m.get("pairs") or ())))
+        contract_qs = []
+        for m in members:
+            if "pattern:reentrant-protocol-mutates-shared-resource" in m.get("code_signals", ()):
+                for s in sorted(m.get("states", ())):
+                    if s:
+                        q = _reentrant_contract_question(s)
+                        if q["id"] not in {x["id"] for x in contract_qs}:
+                            contract_qs.append(q)
         out.append(SliceProposal(
             id=pid, rank=0, score=score, why=_why(members, states, writers, contexts, gil, shown,
                                                   runtime=getattr(facts, "runtime", "")),
@@ -2197,7 +2206,8 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             cycle_pairs=[list(q) for q in cyc],
             modules=bundles, needs_composition=len(bundles) > 1,
             sharing_questions=[{"id": q, "question": questions[q].question,
-                                **({"gates": _loop_gates(lm)} if lm is not None else {})} for q in shown],
+                                **({"gates": _loop_gates(lm)} if lm is not None else {})} for q in shown]
+                              + contract_qs,
             gil=gil, signals=sigs, hints=claims, meta_patterns=metas, actions=actions,
             status="closed" if closed else "open",
             closed_by=[{"id": q, "question": questions[q].question} for q in shown] if closed else [],

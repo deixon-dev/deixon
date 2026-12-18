@@ -338,7 +338,9 @@ _COROUTINE_DECORATORS = {"coroutine"}
 # Python 2 rewrite); gather and run_coroutine_threadsafe are starts too, but not this rule's
 _TASK_STARTS = {"create_task", "ensure_future", "async_"}          # types.coroutine / asyncio.coroutine: a generator-based coroutine
 # reentrant-protocol-mutates-shared-resource: protocol/lifecycle methods that, called again while an
-# instance is active, reset shared state. A hit is a place to look, not a bug.
+# instance is active, reset shared state. A hit is a place to look, not a bug. Python's adapter names
+# the four dunder iterator methods below; the reset/restart/reopen lifecycle names are the Java/Go/Node
+# adapters' shape (facts/{java,go,node}_patterns.py), not Python's.
 _REENTRANT_METHODS = {"__iter__", "__next__", "__aiter__", "__anext__"}
 _REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
 
@@ -2639,12 +2641,12 @@ class _Detectors:
 
     # -- reentrant protocol mutates shared resource ----------------------------------------------
     def reentrant_protocols(self) -> list[Pattern]:
-        """A protocol/lifecycle method (``__iter__``/``__next__``/``__aiter__``/``__anext__``/``reset``/
-        ``restart``/``reopen``) that stores a shared ``self`` attribute with no re-entry guard: a second call
-        while an instance is active re-enters and resets or duplicates the shared resource (the PyTorch
-        DataLoader ``iter(loader)``-twice shape). A bare iterator that stores nothing, and a method that reads an
-        active flag (``if self._active: raise``/``return``) before its stores, do not match. A hit is a place to
-        look, not a bug."""
+        """A protocol/lifecycle method (``__iter__``/``__next__``/``__aiter__``/``__anext__``) that stores a
+        shared ``self`` attribute with no re-entry guard: a second call while an instance is active re-enters and
+        resets or duplicates the shared resource (the PyTorch DataLoader ``iter(loader)``-twice shape). A bare
+        iterator that stores nothing, and a method that reads an active flag
+        (``if self._active: raise``/``return``) before its stores, do not match. A hit is a place to look, not a
+        bug."""
         out = []
         for fn in self.fns:
             if fn.kind != "method" or fn.node.name not in _REENTRANT_METHODS or fn.self_name is None:

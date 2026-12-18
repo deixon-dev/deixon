@@ -940,7 +940,12 @@ def reentrant_protocols(q) -> list[Pattern]:
     """A protocol/lifecycle method that writes shared field state with no active-flag read before the
     write: a second call while an instance is active re-enters and resets or duplicates the resource.
     A bare lifecycle method that writes nothing, and a method that reads an active flag before its
-    first write, do not match. A hit is a place to look, not a bug."""
+    first write, do not match. A hit is a place to look, not a bug.
+
+    Guard-heuristic ceiling (disclosed): the extractor records accesses, not branch shape, so *any* read of an
+    active-flag-named state before the first write is treated as guarded — a method that reads the flag only to
+    log it and then resets shared state is not flagged (a missed-bug ceiling, never a false confirmed). The
+    Python adapter requires ``if <flag>: raise/return``; Java cannot, and says so here."""
     out = []
     for f, g in q.r.fns.items():
         name = f.rsplit(".", 1)[-1]

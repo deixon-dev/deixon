@@ -226,7 +226,12 @@ def reentrant_protocols(raw: dict) -> list[Pattern]:
     """A protocol/lifecycle method (``Next``/``Reset``/``Close``/``Start``/``Stop``/...) that writes
     shared struct-field state with no active-flag read before the write: a second call while an
     instance is active re-enters and resets or duplicates the resource. A hit is a place to look, not
-    a bug."""
+    a bug.
+
+    Guard-heuristic ceiling (disclosed): the extractor records accesses, not branch shape, so *any* read of an
+    active-flag-named state before the first write is treated as guarded — a method that reads the flag only to
+    log it and then resets shared state is not flagged (a missed-bug ceiling, never a false confirmed). The
+    Python adapter requires ``if <flag>: raise/return``; Go cannot, and says so here."""
     out = []
     for f in raw.get("functions", []):
         name = f["q"].rsplit(".", 1)[-1]

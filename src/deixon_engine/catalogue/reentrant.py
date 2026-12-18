@@ -48,3 +48,21 @@ class ReentrantContract:
 
 def reentrant_contract() -> ReentrantContract:
     return ReentrantContract(QUESTION, CHOICES, dict(OBLIGATION))
+
+
+def reentrant_subject(state: str) -> str:
+    """The typed-question subject that records the person's contract answer for one shared resource.
+
+    ``answer_question(root, reentrant_subject(state))`` is the code-mode consumer: it asks the
+    contract question, offers the three choices, and stores the answer keyed by the resource it
+    guards (``deploy/answers.py``). The spec author turns the stored answer into the obligation
+    (``for_answer``) and from it into the per-language property.
+    """
+    return f"reentrant:{state}"
+
+
+def contract_question_for(state: str) -> dict:
+    """The slice-proposal question a reentrant slice emits: the subject, the question, the three
+    choices and the obligation each answer selects. The answer changes the modelled property."""
+    return {"id": reentrant_subject(state), "kind": "reentrant-contract", "question": QUESTION,
+            "choices": list(CHOICES), "obligations": dict(OBLIGATION)}

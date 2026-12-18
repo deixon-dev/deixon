@@ -36,7 +36,8 @@ from ..index.patterns import Pattern
 KINDS = ("listener-removed-unevenly", "sibling-teardown-sharing", "destroy-then-redrive",
          "reentrant-protocol-mutates-shared-resource")
 
-_REENTRANT_METHODS = {"next", "reset", "restart", "reopen", "start", "stop"}
+_REENTRANT_METHODS = {"next", "reset", "restart", "reopen", "start", "stop",
+                      "symbol:iterator", "symbol:asyncIterator"}
 _REENTRANT_FLAGS = {"active", "running", "started", "open", "busy", "iterating", "live"}
 
 
@@ -212,10 +213,15 @@ def destroy_redrives(raw: dict) -> list[Pattern]:
 
 
 def reentrant_protocols(raw: dict) -> list[Pattern]:
-    """A protocol/lifecycle method (``next``/``reset``/``restart``/``reopen``/``start``/``stop``) that
-    writes shared field state with no active-flag read before the write: a second call while an
-    instance is active re-enters and resets or duplicates the resource. A hit is a place to look, not
-    a bug."""
+    """A protocol/lifecycle method (``next``/``reset``/``restart``/``reopen``/``start``/``stop``, and the
+    well-known ``[Symbol.iterator]``/``[Symbol.asyncIterator]`` methods) that writes shared field state with no
+    active-flag read before the write: a second call while an instance is active re-enters and resets or
+    duplicates the resource. A hit is a place to look, not a bug.
+
+    Guard-heuristic ceiling (disclosed): the extractor records accesses, not branch shape, so *any* read of an
+    active-flag-named state before the first write is treated as guarded — a method that reads the flag only to
+    log it and then resets shared state is not flagged (a missed-bug ceiling, never a false confirmed). The
+    Python adapter requires ``if <flag>: raise/return``; Node cannot, and says so here."""
     out = []
     for f in raw.get("functions", []):
         name = f["q"].rsplit(".", 1)[-1]

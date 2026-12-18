@@ -510,6 +510,16 @@ class _File:
             if recv == "Symbol.for" and desc is not None:
                 return f"symbol:for:{desc}"
             return None                          # inline bare Symbol(): unique per call
+        if expr.type == "member_expression":
+            if self._symbol_shadowed(scope):
+                return None                       # Symbol shadowed: not the registry
+            parts = [c for c in _ceff(expr) if c.type not in _MEMBER_SEPS]
+            if len(parts) == 2 and parts[0].type == "identifier" and _text(parts[0], self.src) == "Symbol" \
+                    and parts[1].type in _ATTR:
+                prop = _text(parts[1], self.src)
+                if prop in ("iterator", "asyncIterator"):
+                    return f"symbol:{prop}"       # the well-known iterator symbols, by name
+            return None
         return None
 
     def _def_key(self, m) -> str | None:
