@@ -150,6 +150,8 @@ TOOL_DEFAULTS = {
     ('tla_check', 'profile'): 'none',
     ('tutorial_spec', 'side_by_side'): False,
     ('verify_external_finding', 'source'): 'external observation',
+    ('verify_fix', 'merged'): False,
+    ('verify_fix', 'on_main'): False,
     ('verify_issue_repro', 'raw_cfg'): '',
     ('verify_issue_repro', 'raw_spec'): '',
     ('verify_issue_repro', 'reason'): '',

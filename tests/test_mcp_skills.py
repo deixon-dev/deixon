@@ -139,6 +139,7 @@ SKILL_PINS = {
     "report-issue": "2ecb18ffdf34b8f671b927df8e7d502f9c8013fdafe5ce263e1e369ab4aadb2f",
     "review-diff": "e95bf043a3db400ee6f4272acd639193fc5e2b524618e95cc84a92f3da202e1f",
     "start": "e52dc9423e169e1bc6266891784fc509ca346e558ee6361fa9fd8fb28acd44da",
+    "verify-fix": "7dffc90dfee7d8f80d647a9171bce81bbf1c1b7b426965ac7ab9e1e9b8ee82e4",
     "workflow": "616a20075f6fff2bb892f483e009326d87744b203778c101b520aa18c0ad75f0",
 }
 

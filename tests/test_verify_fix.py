@@ -1,0 +1,345 @@
+"""T8: the verify-fix lifecycle — one original finding, one fixed tree, one verdict.
+
+The verify-fix re-check is static-only: it re-runs the static confirmation/check on the
+fixed tree and never executes the user's code. The four verdicts are ``fixed-confirmed``,
+``still-present``, ``model-changed`` and ``uncertain``; the literal resolution rule is a
+computed field (verified = fix merged AND re-checked on main AND fixed-confirmed). An
+external observation stays ``external-unverified`` in every outcome, and the tracker
+record is local only — nothing is posted or filed.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import itertools
+import sys
+from pathlib import Path
+
+import pytest
+
+from deixon_engine import impact as I
+from deixon_engine import provenance as P
+from deixon_engine import verify_fix as VF
+from deixon_engine.mcp import server as srv
+from deixon_engine.refine.begin import note_stateless
+
+
+def request(root: Path, **overrides) -> VF.FixRequest:
+    """One constructed verify-fix request (own names, no third-party text), with a target under ``root``."""
+    base = dict(root=str(root), spec="Spec.tla", cfg="Spec.cfg")
+    base.update(overrides)
+    return VF.FixRequest(**base)
+
+
+def tree_with_specs(root: Path, spec_text: str = "---- MODULE Spec ----\n====\n",
+                    cfg_text: str = "INIT Init\n") -> Path:
+    (root / "Spec.tla").write_text(spec_text, encoding="utf-8")
+    (root / "Spec.cfg").write_text(cfg_text, encoding="utf-8")
+    return root
+
+
+#: A schedule-carrying confirmation record of the shape ``confirm`` produces, for the reproducer reuse.
+CONFIRMATION = {
+    "schedule": [("t1", "read"), ("t2", "write")],
+    "locations": {"read": {"file": "svc/worker.py", "line": 10, "function": "Worker.run"},
+                  "write": {"file": "svc/worker.py", "line": 11, "function": "Worker.run"}},
+    "assumptions": ["two threads share one Worker"],
+    "minimal_bounds": {"Instances": 2},
+    "copies": 2,
+    "runs": 1,
+    "violated": "NoLostUpdate",
+    "failures": ["the counter is overwritten"],
+    "runtime": "python",
+}
+
+
+def fixed_check() -> dict:
+    """The re-check on the fixed tree: no counterexample, so the original trace no longer reproduces."""
+    return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+            "confirmation": None, "reasons": ["the model held: no counterexample"]}
+
+
+def still_check() -> dict:
+    """The re-check on the reverted tree: the defect is still statically confirmed."""
+    return {"evidence": P.evidence(level="statically-confirmed"), "verdict": "confirmed",
+            "confirmation": CONFIRMATION, "reasons": ["each step's writes match the code"]}
+
+
+# ---------------------------------------------------------------- the fix / no-fix pair
+
+def test_a_fixed_tree_returns_fixed_confirmed_and_verified(tmp_path):
+    tree_with_specs(tmp_path)
+    v = VF.verify(request(tmp_path, merged=True, on_main=True), check=fixed_check)
+    assert v.verdict == "fixed-confirmed"
+    assert v.resolution == "verified"
+    assert v.evidence["level"] == "uncertain"
+    assert any("the fixed tree was read, never executed" in line for line in v.limits)
+
+
+def test_a_reverted_tree_returns_still_present(tmp_path):
+    tree_with_specs(tmp_path)
+    v = VF.verify(request(tmp_path, merged=True, on_main=True), check=still_check)
+    assert v.verdict == "still-present"
+    assert v.resolution == "open"
+    assert v.evidence["level"] == "statically-confirmed"
+    assert v.reproducer is not None and v.reproducer["entry"] == "Worker.run"
+
+
+# ---------------------------------------------------------------- model / cfg shape change
+
+def test_a_changed_spec_reports_model_changed_without_re_running_the_check(tmp_path):
+    tree_with_specs(tmp_path)
+    calls = []
+
+    def check():
+        calls.append(1)
+        return fixed_check()
+
+    v = VF.verify(request(tmp_path, original_spec_text="---- MODULE Old ----\n====\n"), check=check)
+    assert v.verdict == "model-changed"
+    assert v.resolution == "open"
+    assert calls == []
+
+
+def test_a_changed_cfg_reports_uncertain_without_re_running_the_check(tmp_path):
+    tree_with_specs(tmp_path, cfg_text="INIT Init\n")
+    calls = []
+
+    def check():
+        calls.append(1)
+        return fixed_check()
+
+    v = VF.verify(request(tmp_path, original_cfg_text="INIT Other\n"), check=check)
+    assert v.verdict == "uncertain"
+    assert calls == []
+
+
+# ---------------------------------------------------------------- the literal resolution rule
+
+def test_resolution_is_verified_only_when_merged_on_main_and_fixed(tmp_path):
+    tree_with_specs(tmp_path)
+    assert VF.verify(request(tmp_path, merged=False, on_main=True), check=fixed_check).resolution == "open"
+    assert VF.verify(request(tmp_path, merged=True, on_main=False), check=fixed_check).resolution == "open"
+    assert VF.verify(request(tmp_path, merged=True, on_main=True), check=still_check).resolution == "open"
+    assert VF.verify(request(tmp_path, merged=True, on_main=True), check=fixed_check).resolution == "verified"
+
+
+# ---------------------------------------------------------------- refusal paths
+
+def test_refuses_a_missing_tree(tmp_path):
+    with pytest.raises(VF.VerifyFixRefused, match="fixed tree"):
+        VF.verify(VF.FixRequest(root=str(tmp_path / "missing"), spec="Spec.tla", cfg="Spec.cfg"))
+
+
+def test_refuses_a_missing_spec(tmp_path):
+    with pytest.raises(VF.VerifyFixRefused, match="not a file"):
+        VF.verify(VF.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg"))
+
+
+def test_refuses_a_half_pair(tmp_path):
+    with pytest.raises(VF.VerifyFixRefused, match="spec and cfg together"):
+        VF.verify(VF.FixRequest(root=str(tmp_path), spec="Spec.tla"))
+
+
+def test_refuses_two_check_targets(tmp_path):
+    with pytest.raises(VF.VerifyFixRefused, match="not both"):
+        VF.verify(VF.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg", model="Model.als"))
+
+
+def test_the_deixon_evidence_gate_is_driven():
+    bad = {"evidence": P.evidence(level="external-unverified", source="external observation")}
+    with pytest.raises(VF.VerifyFixRefused, match="deixon check evidence"):
+        VF._deixon_evidence(bad)
+    bad_level = {"evidence": P.evidence(level="uncertain", runtime_executed=True)}
+    with pytest.raises(VF.VerifyFixRefused, match="deixon check evidence refused"):
+        VF._deixon_evidence(bad_level)
+
+
+# ---------------------------------------------------------------- provenance separation
+
+def test_an_external_claim_stays_external_unverified(tmp_path):
+    tree_with_specs(tmp_path)
+    v = VF.verify(request(tmp_path, source="Codex", merged=True, on_main=True), check=fixed_check)
+    assert v.verdict == "fixed-confirmed"
+    assert v.external["level"] == "external-unverified"
+    assert v.evidence["level"] == "uncertain"
+    assert v.external != v.evidence
+
+
+def test_the_renderer_keeps_the_two_provenances_separate(tmp_path):
+    tree_with_specs(tmp_path)
+    v = VF.verify(request(tmp_path, source="Codex", merged=True, on_main=True), check=fixed_check)
+    text = v.render()
+    assert "verdict: fixed-confirmed" in text
+    assert "resolution: verified" in text
+    assert "external provenance: level external-unverified" in text
+    assert "deixon provenance: level uncertain" in text
+    assert "Reported impact" in text
+
+
+# ---------------------------------------------------------------- the tracker record
+
+def test_the_result_is_recorded_in_the_local_log(tmp_path):
+    tree_with_specs(tmp_path)
+    log = VF.FixLog(tmp_path)
+    v = VF.verify(request(tmp_path, filing="issue #42", merged=True, on_main=True), check=fixed_check, log=log)
+    assert v.recorded["filing"] == "issue #42"
+    assert v.recorded["resolution"] == "verified"
+    assert v.recorded["verdict"] == "fixed-confirmed"
+    assert log.lines() == [v.recorded]
+
+
+def test_an_unreadable_tracker_line_is_refused(tmp_path):
+    log = VF.FixLog(tmp_path)
+    log.dir.mkdir(parents=True, exist_ok=True)
+    log.path.write_text("not json\n", encoding="utf-8")
+    with pytest.raises(VF.VerifyFixRefused, match="not JSON"):
+        log.lines()
+
+
+# ---------------------------------------------------------------- the MCP tool
+
+def _tools():
+    return srv.build_server(prerequisite_problems=[])._tool_manager._tools
+
+
+def test_the_tool_is_registered_and_gated_like_other_checkers():
+    tools = _tools()
+    assert "verify_fix" in tools
+    assert "verify_fix" not in srv.ALWAYS_AVAILABLE_TOOLS
+    gated = srv.build_server(prerequisite_problems=["Java 17 or later is required"])._tool_manager._tools
+    assert "verify_fix" not in gated
+
+
+def test_the_tool_refuses_without_a_check_target(tmp_path):
+    note_stateless(str(tmp_path), "the verify-fix tests file one-shot calls")
+    out = _tools()["verify_fix"].fn(root=str(tmp_path))
+    assert out["refused"] == "VerifyFixRefused"
+
+
+def test_the_tool_maps_a_clean_check_to_fixed_confirmed(tmp_path, monkeypatch):
+    note_stateless(str(tmp_path), "the verify-fix tests file one-shot calls")
+    tree_with_specs(tmp_path)
+    monkeypatch.setattr(srv, "_run_external_check",
+                        lambda *a, **k: {"evidence": P.evidence(level="uncertain"),
+                                         "verdict": "refuted", "confirmation": None})
+    out = _tools()["verify_fix"].fn(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg",
+                                    merged=True, on_main=True)
+    assert out["verdict"] == "fixed-confirmed"
+    assert out["resolution"] == "verified"
+    assert out["recorded"]["resolution"] == "verified"
+
+
+# ---------------------------------------------------------------- the mutation rows (rule 12)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _assert_uncertain_stays_uncertain(module, tmp_path):
+    """A check at level uncertain with an unknown verdict maps to uncertain, never fixed-confirmed."""
+    tree_with_specs(tmp_path)
+    v = module.verify(module.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg"),
+                      check=lambda: {"evidence": module.P.evidence(level="uncertain"), "verdict": "unknown"})
+    assert v.verdict == "uncertain"
+
+
+def _assert_merged_is_required(module, tmp_path):
+    """fixed-confirmed without ``merged`` is resolution open, never verified."""
+    tree_with_specs(tmp_path)
+    v = module.verify(module.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg",
+                                        merged=False, on_main=True),
+                      check=lambda: {"evidence": module.P.evidence(level="uncertain"), "verdict": "refuted"})
+    assert v.verdict == "fixed-confirmed"
+    assert v.resolution == "open"
+
+
+def _assert_external_unverified(module, tmp_path):
+    """An external origin is external-unverified and valid deixon provenance."""
+    req = module.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg", source="Codex")
+    ev = req.external_evidence()
+    assert ev["level"] == "external-unverified"
+    assert module.P.validate(ev) == []
+
+
+def _assert_record_written(module, tmp_path):
+    """A verify-fix result handed a log is recorded in it."""
+    tree_with_specs(tmp_path)
+    log = module.FixLog(tmp_path)
+    v = module.verify(module.FixRequest(root=str(tmp_path), spec="Spec.tla", cfg="Spec.cfg", filing="i42"),
+                      check=lambda: {"evidence": module.P.evidence(level="uncertain"), "verdict": "refuted"},
+                      log=log)
+    assert v.recorded is not None
+    assert log.lines() == [v.recorded]
+
+
+MUTATIONS = {
+    "any-clean-check-counts-as-fixed": {
+        "module": "deixon_engine.verify_fix",
+        "old": '    if verdict == "refuted":\n        return "fixed-confirmed"\n',
+        "new": '    if True:   # mutation: any clean or inconclusive check is fixed-confirmed\n        return "fixed-confirmed"\n',
+        "probe": _assert_uncertain_stays_uncertain,
+    },
+    "merged-ignored-in-the-resolution": {
+        "module": "deixon_engine.verify_fix",
+        "old": '    resolution = "verified" if (request.merged and request.on_main and verdict == "fixed-confirmed") else "open"\n',
+        "new": '    resolution = "verified" if (request.on_main and verdict == "fixed-confirmed") else "open"   # mutation: merged ignored\n',
+        "probe": _assert_merged_is_required,
+    },
+    "external-claim-labelled-confirmed": {
+        "module": "deixon_engine.verify_fix",
+        "old": '        return P.evidence(level="external-unverified", source=origin, limits={\n',
+        "new": '        return P.evidence(level="statically-confirmed", source=origin, limits={\n',
+        "probe": _assert_external_unverified,
+    },
+    "tracker-record-dropped": {
+        "module": "deixon_engine.verify_fix",
+        "old": '    if log is None:\n        return result\n',
+        "new": '    return result   # mutation: the tracker record is dropped\n',
+        "probe": _assert_record_written,
+    },
+}
+
+_SERIAL = itertools.count()
+
+
+def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path):
+    real = Path(importlib.import_module(qualname).__file__)
+    source = real.read_text(encoding="utf-8")
+    assert source.count(needle) == 1, f"the row patches {qualname} {source.count(needle)} times, not once"
+    package, _, leaf = qualname.rpartition(".")
+    unique = f"{package}._mutant_{leaf}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source.replace(needle, replacement, 1), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return module
+
+
+def test_every_mutation_row_bites(tmp_path):
+    expected = {"any-clean-check-counts-as-fixed", "merged-ignored-in-the-resolution",
+                "external-claim-labelled-confirmed", "tracker-record-dropped"}
+    assert set(MUTATIONS) == expected
+    for name, row in sorted(MUTATIONS.items()):
+        healthy_dir = tmp_path / name / "healthy"
+        healthy_dir.mkdir(parents=True)
+        healthy = importlib.import_module(row["module"])
+        row["probe"](healthy, healthy_dir)
+        mutant = _mutant_module(row["module"], row["old"], row["new"], tmp_path / name)
+        mutant_dir = tmp_path / name / "mutant"
+        mutant_dir.mkdir(parents=True)
+        try:
+            with pytest.raises(AssertionError):
+                row["probe"](mutant, mutant_dir)
+        finally:
+            sys.modules.pop(mutant.__name__, None)

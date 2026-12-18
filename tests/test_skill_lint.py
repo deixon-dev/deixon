@@ -119,6 +119,7 @@ RATCHET_BASELINE = {
     "report-issue.md": (0, 6),
     "review-diff.md": (1, 18),
     "start.md": (1, 14),
+    "verify-fix.md": (0, 0),
     "workflow.md": (0, 0),
 }
 

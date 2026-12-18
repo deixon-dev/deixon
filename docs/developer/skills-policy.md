@@ -23,10 +23,10 @@ every such move must still measure.
 
 ## Today
 
-228 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 11 skills (350 total).
+234 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 12 skills (376 total).
 `model-slice` (800 lines) and `first-look` (507) are the two past the 500-line ceiling.
 `workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
-(one home, `confirm.py`) and the skill keeps a pointer bullet; 27 of 120 tools return `next`, counted
+(one home, `confirm.py`) and the skill keeps a pointer bullet; 27 of 121 tools return `next`, counted
 by `tests/test_tool_next_count.py` off the registration table and the 9 response builders that carry
 it.
 

@@ -111,6 +111,7 @@ STATE_KINDS = (
     (("reproductions.jsonl",), "repo", "tree", "jsonl", "repro.py"),
     (("findings.jsonl",), "repo", "tree", "jsonl", "repro.py"),
     (("confirmations.jsonl",), "repo", "tree", "jsonl", "confirm_java.py"),
+    (("verify-fix.jsonl",), "repo", "tree", "jsonl", "verify_fix.py"),
     (("security",), "repo", "tree", "dir", "security/manifest.py"),
     (("security", "*.json"), "repo", "tree", "json", "security/manifest.py"),
     # the tree's stable identity for registry entries. Generated, not decided; never

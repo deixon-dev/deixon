@@ -2608,6 +2608,41 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
+    def verify_fix(root: str, spec: str | None = None, cfg: str | None = None, model: str | None = None,
+                   bundle: str | None = None, confirmation_id: str | None = None, filing: str | None = None,
+                   merged: bool = False, on_main: bool = False, revision: str | None = None,
+                   original_spec_text: str | None = None, original_cfg_text: str | None = None) -> dict:
+        """Re-check a fix against the fixed tree, statically and never running the user's code. Returns
+        fixed-confirmed / still-present / model-changed / uncertain with deixon evidence, the exact command,
+        limits and a provenance note. The literal rule is enforced as the computed ``resolution``: verified
+        only when ``merged`` AND ``on_main`` AND the verdict is fixed-confirmed. ``confirmation_id`` loads the
+        original trace from the tree's local log; ``original_spec_text``/``original_cfg_text`` detect a spec or
+        cfg change (a changed spec reports model-changed, a changed cfg reports uncertain). The result is
+        recorded in the tree's local verify-fix log only: nothing is posted or filed. Refused for a missing
+        tree or target, a half-pair, or a check that cannot map."""
+        from .. import verify_fix as VF
+        from ..repro import FindingLog
+        original = None
+        if confirmation_id:
+            original = FindingLog(root).confirmation(confirmation_id)
+            if original is None:
+                return _refusal(Refusal(f"no static confirmation {confirmation_id!r} is recorded; run "
+                                        "confirm_counterexample first"))
+        request = VF.FixRequest(root=root, spec=spec, cfg=cfg, model=model, bundle=bundle, original=original,
+                                original_spec_text=original_spec_text, original_cfg_text=original_cfg_text,
+                                filing=filing, merged=merged, on_main=on_main, revision=revision)
+        check = None
+        if spec or model:
+            def check():
+                return _run_external_check(root, spec, cfg, model, bundle, problems,
+                                           lambda **kw: confirm_counterexample(**kw))
+        try:
+            return VF.verify(request, check=check, log=VF.FixLog(root)).to_dict()
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
     def verify_issue_repro(bundle: str, entry: str, raw_spec: str = "", redacted_spec: str = "",
                            raw_cfg: str = "", redacted_cfg: str = "", reason: str = "",
                            timeout: float = 120) -> dict:
