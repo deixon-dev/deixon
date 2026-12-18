@@ -30,7 +30,7 @@ def _entry(**kw):
 
 
 def test_every_shipped_meta_pattern_has_a_remedy():
-    assert len(load()) == 19
+    assert len(load()) == 21
     for m in load():
         assert m.remedies, m.id
         assert all(r.strip() for r in m.remedies)
