@@ -13,7 +13,7 @@ files it.*
    against; `bundle` adds a static confirmation on a TLA+ finding (**checked**: a half-pair
    `spec` without `cfg` is refused by the tool).
 2. **Verify.** Call `verify_external_finding(root, text, source=..., spec=..., cfg=...)`
-   (**checked**); deixon reads code and models and never runs the user's code (**checked**:
+   (**checked**); deixon reads code and models and does not run the user's code to reach a verdict (**checked**:
    the provenance record carries `runtime_executed: false`).
 3. **Read the outcome.** `confirmed` means deixon independently statically confirmed the
    claim, `model-level` means a model counterexample with no code confirmation, and
@@ -34,15 +34,14 @@ files it.*
      is (the person, in their own words — not a maintainer of the affected
      code path and not claiming runtime experience with it), the deixon engine
      version/commit behind the check, that deixon is static-only (it read the
-     code and did not run it), the evidence level for each claim
+     code and did not run it to reach a verdict), the evidence level for each claim
      (`statically confirmed`, `model-level`, `uncertain`, or
      `external-unverified`) with a one-line plain-language definition, any
      observation from another AI tool or a runtime run kept in its own
-     paragraph and labelled `external-unverified`, and a plain "not run by
-     deixon" for the runtime behaviour.
+     paragraph and labelled `external-unverified`, and a plain "not run as a verdict" for the runtime behaviour.
    - **Reproducer outline.** Entry point, preconditions, the exact step
      sequence, inputs, and the expected observable — or an honest
-     "no isolated repro" with the reason. Mark it "not run by deixon"; a
+     "no isolated repro" with the reason. Mark it "not run as a verdict"; a
      human or CI executes it to confirm runtime behaviour.
    - **Impact.** Consequence (a falsifiable end-state), trigger conditions
      with a plausibility ordinal (no invented rates), reachability and

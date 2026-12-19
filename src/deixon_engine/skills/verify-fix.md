@@ -16,7 +16,7 @@ deixon to re-check the fixed tree before the finding is called resolved.*
    original bytes are known; a changed spec reports `model-changed`, a changed cfg reports
    `uncertain`, and neither re-runs the old trace against the new model (**checked**: `verify_fix`).
 3. **Re-check.** Run `verify_fix(root, spec=..., cfg=..., confirmation_id=..., merged=..., on_main=...)`;
-   deixon reads code and models and does not execute the user's code (**checked**: the provenance
+   deixon reads code and models and does not run the user's code to reach a verdict (**checked**: the provenance
    record carries `runtime_executed: false`).
 4. **Report the verdict.** Show `fixed-confirmed` (the original trace no longer reproduces — not a
    proof the fix is correct), `still-present`, `model-changed`, or `uncertain` with the provenance
