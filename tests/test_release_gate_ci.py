@@ -1680,7 +1680,7 @@ def test_the_shipped_allow_list_is_the_three_seats_the_variable_documents(tmp_pa
         signature={"reviewer": "owner", "role": "reviewer", "independent": True, "date": "2026-12-13"})))
     assert verify_receipt.main([str(tmp_path / "owner.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 0, \
         capsys.readouterr().out
-    for name in ("ashitpatel", "owner-foo", "admin"):
+    for name in ("someone", "owner-foo", "admin"):
         (tmp_path / "other.json").write_text(json.dumps(_receipt(
             signature={"reviewer": name, "role": "reviewer", "independent": True, "date": "2026-12-13"})))
         assert verify_receipt.main([str(tmp_path / "other.json"), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 2, name

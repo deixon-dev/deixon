@@ -877,7 +877,7 @@ def test_one_fingerprint_function():
 # --- the golden-comparison harness, which was waiting for this output -----------------------------------------
 
 GOLDENS = Path(os.environ.get("DEIXON_FINDING_GOLDENS",
-                              Path(__file__).resolve().parents[2] / "deixon-evals-finding-goldens"
+                              Path(__file__).resolve().parents[2] / "finding-goldens"
                               / "tools" / "findings_golden.py"))
 
 PROVENANCE = {"engine_sha": "engine-at-this-build", "dataset_sha": "the-round-pair", "model": "none",

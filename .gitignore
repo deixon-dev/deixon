@@ -29,6 +29,9 @@ extractors/java/target/
 shims/java/target/
 # Test-run cache exhaust under fixtures (node/go/java state folders); never commit
 tests/fixtures/**/.deixon/
+# Local golden-store state (history and one-shot review markers); never committed
+.deixon/golden.json.history/
+.deixon/stateless.json
 
 # Local, private agent instructions; never committed
 CLAUDE.local.md
