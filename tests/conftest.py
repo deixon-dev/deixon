@@ -144,8 +144,13 @@ def run_lean_exporter(root: Path) -> dict:
     root = root.resolve()
     lean = shutil.which("lean")
     assert lean is not None, "needs the Lean toolchain"
+    # `--print-prefix` must run in ``root``, exactly as the documented command does after its
+    # `cd /path/to/your-package`: the toolchain is resolved from the tree's `lean-toolchain`, not
+    # the host default. Resolving from the default (here v4.37.1) while the package is built at its
+    # pinned toolchain (v4.36.0) puts the wrong `lib/lean` on LEAN_PATH and the exporter refuses
+    # with "incompatible header".
     prefix = subprocess.run([lean, "--print-prefix"], capture_output=True, text=True,
-                            timeout=120).stdout.strip().splitlines()
+                            timeout=120, cwd=root).stdout.strip().splitlines()
     assert prefix, "`lean --print-prefix` printed nothing"
     lib = str(Path(prefix[0]) / "lib" / "lean")
     build_lib = str(root / ".lake" / "build" / "lib" / "lean")
