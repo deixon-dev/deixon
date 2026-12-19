@@ -40,11 +40,13 @@ import pytest
 from deixon_engine.guard import hook, jit
 from deixon_engine.mcp import headless
 from guard_budget_mutations import FakeClock, FakeFcntl, FakeSignal, MUTATIONS, alive, budget_repo, \
-    fake_heavy_guard, fake_quick_guard, fake_review_child, lock_is_held, measure_all, render, start_lock_holder
+    descendants_of, fake_heavy_guard, fake_quick_guard, fake_review_child, heavy_repo, lock_is_held, measure_all, \
+    render, start_lock_holder
 from test_guard_hook import BOX_CODE2, _commit_file, _race_repo, _sha, _spec_repo, _store
 
 BUDGET = 2                       # seconds: the injected clock's budget every budget test arms
 CHILD_LIFE = 600                 # the review child's stand-in: spawned, never waited on, reaped by the deadline
+REAL_BUDGET = 3                  # seconds: the real wall-clock budget the end-to-end run is cut by
 
 
 def _fake_clock(monkeypatch):
@@ -101,6 +103,53 @@ def test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child(
     assert "</dev/null" in text, text
     assert text.count(" &\n") == 1 and "nohup" in text, text
     assert text.rstrip().endswith("exit 0"), text
+
+# -------------------------------------------------------------- 1b. the real thing, end to end on the clock
+
+def test_a_real_guard_over_a_real_commit_is_ended_by_its_budget_and_leaves_no_orphan_child(tmp_path):
+    """The budget, end to end, on the real wall clock: a real repository, a real commit, and the real guard
+    hook's own ``run`` command -- the exact command the installed post-commit hook spawns -- with a budget
+    short enough to fire in the index/survey work. No injected clock and no stand-in guard: the real
+    ``signal.setitimer`` cuts the real guard, the report says so and names the phase, and no child the run
+    spawned outlives it."""
+    repo = heavy_repo(tmp_path)
+    sha = _sha(repo)
+    report_path = hook.report_dir(str(repo)) / f"{sha[:12]}.txt"
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    err = tmp_path / "run.err"
+    children: set[int] = set()
+    with open(err, "wb") as errlog:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "deixon_engine.guard.hook", "run",
+             "--repo", str(repo), "--pkg", "pkg", "--store", "golden.json",
+             "--commit", sha, "--budget", str(REAL_BUDGET)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errlog,
+            env={**os.environ, "PYTHONPATH": src})
+        try:
+            end = time.time() + 30
+            while time.time() < end and proc.poll() is None:
+                children.update(descendants_of(proc.pid))
+                if report_path.exists():
+                    break
+                time.sleep(0.02)
+            proc.wait(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+            for pid in children:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(pid, signal.SIGKILL)
+
+    assert proc.returncode == 0, (proc.returncode, err.read_text() if err.exists() else "")
+    report = report_path.read_text()
+    assert "budget:  stopped after" in report, report
+    assert f"(the run's budget is {REAL_BUDGET}s)" in report, report
+    assert "in phase 'guard'" in report, report
+    assert "finished: nothing" in report, report
+    assert "the guard did not finish" in report, report
+    for pid in children:
+        assert not alive(pid), "a child of the run outlived it"
 
 # --------------------------------------------------------------------------------------- 2. the ordinary run
 
@@ -387,11 +436,12 @@ def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_
     name with ``latest.txt`` left alone, and a ``parent:`` line that says the parent was not read -- the
     clobber test's, each at its own assert."""
     repo = budget_repo(tmp_path)
-    fixtures = {"repo": repo, "sha": _sha(repo), "budget": BUDGET, "child_sleep": 60, "short_sleep": 1,
-                "root": tmp_path / "measure"}
+    fixtures = {"repo": repo, "sha": _sha(repo), "budget": BUDGET, "real_budget": REAL_BUDGET,
+                "child_sleep": 60, "short_sleep": 1, "root": tmp_path / "measure"}
     verdicts = measure_all(MUTATIONS, tmp_path / "measure", fixtures)
     assert [v.row.name for v in verdicts] == ["budget-never-armed", "budget-arm-first",
-                                             "over-budget-unhandled", "lock-wait-outside-the-budget",
+                                             "over-budget-unhandled", "real-run-over-budget-unhandled",
+                                             "lock-wait-outside-the-budget",
                                              "queue-clobbers-a-complete-report",
                                              "queue-stopped-parent-reads-as-root",
                                              "reaper-reads-the-wall-clock-only",

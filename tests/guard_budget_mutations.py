@@ -224,6 +224,49 @@ def alive(pid: int) -> bool:
     return r.stdout.strip() != "" and not r.stdout.strip().startswith("Z")
 
 
+def descendants_of(pid: int) -> list[int]:
+    """Every process below ``pid``, however deep: the run's children (``git archive`` during the guard, the
+    review server during the review) and theirs."""
+    rows = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="],
+                          capture_output=True, text=True).stdout.splitlines()
+    table: list[tuple[int, int]] = []
+    for line in rows:
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            table.append((int(parts[0]), int(parts[1])))
+    found, frontier = [], [pid]
+    while frontier:
+        below = [child for child, parent in table if parent in frontier and child not in found]
+        found += below
+        frontier = below
+    return found
+
+
+def heavy_repo(tmp_path: Path, n: int = 600) -> Path:
+    """A repository whose package is large enough that the real index/survey guard deterministically outruns
+    a short budget: ``build_index`` + ``propose_slices`` scale with the files and members the package holds,
+    so the deadline cuts real work rather than waiting on the review's variable wall-clock time."""
+    from test_guard_hook import ENV, _commit_file
+
+    repo = tmp_path / "heavy"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "__init__.py").write_text("")
+    body = ["class Box:", "    def __init__(self):"]
+    for i in range(n):
+        body.append(f"        self.count{i} = 0")
+    for i in range(n):
+        body.append(f"    def bump{i}(self, v):\n        v = self.count{i}\n        self.count{i} = v + 1")
+    (repo / "pkg" / "box.py").write_text("\n".join(body))
+    for i in range(n):
+        (repo / "pkg" / f"m{i}.py").write_text(f"def f{i}(x):\n    return x + {i}\n")
+    (repo / "golden.json").write_text('{"properties": []}\n')
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True, env={**ENV})
+    _commit_file(repo, "pkg/box.py", (repo / "pkg" / "box.py").read_text() + "\ndef changed():\n    return 1\n")
+    return repo
+
+
 # The lock, in another process. A run holds ``deixon-guard/.lock`` for as long as its phases take, so
 # a holder that holds it for ``seconds`` of its own work is what a second commit's run queues behind.
 
@@ -604,6 +647,7 @@ QUEUED_OUTSIDE = (
 ORPHAN_TEST = "test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child"
 QUEUE_TEST = "test_a_run_queued_behind_the_guard_lock_is_ended_by_its_own_budget"
 CLOBBER_TEST = "test_a_queue_stopped_run_never_overwrites_a_complete_report"
+REAL_RUN_TEST = "test_a_real_guard_over_a_real_commit_is_ended_by_its_budget_and_leaves_no_orphan_child"
 
 #: The cut report's own name, and the ``latest.txt`` line that must not follow it -- the pair that keeps a
 #: stopped run's "no verdict" off a complete report for the same commit. Reverted together, as they shipped.
@@ -760,6 +804,45 @@ def probe_the_deadline_baseline_uses_the_monotonic_clock(module, fixtures: dict)
         module.time = real
 
 
+def probe_a_real_run_is_ended_by_its_budget_and_reaps_its_child(module, fixtures: dict) -> None:
+    """The functional test's assertions against whichever module is handed in, on the real wall clock: a real
+    guard over a real commit, cut by a short budget in the index/survey work, writes the budget-stopped report
+    naming the phase and leaves no child running. No injected clock and no stand-in guard: the real
+    ``signal.setitimer`` cuts the real guard, and every child the run spawned is gone when it returns."""
+    from test_guard_hook import _sha
+
+    base = fixtures["root"] / f"real-{next(_SERIAL)}"
+    repo = heavy_repo(base)
+    sha = _sha(repo)
+    budget = fixtures["real_budget"]
+    found: list[int] = []
+    stop = threading.Event()
+
+    def watch() -> None:
+        while not stop.is_set():
+            for pid in descendants_of(os.getpid()):
+                if pid not in found:
+                    found.append(pid)
+            time.sleep(0.01)
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
+    finally:
+        stop.set()
+        watcher.join()
+        for pid in found:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert "budget:  stopped after" in report, f"the report does not say the run was stopped:\n{report}"
+    assert "in phase 'guard'" in report, f"the report does not name the phase the deadline cut:\n{report}"
+    assert "finished: nothing" in report, f"the report claims work that did not finish:\n{report}"
+    for pid in found:
+        assert not alive(pid), "a child of the run outlived it"
+
+
 MUTATIONS: list[Mutation] = [
     Mutation(
         name="budget-never-armed",
@@ -783,6 +866,15 @@ MUTATIONS: list[Mutation] = [
         test=ORPHAN_TEST,
         probe=probe_the_deadline_ends_the_run,
         note="the deadline still fires, but nothing turns it into a report: the run raises instead",
+    ),
+    Mutation(
+        name="real-run-over-budget-unhandled",
+        old=HANDLED,
+        new="        except OverBudget:\n            raise\n",
+        test=REAL_RUN_TEST,
+        probe=probe_a_real_run_is_ended_by_its_budget_and_reaps_its_child,
+        note="in a real run over a real commit on the real clock, nothing turns the deadline into a report: "
+             "the run raises, so the functional test sees no budget-stopped report",
     ),
     Mutation(
         name="lock-wait-outside-the-budget",
