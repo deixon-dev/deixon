@@ -102,6 +102,8 @@ jobs:
           -D "$HOME/.cache/deixon/tools" --skip-existing
       - name: Leak check (public rules)
         run: python tools/dev/leak_check.py --root . --allow tools/dev/leak-allow.txt
+      - name: Repository hygiene gate
+        run: python3 tools/dev/repo_hygiene.py --root .
       - name: Coordination state stays out (CLAUDE.md 3)
         run: |
           test ! -e docs/project/coordination
@@ -109,7 +111,7 @@ jobs:
       - name: Fast tests
         run: >
           python -m pytest -q -p no:cacheprovider
-          tests/test_leak_check.py tests/test_rules.py tests/test_gates.py
+          tests/test_leak_check.py tests/test_repo_hygiene.py tests/test_rules.py tests/test_gates.py
           tests/test_packaging.py tests/test_compliance_guardrails.py tests/test_java_packaging.py
           tests/test_change_guard_skill.py tests/test_mcp_skills.py tests/test_skill_lint.py
           tests/test_state_manifest.py tests/test_repo_links.py tests/test_ci_workflow.py

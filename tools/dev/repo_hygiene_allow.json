@@ -1,0 +1,14 @@
+{
+  "max_size_bytes": 1048576,
+  "large_files": {
+    "src/deixon_engine/tools/dx-java-extract.jar": "the Java extractor, built from extractors/java/ and hash-pinned in tools/PROVENANCE-dx-java-extract.md: a checked-in jar by design, not junk"
+  },
+  "allow": {
+    "home-path": {
+      "tools/dev/leak_check.py": "the leak check's own generic home-path rule and its selftest plants; they name no real folder"
+    },
+    "scratch-path": {
+      "tools/dev/leak_check.py": "the leak check's own generic scratch-path rule and its selftest plants; they name no real folder"
+    }
+  }
+}
