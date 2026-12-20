@@ -90,6 +90,13 @@ CONTINUE_ON_ERROR = "fast's guard step or job sets continue-on-error, so a faile
 #: The step that makes a missing toolchain fail the job instead of silently skipping its tests.
 SKIP_WOULD_BE_A_LIE = "a skip would be a lie"
 TOOLCHAIN_PRESENCE_MISSING = "full has no toolchain presence assertion step: a skipped test would pass"
+#: The toolchains the full job must prove present, each by a step named "<toolchain> toolchain is present
+#: (a skip would be a lie)" running the commands that show it is on PATH and not silently skipped.
+TOOLCHAIN_COMMANDS = {
+    "Lean": ("lean --version", "lake --version"),
+    "Go": ("go version",),
+    "Java": ("java -version", "javac -version"),
+}
 #: A shell command that reaches the network, reported when it appears in `fast` outside the two pinned, shipped
 #: fetches: the package install and the solver-jar mirror (whose bytes the engine checks against jars.yaml).
 _NETWORK_COMMAND = re.compile(
@@ -588,25 +595,31 @@ def fast_tier_problems(wf: dict) -> list[str]:
 
 
 def toolchain_presence_problems(wf: dict) -> list[str]:
-    """The full job proves the Lean toolchain is present, so a skipped test cannot be counted as a pass.
+    """The full job proves each toolchain it skips on is present, so a skipped test cannot be counted as a pass.
 
-    The shipped step named "a skip would be a lie" runs ``lean --version`` and ``lake --version``; it must be
-    present, unconditional, not ``continue-on-error`` and must run both commands."""
+    Each shipped step named "<toolchain> toolchain is present (a skip would be a lie)" runs the commands that
+    prove the toolchain is on PATH; each must be present, unconditional, not ``continue-on-error`` and must run
+    its commands (``TOOLCHAIN_COMMANDS``)."""
     job = wf["jobs"].get("full")
     if job is None:
         return ["no full job"]
-    step = next((s for s in job.get("steps", []) if SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))), None)
+    presence = [s for s in job.get("steps", []) if SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))]
     problems = []
-    if step is None:
+    if not presence:
         problems.append(TOOLCHAIN_PRESENCE_MISSING)
-    else:
+        return problems
+    for toolchain, commands in TOOLCHAIN_COMMANDS.items():
+        step = next((s for s in presence if str(s.get("name", "")).startswith(toolchain)), None)
+        if step is None:
+            problems.append(f"full has no {toolchain} toolchain presence assertion step: a skipped test would pass")
+            continue
         if step.get("if") is not None:
-            problems.append("full's toolchain presence step is conditional, so a skipped assertion passes")
+            problems.append(f"full's {toolchain} toolchain presence step is conditional, so a skipped assertion passes")
         if _continues_on_error(step):
-            problems.append("full's toolchain presence step sets continue-on-error, so a skipped assertion passes")
+            problems.append(f"full's {toolchain} toolchain presence step sets continue-on-error, so a skipped assertion passes")
         run = str(step.get("run", ""))
-        problems += [f"full's toolchain presence step does not run `{cmd}`"
-                     for cmd in ("lean --version", "lake --version") if cmd not in run]
+        problems += [f"full's {toolchain} toolchain presence step does not run `{cmd}`"
+                     for cmd in commands if cmd not in run]
     return problems
 
 
@@ -731,6 +744,10 @@ def test_the_fast_tier_is_network_free_outside_its_pinned_fetches():
 
 def test_the_skip_and_network_checks_fire_on_planted_faults():
     assert toolchain_presence_problems(_presence_step_removed()) == [TOOLCHAIN_PRESENCE_MISSING]
+    assert toolchain_presence_problems(_toolchain_presence_step_removed("Go")) == [
+        "full has no Go toolchain presence assertion step: a skipped test would pass"]
+    assert toolchain_presence_problems(_toolchain_presence_step_removed("Java")) == [
+        "full has no Java toolchain presence assertion step: a skipped test would pass"]
     assert fast_network_problems(_fast_download_added()) != []
 
 
@@ -895,6 +912,15 @@ def _presence_step_removed() -> dict:
     wf = _load()
     wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
                                    if SKIP_WOULD_BE_A_LIE not in str(s.get("name", ""))]
+    return wf
+
+
+def _toolchain_presence_step_removed(toolchain: str) -> dict:
+    """The shipped workflow with one toolchain's "a skip would be a lie" presence step removed."""
+    wf = _load()
+    wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
+                                   if not (SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))
+                                           and str(s.get("name", "")).startswith(toolchain))]
     return wf
 
 
@@ -1156,6 +1182,8 @@ REPLAY = {
     "continue-on-error-on-the-guard": lambda: _guard_with_continue_on_error(),
     "tier-timeouts-lowered": lambda: _timeouts_lowered(),
     "presence-step-removed": lambda: _presence_step_removed(),
+    "go-presence-step-removed": lambda: _toolchain_presence_step_removed("Go"),
+    "java-presence-step-removed": lambda: _toolchain_presence_step_removed("Java"),
     "fast-download-added": lambda: _fast_download_added(),
 }
 
@@ -1297,6 +1325,20 @@ MUTATIONS = {
         "        pass  # mutation: a missing presence assertion is counted as a pass\n",
         "presence-step-removed",
     ),
+    # the same class for the Go and Java toolchains the full job also skips on: with the per-toolchain report
+    # dropped, a workflow missing only that toolchain's presence step passes as if it were there.
+    "go-toolchain-presence-unasserted": (
+        _trap("            problems.append(",
+              'f"full has no {toolchain} toolchain presence assertion step: a skipped test would pass")\n'),
+        "            pass  # mutation: a missing Go presence assertion is not reported\n",
+        "go-presence-step-removed",
+    ),
+    "java-toolchain-presence-unasserted": (
+        _trap("            problems.append(",
+              'f"full has no {toolchain} toolchain presence assertion step: a skipped test would pass")\n'),
+        "            pass  # mutation: a missing Java presence assertion is not reported\n",
+        "java-presence-step-removed",
+    ),
     # a network call added to the fast tier: dropping the report lets an unpinned download into the tier.
     "network-call-added-to-the-fast-tier": (
         _trap("            problems.append(",
@@ -1367,6 +1409,8 @@ def _mutant(needle: str, replacement: str) -> types.ModuleType:
 ROW_CHECKS = {
     "fast-release-publish-timeouts-unasserted": "tier_timeout_problems",
     "skip-marker-counted-as-a-pass": "toolchain_presence_problems",
+    "go-toolchain-presence-unasserted": "toolchain_presence_problems",
+    "java-toolchain-presence-unasserted": "toolchain_presence_problems",
     "network-call-added-to-the-fast-tier": "fast_network_problems",
 }
 
