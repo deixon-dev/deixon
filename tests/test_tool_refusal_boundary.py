@@ -296,7 +296,7 @@ def test_an_oserror_at_the_boundary_is_a_typed_refusal_without_the_absolute_path
     root = tmp_path / "tree"
     state = root / ".deixon" / "stateless.json"
     state.parent.mkdir(parents=True)
-    state.mkdir()                                    # writing the bypass now raises IsADirectoryError
+    state.symlink_to(root / "no-such-dir" / "target")   # writing the bypass now raises FileNotFoundError
 
     result = asyncio.run(SERVER.call_tool("note_stateless", {"root": str(root), "reason": "driven"}))
     body = _body(result)
@@ -317,16 +317,18 @@ PROBES = {
         from deixon_engine.mcp import server as srv
 
         # An OSError no handler funnels: note_stateless's handler catches Refusal only, so the
-        # IsADirectoryError from writing through a directory reaches the caller through the floor's
-        # _os_refusal arm alone. A Refusal probe cannot measure the registrar here: propose_slices
-        # and golden_review/golden_approve funnel in-handler (below the floor), so removing the
-        # floor still answers their refusals as bodies, and the floor's own _refusal re-reads the
-        # same run_dir those funnels add -- neither discriminates. Un-decorated, this OSError is a
-        # transport error (ToolError), which is what the mutant must produce.
+        # FileNotFoundError from writing through a dangling symlink reaches the caller through the
+        # floor's _os_refusal arm alone. (A directory here would now be refused in-handler as a
+        # StateTreeRefused, which cannot measure the registrar.) A Refusal probe cannot measure the
+        # registrar here either: propose_slices and golden_review/golden_approve funnel in-handler
+        # (below the floor), so removing the floor still answers their refusals as bodies, and the
+        # floor's own _refusal re-reads the same run_dir those funnels add -- neither discriminates.
+        # Un-decorated, this OSError is a transport error (ToolError), which is what the mutant must
+        # produce.
         root = Path(tempfile.mkdtemp(dir=os.environ["PROBE_WORK"]))
         state = root / ".deixon" / "stateless.json"
         state.parent.mkdir()
-        state.mkdir()
+        state.symlink_to(root / "no-such-dir" / "target")
         server = srv.build_server(prerequisite_problems=[])
         result = asyncio.run(server.call_tool("note_stateless", {"root": str(root), "reason": "driven"}))
         assert not result.is_error, "a refusal reached the caller as a transport error"
@@ -342,7 +344,7 @@ PROBES = {
         root = Path(tempfile.mkdtemp(dir=os.environ["PROBE_WORK"]))
         state = root / ".deixon" / "stateless.json"
         state.parent.mkdir()
-        state.mkdir()
+        state.symlink_to(root / "no-such-dir" / "target")
         server = srv.build_server(prerequisite_problems=[])
         result = asyncio.run(server.call_tool("note_stateless", {"root": str(root), "reason": "driven"}))
         assert not result.is_error, "an OSError reached the caller as a transport error"

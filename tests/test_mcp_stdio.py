@@ -176,7 +176,7 @@ def _probe_refusal_names_its_class(src: Path, tmp_path: Path) -> None:
     assert body["refused"] == "UnknownSkill" and "no skill named" in body["reason"], body
     state = work / ".deixon" / "stateless.json"
     state.unlink()
-    state.mkdir()
+    state.symlink_to(work / "no-such-dir" / "target")
     out = _run(_call_once(src, "note_stateless", {"root": str(work), "reason": "refusal probe"}))
     assert not out.is_error
     body = json.loads(out.content[0].text)

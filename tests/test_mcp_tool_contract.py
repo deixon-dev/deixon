@@ -812,7 +812,7 @@ def _probe_refusal_floor(row: dict, source_text: str, workspace: Path) -> None:
         root = workspace / "tree"
         state = root / ".deixon" / "stateless.json"
         state.parent.mkdir(parents=True, exist_ok=True)
-        state.mkdir()  # writing the bypass raises IsADirectoryError (an OSError)
+        state.symlink_to(root / "no-such-dir" / "target")  # writing the bypass raises FileNotFoundError
         server = module.build_server(prerequisite_problems=[])
         try:
             result = asyncio.run(server.call_tool("note_stateless",
