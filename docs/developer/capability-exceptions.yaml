@@ -1,0 +1,16 @@
+# Capability-map exceptions: the owner's timed waivers, and nothing else.
+#
+# Owner-only: this file is edited by the owner, not by a working session. An exception is
+# temporary by construction: it carries an ISO-8601 `expires` date and is ignored (and reported
+# stale) the moment that date passes. `waives` names the checker findings it suspends; a finding
+# kind not listed is not waived. The checker reads this file by default and reports any exception
+# whose date has passed or whose schema is wrong, so a waiver cannot silently outlive its date.
+#
+# Finding kinds that can be waived:
+#   delta_record    -- a capability's required per-change delta record (the Capability: trailer)
+#   recertification -- a claim's re-certification after its area is touched
+#
+# Keep reasons public-safe: no private or evals paths, no copied claim wording.
+
+schema: 1
+exceptions: []

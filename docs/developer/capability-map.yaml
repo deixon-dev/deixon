@@ -1,0 +1,686 @@
+# The capability map: one row per adequacy capability, joining code, tests, docs and claims
+# by reference only.
+#
+# Canonical-home rule (owner, one fact one home). This file stores ONLY capability identity,
+# owner role, and references (code/test/doc/claim/pin/golden paths). It stores no copied claim
+# wording, no grades, no counts, no eval statuses, no matrix cells, no results. Claim wording and
+# grades live in docs/claims.md; test/doc/pin bytes live in their own files. A public product map
+# must contain no private or evals paths.
+#
+# Globs are matched against the repository-relative posix path, one path segment at a time:
+# `**` crosses directories, `*` matches within one segment, `?` matches one character.
+#
+# The checker (tools/dev/change_impact.py) verifies the references resolve and that every changed
+# code path is mapped (default-deny). This file is the join; it holds no facts of its own.
+
+schema: 1
+
+capabilities:
+  C1a:
+    title: temporal detection (TLA+ track)
+    owner: analyst
+    code:
+      - src/deixon_engine/checker/tlc.py
+      - src/deixon_engine/checker/apalache.py
+      - src/deixon_engine/tla/**
+      - src/deixon_engine/skeleton/tla.py
+      - src/deixon_engine/skeleton/regen.py
+      - src/deixon_engine/skeleton/extract.py
+      - src/deixon_engine/platform/**
+      - src/deixon_engine/testgen/**
+      - src/deixon_engine/catalogue/**
+      - src/deixon_engine/deploy/**
+      - src/deixon_engine/trace/**
+      - src/deixon_engine/falsify.py
+      - src/deixon_engine/loopdecl.py
+      - src/deixon_engine/sharing.py
+      - src/deixon_engine/survey/**
+      - tools/dev/producer_sites.py
+      - src/deixon_engine/confirm.py
+      - src/deixon_engine/confirm_java.py
+      - src/deixon_engine/review/equivalence.py
+      - src/deixon_engine/review/bothsides.py
+      - src/deixon_engine/lints/tla.py
+    tests:
+      - tests/test_temporal_replay.py
+      - tests/test_liveness.py
+      - tests/test_platform*
+      - tests/test_loop*
+      - tests/test_scheduler*
+      - tests/test_asyncio*
+      - tests/test_gil*
+      - tests/test_concurrency*
+      - tests/test_thread*
+      - tests/test_lock*
+      - tests/test_reentrant*
+      - tests/test_*deadlock*
+      - tests/test_confirm*
+      - tests/test_falsify*
+      - tests/test_proposer*
+      - tests/test_refutations.py
+      - tests/test_*tla*
+      - tests/test_*tlc*
+      - tests/test_*apalache*
+      - tests/test_*window*
+      - tests/test_switch*
+      - tests/test_skeleton*
+      - tests/test_lints_tla.py
+      - tests/test_assumptions.py
+      - tests/test_tags.py
+      - tests/test_trace_points_java.py
+      - tests/test_*loop*
+      - tests/test_detect*
+      - tests/test_defects*
+      - tests/test_neg*
+      - tests/test_negatives*
+      - tests/test_phase*
+      - tests/test_project_*
+      - tests/test_ranking*
+      - tests/test_slices_*
+      - tests/test_first_look*
+      - tests/test_owed_slices.py
+      - tests/test_sched*
+      - tests/test_reactor*
+      - tests/test_pool_own_threads.py
+      - tests/test_start_join.py
+      - tests/test_start_sharing.py
+      - tests/test_process_sharing.py
+      - tests/test_process_contexts.py
+      - tests/test_signal_masks.py
+      - tests/test_same_lock_framing.py
+      - tests/test_confined.py
+      - tests/test_queue_load.py
+      - tests/test_p1_part_b_*
+      - tests/test_phase1_foundation.py
+    docs:
+      - docs/user-manual/m2-end-to-end-run.md
+      - docs/user-manual/java-external-state-failure-model-run.md
+      - docs/user-manual/lean-audit.md
+      - docs/developer/spec-production.md
+    claims: [C-CODE-1, C-CODE-2, C-LANG-PY, C-LANG-JAVA, C-LANG-GO, C-LANG-NODE, C-SEC-1, C-CHECK-1, C-CODE-4, C-ASSUME-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: true
+    blog_policy: evidence-only
+
+  C1b:
+    title: structural detection (Alloy and pattern track)
+    owner: analyst
+    code:
+      - src/deixon_engine/alloy/**
+      - src/deixon_engine/checker/alloy.py
+      - src/deixon_engine/checker/graph.py
+      - src/deixon_engine/skeleton/alloy.py
+      - src/deixon_engine/datamodel/**
+      - src/deixon_engine/catalogue/**
+      - src/deixon_engine/compose/**
+      - src/deixon_engine/branches.py
+      - src/deixon_engine/outline.py
+      - src/deixon_engine/confirm.py
+      - src/deixon_engine/confirm_alloy.py
+      - src/deixon_engine/confirm_go.py
+      - src/deixon_engine/confirm_node.py
+      - src/deixon_engine/lints/alloy.py
+      - src/deixon_engine/queries.py
+      - src/deixon_engine/falsify.py
+      - src/deixon_engine/survey/**
+    tests:
+      - tests/test_*alloy*
+      - tests/test_*structural*
+      - tests/test_*branch*
+      - tests/test_datamodel*
+      - tests/test_census*
+      - tests/test_skeleton_alloy.py
+      - tests/test_composition*
+      - tests/test_catalogue*
+      - tests/test_contract_proposals.py
+      - tests/test_outline.py
+      - tests/test_data_model_and_sweep.py
+      - tests/test_structural*
+      - tests/test_patterns*
+      - tests/test_markers*
+      - tests/test_large_proposals.py
+      - tests/test_v2_*
+      - tests/test_detect*
+      - tests/test_defects*
+      - tests/test_neg*
+    docs:
+      - docs/user-manual/node-first-slice-run.md
+      - docs/user-manual/java-first-user-walkthrough.md
+      - docs/developer/spec-production.md
+    claims: [C-CODE-1, C-CODE-2, C-CONTRACT-1, C-LANG-PY, C-LANG-JAVA, C-LANG-GO, C-LANG-NODE, C-LANG-LEAN, C-BRANCH-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: true
+    blog_policy: evidence-only
+
+  C2:
+    title: change review / golden
+    owner: reviewer
+    code:
+      - src/deixon_engine/review/**
+      - src/deixon_engine/guard/**
+      - src/deixon_engine/impact.py
+      - src/deixon_engine/verify_fix.py
+      - src/deixon_engine/survey/**
+      - src/deixon_engine/registry/**
+      - src/deixon_engine/compose/assumptions.py
+      - src/deixon_engine/compose/interfaces.py
+      - .deixon/golden.json
+    tests:
+      - tests/test_review*
+      - tests/test_golden*
+      - tests/test_guard*
+      - tests/test_change*
+      - tests/test_impact.py
+      - tests/test_verify_fix.py
+      - tests/test_intent*
+      - tests/test_three_way_review.py
+      - tests/test_registry*
+      - tests/test_approve*
+      - tests/test_contract_proposals.py
+    docs:
+      - docs/developer/review-spec-only-edits.md
+      - docs/user-manual/change-at-a-distance-scenarios.md
+    claims: [C-CODE-3, C-CONTRACT-1, C-CODE-4, C-ASSUME-1]
+    pins: []
+    golden: [.deixon/golden.json]
+    delta_required: true
+    public_surface: true
+    eval_required: true
+    blog_policy: evidence-only
+
+  C3:
+    title: requirements mode
+    owner: analyst
+    code:
+      - src/deixon_engine/refine/**
+      - src/deixon_engine/integrations/**
+      - src/deixon_engine/tutorial.py
+      - src/deixon_engine/workflow/carry.py
+      - src/deixon_engine/workflow/grounding.py
+      - src/deixon_engine/workflow/handoff.py
+      - src/deixon_engine/workflow/recover.py
+      - src/deixon_engine/workflow/split.py
+    tests:
+      - tests/test_refine*
+      - tests/test_readings*
+      - tests/test_integrations*
+      - tests/test_lean_requirements*
+      - tests/test_q_*
+      - tests/test_answers*
+      - tests/test_plain_scenarios.py
+      - tests/test_tutorial.py
+      - tests/test_workflow_grounding.py
+      - tests/test_workflow_handoff.py
+      - tests/test_workflow_recover.py
+      - tests/test_workflow_split.py
+      - tests/test_workflow_carry.py
+    docs:
+      - docs/user-manual/greenfield-run.md
+      - docs/user-manual/egm-and-fresh-readers.md
+      - docs/user-manual/getting-started.md
+      - docs/user-manual/key-concepts.md
+    claims: [C-REQ-1, C-REQ-2, C-SDD-1, C-EGM-1, C-LEAN-REQ-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: true
+    blog_policy: evidence-only
+
+  C4:
+    title: claim / evidence discipline
+    owner: evaluator
+    code:
+      - src/deixon_engine/evidence.py
+      - src/deixon_engine/provenance.py
+      - src/deixon_engine/review/prose.py
+      - tools/dev/change_impact.py
+    tests:
+      - tests/test_claim*
+      - tests/test_capability_map.py
+      - tests/test_evidence*
+      - tests/test_provenance.py
+      - tests/test_prose.py
+      - tests/test_public_wording.py
+    docs:
+      - docs/claims.md
+      - docs/developer/capability-map.yaml
+      - docs/developer/capability-exceptions.yaml
+    claims: []
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: false
+    blog_policy: none
+
+  C5:
+    title: determinism / reproducibility
+    owner: engineer
+    code:
+      - src/deixon_engine/repro.py
+      - src/deixon_engine/repro_java.py
+      - src/deixon_engine/reproducer.py
+      - src/deixon_engine/judge/**
+      - src/deixon_engine/gitexport.py
+      - src/deixon_engine/skeleton/regen.py
+      - src/deixon_engine/.deixon/**
+      - tools/dev/recapture_judge_cassette.py
+    tests:
+      - tests/test_*determinism*
+      - tests/test_repro*
+      - tests/test_judge*
+      - tests/test_gitexport.py
+      - tests/test_registry*
+      - tests/test_regen.py
+      - tests/test_golden_determinism.py
+      - tests/test_refusal_determinism.py
+      - tests/test_java_extractor_determinism.py
+    docs: []
+    claims: [C-MECH-2]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: false
+    blog_policy: none
+
+  C6:
+    title: language coverage
+    owner: engineer
+    code:
+      - src/deixon_engine/index/**
+      - src/deixon_engine/facts/**
+      - src/deixon_engine/confirm_go.py
+      - src/deixon_engine/confirm_java.py
+      - src/deixon_engine/confirm_lean.py
+      - src/deixon_engine/confirm_node.py
+      - src/deixon_engine/tools/go-extract/**
+      - src/deixon_engine/tools/lean-extract/**
+      - extractors/**
+      - shims/**
+    tests:
+      - tests/test_*java*
+      - tests/test_*go_*
+      - tests/test_*node*
+      - tests/test_*lean*
+      - tests/test_*python*
+      - tests/test_py2*
+      - tests/test_index*
+      - tests/test_*extract*
+      - tests/test_nospawn*
+      - tests/test_facts*
+      - tests/test_go_cache.py
+      - tests/test_node_cache.py
+      - tests/test_java_cache.py
+      - tests/test_code_index_and_census.py
+      - tests/test_flow_*
+      - tests/test_class_attribute*
+      - tests/test_attr_unpack.py
+      - tests/test_dict_accesses.py
+      - tests/test_implicit_imports_7ad9.py
+      - tests/test_untyped_*
+      - tests/test_decorator_starts.py
+      - tests/test_attribute_method_collision.py
+      - tests/test_kin.py
+      - tests/test_kind_*
+      - tests/test_located_kind.py
+      - tests/test_mode_names.py
+      - tests/test_scope*
+      - tests/test_track_names.py
+      - tests/test_tag_classification.py
+      - tests/test_control_markers.py
+      - tests/test_dud_markers.py
+      - tests/test_residual_markers.py
+      - tests/test_generator_writes_7d40.py
+      - tests/test_builtin_open_0282.py
+      - tests/test_call_boundary_fb1c.py
+      - tests/test_code_mode_hatches.py
+      - tests/test_code_started_threads.py
+      - tests/test_alias.py
+      - tests/test_dispatch.py
+      - tests/test_library_dispatch.py
+      - tests/test_init_track_go.py
+      - tests/test_latin1_sources.py
+      - tests/test_test_modules_0389.py
+      - tests/test_syntax_warnings_5d36.py
+      - tests/test_full_read.py
+      - tests/test_compact_form.py
+      - tests/test_text_forms.py
+      - tests/test_strict_int_params.py
+      - tests/test_at_skips_comments.py
+      - tests/test_db_engine_conflict.py
+      - tests/test_factory_threads.py
+    docs:
+      - docs/user-manual/java-first-user-walkthrough.md
+      - docs/user-manual/node-first-slice-run.md
+      - docs/user-manual/client-support.md
+    claims: [C-LANG-PY, C-LANG-JAVA, C-LANG-GO, C-LANG-NODE, C-LANG-LEAN]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: true
+    blog_policy: evidence-only
+
+  C7:
+    title: tool-interface contracts
+    owner: engineer
+    code:
+      - src/deixon_engine/mcp/**
+      - src/deixon_engine/driver/**
+      - src/deixon_engine/elicitations.py
+      - src/deixon_engine/external.py
+      - src/deixon_engine/judge/**
+      - src/deixon_engine/integrations/**
+      - src/deixon_engine/compose/interfaces.py
+      - src/deixon_engine/findings/contract.py
+      - tools/deixon-mcp.sh
+      - .mcp.json
+    tests:
+      - tests/test_mcp*
+      - tests/test_driver*
+      - tests/test_elicitation*
+      - tests/test_typed*
+      - tests/test_tool*
+      - tests/test_finding_contract*
+      - tests/test_integrations.py
+    docs:
+      - docs/user-manual/bot-teams.md
+      - docs/user-manual/sharing-between-repositories.md
+      - docs/developer/judge-backends-plan.md
+    claims: [C-SDD-1, C-EGM-1, C-MECH-1, C-MECH-2]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: false
+    blog_policy: none
+
+  C8:
+    title: process gates
+    owner: engineer
+    code:
+      - src/deixon_engine/gates.py
+      - src/deixon_engine/workflow/**
+      - src/deixon_engine/guard/hook.py
+      - src/deixon_engine/refine/done.py
+      - src/deixon_engine/refine/frozen.py
+      - tools/dev/change_impact.py
+      - .github/workflows/ci.yml
+    tests:
+      - tests/test_gates.py
+      - tests/test_capability_map.py
+      - tests/test_*_gate*
+      - tests/test_workflow*
+      - tests/test_blocks.py
+      - tests/test_done_*
+      - tests/test_session*
+      - tests/test_claim_gate.py
+      - tests/test_code_tag_gate.py
+      - tests/test_rules.py
+    docs:
+      - GOVERNANCE.md
+      - docs/developer/compliance-guardrails.md
+    claims: [C-MECH-3]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: false
+    blog_policy: none
+
+  C9:
+    title: bounds / budgets
+    owner: engineer
+    code:
+      - src/deixon_engine/rundir.py
+      - src/deixon_engine/memguard.py
+      - src/deixon_engine/progress.py
+      - src/deixon_engine/survey/policy.py
+      - src/deixon_engine/survey/slices.py
+      - src/deixon_engine/deploy/temporal.py
+    tests:
+      - tests/test_memguard.py
+      - tests/test_*budget*
+      - tests/test_progress*
+      - tests/test_scan_policy.py
+      - tests/test_*ceiling*
+      - tests/test_*bounds*
+      - tests/test_form_limit.py
+      - tests/test_load_ceiling.py
+      - tests/test_minimise_bounds.py
+      - tests/test_threshold.py
+      - tests/test_slices.py
+      - tests/test_choose*
+    docs:
+      - docs/developer/engine-design.md
+    claims: []
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: false
+    blog_policy: none
+
+  C10:
+    title: adversarial resistance
+    owner: evaluator
+    code:
+      - src/deixon_engine/security/**
+      - src/deixon_engine/memguard.py
+      - src/deixon_engine/falsify.py
+      - src/deixon_engine/catalogue/reentrant.py
+    tests:
+      - tests/test_adversarial*
+      - tests/test_security*
+      - tests/test_*admission*
+      - tests/test_*refusal*
+      - tests/test_claim_registry_security.py
+      - tests/test_harness.py
+    docs:
+      - docs/user-manual/security-admission.md
+      - SECURITY.md
+    claims: [C-SEC-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: true
+    blog_policy: none
+
+  C11:
+    title: packaging fidelity
+    owner: engineer
+    code:
+      - pyproject.toml
+      - src/deixon_engine/tools/jars.yaml
+      - src/deixon_engine/tools/fetch.py
+      - src/deixon_engine/prereqs.py
+      - tools/release/**
+      - tools/dev/wheel_e2e.py
+      - .github/workflows/ci.yml
+      - .github/workflows/release-gate.yml
+      - src/deixon_engine/platform_library.py
+    tests:
+      - tests/test_packaging*
+      - tests/test_release_*
+      - tests/test_*fresh_venv*
+      - tests/test_*fetch*
+      - tests/test_jdk*
+      - tests/test_java_packaging.py
+      - tests/test_docs_pins.py
+    docs:
+      - NOTICE
+      - docs/user-manual/getting-started.md
+      - docs/developer/third-party-and-hosted-use.md
+    claims: []
+    pins:
+      - src/deixon_engine/tools/jars.yaml
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: false
+    blog_policy: none
+
+  C12:
+    title: skill / agent-contract
+    owner: doc writer
+    code:
+      - src/deixon_engine/skills/**
+      - src/deixon_engine/agent/**
+      - src/deixon_engine/blend/**
+      - src/deixon_engine/mcp/skills.py
+      - tools/dev/skill_lint.py
+    tests:
+      - tests/test_*skill*
+      - tests/test_*blend*
+      - tests/test_agent*
+      - tests/test_mcp_skills.py
+      - tests/test_skill_lint.py
+    docs:
+      - docs/developer/skills-policy.md
+      - docs/user-manual/bot-teams.md
+    claims: [C-BLEND-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: false
+    blog_policy: grade-gated
+
+  C13:
+    title: formal-backend integrity
+    owner: engineer
+    code:
+      - src/deixon_engine/checker/**
+      - src/deixon_engine/lints/**
+      - src/deixon_engine/tla/**
+      - src/deixon_engine/skeleton/**
+      - src/deixon_engine/prereqs.py
+      - src/deixon_engine/platform_library.py
+      - src/deixon_engine/verdict.py
+      - src/deixon_engine/errors.py
+      - src/deixon_engine/home.py
+      - src/deixon_engine/layout.py
+      - src/deixon_engine/render.py
+      - src/deixon_engine/gates.py
+      - src/deixon_engine/tools/**
+      - src/deixon_engine/**/__init__.py
+    tests:
+      - tests/test_*checker*
+      - tests/test_*lint*
+      - tests/test_verdict*
+      - tests/test_*apalache*
+      - tests/test_*tlc*
+      - tests/test_*inductive*
+      - tests/test_falsify_and_process.py
+      - tests/test_checker_lifecycle.py
+      - tests/test_verdicts_and_render.py
+      - tests/test_state_manifest.py
+    docs:
+      - docs/developer/engine-design.md
+      - docs/developer/finding-contract-residuals.md
+      - docs/developer/lean-what-execution-adds.md
+    claims: [C-LEAN-REQ-1, C-CHECK-1]
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: true
+    eval_required: false
+    blog_policy: evidence-only
+
+  C14:
+    title: findings / disclosure hygiene
+    owner: engineer
+    code:
+      - src/deixon_engine/findings/**
+      - src/deixon_engine/diagnostics/**
+      - src/deixon_engine/review/report.py
+      - src/deixon_engine/render.py
+      - src/deixon_engine/security/admission.py
+      - tools/dev/leak_check.py
+      - tools/dev/repo_hygiene.py
+      - tools/dev/leak-allow.txt
+      - tools/dev/repo_hygiene_allow.json
+    tests:
+      - tests/test_*finding*
+      - tests/test_*diagnostic*
+      - tests/test_*redact*
+      - tests/test_*repro_controls*
+      - tests/test_leak_check.py
+      - tests/test_repo_hygiene.py
+      - tests/test_public_wording.py
+      - tests/test_no_private_paths_in_prose.py
+      - tests/test_issue_report.py
+      - tests/test_withdrawals.py
+      - tests/test_*external*
+    docs:
+      - docs/developer/finding-contract-residuals.md
+      - docs/developer/compliance-guardrails.md
+      - docs/user-manual/what-deixon-stores.md
+    claims: []
+    pins: []
+    golden: []
+    delta_required: true
+    public_surface: false
+    eval_required: false
+    blog_policy: none
+
+# Repo-wide infrastructure and shared fixtures that belong to no single capability. Each entry
+# names the path glob and the reason it is allowed to sit outside the map.
+unmapped_allowlist:
+  - path: README.md
+    reason: repository front page; covers every capability, owned by none
+  - path: LICENSE
+    reason: licence text, checked by the compliance guardrail
+  - path: TRADEMARKS.md
+    reason: trademark notice
+  - path: CODE_OF_CONDUCT.md
+    reason: community policy
+  - path: CONTRIBUTING.md
+    reason: contribution policy
+  - path: AGENTS.md
+    reason: agent-facing index of the repository's rules
+  - path: CLAUDE.md
+    reason: one-line include of AGENTS.md
+  - path: SECURITY.md
+    reason: security reporting policy (mapped to C10)
+  - path: .gitignore
+    reason: git config, not product content
+  - path: tests/conftest.py
+    reason: pytest fixtures shared by every test module
+  - path: tests/*_helper.py
+    reason: test helpers shared by every test module
+  - path: tests/*_mutations.py
+    reason: rule-12 mutation fixtures shared by the modules they replay
+  - path: tools/dev/scenarios/**
+    reason: constructed review-diff scenario fixtures, not engine code
+  - path: tools/dev/walkthrough/**
+    reason: constructed walkthrough fixtures, not engine code
+  - path: tools/dx-java-replay.jar
+    reason: third-party replay jar with its own provenance file
+  - path: tools/PROVENANCE-*.md
+    reason: provenance notes for the bundled jars
+  - path: tools/measure_site_distribution.py
+    reason: one-off site-distribution measurement script
+  - path: examples/**
+    reason: example inputs, not engine code
+  - path: build/**
+    reason: local build output, not committed
+  - path: tests/fixtures/**
+    reason: test fixture data, owned by the tests that read it
+  - path: .claude/**
+    reason: local agent settings, not product content
+  - path: docs/user-manual/field-guide.md
+    reason: cross-cutting field guide, owned by no single capability
+  - path: docs/user-manual/glossary.md
+    reason: cross-cutting glossary
+  - path: docs/user-manual/use-cases.md
+    reason: cross-cutting use-case index

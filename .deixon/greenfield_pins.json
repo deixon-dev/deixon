@@ -1,0 +1,92 @@
+{
+ "C10": {
+  "model": "specs/greenfield/C10/model.als",
+  "model_sha": "59f9071454e7091fa587ee1cab741ed14c8fddbd50f49702414c36094e415025",
+  "requirements": "specs/greenfield/C10/requirements.md",
+  "requirements_sha": "f8725e8fbd5f46c1922203be0f9a16bc2c72e08bcc5344c988d24bc3fc990978"
+ },
+ "C11": {
+  "model": "specs/greenfield/C11/model.als",
+  "model_sha": "949867f7c840799ffa68996a18fee96bb25e41a1e239699c0c4e8d35caa197a5",
+  "requirements": "specs/greenfield/C11/requirements.md",
+  "requirements_sha": "f898e2775aa3ed9b85f67be134d04854ab1691b1d18215750b306913b9e18523"
+ },
+ "C12": {
+  "model": "specs/greenfield/C12/model.als",
+  "model_sha": "05f551ddbe463ea542f35287b3f1b5a748b403ce1d8c0866c533e68cca673561",
+  "requirements": "specs/greenfield/C12/requirements.md",
+  "requirements_sha": "7fcf71e0ef4399beaa2cc49811e754cfc7ff1ce1c1f1e2c7226e2620bb13b6ef"
+ },
+ "C13": {
+  "model": "specs/greenfield/C13/model.als",
+  "model_sha": "06cf98450706fb0e8a30e8aa7705309933192efb2c2a7a14c004ef7761159b99",
+  "requirements": "specs/greenfield/C13/requirements.md",
+  "requirements_sha": "54a1d9fcfbe975db8e3869d449f4060b0ce2a3ec9acccc881abbf2c8feab80a1"
+ },
+ "C14": {
+  "model": "specs/greenfield/C14/model.als",
+  "model_sha": "e6f470ba3957250708f14bfd3f08740db256be74711ce8b54f1fff154ffc69f4",
+  "requirements": "specs/greenfield/C14/requirements.md",
+  "requirements_sha": "94c8180a397d83c2dbe1239fe4ad204a29083a41a8f3b64e01ade67e78411e95"
+ },
+ "C1a": {
+  "model": "specs/greenfield/C1a/model.als",
+  "model_sha": "2167ef9de98624785f9b4a665f04fdb0769351d018a3d4b575f117b7eecd4b5a",
+  "requirements": "specs/greenfield/C1a/requirements.md",
+  "requirements_sha": "20ef26091f1c524bf1f3b66d1d28bc154cf9b2a23b71edbae53b268e67d802d6"
+ },
+ "C1b": {
+  "model": "specs/greenfield/C1b/model.als",
+  "model_sha": "1a05782df6030df7d0fd349fe0ab654ed4bde276bc7340db768a58c2ef7e806f",
+  "requirements": "specs/greenfield/C1b/requirements.md",
+  "requirements_sha": "d53964f3f613692c1c601df6667854c4c67a199cb077fab4806e73c974a6a6c5"
+ },
+ "C2": {
+  "model": "specs/greenfield/C2/model.als",
+  "model_sha": "b434ffe52b27b1e20577a620efaa20f3532ff08b75d8f54227afa98ec0db0dfc",
+  "requirements": "specs/greenfield/C2/requirements.md",
+  "requirements_sha": "9dbb14824f285d433b2dc1da773beaae54d6d9c35823c7d5bab0e0b3c0a27af4"
+ },
+ "C3": {
+  "model": "specs/greenfield/C3/model.als",
+  "model_sha": "496128bc7a304856490511c0e2dacc7ffa33c5784feb44a5517f68957676fc95",
+  "requirements": "specs/greenfield/C3/requirements.md",
+  "requirements_sha": "ff8b8a3e6927010a0c35957c8750c259116bf8cdb9794fa2c2d11810992b7615"
+ },
+ "C4": {
+  "model": "specs/greenfield/C4/model.als",
+  "model_sha": "7ce1f7ddd3f36319a3b2fe16de5c0a998e255955701c8f2e23b65404f4ba334e",
+  "requirements": "specs/greenfield/C4/requirements.md",
+  "requirements_sha": "b244f8aac2be5de6fa240a86c13ba035a4d7a55734c1c757d71196add8484ac6"
+ },
+ "C5": {
+  "model": "specs/greenfield/C5/model.als",
+  "model_sha": "064ef55fc1d61969ce9314b601c14c9c3f8f85f03477b826a95d3eb91371aebf",
+  "requirements": "specs/greenfield/C5/requirements.md",
+  "requirements_sha": "c9ca50576364a1bf95b20b26062306850d36f2aa6edaf19704b8dcd65b69c3e0"
+ },
+ "C6": {
+  "model": "specs/greenfield/C6/model.als",
+  "model_sha": "983b5bd4da2000b066ac1a95336142e271c95ddc281cc6b2ebf4e0ae8d8ee9c6",
+  "requirements": "specs/greenfield/C6/requirements.md",
+  "requirements_sha": "a60311725db7957382d5b104a7d1c25dcc7c16651d3eab0e786852d8531b636d"
+ },
+ "C7": {
+  "model": "specs/greenfield/C7/model.als",
+  "model_sha": "f2f59c831329929b9a7f48a6201bee97ee4c9d85f9eab8ee7535ddb8ea7d830e",
+  "requirements": "specs/greenfield/C7/requirements.md",
+  "requirements_sha": "4621f6684910ca1a5a8567a24c6e1a2128c599bc892e97dcd5c2c99e83a01e03"
+ },
+ "C8": {
+  "model": "specs/greenfield/C8/model.als",
+  "model_sha": "72cc461d291880668274c96f0f2e4dec51d0086b5b60440a9f1a4f71a88119d5",
+  "requirements": "specs/greenfield/C8/requirements.md",
+  "requirements_sha": "0ff274155e461fbc905795505f45f46ed5f78d2687f3477118ba94aa60800a5a"
+ },
+ "C9": {
+  "model": "specs/greenfield/C9/model.als",
+  "model_sha": "464fe53674ab7c2a64972edc629658030e02bd32f0ab469c7f3730689b91ffcb",
+  "requirements": "specs/greenfield/C9/requirements.md",
+  "requirements_sha": "ac5b7c01a0dbefa8122edad6c7831fd03b88a983592424aecf1dda6cfcedaa18"
+ }
+}

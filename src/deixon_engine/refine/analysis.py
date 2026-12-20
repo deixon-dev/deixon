@@ -371,7 +371,8 @@ def origin_of(kind: str) -> str:
 
 def done(report: RefineReport, open_questions: int, assumed: set[str] | None = None) -> tuple[bool, list[str]]:
     """deixon's done condition, with the reasons it is not met."""
-    reasons = [f.key_text() for f in report.findings if f.kind in ("lint", "contradiction", "uncovered", "vacuous")]
+    reasons = [f.key_text() for f in report.findings
+               if f.kind in ("lint", "contradiction", "consequence", "uncovered", "vacuous")]
     covered = getattr(report, "assert_covered", set()) or set()
     shown = getattr(report, "alloy_falsified", set()) or set()
     for rid in sorted(covered - (assumed or set())):

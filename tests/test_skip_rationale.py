@@ -42,7 +42,7 @@ def _assert_skipif(marker, *, reason_marker: str, gate_now: bool):
 
 
 def test_needs_java_is_gated_on_java_on_path():
-    for module in ("test_answers_frozen", "test_code_mode_hatches"):
+    for module in ("test_answers_frozen", "test_code_mode_hatches", "test_capability_pins"):
         mod = _load(module, HERE / f"{module}.py")
         _assert_skipif(mod.needs_java, reason_marker="Java",
                        gate_now=shutil.which("java") is None)

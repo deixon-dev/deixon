@@ -104,6 +104,11 @@ jobs:
         run: python tools/dev/leak_check.py --root . --allow tools/dev/leak-allow.txt
       - name: Repository hygiene gate
         run: python3 tools/dev/repo_hygiene.py --root .
+      - name: Capability map impact report (non-failing)
+        # The capability map is bootstrapped: report changed-path -> capability findings for
+        # tuning, never fail the tier on them yet. Enforcing over a push range belongs to the
+        # governance pre-push hook, not to this tier (see tools/dev/change_impact.py).
+        run: python3 tools/dev/change_impact.py --repo . --report
       - name: Coordination state stays out (CLAUDE.md 3)
         run: |
           test ! -e docs/project/coordination
@@ -115,6 +120,7 @@ jobs:
           tests/test_packaging.py tests/test_compliance_guardrails.py tests/test_java_packaging.py
           tests/test_change_guard_skill.py tests/test_mcp_skills.py tests/test_skill_lint.py
           tests/test_state_manifest.py tests/test_repo_links.py tests/test_ci_workflow.py
+          tests/test_capability_map.py
           tests/test_java_extractor.py tests/test_go_extractor.py tests/test_node_extract.py
           tests/test_mcp_only.py tests/test_mcp_capabilities.py tests/test_public_wording.py
           tests/test_no_private_paths_in_prose.py
