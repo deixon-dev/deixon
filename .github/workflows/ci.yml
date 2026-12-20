@@ -107,7 +107,7 @@ jobs:
       - name: Capability map impact report (non-failing)
         # The capability map is bootstrapped: report changed-path -> capability findings for
         # tuning, never fail the tier on them yet. Enforcing over a push range belongs to the
-        # governance pre-push hook, not to this tier (see tools/dev/change_impact.py).
+        # pre-push hook, not to this tier (see tools/dev/change_impact.py).
         run: python3 tools/dev/change_impact.py --repo . --report
       - name: Coordination state stays out (CLAUDE.md 3)
         run: |
