@@ -105,7 +105,9 @@ def test_empty_source_hashes_refuse(tree, export):
     doc = json.loads(export.read_text())
     doc["source_hashes"] = {}
     export.write_text(json.dumps(doc))
-    _assert_refused(tree, export, "source_hashes")
+    # the needle names the refusal, not the key: "source_hashes" alone is in this test's own
+    # tmp_path (pytest names the dir after the test), so it would pass even if the reason changed.
+    _assert_refused(tree, export, "hashless export refuses")
 
 
 def test_a_files_row_with_no_hash_refuses(tree, export):
@@ -165,6 +167,19 @@ def test_a_future_dxfacts_version_refuses(tree, export):
     doc["dxfacts_raw"] = 99
     export.write_text(json.dumps(doc))
     _assert_refused(tree, export, "dxfacts_raw")
+
+
+def test_a_text_readers_document_refuses(tree, tmp_path):
+    """A weak (text-read) document has no source_hashes: pointing the variable at one refuses, so the
+    door never admits a weak grade as elaborated — the silent-downgrade hazard read in reverse."""
+    from deixon_engine.index.lean_text import emit_tree
+    sources = {rel: (tree / rel).read_text(errors="replace")
+               for rel in sorted(f["path"] for f in DOC["files"])}
+    weak = emit_tree(sources)
+    assert weak["provenance"] == {"reader": "lean-text"}
+    p = tmp_path / "weak-facts.json"
+    p.write_text(json.dumps(weak))
+    _assert_refused(tree, p, "source_hashes")
 
 
 # -- the file is data, never a program (the static-only ruling) --------------------------------
@@ -295,12 +310,35 @@ MUTATIONS = {
         '        if export is not None:\n            return {**export, "functions": [], "classes": [], "starts": [],\n                    "task_joins": [], "lean_trust": {}}   # mutation: the fixture\'s facts are emptied\n',
         "test_the_confirm_fixture_yields_fact_rows",
     ),
+    "missing-export-falls-back-to-text": (
+        "index/lean.py",
+        '    data, doc = _read_export(path)\n',
+        '    try:\n        data, doc = _read_export(path)\n    except LeanError:\n        return None, TEXT_SOURCE  # mutation: a missing export falls back to text\n',
+        "test_a_missing_export_refuses_rather_than_falling_back",
+    ),
+    "hashless-export-admitted": (
+        "index/lean.py",
+        '    if not isinstance(hashes, dict) or not hashes:\n',
+        '    if False:  # mutation: a hashless (weak) document is admitted\n',
+        "test_empty_source_hashes_refuse",
+    ),
+    "wrong-version-export-admitted": (
+        "index/lean.py",
+        '    if version not in READ_VERSIONS:\n',
+        '    if False:  # mutation: the version check is dropped\n',
+        "test_a_future_dxfacts_version_refuses",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"fixture-emptied-of-its-facts"}
-    assert len(MUTATIONS) == 1
+    assert set(MUTATIONS) == {
+        "fixture-emptied-of-its-facts",
+        "missing-export-falls-back-to-text",
+        "hashless-export-admitted",
+        "wrong-version-export-admitted",
+    }
+    assert len(MUTATIONS) == 4
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
