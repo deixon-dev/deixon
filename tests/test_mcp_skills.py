@@ -130,8 +130,8 @@ def test_read_skill_stays_when_checkers_are_missing():
 SKILL_PINS = {
     "alloy-authoring": "a489e1d35059d889cf60e4a72985f05f9a44645039b4f4bc39c4f74c8aca17a5",
     "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
-    "change-guard": "33261173e476c2274e4c94239ca03d873b37c951638cbc054fd2e877309f1ec1",
-    "first-look": "16d4daae236d1020eeeeadc91f5f0838c1d56a7e24b23c6cd7e0e526805e4803",
+    "change-guard": "d65cf16d46b630bee7f2b5f1198361a6a33a9bd89a408e738aed86c1ac823cd6",
+    "first-look": "fb01c78f6762335ab4a5404e2809edf76a58a9b543595b0de7d0d2d49727bcd9",
     "issue-triage": "0822f8be0b8c762c934478755ad53e7212e628ccf75b53527251d55ed1f58760",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
     "model-slice": "cab32df6a49a329eedc37d139d030655c76063a2db7f2a95cbc27619fcaa0445",

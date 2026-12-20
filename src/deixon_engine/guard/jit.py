@@ -1587,7 +1587,7 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
 # and the selector side (``review`` shows the same-problem entries beside the candidate). The log records;
 # it never decides and never approves. Corrections supersede: changing one's mind is a new line, not an edit.
 
-#: the closed problem-class start set (the Q2 table classes). A new class is an owner decision.
+#: the closed problem-class start set (the Q2 table classes). A new class is a deliberate choice.
 SIM_PROBLEMS = frozenset({
     "detector precision tuning",
     "ranking priors",
