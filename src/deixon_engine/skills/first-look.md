@@ -224,6 +224,11 @@ is one nothing checks, so it is yours to get right.
    §§0–3: publish and bind the module interfaces, then check the composition.
 
    The census's module ranking is only a weak prior inside that score.
+   - **Same-problem tuning memory.** Read `.deixon/sim-log.jsonl` before you
+     choose or propose. It is the append-only record the engine writes from
+     disposition rulings and golden intake; for the problem your proposal
+     addresses, list the live entries as `same-problem tuning memory: <ids>`,
+     or say `none` when there are none. The log is a record, not an approval.
    - **A full scan**: before one, whether the person or
      deixon started it, ask in chat (elicitation forms do not show in every client):
      - whether to read every proposal, or keep the screen at its depth;

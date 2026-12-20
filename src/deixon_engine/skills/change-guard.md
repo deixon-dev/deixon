@@ -44,6 +44,10 @@ store guards curated properties across the system.
 When a contract claim in the code -- a thread-safety docstring claim, a stated precondition, or
 a stated contract such as `@GuardedBy` -- should guard the change:
 
+- Read `.deixon/sim-log.jsonl` first and surface the live `golden intake`
+  entries as `same-problem tuning memory: <ids>`, or say `none`. The log is a
+  record, not an approval.
+
 1. Author the candidate property in `<pkg>/.deixon/` with its claim in plain English in a comment
    directly above the definition, and name it in the cfg.
 2. The candidate goes to `propose_contracts` (`spec`, `cfg`, `name`, its claim, and the quoted

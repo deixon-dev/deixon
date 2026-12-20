@@ -48,7 +48,7 @@ from .rank import rank_items, render
 from ..driver.identity import resolve_decided_by, sign_line
 from ..errors import GoldenStoreRefused, Refusal, RegistryFormatRefused, VersionImmutable, shown_path
 from ..gitexport import extract_tree
-from ..layout import DECISION_STATE, STATE, registry_for, state_dir
+from ..layout import DECISION_STATE, STATE, registry_for, state_dir, state_path
 from ..registry.folder import Registry, check_storable, locked_file
 
 
@@ -1092,6 +1092,8 @@ def review(repo: str, ref: str, pkg: str, store: Path,
                              "(or a verified driver envelope)")
         data["properties"] = kept + new_entries
         store.write_text(json.dumps(data, indent=1) + "\n")
+        for r in records:
+            _sim_append_if_absent(repo, sim_entry_from_intake(r, ref=ref, store_name=Path(store).name))
         lists = property_lists(data)
         limits = data.get("limits") or {}
         lines.extend(dropped_lines(data))
@@ -1100,6 +1102,9 @@ def review(repo: str, ref: str, pkg: str, store: Path,
             for d in DOMAINS))
     if decision != "accept" and store.exists():
         lines.extend(dropped_lines(read_store(store)))
+    if decision in ("accept", "revise", "reject"):
+        lines.append("")
+        lines.extend(sim_selector_lines(repo, "golden intake"))
     return "\n".join(lines), records
 
 
@@ -1572,3 +1577,226 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
              "moved_noted": len(golden.get("moved_noted") or []),
              "dropped": [f"{d['spec']}:{d['cfg']}" for d in golden.get("dropped") or []]}
     return (1 if (gate and blocking) else 0), report, stats
+
+
+# --- product-SIM single-project log (slice 1) ---------------------------------------------------------------
+#
+# One append-only ``sim-log.jsonl`` per target project, written from existing artefacts only -- a person's
+# disposition rulings (``findings/dispositions.jsonl``) and golden intake (the person's ``golden_review``
+# accept) -- and read at two points: the proposer side (the first-look and change-guard skills surface it)
+# and the selector side (``review`` shows the same-problem entries beside the candidate). The log records;
+# it never decides and never approves. Corrections supersede: changing one's mind is a new line, not an edit.
+
+#: the closed problem-class start set (the Q2 table classes). A new class is an owner decision.
+SIM_PROBLEMS = frozenset({
+    "detector precision tuning",
+    "ranking priors",
+    "templates",
+    "deployment defaults",
+    "wording",
+    "golden intake",
+})
+
+
+class SimLogRefused(Refusal):
+    """A read or write of the SIM log the log's own discipline refuses."""
+
+
+def sim_path(root):
+    """The tree's SIM log: ``.deixon/sim-log.jsonl`` (declared in layout.STATE_KINDS)."""
+    return state_path(root, "sim-log.jsonl")
+
+
+def _sim_unobserved() -> dict:
+    """The not-yet-observed slot: no later round has recorded verdicts or counts yet.
+
+    ``counts`` carries the denominators (confirmed, refuted, n) a later promotion gate reads; slice 1
+    encodes no floor constant, and these stay ``None`` until a superseding entry observes a round.
+    """
+    return {"verdict": "not-recorded", "evidence": "not-recorded",
+            "counts": {"confirmed": None, "refuted": None, "n": None}}
+
+
+def _sim_subject(entry_id: str) -> str:
+    """The stable subject an entry's id belongs to: everything up to the last ``:`` segment."""
+    return str(entry_id).rsplit(":", 1)[0]
+
+
+def sim_entry_from_ruling(ruling, *, edit=None, context=None, date=None) -> dict:
+    """Build a SIM entry from a disposition ruling (the existing artefact, read only).
+
+    ``predicted`` is record-copied from the ruling's disposition; the edit/context pointers are the
+    caller's when known and the literal ``not-recorded`` otherwise -- never invented.
+    """
+    fp = str(ruling.get("fingerprint") or "").strip()
+    rid = str(ruling.get("id") or "").strip()
+    if not fp or not rid:
+        raise SimLogRefused("a sim entry from a ruling carries the ruling's fingerprint and id")
+    entry = {
+        "id": f"sim:disp:{fp}:{rid}",
+        "problem": "detector precision tuning",
+        "edit": dict(edit or {"commit": "not-recorded", "branch": "not-recorded"}),
+        "rationale": f"findings/dispositions.jsonl:{rid}",
+        "predicted": str(ruling.get("disposition") or "not-recorded"),
+        "observed": _sim_unobserved(),
+        "context": dict(context or {"model_family": "not-recorded",
+                                    "candidate_commit": "not-recorded",
+                                    "product_commit": "not-recorded"}),
+        "date": date or datetime.now(timezone.utc).isoformat(),
+    }
+    if ruling.get("supersedes"):
+        entry["supersedes"] = f"sim:disp:{fp}:{ruling['supersedes']}"
+    return entry
+
+
+def sim_entry_from_intake(prop, *, ref=None, store_name="golden.json", edit=None, context=None,
+                          date=None) -> dict:
+    """Build a SIM entry from a golden-intake record (a property accepted through ``golden_review``).
+
+    ``predicted`` is record-copied from the property's approval verdict; again, nothing is invented.
+    """
+    spec = str(prop.get("spec") or "").strip()
+    cfg = str(prop.get("cfg") or "").strip()
+    lang = str(prop.get("lang") or "tla")
+    if not spec or not cfg:
+        raise SimLogRefused("a sim entry from golden intake carries the property's spec and cfg")
+    return {
+        "id": f"sim:golden:{spec}:{cfg}:{lang}",
+        "problem": "golden intake",
+        "edit": dict(edit or {"commit": ref or "not-recorded", "branch": "not-recorded"}),
+        "rationale": f"{store_name}:{spec}:{cfg}",
+        "predicted": str(prop.get("verdict_at_approve") or prop.get("verdict") or "not-recorded"),
+        "observed": _sim_unobserved(),
+        "context": dict(context or {"model_family": "not-recorded",
+                                    "candidate_commit": ref or "not-recorded",
+                                    "product_commit": ref or "not-recorded"}),
+        "date": date or datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _sim_lines(root) -> list[dict]:
+    """Every line in the SIM log, in write order; a non-JSON line refuses rather than dropping."""
+    p = sim_path(root)
+    if not p.exists():
+        return []
+    out = []
+    for n, ln in enumerate(p.read_text().splitlines(), 1):
+        if not ln.strip():
+            continue
+        try:
+            out.append(json.loads(ln))
+        except ValueError as exc:
+            raise SimLogRefused(f"sim-log.jsonl line {n} is not JSON ({exc}): a record that cannot "
+                                "be read is refused, never dropped") from exc
+    return out
+
+
+def _sim_live(lines) -> list[dict]:
+    """The entries no later entry supersedes."""
+    superseded = {e.get("supersedes") for e in lines if e.get("supersedes")}
+    return [e for e in lines if e["id"] not in superseded]
+
+
+def _sim_validate(entry: dict) -> dict:
+    for key in ("id", "problem", "edit", "rationale", "predicted", "observed", "context", "date"):
+        if key not in entry:
+            raise SimLogRefused(f"a sim entry carries {key}")
+    if not isinstance(entry["id"], str) or not entry["id"].strip():
+        raise SimLogRefused("a sim entry carries a non-empty id")
+    if entry["problem"] not in SIM_PROBLEMS:
+        raise SimLogRefused(f"not a problem class: {entry['problem']!r}")
+    if not isinstance(entry["edit"], dict) or not {"commit", "branch"} <= set(entry["edit"]):
+        raise SimLogRefused("a sim entry's edit names a commit and a branch")
+    if not isinstance(entry["context"], dict) or \
+            not {"model_family", "candidate_commit", "product_commit"} <= set(entry["context"]):
+        raise SimLogRefused("a sim entry's context names model_family, candidate_commit and product_commit")
+    if not isinstance(entry["observed"], dict):
+        raise SimLogRefused("a sim entry's observed is a record pointer")
+    if not isinstance(entry["rationale"], str) or not entry["rationale"].strip():
+        raise SimLogRefused("a sim entry carries a rationale pointer")
+    if not isinstance(entry["predicted"], str) or not entry["predicted"].strip():
+        raise SimLogRefused("a sim entry's predicted is record-copied or the literal not-recorded")
+    if not isinstance(entry["date"], str) or not entry["date"].strip():
+        raise SimLogRefused("a sim entry carries a date")
+    if entry.get("supersedes") is not None and \
+            (not isinstance(entry["supersedes"], str) or not entry["supersedes"].strip()):
+        raise SimLogRefused("a sim entry's supersedes names an existing entry id")
+    return entry
+
+
+def append_sim_entry(root, entry) -> dict:
+    """Append one SIM entry. The log is append-only and supersede-only: a duplicate id is refused,
+    a second line for the same subject needs ``supersedes``, and ``supersedes`` must name the live entry."""
+    entry = _sim_validate(dict(entry))
+    lines = _sim_lines(root)
+    ids = {e["id"] for e in lines}
+    if entry["id"] in ids:
+        raise SimLogRefused(f"a sim entry is written once: {entry['id']}")
+    live = _sim_live(lines)
+    subject = _sim_subject(entry["id"])
+    current = next((e for e in live if _sim_subject(e["id"]) == subject), None)
+    supersedes = entry.get("supersedes")
+    if supersedes is not None:
+        if supersedes not in ids:
+            raise SimLogRefused(f"supersedes names no sim entry: {supersedes}")
+        if current is None or current["id"] != supersedes:
+            raise SimLogRefused("supersedes must name the live entry for this subject")
+    elif current is not None:
+        raise SimLogRefused("a second sim entry for this subject without supersedes; changing one's "
+                            "mind is a new line, not an edit")
+    sim_path(root).parent.mkdir(parents=True, exist_ok=True)
+    with sim_path(root).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    return entry
+
+
+def _sim_append_if_absent(root, entry) -> bool:
+    """Append ``entry`` only when its id is not already present; the idempotent form the readers use."""
+    if any(e["id"] == entry["id"] for e in _sim_lines(root)):
+        return False
+    append_sim_entry(root, entry)
+    return True
+
+
+def sync_sim(root) -> int:
+    """Materialise SIM entries from the append-only disposition log (the existing artefact, read only).
+
+    Golden intake is written at accept time in ``review``; disposition rulings have no other writer
+    surface in slice 1, so the read points materialise them here, in ruling order.
+    """
+    appended = 0
+    disp_path = state_dir(root) / "findings" / "dispositions.jsonl"
+    if disp_path.is_file():
+        from ..findings.store import DispositionLog
+        for ruling in DispositionLog(disp_path).lines():
+            entry = sim_entry_from_ruling(ruling)
+            if _sim_append_if_absent(root, entry):
+                appended += 1
+    return appended
+
+
+def sim_entries(root, problem) -> list[dict]:
+    """The live same-problem entries, materialising disposition rulings first."""
+    sync_sim(root)
+    return [e for e in _sim_live(_sim_lines(root)) if e.get("problem") == problem]
+
+
+def sim_surface(root, problem) -> str:
+    """The shared read point: live same-problem entry ids, or the literal ``none`` when silent."""
+    entries = sim_entries(root, problem)
+    if not entries:
+        return "none"
+    return "same-problem tuning memory: " + ", ".join(e["id"] for e in entries)
+
+
+def sim_selector_lines(root, problem) -> list[str]:
+    """The selector's review-sheet block: the surface line plus one line per same-problem entry."""
+    surface = sim_surface(root, problem)
+    if surface == "none":
+        return [surface]
+    lines = [surface]
+    for e in sim_entries(root, problem):
+        observed = e.get("observed") or {}
+        note = observed.get("verdict") if isinstance(observed, dict) else str(observed)
+        lines.append(f"  {e['id']} — predicted {e.get('predicted')}, observed {note}")
+    return lines
