@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from ..alloy.seeded import SeedReading, seed_reading
-from ..alloy.text import AlloyModel, normalise
+from ..alloy.text import AlloyModel, Paragraph, normalise
 from ..checker.alloy import run_alloy_text
 from ..trace.tags import code_ref_uses_line_number
 from .findings import Finding
@@ -205,11 +205,34 @@ def lint_seeded_arrangement(model: AlloyModel) -> list[Finding]:
     return found
 
 
+_NAMED_KINDS = ("sig", "assert", "pred", "fun")
+
+
+def lint_duplicate_names(model: AlloyModel) -> list[Finding]:
+    """A signature, assert, predicate or function declared twice is refused, never last-wins.
+
+    ``alloy/text.py`` keeps both paragraphs, and ``named`` returns the first — so a name read twice by
+    last-wins would otherwise be two sources that drift. This mirrors ``DuplicateRequirement`` (requirements
+    ids refuse loudly rather than last-wins)."""
+    found = []
+    by_name: dict[tuple[str, str], list[Paragraph]] = {}
+    for p in model.paragraphs:
+        if p.kind not in _NAMED_KINDS or not p.name:
+            continue
+        by_name.setdefault((p.kind, p.name), []).append(p)
+    for (kind, name), paras in by_name.items():
+        if len(paras) > 1:
+            lines = ", ".join(str(p.line) for p in paras)
+            found.append(Finding("ALS-DUPLICATE-NAME", f"{kind} {name} is declared more than once; rename one — "
+                                 "a name read twice by last-wins is a second source that will drift", f"lines {lines}"))
+    return found
+
+
 def lint_static(model: AlloyModel, *, mode: str = "requirements", requirement_ids=None,
                 code_symbols=None) -> list[Finding]:
     return (lint_witness_present(model) + lint_int_operators(model) + lint_fact_sources(model, mode=mode)
-            + lint_restated_facts(model) + lint_tags(model, requirement_ids=requirement_ids,
-                                                     code_symbols=code_symbols)
+            + lint_restated_facts(model) + lint_duplicate_names(model)
+            + lint_tags(model, requirement_ids=requirement_ids, code_symbols=code_symbols)
             + lint_seeded_arrangement(model))
 
 

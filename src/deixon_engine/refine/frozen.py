@@ -26,7 +26,7 @@ import json
 import time
 from pathlib import Path
 
-from ..layout import state_path
+from ..layout import require_state_dir, state_path
 
 
 def _store(root: str | Path) -> Path:
@@ -51,6 +51,7 @@ FIRST_READ = "first-read"
 def freeze(root: str | Path, source: str = "begin_run") -> dict:
     """Record the answers file's hash at the run's first start; an existing record is kept, never replaced.
     ``source``: ``begin_run``, or ``person`` for a harness-placed file."""
+    require_state_dir(root)
     rec = record(root)
     if rec is not None:
         return rec

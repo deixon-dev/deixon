@@ -182,8 +182,14 @@ def read_cfg(text: str, *, name: str | None = None) -> TlcConfig:
         elif key == "NEXT":
             cfg.next = tok
         elif key == "INVARIANT":
+            if tok in cfg.invariants:
+                raise Refusal(f"{where}line {line}: INVARIANT {tok} is listed more than once; declare it once "
+                              "(a duplicate is a second copy that will drift)")
             cfg.invariants.append(tok)
         elif key == "PROPERTY":
+            if tok in cfg.properties:
+                raise Refusal(f"{where}line {line}: PROPERTY {tok} is listed more than once; declare it once "
+                              "(a duplicate is a second copy that will drift)")
             cfg.properties.append(tok)
         elif key == "CONSTRAINT":
             cfg.constraints.append(tok)

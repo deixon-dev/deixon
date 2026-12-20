@@ -426,7 +426,13 @@ def lint_tags(mod: TlaModule, cfg: TlcConfig, *, requirement_ids: set[str] | Non
     # behaviour that carries the requirement (scenarios are exported per such action).
     declared = set(cfg.declared()) | next_relation_definitions(mod, cfg)
     for name, d in mod.definitions.items():
+        seen_req: list[str] = []
         for req in d.tags.req:
+            if req in seen_req:
+                found.append(Finding("TAG-REQ-DUPLICATE", f"{name} carries @req {req} more than once; one "
+                                     "requirement id on one element, once", f"line {d.line}"))
+            else:
+                seen_req.append(req)
             if requirement_ids is not None and req not in requirement_ids:
                 found.append(Finding("TAG-REQ-UNKNOWN", f"{name} carries @req {req}, which the requirements "
                                      "document does not define", f"line {d.line}"))
@@ -1113,9 +1119,25 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     return found
 
 
+def lint_duplicate_definitions(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
+    """A definition written twice is refused, never last-wins.
+
+    ``tla/text.py`` keeps the first definition and records the name in ``duplicate_definitions``; a module that
+    redefines a property, an invariant or an operator would otherwise read as whichever body came last, and a
+    gate checking the earlier body would never know. This mirrors ``DuplicateRequirement`` (requirements ids
+    refuse loudly rather than last-wins)."""
+    found = []
+    for name, lines in mod.duplicate_definitions:
+        where = f"lines {', '.join(str(l) for l in lines)}"
+        found.append(Finding("TLA-DUPLICATE-DEF", f"{name} is defined more than once in {mod.name}; rename one — "
+                             "a property, invariant or operator read twice by last-wins is a second source that "
+                             "will drift", where))
+    return found
+
+
 STATIC_LINTS = (lint_constraints, lint_deadlock_check, lint_declares_obligation, lint_unguarded_stutter,
                 lint_orphan_definitions, lint_frozen_variables, lint_bounds, lint_init_only_liveness,
-                lint_input_tags)
+                lint_duplicate_definitions, lint_input_tags)
 
 
 def lint_static(mod: TlaModule, cfg: TlcConfig, *, requirement_ids=None, code_symbols=None,

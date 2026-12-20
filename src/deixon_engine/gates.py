@@ -27,6 +27,31 @@ from .tla.cfg import TlcConfig, load_cfg
 from .tla.text import TlaModule, load_module
 from .verdict import Verdict
 
+#: The largest spec/cfg a checker gate will read into memory. The checker subprocess itself is bounded by
+#: ``checker/process.run``'s timeout, but the pure-Python readers and lints that run *before* it are not; a
+#: spec this size would otherwise grind the caller in the lint phase before any timeout could apply. Legitimate
+#: generated specs are a few tens of kilobytes, so these leave two orders of magnitude of headroom.
+MAX_SPEC_BYTES = 1024 * 1024
+MAX_CFG_BYTES = 256 * 1024
+
+
+def _refuse_oversized(module: str | Path, cfg: str | Path | None) -> None:
+    """Refuse a spec or cfg over its size bound before any reader or checker is asked to parse it.
+
+    The refusal names the file and the numbers, and is a ``SpecError`` so the MCP floor maps it to a typed
+    ``{"refused": ...}`` body, never a traceback. ``cfg`` may be None (an Alloy model has one file)."""
+    for path, what, bound in ((Path(module), "spec", MAX_SPEC_BYTES),
+                              (Path(cfg), "cfg", MAX_CFG_BYTES) if cfg is not None else (None, "", 0)):
+        if path is None:
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size > bound:
+            raise SpecError(f"{what} {path.name} is {size} bytes, over the {bound}-byte bound for one check; "
+                            "split the spec into smaller modules (or shrink the cfg) before checking it")
+
 
 def ends_in_saturation(run: TLCRun, mod: TlaModule) -> bool:
     """Could a liveness counterexample be resting in the @saturation stutter?
@@ -225,6 +250,7 @@ def check_tla(module: str | Path, cfg: str | Path, *, profile: str, neighbours: 
               apalache_timeout: float | None = None) -> tuple[Verdict, TLCRun]:
     if backend not in ("auto", "tlc", "apalache"):
         raise ValueError(f"backend must be 'auto', 'tlc' or 'apalache', got {backend!r}")
+    _refuse_oversized(module, cfg)
     mod: TlaModule = load_module(module)
     conf: TlcConfig = load_cfg(cfg)
     findings = tla_lints.lint_static(mod, conf, requirement_ids=requirement_ids,
@@ -283,6 +309,7 @@ def _scope(command: str) -> str:
 def check_alloy(model: str | Path, *, profile: str, neighbours: Mapping[str, str], mode: str = "requirements",
                 requirement_ids: set[str] | None = None, code_symbols: set[str] | None = None,
                 timeout: float = 300, falsify: bool = True) -> tuple[Verdict, list]:
+    _refuse_oversized(model, None)
     m: AlloyModel = load_model(model)
     findings = alloy_lints.lint_static(m, mode=mode, requirement_ids=requirement_ids, code_symbols=code_symbols)
     if findings:

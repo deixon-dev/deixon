@@ -105,6 +105,9 @@ class TlaModule:
     comments: list[tuple[int, int, str]]
     # tags written in a VARIABLES/CONSTANTS block: declared name -> (line, tags)
     declaration_tags: dict[str, tuple[int, Tags]] = field(default_factory=dict)
+    # top-level definitions written more than once: the last body wins ``definitions``, and every name
+    # defined twice is recorded here with each of its line numbers so a lint refuses rather than last-wins.
+    duplicate_definitions: list[tuple[str, list[int]]] = field(default_factory=list)
 
     def definition(self, name: str) -> Definition | None:
         return self.definitions.get(name)
@@ -208,6 +211,7 @@ def read_module(text: str, path: Path | None = None) -> TlaModule:
 
     starts = [m for m in _DEF.finditer(code) if m.start() < body_end]
     defs: dict[str, Definition] = {}
+    name_lines: dict[str, list[int]] = {}
     for idx, m in enumerate(starts):
         stop = starts[idx + 1].start() if idx + 1 < len(starts) else body_end
         # do not run a body into a following declaration or separator line
@@ -221,9 +225,13 @@ def read_module(text: str, path: Path | None = None) -> TlaModule:
         comment = "\n".join(c[2] for c in above)
         raw = code[m.end():stop]
         lead = len(raw) - len(raw.lstrip())
-        defs[m.group(1)] = Definition(m.group(1), m.group(2) or "", raw.strip(), line,
-                                      m.end() + lead, m.end() + len(raw.rstrip()), tla_tags(comment), comment)
-    return TlaModule(path, name, extends, variables, constants, defs, text, code, comments, decl_tags)
+        dname = m.group(1)
+        name_lines.setdefault(dname, []).append(line)
+        defs[dname] = Definition(dname, m.group(2) or "", raw.strip(), line,
+                                 m.end() + lead, m.end() + len(raw.rstrip()), tla_tags(comment), comment)
+    dupes = [(n, ls) for n, ls in name_lines.items() if len(ls) > 1]
+    return TlaModule(path, name, extends, variables, constants, defs, text, code, comments, decl_tags,
+                     dupes)
 
 
 def load_module(path: str | Path) -> TlaModule:

@@ -16,8 +16,8 @@ import json
 import time
 from pathlib import Path
 
-from ..errors import Refusal
-from ..layout import STATE, state_path
+from ..errors import Refusal, StateTreeRefused
+from ..layout import STATE, require_state_dir, state_path
 from .questions import QuestionLog
 
 
@@ -119,6 +119,43 @@ def run_state(root: str | Path) -> dict | None:
     return {"questions_asked": asked, "questions_answered": answered, "answers_file": answers_file}
 
 
+STATELESS_MAX_BYTES = 4096
+
+
+def _state_json(root: Path, name: str, *, max_bytes: int, what: str):
+    """The parsed JSON of a state file under ``.deixon``, or None when the file is genuinely absent.
+
+    Every other shape refuses by name (``StateTreeRefused``): a ``.deixon`` that is not a directory, a
+    state file that is a directory, bytes the reader cannot decode, JSON it cannot parse, or a record over
+    ``max_bytes``. A malformed entry must never read as "no state" — that absence is an answer a gate
+    downstream would accept."""
+    require_state_dir(root)
+    state = state_path(root, name)
+    try:
+        text = state.read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise StateTreeRefused(f"{name} cannot be read ({exc.strerror or type(exc).__name__}): {what}")
+    if len(text.encode("utf-8")) > max_bytes:
+        raise StateTreeRefused(
+            f"{name} is {len(text.encode('utf-8'))} bytes, over its {max_bytes}-byte bound: {what}")
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise StateTreeRefused(f"{name} is not JSON ({exc}): {what}")
+
+
+def _refuse_non_file(state: Path, name: str) -> None:
+    """A state file that exists but is a directory refuses, so a write never becomes a bare ``OSError``."""
+    try:
+        if state.exists() and not state.is_file():
+            raise StateTreeRefused(f"{name} is not a file, so the engine cannot write its record; "
+                                   "repair or remove it")
+    except OSError:
+        pass
+
+
 def note_stateless(root: str | Path, reason: str) -> dict:
     """Record that ``root`` is used for one-shot calls with no run: the explicit
     bypass around ``require_run``. Refuses an empty reason. A later ``begin_run``
@@ -128,7 +165,9 @@ def note_stateless(root: str | Path, reason: str) -> dict:
     root = Path(root)
     if not root.is_dir():
         raise RunNotBegun(f"not a directory: {root}")
+    require_state_dir(root)
     state = state_path(root, "stateless.json")
+    _refuse_non_file(state, "stateless.json")
     state.parent.mkdir(parents=True, exist_ok=True)
     rec = {"reason": str(reason).strip(), "at": time.time()}
     state.write_text(json.dumps(rec, sort_keys=True) + "\n")
@@ -136,16 +175,16 @@ def note_stateless(root: str | Path, reason: str) -> dict:
 
 
 def stateless(root: str | Path) -> dict | None:
-    """The recorded bypass, or None when this root was never bypassed."""
-    try:
-        text = state_path(root, "stateless.json").read_text()
-    except OSError:
+    """The recorded bypass, or None when this root was never bypassed. A malformed or wrong-type
+    record is refused by name, never read as no bypass."""
+    rec = _state_json(Path(root), "stateless.json", max_bytes=STATELESS_MAX_BYTES,
+                      what="the stateless bypass must be a JSON object with a reason")
+    if rec is None:
         return None
-    try:
-        rec = json.loads(text)
-    except ValueError:
-        return None
-    return rec if isinstance(rec, dict) and rec.get("reason") else None
+    if not isinstance(rec, dict) or not rec.get("reason"):
+        raise StateTreeRefused("stateless.json is not a stateless record (a JSON object with a reason); "
+                               "repair or remove it, or record a real reason with note_stateless")
+    return rec
 
 
 def clear_stateless(root: str | Path) -> None:
@@ -161,22 +200,23 @@ def record_entry(root: str | Path, goal: str, entry: str, skill: str) -> dict:
     (an E2 run completes only over a gated diff). Overwrites on re-entry."""
     rec = {"goal": goal, "entry": entry, "skill": skill, "at": time.time()}
     state = state_path(root, "entry.json")
+    _refuse_non_file(state, "entry.json")
     state.parent.mkdir(parents=True, exist_ok=True)
     state.write_text(json.dumps(rec, sort_keys=True) + "\n")
     return rec
 
 
 def read_entry(root: str | Path) -> dict | None:
-    """The recorded entry, or None (runs begun before entries were recorded)."""
-    try:
-        text = state_path(root, "entry.json").read_text()
-    except OSError:
+    """The recorded entry, or None (runs begun before entries were recorded). A malformed or wrong-type
+    record is refused by name, never read as no entry."""
+    rec = _state_json(Path(root), "entry.json", max_bytes=STATELESS_MAX_BYTES,
+                      what="the run entry must be a JSON object with a goal, entry and skill")
+    if rec is None:
         return None
-    try:
-        rec = json.loads(text)
-    except ValueError:
-        return None
-    return rec if isinstance(rec, dict) and rec.get("entry") else None
+    if not isinstance(rec, dict) or not rec.get("entry"):
+        raise StateTreeRefused("entry.json is not a run-entry record (a JSON object with an entry); "
+                               "repair or remove it")
+    return rec
 
 
 def require_run(root: str | Path) -> None:

@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..errors import Refusal
-from ..layout import state_path, state_rel
+from ..layout import require_state_dir, state_path, state_rel
 
 
 class AnswerRefused(Refusal):
@@ -124,8 +124,13 @@ class QuestionLog:
         self.path = state_path(root, "questions.jsonl")
 
     def _events(self) -> list[dict]:
+        require_state_dir(self.root)
         if not self.path.exists():
             return []
+        if not self.path.is_file():
+            raise QuestionRefused(
+                f"{state_rel(self.root, 'questions.jsonl')} is not a file, so the question log cannot be read; "
+                "repair or remove it")
         out = []
         for n, line in enumerate(self.path.read_text().splitlines(), start=1):
             if not line.strip():
@@ -151,8 +156,24 @@ class QuestionLog:
         strict = pinned() is not None
         qs: dict[str, Question] = {}
         for e in self._events():
+            if not isinstance(e, dict) or e.get("event") not in ("asked", "answered"):
+                raise QuestionRefused(
+                    f"{state_rel(self.root, 'questions.jsonl')} holds an entry that is not a question record (a "
+                    "JSON object with an 'event' of 'asked' or 'answered'); repair or remove it, and no question "
+                    "is read half-logged")
             if e["event"] == "asked":
-                qs[e["question"]["id"]] = Question(**e["question"])
+                q = e.get("question")
+                if not isinstance(q, dict) or not q.get("id"):
+                    raise QuestionRefused(
+                        f"{state_rel(self.root, 'questions.jsonl')} holds an 'asked' record whose question is not "
+                        "the record ask_user wrote (a JSON object with an id); repair or remove it, and no "
+                        "question is read half-logged")
+                try:
+                    qs[q["id"]] = Question(**q)
+                except TypeError as exc:
+                    raise QuestionRefused(
+                        f"{state_rel(self.root, 'questions.jsonl')} holds an 'asked' record ask_user did not "
+                        f"write ({exc}); repair or remove it, and no question is read half-logged") from exc
             elif e["event"] == "answered" and e["id"] in qs and strict and not question_backed(
                     self.root, e["id"], e["answer"], qs[e["id"]].choices, e.get("elicitation")):
                 continue

@@ -97,6 +97,16 @@ class GoldenStoreRefused(Refusal):
     """
 
 
+class StateTreeRefused(Refusal):
+    """A ``.deixon`` state folder or a state file in it has a shape the engine cannot read.
+
+    A state file that is a directory, a ``.deixon`` that is a file or a dangling symlink, a state
+    file whose JSON is malformed, oversized or not the record its reader expects: each is refused
+    by name rather than read as "no state" (which a gate downstream would read as an answer) or
+    left as a bare ``JSONDecodeError``/``OSError`` at the tool boundary.
+    """
+
+
 class OperationRefused(Refusal):
     """An ``OSError`` at a tool boundary, named by the operation the call could not finish.
 

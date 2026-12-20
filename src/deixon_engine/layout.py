@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from .errors import Refusal, UndeclaredState
+from .errors import Refusal, StateTreeRefused, UndeclaredState
 from .index.python import CodeIndex, bundle_name
 from .registry.folder import Registry, open_registry
 
@@ -165,6 +165,22 @@ def state_dir(base: str | Path, root: str | Path | None = None) -> Path:
     """``base``'s state folder: ``.deixon/``. ``root`` is accepted and ignored (it once
     picked the old folder for module trees)."""
     return Path(base) / STATE
+
+
+def require_state_dir(base: str | Path) -> Path:
+    """``base``'s state folder, refused when it exists but is not a directory.
+
+    A ``.deixon`` that is a file, a symlink to anything that is not a directory, or a dangling
+    symlink refuses by name (``StateTreeRefused``) rather than being read as "no state" — that
+    absence is an answer a gate downstream would accept — or left as a bare ``NotADirectoryError``
+    at the tool boundary. A symlink to a directory is fine: it is the portable way to share one
+    state folder."""
+    sd = state_dir(base)
+    if os.path.lexists(sd) and not sd.is_dir():
+        raise StateTreeRefused(
+            f"{sd.name} is not a directory here, so the engine cannot read or write the state "
+            f"it records under it; repair or remove it")
+    return sd
 
 
 #: the person-decided state
