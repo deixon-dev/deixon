@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..errors import SpecError
 from ..trace.tags import Tags, parse_tags
 
 from ..trace.tags import _TAG_NAMES
@@ -191,6 +192,9 @@ def _declaration_tags(code: str, comments) -> tuple[dict[str, tuple[int, Tags]],
 
 
 def read_module(text: str, path: Path | None = None) -> TlaModule:
+    if "\x00" in text:
+        raise SpecError(f"{path.name if path else 'the spec'}: a NUL byte in a TLA+ spec is refused, never "
+                        "passed to the checker")
     code, comments = strip_comments(text)
     mod = _MODULE.search(code)
     name = mod.group(1) if mod else (path.stem if path else "")
@@ -224,7 +228,10 @@ def read_module(text: str, path: Path | None = None) -> TlaModule:
 
 def load_module(path: str | Path) -> TlaModule:
     p = Path(path)
-    return read_module(p.read_text(), p)
+    text = p.read_text()
+    if not _MODULE.search(strip_comments(text)[0]):
+        raise SpecError(f"{p.name}: no '---- MODULE' header, so the checker has no module to read")
+    return read_module(text, p)
 
 
 def top_level_conjuncts(body: str) -> list[str]:

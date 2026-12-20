@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..errors import Refusal
+from ..errors import Refusal, SpecError
 
 _KEYWORDS = ("SPECIFICATION", "INIT", "NEXT", "INVARIANT", "INVARIANTS", "PROPERTY", "PROPERTIES",
              "CONSTANT", "CONSTANTS", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT",
@@ -140,6 +140,8 @@ def read_cfg(text: str, *, name: str | None = None) -> TlcConfig:
     TLC reads it: ``TRUE`` or ``FALSE`` in capitals, and nothing else."""
     cfg = TlcConfig()
     where = f"{name} " if name else "cfg "
+    if "\x00" in text:
+        raise SpecError(f"{where.rstrip()}: a NUL byte in a TLC config is refused, never passed to the checker")
     m = _CONTROL.search(text)
     if m:
         cfg.control = m.group(1).strip()
