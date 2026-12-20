@@ -38,7 +38,7 @@ import pytest
 
 from deixon_engine.errors import LintRejected, Refusal, SpecError, StateTreeRefused
 from deixon_engine.gates import MAX_SPEC_BYTES
-from deixon_engine.refine.begin import note_stateless, stateless
+from deixon_engine.refine.begin import _refuse_non_file, _state_json, note_stateless, read_entry, stateless
 from deixon_engine.refine.questions import QuestionLog, QuestionRefused
 from deixon_engine.refine.requirements import DuplicateRequirement, read_requirements
 from deixon_engine.tla.cfg import load_cfg, read_cfg
@@ -679,3 +679,33 @@ def test_the_rows_name_a_real_test_each():
     for row in MUTATIONS.values():
         assert getattr(sys.modules[__name__], row.test, None) is not None, f"{row.name} names no test"
     assert next(iter(MUTATIONS)) == "stateless-malformed-read-as-no-state"
+
+
+def test_state_json_refuses_malformed_and_oversize(tmp_path):
+    _state(tmp_path, "stateless.json", "{not json\n")
+    with pytest.raises(StateTreeRefused, match="stateless.json is not JSON"):
+        _state_json(tmp_path, "stateless.json", max_bytes=4096, what="the stateless bypass")
+    _write(tmp_path / ".deixon" / "stateless.json", '{"reason": "' + "x" * 5000 + '"}\n')
+    with pytest.raises(StateTreeRefused, match="over its 4096-byte bound"):
+        _state_json(tmp_path, "stateless.json", max_bytes=4096, what="the stateless bypass")
+    good = _state(tmp_path, "stateless.json", '{"reason": "ok"}\n')
+    assert _state_json(tmp_path, "stateless.json", max_bytes=4096, what="the stateless bypass") == {"reason": "ok"}
+
+
+def test_refuse_non_file_refuses_directory_state(tmp_path):
+    state = tmp_path / ".deixon" / "stateless.json"
+    state.mkdir(parents=True)
+    with pytest.raises(StateTreeRefused, match="stateless.json is not a file"):
+        _refuse_non_file(state, "stateless.json")
+    good = tmp_path / "good" / "stateless.json"
+    good.parent.mkdir(parents=True)
+    good.write_text("{}\n")
+    assert _refuse_non_file(good, "stateless.json") is None
+
+
+def test_read_entry_refuses_malformed_record(tmp_path):
+    _state(tmp_path, "entry.json", '{"entry": ""}\n')
+    with pytest.raises(StateTreeRefused, match="entry.json is not a run-entry record"):
+        read_entry(tmp_path)
+    _state(tmp_path, "entry.json", '{"entry": "E1"}\n')
+    assert read_entry(tmp_path) == {"entry": "E1"}
