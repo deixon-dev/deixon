@@ -20,10 +20,13 @@ test first. Each row was chosen to remove one behaviour a temporal test exists t
   free-threaded runtime says it can switch, and an unknown runtime exposes both verdicts;
 - fault classes: every TLA+ catalogue entry's Bad model violates its named property, every TLA+
   lint rejects its corpus exemplar, and the skeleton defect classes S1-S8 and S10 keep their
-  refutations (S9 has no shipped test in this tree: its docstring line in test_skeleton_a6be.py is
-  the only mention, and no CLI reader exists for it to test);
-- generator/abstraction faults: the early-write order pass, its mismatch twin, a wrong init and a
-  lock-holder mismatch keep their verdicts.
+  refutations (S9's shipped surface was the shell CLI's ``BrokenPipeError`` handler, deleted in the
+  MCP-only migration; the surviving "reader stops early" behaviour is the stdio server's EOF exit,
+  covered by tests/test_mcp_stdio_exit.py with its own break-verification, and not drivable here: its
+  named test spawns ``python -m deixon_engine.mcp`` against the worktree ``src``, not the mutant);
+- generator/abstraction faults: the early-write order pass, its mismatch twin, a wrong init, a
+  lock-holder mismatch, and the generator faults dropped-guard and state-variable-freed-early keep
+  their verdicts.
 """
 
 from __future__ import annotations
@@ -211,6 +214,20 @@ MUTATIONS = {
                                      f"{st.step}) writes {v}, which stands for who holds the lock "
 ''',
         "tests/test_confirm_fixes_e185.py::test_a_lock_holder_step_whose_code_does_not_touch_the_lock_is_a_mismatch",
+    ),
+
+    # generator faults (the skeleton generator's own translation, C1a.3)
+    "fault-generator-dropped-guard": (
+        "skeleton/tla.py",
+        r'''f"/\\ {var}[e] = \"{before}\"\n/\\ {var}' = [{var} EXCEPT ![e] = \"{after}\"]"''',
+        r'''f"/\\ {var}' = [{var} EXCEPT ![e] = \"{after}\"]"''',
+        "tests/test_code_index_and_census.py::test_skeleton_content_parses_and_cannot_reach_a_verdict",
+    ),
+    "fault-generator-state-variable-freed-early": (
+        "skeleton/tla.py",
+        r'''if k == kw and n not in have and (n in used or any(parse_tags(x).origin == "agent" for x in c))''',
+        r'''if k == kw and n not in have and any(parse_tags(x).origin == "agent" for x in c)''',
+        "tests/test_skeleton_a6be.py::test_s6_a_generated_variable_the_agent_built_on_survives_a_narrower_regeneration",
     ),
 
     # ------------------------------------------------------------------ TLA+ lints (C1a.3, 8 classes)
