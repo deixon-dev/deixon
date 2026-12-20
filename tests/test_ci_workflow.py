@@ -97,6 +97,31 @@ TOOLCHAIN_COMMANDS = {
     "Go": ("go version",),
     "Java": ("java -version", "javac -version"),
 }
+#: The runtime preconditions whose tests skip when they are absent, each asserted by a full-job step named
+#: "<label> (a skip would be a lie)" running the commands that show the precondition holds. Sixteen
+#: non-toolchain skip markers exist: DX_SKIP_STDIO (7), POSIX/fcntl (4), GIL/CPython (3), CPython-only (1)
+#: and Python < 3.14 (1). The first four groups skip inside the full job, so that job asserts each
+#: precondition; the fifth is the PEP758 tests, which the full job's Python 3.12 skips, so a 3.14 job runs
+#: them instead. The CPython-only skip (``sys.implementation.name``) and the GIL/CPython skips are one
+#: assertion step, since both need CPython and the GIL/opcode-events half is a superset of the CPython half.
+RUNTIME_PRESENCE = {
+    "Python is CPython 3.12 with the GIL and opcode events": (
+        "sys.implementation.name == 'cpython'",
+        "sys.version_info[:2] == (3, 12)",
+        "_is_gil_enabled",
+    ),
+    "POSIX and fcntl are present": (
+        "os.name == 'posix'",
+        "import fcntl",
+    ),
+    "DX_SKIP_STDIO is never set": (
+        "${DX_SKIP_STDIO+x}",
+    ),
+}
+#: The PEP758 tests that Python 3.12 skips (``needs_pep758`` is ``skipif(sys.version_info[:2] < (3, 14))``);
+#: the py314 job must run them, and its presence step must assert the interpreter is 3.14+.
+PEP758_TEST = "tests/test_py2_parse.py"
+PY314_ASSERT = "sys.version_info[:2] >= (3, 14)"
 #: A shell command that reaches the network, reported when it appears in `fast` outside the two pinned, shipped
 #: fetches: the package install and the solver-jar mirror (whose bytes the engine checks against jars.yaml).
 _NETWORK_COMMAND = re.compile(
@@ -623,6 +648,48 @@ def toolchain_presence_problems(wf: dict) -> list[str]:
     return problems
 
 
+def runtime_presence_problems(wf: dict) -> list[str]:
+    """The full job proves each runtime precondition its tests skip on, and a 3.14 job runs the PEP758 tests.
+
+    Sixteen non-toolchain skip markers exist: DX_SKIP_STDIO (7), POSIX/fcntl (4), GIL/CPython (3),
+    CPython-only (1) and Python < 3.14 (1). The first four groups skip inside the full job, so that job
+    asserts each precondition with a step named "<label> (a skip would be a lie)" running the commands in
+    ``RUNTIME_PRESENCE``; each must be present, unconditional, not ``continue-on-error`` and must run its
+    commands. The fifth is the PEP758 tests, which the full job's Python 3.12 skips, so a separate ``py314``
+    job must assert Python 3.14 and run them."""
+    job = wf["jobs"].get("full")
+    if job is None:
+        return ["no full job"]
+    presence = [s for s in job.get("steps", []) if SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))]
+    problems = []
+    for label, commands in RUNTIME_PRESENCE.items():
+        step = next((s for s in presence if str(s.get("name", "")).startswith(label)), None)
+        if step is None:
+            problems.append(f"full has no {label!r} presence assertion step: a skipped test would pass")
+            continue
+        if step.get("if") is not None:
+            problems.append(f"full's {label!r} presence step is conditional, so a skipped assertion passes")
+        if _continues_on_error(step):
+            problems.append(f"full's {label!r} presence step sets continue-on-error, so a skipped assertion passes")
+        run = str(step.get("run", ""))
+        problems += [f"full's {label!r} presence step does not run `{cmd}`"
+                     for cmd in commands if cmd not in run]
+    py314 = wf["jobs"].get("py314")
+    if py314 is None:
+        problems.append("no py314 job runs the PEP758 tests that Python 3.12 skips")
+        return problems
+    presence = [s for s in py314.get("steps", []) if SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))]
+    if not presence:
+        problems.append("py314 has no Python 3.14 presence assertion step: a skipped test would pass")
+    else:
+        run = str(presence[0].get("run", ""))
+        if PY314_ASSERT not in run:
+            problems.append("py314's presence step does not assert Python 3.14")
+    if PEP758_TEST not in " ".join(str(s.get("run", "")) for s in py314.get("steps", [])):
+        problems.append(f"py314 does not run {PEP758_TEST}, so the PEP758 tests skip on 3.12 and never run")
+    return problems
+
+
 def fast_network_problems(wf: dict) -> list[str]:
     """The fast tier's only network calls are its two pinned setup fetches; another download is reported.
 
@@ -737,6 +804,11 @@ def test_the_full_suite_asserts_the_toolchain_it_skips_on():
     assert toolchain_presence_problems(_load()) == []
 
 
+def test_the_full_suite_asserts_the_runtime_preconditions_it_skips_on():
+    """A skip is not a pass: the full job proves each runtime precondition, and a 3.14 job runs PEP758."""
+    assert runtime_presence_problems(_load()) == []
+
+
 def test_the_fast_tier_is_network_free_outside_its_pinned_fetches():
     """The fast tier's only network calls are its two pinned setup fetches."""
     assert fast_network_problems(_load()) == []
@@ -749,6 +821,19 @@ def test_the_skip_and_network_checks_fire_on_planted_faults():
     assert toolchain_presence_problems(_toolchain_presence_step_removed("Java")) == [
         "full has no Java toolchain presence assertion step: a skipped test would pass"]
     assert fast_network_problems(_fast_download_added()) != []
+
+
+def test_the_runtime_precondition_checks_fire_on_planted_faults():
+    assert runtime_presence_problems(_runtime_presence_step_removed("DX_SKIP_STDIO is never set")) == [
+        "full has no 'DX_SKIP_STDIO is never set' presence assertion step: a skipped test would pass"]
+    assert runtime_presence_problems(_runtime_presence_step_removed("POSIX and fcntl are present")) == [
+        "full has no 'POSIX and fcntl are present' presence assertion step: a skipped test would pass"]
+    assert runtime_presence_problems(_runtime_presence_step_removed(
+        "Python is CPython 3.12 with the GIL and opcode events")) == [
+        "full has no 'Python is CPython 3.12 with the GIL and opcode events' presence assertion step: "
+        "a skipped test would pass"]
+    assert runtime_presence_problems(_py314_job_removed()) == [
+        "no py314 job runs the PEP758 tests that Python 3.12 skips"]
 
 
 def test_the_checks_fire_on_planted_faults():
@@ -921,6 +1006,22 @@ def _toolchain_presence_step_removed(toolchain: str) -> dict:
     wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
                                    if not (SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))
                                            and str(s.get("name", "")).startswith(toolchain))]
+    return wf
+
+
+def _runtime_presence_step_removed(label: str | None = None) -> dict:
+    """The shipped workflow with one runtime "a skip would be a lie" step removed, or all when label is None."""
+    wf = _load()
+    wf["jobs"]["full"]["steps"] = [s for s in wf["jobs"]["full"]["steps"]
+                                   if not (SKIP_WOULD_BE_A_LIE in str(s.get("name", ""))
+                                           and (label is None or str(s.get("name", "")).startswith(label)))]
+    return wf
+
+
+def _py314_job_removed() -> dict:
+    """The shipped workflow with the 3.14 PEP758 job removed."""
+    wf = _load()
+    del wf["jobs"]["py314"]
     return wf
 
 
@@ -1184,6 +1285,11 @@ REPLAY = {
     "presence-step-removed": lambda: _presence_step_removed(),
     "go-presence-step-removed": lambda: _toolchain_presence_step_removed("Go"),
     "java-presence-step-removed": lambda: _toolchain_presence_step_removed("Java"),
+    "dx-skip-stdio-step-removed": lambda: _runtime_presence_step_removed("DX_SKIP_STDIO is never set"),
+    "posix-fcntl-step-removed": lambda: _runtime_presence_step_removed("POSIX and fcntl are present"),
+    "cpython-gil-step-removed": lambda: _runtime_presence_step_removed(
+        "Python is CPython 3.12 with the GIL and opcode events"),
+    "py314-job-removed": lambda: _py314_job_removed(),
     "fast-download-added": lambda: _fast_download_added(),
 }
 
@@ -1346,6 +1452,32 @@ MUTATIONS = {
         "            pass  # mutation: a download added to the fast tier is not reported\n",
         "fast-download-added",
     ),
+    # a skipped test counted as a pass: each runtime precondition's presence assertion gone leaves the full job
+    # unable to prove the precondition its tests skip on; dropping the report lets that workflow pass.
+    "dx-skip-stdio-presence-unasserted": (
+        _trap("            problems.append(",
+              'f"full has no {label!r} presence assertion step: a skipped test would pass")\n'),
+        "            pass  # mutation: a missing DX_SKIP_STDIO presence assertion is not reported\n",
+        "dx-skip-stdio-step-removed",
+    ),
+    "posix-fcntl-presence-unasserted": (
+        _trap("            problems.append(",
+              'f"full has no {label!r} presence assertion step: a skipped test would pass")\n'),
+        "            pass  # mutation: a missing POSIX/fcntl presence assertion is not reported\n",
+        "posix-fcntl-step-removed",
+    ),
+    "cpython-gil-presence-unasserted": (
+        _trap("            problems.append(",
+              'f"full has no {label!r} presence assertion step: a skipped test would pass")\n'),
+        "            pass  # mutation: a missing CPython/GIL presence assertion is not reported\n",
+        "cpython-gil-step-removed",
+    ),
+    # the PEP758 tests skip on 3.12; without the 3.14 job they never run.
+    "pep758-job-unasserted": (
+        _trap("        problems.append(", '"no py314 job runs the PEP758 tests that Python 3.12 skips")\n'),
+        "        pass  # mutation: a missing py314 job is not reported\n",
+        "py314-job-removed",
+    ),
 }
 
 #: The other direction: the shapes the pin must not report, and the line that decides each. A pin that reported
@@ -1411,6 +1543,10 @@ ROW_CHECKS = {
     "skip-marker-counted-as-a-pass": "toolchain_presence_problems",
     "go-toolchain-presence-unasserted": "toolchain_presence_problems",
     "java-toolchain-presence-unasserted": "toolchain_presence_problems",
+    "dx-skip-stdio-presence-unasserted": "runtime_presence_problems",
+    "posix-fcntl-presence-unasserted": "runtime_presence_problems",
+    "cpython-gil-presence-unasserted": "runtime_presence_problems",
+    "pep758-job-unasserted": "runtime_presence_problems",
     "network-call-added-to-the-fast-tier": "fast_network_problems",
 }
 
