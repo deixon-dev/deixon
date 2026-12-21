@@ -40,8 +40,8 @@ import pytest
 from deixon_engine.guard import hook, jit
 from deixon_engine.mcp import headless
 from guard_budget_mutations import FakeClock, FakeFcntl, FakeSignal, MUTATIONS, alive, budget_repo, \
-    descendants_of, fake_heavy_guard, fake_quick_guard, fake_review_child, heavy_repo, lock_is_held, measure_all, \
-    render, start_lock_holder
+    descendants_of, fake_heavy_guard, fake_ignoring_review_child, fake_quick_guard, fake_review_child, heavy_repo, \
+    lock_is_held, measure_all, render, start_lock_holder
 from test_guard_hook import BOX_CODE2, _commit_file, _race_repo, _sha, _spec_repo, _store
 
 BUDGET = 2                       # seconds: the injected clock's budget every budget test arms
@@ -56,6 +56,11 @@ def _fake_clock(monkeypatch):
     monkeypatch.setattr(hook, "time", clock)
     monkeypatch.setattr(hook, "signal", fake_signal)
     return clock, fake_signal
+
+
+def _quick_review(tool, args, timeout=300, python=None):
+    """A review that finishes at once with nothing to report, so later phases can be reached without a child."""
+    return {"modules": [], "breaks": [], "restores": [], "profile": None}
 
 
 # --------------------------------------------------------------------------------------------- 1. the exit
@@ -103,6 +108,97 @@ def test_an_over_budget_run_exits_at_once_writes_its_report_and_reaps_its_child(
     assert "</dev/null" in text, text
     assert text.count(" &\n") == 1 and "nohup" in text, text
     assert text.rstrip().endswith("exit 0"), text
+
+# ------------------------------------------------------ 1a. the other three phases the deadline can cut
+
+def test_the_deadline_cut_in_touched_proposals_names_the_phase_and_what_finished(tmp_path, monkeypatch):
+    """The deadline fires after the guard finished but inside the touched-proposals section: the report names
+    that phase and keeps the guard's verdict; nothing of the touched section is half-written."""
+    repo = budget_repo(tmp_path)
+    sha = _sha(repo)
+    clock, _fake_signal = _fake_clock(monkeypatch)
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+
+    def blocked_touched(*args, **kwargs):
+        clock.advance(BUDGET - 0.05)
+        return "  never"
+
+    monkeypatch.setattr(hook, "touched_section", blocked_touched)
+    report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
+    assert f"stopped after {BUDGET:.2f}s" in report, report
+    assert "in phase 'touched proposals'" in report, report
+    assert "finished: guard" in report, report
+    assert 'stats: {"modules": 0}' in report, report
+    assert "touched proposals:" in report and "before this section finished" in report, report
+
+
+def test_the_deadline_cut_in_proposals_cache_names_the_phase_and_what_finished(tmp_path, monkeypatch):
+    """The deadline fires after the report's sections but inside the proposals cache: guard, touched and E3
+    review all finished, and the report says so while naming the cache phase as the cut."""
+    repo = budget_repo(tmp_path)
+    sha = _sha(repo)
+    clock, _fake_signal = _fake_clock(monkeypatch)
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+    monkeypatch.setattr(headless, "call_tool", _quick_review)
+    monkeypatch.setattr(hook, "touched_section", lambda *a, **k: "  no change under pkg")
+
+    def blocked_cache(*args, **kwargs):
+        clock.advance(BUDGET - 0.05)
+        return None
+
+    monkeypatch.setattr(hook, "fill_cache", blocked_cache)
+    report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
+    assert f"stopped after {BUDGET:.2f}s" in report, report
+    assert "in phase 'proposals cache'" in report, report
+    assert "finished: guard, touched proposals, E3 review" in report, report
+    assert 'stats: {"modules": 0}' in report, report
+
+
+def test_the_deadline_cut_in_touched_recheck_names_the_phase_and_what_finished(tmp_path, monkeypatch):
+    """A run that cached its own proposals rechecks the touched section against them; a deadline that fires
+    there names the recheck phase and the three phases that had already finished."""
+    repo = budget_repo(tmp_path)
+    sha = _sha(repo)
+    clock, _fake_signal = _fake_clock(monkeypatch)
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+    monkeypatch.setattr(headless, "call_tool", _quick_review)
+    monkeypatch.setattr(hook, "fill_cache", lambda *a, **k: [{"id": "p1"}])
+
+    def touched(repo, pkg, parent, commit, own=None):
+        if own is None:
+            return "  some proposals (from the parent's proposals, cached)"
+        clock.advance(BUDGET - 0.05)
+        return "  never"
+
+    monkeypatch.setattr(hook, "touched_section", touched)
+    report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
+    assert f"stopped after {BUDGET:.2f}s" in report, report
+    assert "in phase 'touched recheck'" in report, report
+    assert "finished: guard, touched proposals, E3 review" in report, report
+    assert 'stats: {"modules": 0}' in report, report
+    assert "from the parent's proposals, cached" in report, report
+
+
+def test_a_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path, monkeypatch):
+    """The deadline's reaper sends TERM then KILL: a review child that ignores TERM is still gone once the
+    grace expires, and the run's report is complete. Only the KILL half of ``end_children`` can reach it."""
+    repo = budget_repo(tmp_path)
+    sha = _sha(repo)
+    spawned: list = []
+    clock, _fake_signal = _fake_clock(monkeypatch)
+    monkeypatch.setattr(jit, "run", fake_quick_guard(clock, 0.05))
+    monkeypatch.setenv("DEIXON_TOUCHED", "0")
+    monkeypatch.setattr(headless, "call_tool",
+                        fake_ignoring_review_child(clock, spawned, CHILD_LIFE, BUDGET - 0.05))
+    report = hook.run(str(repo), "pkg", "golden.json", sha, budget_seconds=BUDGET).read_text()
+    assert f"stopped after {BUDGET:.2f}s" in report, report
+    assert "in phase 'E3 review'" in report, report
+    assert "finished: guard, touched proposals" in report, report
+    assert 'stats: {"modules": 0}' in report, report
+    assert len(spawned) == 1, f"the review child was not started: {spawned}"
+    child = spawned[0]
+    assert child.wait(timeout=10) == -signal.SIGKILL, f"the grace did not kill the child: {child.returncode}"
+    assert not alive(child.pid), "the SIGTERM-ignoring child is still running after the run returned"
 
 # -------------------------------------------------------------- 1b. the real thing, end to end on the clock
 
@@ -445,6 +541,7 @@ def test_every_mutation_that_unbinds_the_run_from_its_budget_fails_its_test(tmp_
                                              "queue-clobbers-a-complete-report",
                                              "queue-stopped-parent-reads-as-root",
                                              "reaper-reads-the-wall-clock-only",
+                                             "reaper-grace-read-neutered",
                                              "clock-read-from-the-wall-clock",
                                              "clock-baseline-from-the-wall-clock"]
     assert all(v.bit for v in verdicts), render(verdicts, only_unmeasured=True)

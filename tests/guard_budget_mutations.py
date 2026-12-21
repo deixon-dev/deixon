@@ -201,6 +201,23 @@ def fake_review_child(clock: FakeClock, spawned: list, seconds: float, advance: 
     return call_tool
 
 
+def fake_ignoring_review_child(clock: FakeClock, spawned: list, seconds: float, advance: float):
+    """A review that spawns a real child which ignores SIGTERM, then advances the injected clock. The child
+    signals once the handler is installed, so the reaper's TERM always lands after the ignore, never before it."""
+    def call_tool(tool, args, timeout=300, python=None):
+        child = subprocess.Popen(
+            [sys.executable, "-c",
+             f"import signal, time, sys; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+             f"sys.stdout.write('r'); sys.stdout.flush(); time.sleep({seconds})"],
+            stdout=subprocess.PIPE)
+        child.stdout.read(1)                     # the handler is in: SIGTERM is ignored, not raced
+        child.stdout.close()
+        spawned.append(child)
+        clock.advance(advance)
+        return {"modules": [], "breaks": [], "restores": [], "profile": None}
+    return call_tool
+
+
 def budget_repo(tmp_path: Path) -> Path:
     """A repository whose second commit is the run's subject: a package, and a store on disk, so ``run``
     reaches the guard instead of stopping at "no golden store"."""
@@ -481,6 +498,48 @@ def probe_the_deadline_ends_the_run(module, fixtures: dict) -> None:
     assert not alive(child.pid), "the review child is still running after the run returned"
 
 
+def probe_the_reaper_kills_a_sigterm_ignoring_child(module, fixtures: dict) -> None:
+    """The SIGTERM-ignoring child test's assertions against whichever module is handed in: a run cut in the
+    E3 review spawns a child that ignores TERM, and the reaper must still leave it gone after the grace --
+    which only its KILL half can do. The child's liveness is asserted inside the run before cleanup, so a
+    reaper that drops the KILL leaves it behind and the probe fails instead of being masked by the cleanup."""
+    from deixon_engine.guard import jit
+    from deixon_engine.mcp import headless
+
+    repo, sha, budget = fixtures["repo"], fixtures["sha"], fixtures["budget"]
+    clock = FakeClock()
+    fake_signal = FakeSignal(clock)
+    saved = (module.time, module.signal)
+    module.time, module.signal = clock, fake_signal
+    real = (jit.run, headless.call_tool)
+    spawned: list = []
+    try:
+        jit.run = fake_quick_guard(clock, 0.05)
+        headless.call_tool = fake_ignoring_review_child(clock, spawned,
+                                                        fixtures.get("child_sleep", 60), budget - 0.05)
+        os.environ["DEIXON_TOUCHED"] = "0"
+        try:
+            report = module.run(str(repo), "pkg", "golden.json", sha, budget_seconds=budget).read_text()
+        finally:
+            del os.environ["DEIXON_TOUCHED"]
+        assert f"stopped after {budget:.2f}s" in report, report
+        assert "in phase 'E3 review'" in report, report
+        assert "finished: guard, touched proposals" in report, report
+        assert len(spawned) == 1, f"the review child was not started: {spawned}"
+        child = spawned[0]
+        assert child.poll() is not None, "the SIGTERM-ignoring child outlived the grace: no KILL reached it"
+        assert child.returncode == -signal.SIGKILL, f"the child left with {child.returncode}, not SIGKILL"
+        assert not alive(child.pid), "the SIGTERM-ignoring child is still running after the run returned"
+    finally:
+        module.time, module.signal = saved
+        jit.run, headless.call_tool = real
+        for child in spawned:
+            with contextlib.suppress(Exception):
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+
+
 def probe_the_lock_wait_is_inside_the_budget(module, fixtures: dict) -> None:
     """Test 3's assertions against whichever module is handed in, under an injected clock: a run queued
     behind the guard lock is ended by its own budget -- it returns with the report naming the wait, runs
@@ -674,6 +733,12 @@ REAPER_WALL_ONLY = (
     "        if now_wall < deadline:\n"
     "            continue\n"
     "        # mutation: the reaper reads the wall clock only\n")
+
+#: The guard reaper's KILL escalation: after the grace, only children still running are killed. Neutering the
+#: post-grace re-read leaves a child that ignored SIGTERM behind, so the SIGTERM-ignoring-child test fails.
+REAPER_KILL_LOOP = "    for pid in _running(pids):\n"
+REAPER_KILL_NEUTERED = (
+    "    for pid in []:                       # mutation: the grace re-read is neutered, a TERM-ignoring child survives\n")
 
 
 def probe_the_reaper_reads_both_clocks(module, fixtures: dict) -> None:
@@ -912,6 +977,15 @@ MUTATIONS: list[Mutation] = [
         module="deixon_engine.checker.process",
         note="the monotonic deadline dropped: a wall-clock step or a suspend makes the reaper kill a live "
              "checker",
+    ),
+    Mutation(
+        name="reaper-grace-read-neutered",
+        old=REAPER_KILL_LOOP,
+        new=REAPER_KILL_NEUTERED,
+        test="test_a_child_that_ignores_sigterm_is_killed_after_the_grace",
+        probe=probe_the_reaper_kills_a_sigterm_ignoring_child,
+        note="the post-grace re-read that feeds the KILL is neutered: a child that ignored SIGTERM survives "
+             "the deadline, so the run leaves its review child behind",
     ),
     Mutation(
         name="clock-read-from-the-wall-clock",

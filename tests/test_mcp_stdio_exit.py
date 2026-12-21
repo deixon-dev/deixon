@@ -225,6 +225,53 @@ def live_session_keeps_serving(src: Path = SRC) -> tuple[bool, str]:
             child.wait()
 
 
+def grace_fallback(src: Path = SRC) -> tuple[bool, str]:
+    """The grace test's probe against ``src``: garbage and negative env values fall back to the default, and
+    zero is an explicit zero-second grace. A mutation that neuters the fallback lets a negative value through."""
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    script = (
+        "import os, sys\n"
+        "from deixon_engine.mcp.stdio import _grace, EOF_GRACE_S\n"
+        "bad = []\n"
+        "for raw in ('garbage', '-3', '0'):\n"
+        "    os.environ['DX_STDIO_EOF_GRACE_S'] = raw\n"
+        "    want = 0.0 if raw == '0' else EOF_GRACE_S\n"
+        "    got = _grace()\n"
+        "    if got != want:\n"
+        "        bad.append(f'{raw!r} -> {got!r}, want {want!r}')\n"
+        "print('; '.join(bad) or 'ok')\n"
+        "sys.exit(bool(bad))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=env,
+                       capture_output=True, text=True, timeout=60)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+def claim_stdin_fallback(src: Path = SRC) -> tuple[bool, str]:
+    """The claim test's probe against ``src``: when there is no descriptor to claim, ``serve`` hands the
+    transport to the SDK's ``run("stdio")`` and returns 0. Removing that fallback turns the OSError into a crash."""
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    script = (
+        "import sys\n"
+        "from deixon_engine.mcp import stdio\n"
+        "class Server:\n"
+        "    def __init__(self):\n"
+        "        self.calls = []\n"
+        "    def run(self, transport):\n"
+        "        self.calls.append(transport)\n"
+        "server = Server()\n"
+        "def no_dup(fd):\n"
+        "    raise OSError('no fd 0')\n"
+        "stdio.os.dup = no_dup\n"
+        "code = stdio.serve(server)\n"
+        "print(code, server.calls)\n"
+        "sys.exit(0 if code == 0 and server.calls == ['stdio'] else 1)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=env,
+                       capture_output=True, text=True, timeout=60)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
 # -- the tests -----------------------------------------------------------------------------------------
 
 @needs_unread_pipe
@@ -236,6 +283,57 @@ def test_stdio_exits_when_stdin_reaches_eof():
 def test_stdio_live_session_keeps_serving():
     ok, seen = live_session_keeps_serving()
     assert ok, f"a live session was ended early: {seen}"
+
+
+@pytest.mark.parametrize("raw", ["garbage", "-3", "0"])
+def test_grace_falls_back_on_invalid_and_negative_values(monkeypatch, raw):
+    """``_grace`` reads the env once: a value that is not a float, or one that is negative, is the default
+    grace; zero is an explicit zero-second grace, not a fallback."""
+    from deixon_engine.mcp.stdio import EOF_GRACE_S, _grace
+    monkeypatch.setenv("DX_STDIO_EOF_GRACE_S", raw)
+    want = 0.0 if raw == "0" else EOF_GRACE_S
+    assert _grace() == want
+
+
+def test_wiretext_close_detaches_the_descriptor():
+    """``WireText.close`` detaches instead of closing the wrapped descriptor: a reader thread may still be
+    blocked on it when the process leaves, and a closed-and-recycled fd number is what it would then read."""
+    import threading
+
+    from deixon_engine.mcp.stdio import WireText
+    read_fd, write_fd = os.pipe()
+    try:
+        eof = threading.Event()
+        raw = os.fdopen(read_fd, "rb", closefd=False)
+        wire = WireText(raw, eof, encoding="utf-8", errors="replace")
+        wire.close()
+        os.fstat(read_fd)                    # still open: close() detached, it did not close the descriptor
+        with pytest.raises(ValueError):
+            wire.detach()                    # already detached
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+
+def test_claim_stdin_oserror_falls_back_to_server_run_stdio(monkeypatch):
+    """With no descriptor to claim, ``serve`` leaves the transport to the SDK's ``run("stdio")`` and returns 0."""
+    from deixon_engine.mcp import stdio
+
+    class Server:
+        def __init__(self):
+            self.calls = []
+
+        def run(self, transport):
+            self.calls.append(transport)
+
+    server = Server()
+
+    def no_dup(fd):
+        raise OSError("no fd 0")
+
+    monkeypatch.setattr(stdio.os, "dup", no_dup)
+    assert stdio.serve(server) == 0
+    assert server.calls == ["stdio"]
 
 
 @needs_unread_pipe
@@ -263,7 +361,8 @@ def test_the_park_is_not_taken_on_a_reply_that_fits():
 
 # -- break-verification: every row applied to a symlinked copy of src, and probed ------------------------
 
-PROBES = {"orphan": orphan_exit, "live": live_session_keeps_serving}
+PROBES = {"orphan": orphan_exit, "live": live_session_keeps_serving,
+          "grace-fallback": grace_fallback, "claim-fallback": claim_stdin_fallback}
 
 #: name -> the patch, the file it patches, and the probe that must fail under it.
 MUTATIONS = {
@@ -288,6 +387,20 @@ MUTATIONS = {
         "new": "    eof.wait(grace)      # mutated: a live session is ended once the grace runs out\n",
         "probe": "live",
         "test": "test_stdio_live_session_keeps_serving",
+    },
+    "grace-fallback-neutered": {
+        "file": "deixon_engine/mcp/stdio.py",
+        "old": "    return value if value >= 0 else EOF_GRACE_S\n",
+        "new": "    return value   # mutation: the grace fallback is neutered\n",
+        "probe": "grace-fallback",
+        "test": "test_grace_falls_back_on_invalid_and_negative_values",
+    },
+    "claim-fallback-removed": {
+        "file": "deixon_engine/mcp/stdio.py",
+        "old": "    except OSError:\n        server.run(\"stdio\")\n        return 0\n",
+        "new": "    except OSError:\n        raise   # mutation: the claim fallback is removed\n",
+        "probe": "claim-fallback",
+        "test": "test_claim_stdin_oserror_falls_back_to_server_run_stdio",
     },
 }
 
@@ -338,5 +451,7 @@ def test_every_mutation_bites(tmp_path):
 
 def test_the_rows_name_the_tests_they_break():
     names = {row["test"] for row in MUTATIONS.values()}
-    assert names == {"test_stdio_exits_when_stdin_reaches_eof", "test_stdio_live_session_keeps_serving"}
+    assert names == {"test_stdio_exits_when_stdin_reaches_eof", "test_stdio_live_session_keeps_serving",
+                     "test_grace_falls_back_on_invalid_and_negative_values",
+                     "test_claim_stdin_oserror_falls_back_to_server_run_stdio"}
     assert all(name in globals() for name in names)
