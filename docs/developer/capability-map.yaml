@@ -413,6 +413,7 @@ capabilities:
       - src/deixon_engine/refine/done.py
       - src/deixon_engine/refine/frozen.py
       - tools/dev/change_impact.py
+      - tools/dev/check_lockstep_trailers.py
       - .github/workflows/ci.yml
     tests:
       - tests/test_gates.py
