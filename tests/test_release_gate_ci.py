@@ -70,6 +70,18 @@ def _load():
 
 verify_receipt = _load()
 
+CHECK_READY = ROOT / "tools" / "release" / "check_publish_ready.py"
+
+
+def _load_ready():
+    spec = importlib.util.spec_from_file_location("check_publish_ready_tool", CHECK_READY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check_publish_ready = _load_ready()
+
 
 def _receipt(**over) -> dict:
     """A receipt that verifies, plus whatever a test wants wrong with it."""
@@ -91,6 +103,16 @@ def _receipt(**over) -> dict:
                       "date": "2026-12-13"},
         "written_at": "2026-12-13T12:00:00+00:00",
     }
+    data.update(over)
+    return data
+
+
+def _expanded_receipt(**over) -> dict:
+    """A format-1 receipt with the extended gate set, as the producer writes it for a release at 0.8.0."""
+    gates = [{"name": name, "exit": 0, "summary": f"pass: {name} held"}
+             for name in ("adequacy", "matrix", "gap-ledger", "battery",
+                          "readiness", "engine-suite", "lockstep", "owner-auth")]
+    data = _receipt(release="0.8.0", gates=gates)
     data.update(over)
     return data
 
@@ -1477,9 +1499,9 @@ def header_problems(text: str) -> list[str]:
 
 
 #: The words this project uses for itself, in the file a reader outside it meets first (F-F). A release document is
-#: public text: "the fleet", "the seats" and "the owner" name a way of working this repository does not describe
-#: anywhere, so a reader cannot tell whether a sentence is a rule about GitHub or a rule about the team.
-INTERNAL_WORDS = ("fleet", "seat", "seats", "owner", "seats'", "coordinator")
+#: public text: "the fleet", "the seats" and "the coordinator" name a way of working this repository does not
+#: describe anywhere, so a reader cannot tell whether a sentence is a rule about GitHub or a rule about the team.
+INTERNAL_WORDS = ("fleet", "seat", "seats", "seats'", "coordinator")
 
 
 def _no_private_record_problems(text: str) -> list[str]:
@@ -2221,6 +2243,128 @@ def _private_path_added():
     return edit
 
 
+# --- the unified publish preconditions ------------------------------------------------------------------------
+#
+# The publish job runs `check_publish_ready.py` after the receipt verifies and before PyPI. The check reads the
+# step and the verify steps that carry `--require`, so each of the preconditions can be planted back as a mutation
+# and shown to flip the verdict.
+
+
+REQUIRE_SET = "readiness,engine-suite,lockstep,owner-auth"
+
+
+def _publish_ready_step(wf: dict) -> dict | None:
+    return next((step for step in _steps(_gate_job(wf, "publish") or {})
+                 if "tools/release/check_publish_ready.py" in str(step.get("run") or "")), None)
+
+
+def _require_gate_dropped(gate: str):
+    """Remove one extended gate from every verify step's `--require` list."""
+    def edit(wf, text):
+        remaining = [name for name in REQUIRE_SET.split(",") if name != gate]
+        old = "--require " + REQUIRE_SET
+        new = "--require " + ",".join(remaining)
+        for job in (wf.get("jobs") or {}).values():
+            for step in _steps(job):
+                step["run"] = str(step.get("run") or "").replace(old, new)
+        return wf, text
+    return edit
+
+
+def _publish_ready_step_removed():
+    def edit(wf, text):
+        job = _gate_job(wf, "publish")
+        job["steps"] = [step for step in job["steps"]
+                        if "tools/release/check_publish_ready.py" not in str(step.get("run") or "")]
+        return wf, text
+    return edit
+
+
+def _publish_ready_moved_after_pypi():
+    def edit(wf, text):
+        job = _gate_job(wf, "publish")
+        step = _publish_ready_step(wf)
+        job["steps"].remove(step)
+        job["steps"].append(step)
+        return wf, text
+    return edit
+
+
+def _publish_ready_continue_on_error():
+    def edit(wf, text):
+        _publish_ready_step(wf)["continue-on-error"] = True
+        return wf, text
+    return edit
+
+
+def _publish_ready_swallows_exit():
+    def edit(wf, text):
+        step = _publish_ready_step(wf)
+        step["run"] = str(step["run"]).replace('--commit "$commit"', '--commit "$commit" || true')
+        return wf, text
+    return edit
+
+
+def _publish_ready_env_dropped(key: str):
+    def edit(wf, text):
+        (_publish_ready_step(wf).get("env") or {}).pop(key, None)
+        return wf, text
+    return edit
+
+
+def publish_ready_problems(wf: dict, text: str) -> list[str]:
+    """The unified preconditions run after the receipt verifies and before PyPI, and their exit reaches the job.
+
+    The publish-ready step is the one place the preconditions that are not receipt fields are enforced, so it must
+    be present, must run the checker (not echo it), must pass the receipt, version and commit, must run before
+    PyPI, must not be skipped or swallow the checker's exit, and must hand the checker the two things it reads
+    from the environment: the signer allow-list and the decision source. The three verify steps must also name the
+    extended gate set in `--require`, because the verifier enforces it by the receipt's release.
+    """
+    publish = _gate_job(wf, "publish")
+    if publish is None:
+        return ["no publish job"]
+    steps = _steps(publish)
+    ready = [step for step in steps if "tools/release/check_publish_ready.py" in str(step.get("run") or "")]
+    if not ready:
+        return ["publish has no step that runs check_publish_ready.py"]
+    problems = []
+    step = ready[0]
+    run = str(step.get("run") or "")
+    for flag in ("--receipt", "--version", "--commit"):
+        if flag not in run:
+            problems.append(f"the publish-ready step does not pass {flag} to the checker")
+    ready_index = _index(steps, "tools/release/check_publish_ready.py")
+    pypi_index = _index(steps, "Publish to PyPI")
+    if pypi_index < 0:
+        pypi_index = next((index for index, candidate in enumerate(steps)
+                           if "gh-action-pypi-publish" in str(candidate.get("uses") or "")), -1)
+    if pypi_index >= 0 and ready_index > pypi_index:
+        problems.append("the publish-ready step runs after Publish to PyPI")
+    if step.get("continue-on-error") not in (None, False):
+        problems.append("the publish-ready step carries continue-on-error, so a refusal leaves publish green")
+    commands = _commands(run)
+    if any("check_publish_ready.py" in command and re.search(r"\|\|\s*(true|:|exit\s+0)\b", command)
+           for command in commands):
+        problems.append("the publish-ready step swallows the checker's exit with `|| true`")
+    env = step.get("env") or {}
+    if env.get("RELEASE_SIGNERS") != "${{ vars.RELEASE_SIGNERS }}":
+        problems.append("the publish-ready step does not pass RELEASE_SIGNERS to the checker")
+    if env.get("DEIXON_GOVERNANCE_REPO") != "${{ vars.DEIXON_GOVERNANCE_REPO }}":
+        problems.append("the publish-ready step does not pass the decision source to the checker")
+    for name in VERIFYING_JOBS:
+        job = _gate_job(wf, name)
+        if job is None:
+            continue
+        for vstep in _verify_steps(job):
+            vrun = str(vstep.get("run") or "")
+            if ("--require " + REQUIRE_SET) not in vrun:
+                for gate in REQUIRE_SET.split(","):
+                    if gate not in vrun:
+                        problems.append(f"{name} does not require the {gate} gate")
+    return problems
+
+
 #: The checks, each keyed by the claim it makes. Every row below names one, so a row cannot be read against a check
 #: it does not drive.
 GATE_CHECKS = {
@@ -2247,6 +2391,7 @@ GATE_CHECKS = {
     "tokens": lambda wf, text: token_problems(wf),
     "header": lambda wf, text: header_problems(text),
     "public-text": lambda wf, text: _no_private_record_problems(text),
+    "publish-ready": lambda wf, text: publish_ready_problems(wf, text),
 }
 
 #: Rule 12's replay, over the workflow this file reads: (the check, the edit that breaks the claim, the sentence the
@@ -2500,6 +2645,37 @@ GATE_MUTATIONS = {
     # --- the public tree: a citation of a private record is the one thing this workflow may not carry.
     "private-record-cited": (
         "public-text", _private_path_added(), "the workflow names a private path: 'decisions/'"),
+    # --- the unified publish preconditions, one row per precondition the check reads.
+    "publish-ready-step-deleted": (
+        "publish-ready", _publish_ready_step_removed(),
+        "no step that runs check_publish_ready.py"),
+    "require-readiness-dropped": (
+        "publish-ready", _require_gate_dropped("readiness"),
+        "does not require the readiness gate"),
+    "require-engine-suite-dropped": (
+        "publish-ready", _require_gate_dropped("engine-suite"),
+        "does not require the engine-suite gate"),
+    "require-lockstep-dropped": (
+        "publish-ready", _require_gate_dropped("lockstep"),
+        "does not require the lockstep gate"),
+    "require-owner-auth-dropped": (
+        "publish-ready", _require_gate_dropped("owner-auth"),
+        "does not require the owner-auth gate"),
+    "signers-check-dropped": (
+        "publish-ready", _publish_ready_env_dropped("RELEASE_SIGNERS"),
+        "does not pass RELEASE_SIGNERS to the checker"),
+    "trusted-publisher-record-dropped": (
+        "publish-ready", _publish_ready_env_dropped("DEIXON_GOVERNANCE_REPO"),
+        "does not pass the decision source to the checker"),
+    "publish-ready-moved-after-pypi": (
+        "publish-ready", _publish_ready_moved_after_pypi(),
+        "runs after Publish to PyPI"),
+    "publish-ready-continue-on-error": (
+        "publish-ready", _publish_ready_continue_on_error(),
+        "carries continue-on-error"),
+    "publish-ready-swallows-exit": (
+        "publish-ready", _publish_ready_swallows_exit(),
+        "swallows the checker's exit"),
 }
 
 
@@ -2590,3 +2766,113 @@ def test_dropping_a_seat_from_the_shipped_default_refuses_it(name, old, new, ref
         signature={"reviewer": control, "role": "reviewer", "independent": True, "date": "2026-12-13"})))
     assert verify_receipt.main([str(seat), "--tag-commit", COMMIT, "--wheel", WHEEL]) == 0, \
         f"{name}: the shipped verifier refuses a seat its own default names"
+
+
+# ------------------------------------------------------------------- the verifier's --require / --require-full
+
+
+def test_an_older_receipt_keeps_the_four_gate_bar_without_a_flag(tmp_path, capsys):
+    """Neither flag leaves the 0.7.0 bar byte-compatible: four gates, no extended set demanded."""
+    assert _run(tmp_path) == 0
+    assert "pass:" in capsys.readouterr().out
+
+
+def test_require_full_demands_the_extended_set_from_an_older_receipt(tmp_path, capsys):
+    path = tmp_path / "RELEASE-OK.json"
+    path.write_text(json.dumps(_receipt()))
+    assert verify_receipt.main([str(path), "--tag-commit", COMMIT, "--wheel", WHEEL, "--signers", SIGNERS,
+                                "--require-full"]) == 2
+    assert "gate-missing" in capsys.readouterr().out
+
+
+def test_require_names_the_extended_set_but_an_older_receipt_still_uses_the_four_gate_bar(tmp_path, capsys):
+    """`--require` only names what to demand once the set is active; it does not force it for an older receipt."""
+    path = tmp_path / "RELEASE-OK.json"
+    path.write_text(json.dumps(_receipt()))
+    assert verify_receipt.main([str(path), "--tag-commit", COMMIT, "--wheel", WHEEL, "--signers", SIGNERS,
+                                "--require", "readiness,engine-suite,lockstep,owner-auth"]) == 0
+
+
+def test_an_expanded_receipt_passes_with_and_without_require_full(tmp_path, capsys):
+    path = tmp_path / "RELEASE-OK.json"
+    path.write_text(json.dumps(_expanded_receipt()))
+    argv = [str(path), "--tag-commit", COMMIT, "--wheel", WHEEL, "--signers", SIGNERS]
+    assert verify_receipt.main(argv) == 0
+    assert verify_receipt.main(argv + ["--require-full"]) == 0
+
+
+def test_an_expanded_receipt_missing_an_extended_gate_is_refused(tmp_path, capsys):
+    receipt = _expanded_receipt(gates=[gate for gate in _expanded_receipt()["gates"]
+                                       if gate["name"] != "lockstep"])
+    path = tmp_path / "RELEASE-OK.json"
+    path.write_text(json.dumps(receipt))
+    assert verify_receipt.main([str(path), "--tag-commit", COMMIT, "--wheel", WHEEL, "--signers", SIGNERS]) == 2
+    assert "lockstep" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------- check_publish_ready.py refusals
+
+
+def _ready_receipt(tmp_path, receipt=None) -> Path:
+    path = tmp_path / "RELEASE-OK.json"
+    path.write_text(json.dumps(receipt if receipt is not None else _expanded_receipt()))
+    return path
+
+
+def _decision(tmp_path, body: str) -> Path:
+    decision = tmp_path / "decision.md"
+    decision.write_text(body)
+    return decision
+
+
+def test_check_publish_ready_refuses_an_unset_signer_list(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("RELEASE_SIGNERS", raising=False)
+    path = _ready_receipt(tmp_path)
+    decision = _decision(tmp_path, f"authorizes release 0.8.0 at {COMMIT}\n"
+                                   "trusted publisher registered for release-gate.yml and the pypi environment\n")
+    assert check_publish_ready.main(["--receipt", str(path), "--version", "0.8.0", "--commit", COMMIT,
+                                     "--decision", str(decision)]) == 2
+    assert "RELEASE_SIGNERS is unset or empty" in capsys.readouterr().out
+
+
+def test_check_publish_ready_refuses_without_a_decision_source(tmp_path):
+    path = _ready_receipt(tmp_path)
+    lines = check_publish_ready.refusal_lines(str(path), "0.8.0", COMMIT, None, {"RELEASE_SIGNERS": SIGNERS})
+    assert any("no decision source" in line for line in lines)
+
+
+def test_check_publish_ready_refuses_a_decision_that_names_a_wrong_sha(tmp_path):
+    path = _ready_receipt(tmp_path)
+    decision = _decision(tmp_path, "authorizes release 0.8.0 at " + "f" * 40 + "\n"
+                                   "trusted publisher registered for release-gate.yml and the pypi environment\n")
+    lines = check_publish_ready.refusal_lines(str(path), "0.8.0", COMMIT, [str(decision)],
+                                               {"RELEASE_SIGNERS": SIGNERS})
+    assert any("owner-auth-missing" in line for line in lines)
+
+
+def test_check_publish_ready_refuses_without_a_trusted_publisher_attestation(tmp_path):
+    path = _ready_receipt(tmp_path)
+    decision = _decision(tmp_path, f"authorizes release 0.8.0 at {COMMIT}\n")
+    lines = check_publish_ready.refusal_lines(str(path), "0.8.0", COMMIT, [str(decision)],
+                                               {"RELEASE_SIGNERS": SIGNERS})
+    assert any("trusted-publisher-missing" in line for line in lines)
+
+
+def test_check_publish_ready_passes_when_all_preconditions_hold(tmp_path):
+    path = _ready_receipt(tmp_path)
+    decision = _decision(tmp_path, f"authorizes release 0.8.0 at {COMMIT}\n"
+                                   "trusted publisher registered for release-gate.yml and the pypi environment\n")
+    lines = check_publish_ready.refusal_lines(str(path), "0.8.0", COMMIT, [str(decision)],
+                                               {"RELEASE_SIGNERS": SIGNERS})
+    assert lines == []
+
+
+def test_check_publish_ready_refuses_a_receipt_missing_an_extended_gate(tmp_path):
+    receipt = _expanded_receipt(gates=[gate for gate in _expanded_receipt()["gates"]
+                                       if gate["name"] != "engine-suite"])
+    path = _ready_receipt(tmp_path, receipt)
+    decision = _decision(tmp_path, f"authorizes release 0.8.0 at {COMMIT}\n"
+                                   "trusted publisher registered for release-gate.yml and the pypi environment\n")
+    lines = check_publish_ready.refusal_lines(str(path), "0.8.0", COMMIT, [str(decision)],
+                                               {"RELEASE_SIGNERS": SIGNERS})
+    assert any("extended-gates-missing" in line and "engine-suite" in line for line in lines)

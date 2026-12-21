@@ -2,7 +2,7 @@
 """The release receipt, checked where the release is assembled.
 
     verify_receipt.py <receipt> --tag-commit <sha> [--wheel <sha256> | --wheel-file <path>]
-                      [--release <version>] [--signers NAME,NAME]
+                      [--release <version>] [--signers NAME,NAME] [--require GATE,...] [--require-full]
 
 Two places check a release receipt and they check different halves of it. The local ``pre-push`` hook runs the
 release process's own verifier where the inputs it read are on disk, so that one re-derives their digest. This
@@ -45,6 +45,12 @@ the run, which is the point of binding inputs. What the gates said is covered by
 hashes every field this script reads (the gates with their summaries, the ledger counts, the battery cells, the
 signature block, ``written_at``) and the four inputs' bytes; no sentence here claims the signature vouches for it.
 
+The extended gate set. A receipt for a release at or after 0.8.0 must also carry four more gates -- ``readiness``,
+``engine-suite``, ``lockstep`` and ``owner-auth`` -- each with exit 0 and a non-empty summary. ``--require`` names
+the extra gates to demand (defaulting to those four) and ``--require-full`` forces the extended set whatever the
+receipt's release says; with neither flag an older receipt keeps the four-gate bar it was written for. A receipt of
+another format is still refused.
+
 Exit codes: 0 the receipt verifies; 2 any refusal. Nothing here writes anything.
 """
 
@@ -67,6 +73,14 @@ RANKED_ROWS = 79
 
 #: The gates the receipt must carry, each with a verdict.
 GATE_NAMES = ("adequacy", "matrix", "gap-ledger", "battery")
+
+#: The extra gates a receipt for a release at or after 0.8.0 must also carry. ``--require`` overrides this list;
+#: ``--require-full`` forces the extended set whatever the receipt's release says.
+EXTENDED_GATES = ("readiness", "engine-suite", "lockstep", "owner-auth")
+
+#: The first release whose receipt carries the extended set. An older receipt keeps the four-gate bar it was
+#: written for unless ``--require-full`` is passed.
+EXTENDED_MIN_VERSION = (0, 8, 0)
 
 MARKER = "deixon release receipt"
 
@@ -169,12 +183,40 @@ def check_release(receipt: dict, release: str | None) -> None:
         )
 
 
-def check_gates(receipt: dict) -> None:
+def _version_parts(release: str | None) -> tuple[int, ...]:
+    """A dotted version as integers, so the extended-set rule can compare ``0.8.0`` without string tricks.
+
+    A release number is three numeric components (``0.7.0``); anything else -- a suffix, a build tag, or nothing at
+    all -- is not a version this rule can place, so it counts as older than the extended-set floor.
+    """
+    text = str(release or "").strip()
+    parts = text.split(".")
+    if len(parts) < 2 or not all(part.isdigit() for part in parts):
+        return ()
+    return tuple(int(part) for part in parts)
+
+
+def extended_required(require_full: bool, release: str | None) -> bool:
+    """Whether the extended gate set is demanded: forced by ``--require-full``, else only from 0.8.0.
+
+    A receipt that certifies 0.7.0 keeps the four-gate bar it was written for; a receipt for 0.8.0 or later is the
+    new shape and must carry the extra gates. ``--require-full`` is the test and the escape hatch that demands the
+    extended set whatever the receipt says.
+    """
+    if require_full:
+        return True
+    return _version_parts(release) >= EXTENDED_MIN_VERSION
+
+
+def check_gates(receipt: dict, require: tuple[str, ...], extended: bool) -> None:
     gates = {gate.get("name"): gate for gate in receipt.get("gates") or [] if isinstance(gate, dict)}
-    missing = [name for name in GATE_NAMES if name not in gates]
+    required = list(GATE_NAMES)
+    if extended:
+        required += list(require or ())
+    missing = [name for name in dict.fromkeys(required) if name not in gates]
     if missing:
         raise _refuse("gate-missing", f"the receipt carries no {', '.join(missing)} gate")
-    for name in GATE_NAMES:
+    for name in dict.fromkeys(required):
         gate = gates[name]
         if gate.get("exit") != 0:
             raise _refuse("gate-missing", f"the receipt records {name} exit {gate.get('exit')}: a failing gate is not a receipt")
@@ -219,12 +261,13 @@ def check_signature(receipt: dict, signers: tuple[str, ...]) -> None:
 
 
 def verify(receipt_path: Path, tag_commit: str, wheel: str, signers: str | None,
-           release: str | None = None) -> dict:
+           release: str | None = None, require: tuple[str, ...] = (),
+           require_full: bool = False) -> dict:
     receipt = read_receipt(receipt_path)
     names = allowed_signers(signers)
     check_candidate(receipt, tag_commit, wheel)
     check_release(receipt, release)
-    check_gates(receipt)
+    check_gates(receipt, require, extended_required(require_full, receipt.get("release")))
     check_counts(receipt)
     check_signature(receipt, names)
     return {
@@ -249,6 +292,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--signers", default=None,
                     help="comma-separated named reviewers who may sign (default $RELEASE_SIGNERS, else "
                          + ",".join(DEFAULT_SIGNERS) + ")")
+    ap.add_argument("--require", default=None, metavar="GATE,...",
+                    help="extra gates to demand when the extended set is active (default "
+                         + ",".join(EXTENDED_GATES) + ")")
+    ap.add_argument("--require-full", action="store_true",
+                    help="demand the extended gate set whatever the receipt's release says")
     args = ap.parse_args(argv)
     wheel = args.wheel
     if wheel is None:
@@ -256,8 +304,10 @@ def main(argv: list[str] | None = None) -> int:
             print("refused: unreadable: no wheel digest and no wheel file to measure")
             return 2
         wheel = wheel_digest(Path(args.wheel_file))
+    require = EXTENDED_GATES if args.require is None else _names(args.require)
     try:
-        result = verify(Path(args.receipt), args.tag_commit, wheel, args.signers, args.release)
+        result = verify(Path(args.receipt), args.tag_commit, wheel, args.signers, args.release,
+                        require=require, require_full=args.require_full)
     except Refused as exc:
         print(f"refused: {exc}")
         return 2

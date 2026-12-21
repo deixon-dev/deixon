@@ -106,10 +106,17 @@
 #   3. A repository variable `RELEASE_SIGNERS`, the comma-separated named reviewers whose signature a receipt must
 #      carry. The three reviewer roles are `evaluator`, `release-reviewer` and a third role, and the value is `evaluator,release-reviewer` followed by that third role -- which is also what the verifier ships with, so
 #      an unset variable accepts a role's signature rather than refusing every receipt. Set it to override that
-#      default; set it and the default stops applying.
+#      default; set it and the default stops applying. The publish preconditions refuse an unset or empty value,
+#      so a publish cannot fall through to the default by accident.
 #   4. A PyPI trusted publisher registered for **this file's name**, `release-gate.yml`, and the `pypi` environment.
 #      PyPI binds a trusted publisher to one workflow filename (and one environment), so a registration made for
 #      another workflow does not cover this one: publishing from here fails with no token and no registration.
+#      PyPI does not expose that registration to a readable endpoint, so a recorded decision must attest it; the
+#      publish preconditions read that attestation and refuse when it is absent.
+#   5. A recorded decision naming the version and the commit being published, read by the publish preconditions
+#      from the decision source named by the `DEIXON_GOVERNANCE_REPO` repository variable (or a `--decision` path).
+#      The preconditions refuse when no decision source is configured, when none names the version and commit, or
+#      when none attests the trusted publisher above.
 #
 # Linux only. Every action is pinned to a full commit SHA. The workflow token reads, except where a job says why:
 # `gate` sets a status, `cut-release` creates a tag and a release, `publish` adds to the release and asks PyPI for
@@ -265,8 +272,9 @@ jobs:
         # verify_receipt.py takes nothing on trust from the receipt: the commit is $GITHUB_SHA, the wheel digest is
         # measured from the wheel built above, the gates and their summaries are read, the ledger's ranked rows are
         # counted, the signer must be one of the named reviewers this repository configures, and a receipt for
-        # another release number is refused when this dispatch names a version. Unset RELEASE_SIGNERS refuses
-        # every receipt, which is the safe direction.
+        # another release number is refused when this dispatch names a version. An unset RELEASE_SIGNERS does not
+        # refuse a receipt -- the verifier admits the three roles it ships with -- but the unified publish
+        # preconditions refuse an unset or empty value, which is the safe direction.
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
@@ -282,10 +290,12 @@ jobs:
           check() {
             if [ -n "${VERSION:-}" ]; then
               python3 tools/release/verify_receipt.py "$1" \
-                --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+                --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION" \
+                --require readiness,engine-suite,lockstep,owner-auth
             else
               python3 tools/release/verify_receipt.py "$1" \
-                --tag-commit "$commit" --wheel-file "$wheel"
+                --tag-commit "$commit" --wheel-file "$wheel" \
+                --require readiness,engine-suite,lockstep,owner-auth
             fi
           }
           if [ -f receipt/RELEASE-OK.json ]; then
@@ -446,7 +456,8 @@ jobs:
           mkdir -p receipt
           check() {
             python3 tools/release/verify_receipt.py "$1" \
-              --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+              --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION" \
+              --require readiness,engine-suite,lockstep,owner-auth
           }
           if [ -f receipt/RELEASE-OK.json ]; then
             check receipt/RELEASE-OK.json
@@ -740,12 +751,28 @@ jobs:
             echo "tag v$VERSION names $commit and this dispatch is $GITHUB_SHA: dispatch from the tag's commit." >&2
             exit 1
           fi
+          echo "commit=$commit" >> "$GITHUB_ENV"
           wheels=$(ls dist/*.whl | wc -l | tr -d ' ')
           test "$wheels" = "1" || { echo "expected one wheel from the release, found $wheels" >&2; exit 1; }
           wheel=$(ls dist/*.whl)
           echo "wheel $wheel ($(sha256sum "$wheel"))"
           python3 tools/release/verify_receipt.py receipt/RELEASE-OK.json \
-            --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION"
+            --tag-commit "$commit" --wheel-file "$wheel" --release "$VERSION" \
+            --require readiness,engine-suite,lockstep,owner-auth
+      - name: Publish — the unified preconditions
+        # After the receipt verifies, the preconditions that are not receipt fields: a configured signer
+        # allow-list, the extended gate set (for 0.8.0 and later), and the recorded decision attesting the
+        # trusted publisher and naming the version and commit. check_publish_ready.py reads and refuses; its exit
+        # is this step's, so a refusal stops the publish before PyPI.
+        env:
+          RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
+          DEIXON_GOVERNANCE_REPO: ${{ vars.DEIXON_GOVERNANCE_REPO }}
+        run: |
+          set -eu
+          python3 tools/release/check_publish_ready.py \
+            --receipt receipt/RELEASE-OK.json \
+            --version "$VERSION" \
+            --commit "$commit"
       - name: Publish to PyPI
         # PyPI first: a version on PyPI can never be replaced, so a re-run skips it rather than failing. The wheel
         # is the one cut-release built and this job just verified a receipt against.
