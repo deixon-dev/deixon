@@ -148,3 +148,40 @@ the environment it hands a child, not what the child does with it: a program tha
 Contracts shared between repositories live in a registry folder outside any repo
 (see [sharing-between-repositories.md](sharing-between-repositories.md)). With no
 registry configured, everything behaves exactly as above.
+
+## Appendix: configuration reference
+
+Defaults are the engine's (`survey/policy.py`, `deploy/answers.py`); absent = default.
+A `first_look` value weaker than the default counts only with the person's yes —
+otherwise the default is used and the report says so; never narrow the scan by hand.
+
+| key | default | effect |
+|---|---|---|
+| `first_look.depth_slices` / `checker_seconds` | 3 / 600 | depth-check slots; total checker seconds for layer 3 |
+| `first_look.depth_threshold` | 1.5 | at/above: chosen, skipped with a reason, or screened-falsified; below needs a reason |
+| `first_look.screen_slices` | 50 | screened before depth; default 50 scales (top 10% per track, floor 50), an explicit non-50 number is literal, `all` reads every proposal, 0 disables |
+| `first_look.structural_depth_slices` / `structural_screen_slices` | 2 / `all` | structural track's own depth budget; `all` screens at most 25 |
+| `first_look.depth_fraction` / `depth_max` / `reserved_severity_slot` | absent (0.15 / 30 / true in a full read) | full read only: depth budget `max(depth_slices, ceil(f × survivors))`, its cap, and one slot for the most severe survivor; absent = off / no cap / off |
+| `sweep.every_days` / `sweep.modules_per_sweep` | 14 / 2 | a module unexamined this long is due; this many modules per sweep |
+| `judge.enabled` / `backends` / `provider`+`model` / `budget_tokens` | false / `[hand-back]` / absent / absent | direct-model choice, written from your answer; provider and model come as a pair or neither; absent cap = engine default |
+| `judge.allow_uncalibrated` / `uncalibrated_requires_consensus` | false / true | a tabled judgment + untested model may answer only flagged, and only with corroborating runs when consensus is on |
+| `registry` / `evidence.*` | none / static-only | shared-contracts folder (see sharing guide); evidence is retired — static-only, a policy recording another choice is ignored |
+
+`answers.yaml` (frozen at run start; without `decided_by.client` it is refused): `deployment` names the conditions verdicts are read under (`confirm: true` confirms once no dimension is unknown); `evidence`/`judge` mirror `policy.yaml`'s minus `decided_by` (judge backends default to all three when absent); `sharing`/`usage`/`start_method`/`process_target`/`process_lock`/`loop` answer deployment questions per class, object, or function (`usage` also: `close_concurrent`, who runs the loop); `options` sets non-default values — `_unlisted: default` evaluates unlisted guards at their code default; `progress`/`failure`: what must return, which failures must be survived; `scope` — `unused` drops a module's proposals/confirmations, most specific wins; `scenarios.accepted`: 12-hex digests accepted headlessly (listed in the done report); `questions`: answers `ask_user` by id; `reentrant`: per resource `refuse` / `serialize` / `independent-resources`, never defaulted — unanswered stays open.
+
+| variable | default | effect |
+|---|---|---|
+| `DX_MEM_LIMIT_MB` / `DX_HEAVY_SLOTS` / `DX_JAVA_HEAP_MB` | 4096 / 2 / 4096 | memory ceiling (`0` disables the first, passes no `-Xmx` for the third); machine-wide heavy extract slots (`0` disables) |
+| `DEIXON_JAVA` / `JAVA_HOME`, `DEIXON_GO` | unset | JDK and Go binaries to use (else install locations / `PATH`); validated before use |
+| `DX_GO_EXTRACT`, `DX_JAVA_EXTRACT_JAR`, `DX_JAVA_REPLAY_JAR`, `APALACHE_MC` | unset | extractor/replay jars and the Apalache binary to use instead of the built/downloaded ones; a named `APALACHE_MC` that is not executable refuses |
+| `DX_JAVA_CACHE` / `DX_GO_CACHE` / `DX_NODE_CACHE` / `DX_LEAN_CACHE` | on | per-language extractor caches; `=0` disables that cache |
+| `DX_STDIO_EOF_GRACE_S` | 0.5 | seconds the stdio loop gets to return by itself after stdin EOF before the process leaves anyway |
+| `DEIXON_HOME`, `XDG_CACHE_HOME` | unset | `DEIXON_HOME` is the `DX_HOME` alias fallback; else the root is `$XDG_CACHE_HOME/deixon`, else `~/.cache/deixon` |
+| `DEIXON_CHECKER_REGISTRY` | `<home>/checkers` | where fetched checkers are registered/found |
+| `DEIXON_PYTHON`, `DEIXON_TOUCHED=0` | unset | interpreter baked into an installed hook; `=0` turns the hook's touched-slice section off (it proposes on the whole package instead) |
+| `DEIXON_VERIFIER`, `DEIXON_RELEASE_RECEIPT`, `DEIXON_RECEIPT_COMMAND`, `DEIXON_RELEASE_WHEEL[_SHA256]`, `DEIXON_EVALS_REPO` | unset | release-receipt family for hook install: with no verifier configured install is refused; the receipt defaults beside the verifier (or under `DEIXON_EVALS_REPO`) |
+
+Run-pool knobs are tabled under [Scratch: the run pool](#scratch-the-run-pool-not-in-your-tree);
+`DX_TOOLS_DIR`, `DX_PROGRESS`, `DX_LEAN_EXTRACT`, `DEIXON_JUDGE_*`, `DEIXON_READER_COMMAND`,
+`DEIXON_DRIVER_*`, `DEIXON_REGISTRY`, `DEIXON_GUARD`/`DEIXON_REVIEW`, `GH_TOKEN` are
+documented where they bite (getting-started, field guide, lean audit, bot teams, sharing, use-cases).

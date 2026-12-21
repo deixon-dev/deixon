@@ -295,6 +295,15 @@ Example: `S1 AcquireCreate (R1, R3): Given conns = {} … When
 AcquireCreate("t1") Then conns = {1}` — the shortest behavior ending
 in that action, tagged with its requirements.
 
+Two readable layers, different guarantees. `scenarios.feature` is
+generated from the checked model, so its Given/When/Then can promise
+only what that model does — accept or dispute it and the model
+answers. The `tutorial_spec` walkthrough is agent-narrated
+explanation on top: why the slice was chosen, how variables and
+steps map to code, and anything it cannot resolve is marked, never
+guessed. Read the scenarios as the contract; treat the walkthrough
+as a guided tour, not a second contract.
+
 ## Fresh readers and origins
 
 The agent that held the conversation wrote both the requirements document and the spec built from it. An assumption it

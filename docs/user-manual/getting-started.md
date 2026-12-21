@@ -31,12 +31,13 @@ gh release download v0.7.0 -R deixon-dev/deixon -p "*.whl"
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
-That is the 0.7.0 release wheel, built and published once (a wheel is not byte-reproducible here, so the
-release is never rebuilt). `pip install deixon-engine` also works, but it installs whatever the Python package
+That is the 0.7.0 release wheel, built and published once (with the same toolchain
+and `SOURCE_DATE_EPOCH` a rebuild of that commit is the same file, but the release
+is never rebuilt — it is retagged with the exact published bytes). `pip install deixon-engine` also works, but it installs whatever the Python package
 index holds, and the index lags a fresh release: it carries 0.6.0 while 0.7.0 is the release. Either way you can
 install from a checkout with `pip install /path/to/deixon`.
 
-(The eleven agent skills ship inside the package, under
+(The thirteen agent skills ship inside the package, under
 `deixon_engine/skills/`, and the server hands them to your agent itself —
 nothing to copy or configure. The user guides stay in the repo; clone it
 too if you want them locally.)
@@ -90,8 +91,10 @@ piped output stays a single JSON document).
 
 Open your agent in the project folder. It asks one question first — *what are we
 doing?* — and routes from your answer, so you never need to pick a skill or a doc
-yourself. Behind the scenes it verifies the design with formal models (Alloy for
-structure, TLA+ for behavior) and the code it writes must satisfy them; the specs live
+yourself. Behind the scenes it checks formal models against your requirements
+(Alloy for structure, TLA+ for behavior — in the worked examples in
+[claims](../claims.md), gaps and contradictions were found and resolved with you)
+and the code it writes is checked against them; the specs live
 in `.deixon/` if you ever want to look, and the acceptance scenarios in plain
 English are the contract you actually read.
 

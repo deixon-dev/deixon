@@ -149,6 +149,18 @@ Every report line ends in an action. The common ones:
   an intent item was marked accepted, but not by you. Action: answer `accept_intent_item`'s
   question, or ground the item in a property.
 
+## When you want to see a spec
+
+You never need to open a TLA+ or Alloy file: ask your agent, in chat,
+*"Walk me through this spec"* (or name the slice). It runs
+`tutorial_spec`, an agent-mediated walkthrough it narrates for you:
+why this slice was chosen (its rank and reason), the goal (the
+properties checked, in their claim words), a tour of the blocks, and
+how each variable and step maps to code. Ask for `side_by_side`
+(true) and it adds paired spec/code excerpts, step by step.
+A mapping it cannot resolve is marked as unresolved — never guessed:
+ask what would resolve it instead of accepting a plausible link.
+
 ## Long waits
 
 Long calls open with a time estimate from the size of your tree, then

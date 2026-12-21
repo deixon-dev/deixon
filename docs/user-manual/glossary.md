@@ -50,5 +50,6 @@ One-line definitions. Every term expands into [key-concepts.md](key-concepts.md)
 - **SQL shared write** — a Python proposer pattern: raw-SQL reads and writes sharing state across paths, losing updates; guard with one lock or make the update atomic.
 - **Timed document** — requirements whose sentences name durations or timing words ("within 3 days", "promptly"): it raises one question about what measures those times, until a step tags a clock or timer input.
 - **TLA+** — the behavioral checker: describes states and actions; TLC explores every reachable state at small scope.
+- **tutorial_spec / walkthrough** — the agent-narrated tour of a spec run by `tutorial_spec`: why the slice was chosen, its goal and blocks, and how each variable/step maps to code; unresolved mappings are marked, never guessed.
 - **Withdrawal proposed** — a bug the agent asked to withdraw that the person has not agreed to. It stays in the report, marked, until they say yes.
 - **Witness** — a run showing the model can do something interesting. An unsatisfiable witness means a vacuous model.
