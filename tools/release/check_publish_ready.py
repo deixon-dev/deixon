@@ -20,7 +20,7 @@ Each of the following is a refusal, printed as its own line, and any refusal exi
 ``trusted-publisher-missing`` no decision records the PyPI trusted-publisher attestation for ``release-gate.yml``
                             and the ``pypi`` environment.
 
-The decision source is the governance decisions directory: ``--decision PATH`` names files directly, otherwise
+The decision source is the decision record: ``--decision PATH`` names files directly, otherwise
 ``$DEIXON_GOVERNANCE_REPO`` is read and its ``decisions/*.md`` files are searched. The two decision preconditions
 are text searches over those files, not a check of PyPI's settings (PyPI does not expose the registration to a
 readable endpoint): the attestation is a recorded line, and its absence is the refusal. The trusted-publisher
@@ -50,7 +50,7 @@ _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def resolve_decision_paths(decision_paths: list[str] | None, env: dict) -> list[Path] | None:
-    """Where the decision record lives: the named files, else the governance decisions directory, else nothing.
+    """Where the decision record lives: the named files, else the decision-record directory, else nothing.
 
     ``None`` means "no source was configured" -- distinct from "the configured source held no files", which is an
     empty list and therefore fails the decision checks on its own.
