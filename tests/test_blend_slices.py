@@ -12,6 +12,8 @@ run**; and nothing here reports that an instruction set and a codebase correspon
 
 from __future__ import annotations
 
+import asyncio
+import json
 import textwrap
 
 import pytest
@@ -26,7 +28,9 @@ from deixon_engine.blend.errors import Refused
 from deixon_engine.blend.join import MAX_SUBJECT_SITES, join, novelty, read_subject, score
 from deixon_engine.blend.composition import blend_percentage, measure_composition, report_line
 from deixon_engine.blend.report import instruction_slices, summary
-from blend_mutations import MUTATIONS, composition_trees, fixtures, measure_all, render
+from deixon_engine.mcp import server as SERVER_MODULE
+from deixon_engine.refine.begin import note_stateless
+from blend_mutations import MUTATIONS, below_threshold_tree, composition_trees, fixtures, measure_all, render
 
 FIXTURES = "tests/fixtures/blend"
 
@@ -144,6 +148,57 @@ def test_code_without_an_instruction_half_is_refused_not_sliced():
     assert "no instruction file" in str(exc.value)
 
 
+@pytest.mark.parametrize(("name", "source_file"), [
+    ("java-degraded", "Writer.java"),
+    ("go-degraded", "writer.go"),
+])
+def test_java_and_go_trees_are_refused_at_the_boundary_not_read_as_python(name, source_file):
+    """C-BLEND-1 scopes Node and Python; positive Java/Go joins are out of scope for this cut.
+
+    A Java/Go tree is discovered as its own language with its source file counted as production, but it has
+    no manifest entry this cut reads, so the boundary refuses it as "no entry point" and the slice entry
+    point raises ``BlendRefused``. The source file is counted, never AST-read as Python and never positively
+    joined.
+    """
+    language = name.split("-")[0]
+    tree = _root(name)
+    assert language_of(tree) == language
+    boundary = discover(tree)
+    assert boundary.language == language
+    assert boundary.entries == []
+    assert boundary.production_files == [source_file]
+    assert boundary.unparsed == []
+    assert boundary.qualifies() == (False,
+                                    "no entry point the instructions can name: a declaration with no implementation")
+    with pytest.raises(BlendRefused) as exc:
+        instruction_slices(tree)
+    assert "no entry point the instructions can name" in str(exc.value)
+    comp = measure_composition(tree)
+    assert comp["verdict"] == "REFUSED" and comp["refusal"] == "no-code-half"
+    assert "scope note" in comp["scope_note"] and "never a verdict" in comp["scope_note"]
+
+
+def test_the_declaration_only_fixture_is_a_scope_note_not_a_finding():
+    """The declaration-only fixture declares an effect no code consumes: its boundary and anchor are
+    asserted, and the slice refuses it as ``declaration-only`` rather than reporting an absence. The
+    fixture is exactly what its name says, not vestigial."""
+    boundary = discover(_root("declaration-only"))
+    assert boundary.language == "node"
+    assert [(f.rel, f.kind) for f in boundary.instruction_files] == [("SKILL.md", "skill")]
+    kinds = {(e.name, e.kind, e.rel) for e in boundary.entries}
+    assert ("journal-tools", "manifest-main", "index.js") in kinds
+    assert ("journal-tools", "registry-export", "lib/journal.js") in kinds
+    anchors = read_anchors(boundary.instruction_files)
+    assert len(anchors.anchors) == 1
+    anchor = anchors.anchors[0]
+    assert anchor.subjects == ("journal",) and anchor.declares_cardinality is True
+    assert anchor.quote == "- `journal` must be written exactly once per append."
+    assert anchor.file == "SKILL.md" and anchor.line == 10
+    record = instruction_slices(_root("declaration-only"), check_model=False)
+    assert record["rows"] == [] and record["findings"] == []
+    assert "declaration-only" in {r["refused"] for r in record["refusals"]}
+
+
 # ------------------------------------------------------------------------------------------------------- join
 
 
@@ -227,6 +282,16 @@ def test_priority_is_the_design_s_formula_and_the_threshold_excludes_only_its_st
     assert score(0.6, 0.7, 0.6, 0.0) == 53           # the class 60 excludes
     assert score(0.8, 0.7, 0.6, 0.0) == 60           # the weakest class it admits
     assert score(0.8, 1.0, 1.0, 1.0) == 93
+
+
+def test_a_below_threshold_row_is_not_speced_even_with_a_control_gap(tmp_path):
+    """A candidate below the 60 priority threshold stays out of the speced set even when R>=0.7 and C>0:
+    the threshold, not the reach or the control gap, is the gate that refuses it."""
+    boundary = discover(below_threshold_tree(tmp_path))
+    rows, refusals = join(read_anchors(boundary.instruction_files).anchors, boundary,
+                          reader_for(boundary), code_only_spans=[("lib/thing.js", 2)])
+    assert not refusals
+    assert rows[0].priority == 53 and rows[0].eligible is False
 
 
 def test_novelty_is_decided_by_span_never_by_similarity():
@@ -407,6 +472,41 @@ def test_composition_is_recomputed_from_the_tree_and_not_stored(tmp_path):
     assert measure_composition(tree)["blend_percentage"] == 50
 
 
+# -------------------------------------------------------------------------------------------------- MCP surface
+
+
+def _mcp_blend_body(tree) -> dict:
+    note_stateless(str(tree), "the blend MCP-surface test drives instruction_slices after a note_stateless")
+    server = SERVER_MODULE.build_server(prerequisite_problems=[])
+    result = asyncio.run(server.call_tool("instruction_slices", {"root": str(tree)}))
+    assert not result.is_error, f"instruction_slices answered a transport error: {result}"
+    text = "".join(getattr(block, "text", "") for block in (result.content or []))
+    return json.loads(text)
+
+
+def test_the_mcp_blend_surface_reports_rows_controls_and_census():
+    """The positive MCP surface: call_tool("instruction_slices") on the guarded and unguarded fixtures
+    returns the same subject/obligation rows, controls and census keys the library tests assert."""
+    guarded = _mcp_blend_body(_root("guarded"))
+    assert "refused" not in guarded
+    assert [r["verdict"] for r in guarded["rows"]] == ["ENFORCED", "ENFORCED", "ENFORCED"]
+    assert [s["subject"] for r in guarded["rows"] for s in r["subjects"]] == ["root", "root", "archive"]
+    assert guarded["findings"] == []
+    assert guarded["controls"]["enforced_rows"] == 3
+    assert {"control", "counts", "verdict", "writer_universe"} <= set(guarded["census"])
+
+    unguarded = _mcp_blend_body(_root("unguarded"))
+    assert "refused" not in unguarded
+    finding = next(r for r in unguarded["rows"] if r["verdict"] == "ABSENT")
+    assert finding["anchor"]["quote"].startswith("- `archive` must be an absolute path")
+    assert finding["subjects"][0]["subject"] == "archive"
+    assert finding["subjects"][0]["unguarded"][0]["at"] == "lib/ledger.js:24"
+    assert finding["priority"] == 93 and finding["eligible"] is True
+    assert unguarded["findings"] == [finding["row"]]
+    assert unguarded["controls"]["enforced_rows"] == 2
+    assert {"control", "counts", "verdict", "writer_universe"} <= set(unguarded["census"])
+
+
 # ----------------------------------------------------------------------------------------- break verification
 
 
@@ -422,5 +522,10 @@ def test_every_break_verification_row_bites_the_test_it_names(tmp_path):
                                              "composition-poles-reported-as-mixed",
                                              "composition-percentage-counts-ignored",
                                              "hook-report-line-wrong-percentage",
-                                             "composition-omitted-from-slice-record"]
+                                             "composition-omitted-from-slice-record",
+                                             "score-threshold-admits-below-threshold",
+                                             "novelty-span-overlap-reported-as-new",
+                                             "max-subject-sites-refusal-dropped",
+                                             "pronoun-anchors-an-empty-subject",
+                                             "registry-export-stays-on-entry-file"]
     assert all(v.bit for v in verdicts), render(verdicts, only_unmeasured=True)

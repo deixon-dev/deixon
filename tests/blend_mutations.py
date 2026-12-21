@@ -63,6 +63,40 @@ def option_tree(base: Path) -> Path:
     return root
 
 
+def below_threshold_tree(base: Path) -> Path:
+    """A tree whose single row scores 53: severity 0.6 (``before``), an internal caller-resolved entry
+    (R 0.7), a mixed guard (C 0.6) and a duplicate code-only span (N 0.0). The 60 priority threshold alone
+    keeps it out of the speced set."""
+    root = base / "below-threshold-tree"
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "package.json").write_text('{"name": "t", "main": "index.js"}\n')
+    (root / "index.js").write_text("module.exports = require('./lib/thing');\n")
+    (root / "lib" / "thing.js").write_text(
+        "function helper(options) {\n"
+        "  pre(options.x);\n"
+        "  if (!options.x) { throw new Error('x required'); }\n"
+        "  return use(options.x);\n"
+        "}\n"
+        "module.exports = helper;\n")
+    (root / "AGENTS.md").write_text(
+        "# Agent guide\n\n### helper(options)\n\n- `x` is a path before `use` reads it.\n")
+    return root
+
+
+def too_many_sites_tree(base: Path) -> Path:
+    """The fixture the MAX_SUBJECT_SITES row is measured on: one subject located at one more site than the
+    attribution cap, so the join refuses it instead of printing a wall of sites."""
+    from deixon_engine.blend.join import MAX_SUBJECT_SITES
+    calls = "".join("  f(options.x);\n" for _ in range(MAX_SUBJECT_SITES + 1))
+    root = base / "too-many-sites-tree"
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "package.json").write_text('{"name": "t", "main": "index.js"}\n')
+    (root / "index.js").write_text("module.exports = require('./lib/m');\n")
+    (root / "lib" / "m.js").write_text(f"function m(options) {{\n{calls}}}\nmodule.exports = m;\n")
+    (root / "AGENTS.md").write_text("### m(options)\n\n- `x` must be a number.\n")
+    return root
+
+
 def _composition_tree(root: Path, *, instruction_lines: int, code_lines: int, code_only: bool = False,
                       instruction_only: bool = False) -> Path:
     """A tree with an exact non-blank line ratio between its instruction and code halves.
@@ -116,7 +150,8 @@ def composition_trees(base: Path) -> dict:
 def fixtures(base: Path) -> dict:
     """Every root the rows read, built once by the test that drives them."""
     return {"guarded": FIXTURES / "guarded", "unguarded": FIXTURES / "unguarded",
-            "option_tree": option_tree(base), **composition_trees(base)}
+            "option_tree": option_tree(base), "below_threshold": below_threshold_tree(base),
+            "too_many_sites": too_many_sites_tree(base), **composition_trees(base)}
 
 
 # ------------------------------------------------------------------------------------ the rows and their probes
@@ -215,6 +250,59 @@ def probe_composition_is_in_the_slice_record(module, roots: dict) -> None:
     assert record["census"].get("composition") == comp, record["census"].get("composition")
 
 
+def probe_a_below_threshold_row_is_not_speced(module, roots) -> None:
+    """test_a_below_threshold_row_is_not_speced_even_with_a_control_gap: the 60 priority threshold is the
+    gate that keeps a C>0, R>=0.7 candidate out; dropping it admits a 53-priority row."""
+    from deixon_engine.blend.boundary import discover
+    from deixon_engine.blend.code import reader_for
+    from deixon_engine.blend.anchors import read_anchors
+    boundary = discover(roots["below_threshold"])
+    rows, refusals = module.join(read_anchors(boundary.instruction_files).anchors, boundary,
+                                 reader_for(boundary), code_only_spans=[("lib/thing.js", 2)])
+    assert not refusals, [r.to_dict() for r in refusals]
+    assert rows and rows[0].priority == 53 and rows[0].eligible is False, rows[0].to_dict()
+
+
+def probe_novelty_is_decided_by_span(module, roots) -> None:
+    """test_novelty_is_decided_by_span_never_by_similarity: a code-only span in the same file but a
+    different line is a refinement (0.5), not a new proposal (1.0)."""
+    from deixon_engine.blend.anchors import Anchor
+    anchor = Anchor("A1", "q", "f.md", 1, "h", 3, "must", 0.8, ("s",))
+    assert module.novelty(anchor, [("a.js", 10)], [("a.js", 99)])[0] == 0.5, \
+        module.novelty(anchor, [("a.js", 10)], [("a.js", 99)])
+
+
+def probe_a_subject_with_too_many_sites_is_refused(module, roots) -> None:
+    """test_a_subject_with_too_many_sites_is_refused_rather_than_attributed: more sites than the cap are
+    refused, never attributed to one obligation."""
+    from deixon_engine.blend.boundary import discover
+    from deixon_engine.blend.code import reader_for
+    from deixon_engine.blend.anchors import read_anchors
+    boundary = discover(roots["too_many_sites"])
+    rows, refusals = module.join(read_anchors(boundary.instruction_files).anchors, boundary,
+                                 reader_for(boundary))
+    assert any(r.reason == "ambiguous-or-unresolved-subject" for r in refusals), \
+        ([r.to_dict() for r in refusals], [row.to_dict() for row in rows])
+
+
+def probe_a_pronoun_takes_the_paragraph_declaration(module, roots) -> None:
+    """test_a_pronoun_takes_the_paragraph_s_declaration_and_nothing_else: a bare pronoun with no paragraph
+    term is unanchored, not anchored to an empty subject."""
+    from deixon_engine.blend.boundary import InstructionFile
+    loose = module.read_anchors([InstructionFile("AGENTS.md", "agents",
+                                                 "### Server\n\nIt must be called before the handshake.\n")])
+    assert loose.anchors == [] and {r.reason for r in loose.refusals} == {"unanchored-prose"}, loose.to_dict()
+
+
+def probe_the_boundary_resolves_the_registry_export(module, roots) -> None:
+    """test_the_boundary_is_the_manifest_s_registry_and_the_instruction_files_kinds_are_printed: the
+    registry export resolves to the file that declares the exported class, not the entry file."""
+    boundary = module.discover(roots["guarded"])
+    registry = [e for e in boundary.entries if e.kind == "registry-export"]
+    assert registry and registry[0].rel == "lib/ledger.js", \
+        [(e.name, e.kind, e.rel) for e in boundary.entries]
+
+
 @dataclass(frozen=True)
 class Mutation:
     """One row of the table: a textual patch over one blend module, and the probe that must fail under it."""
@@ -236,6 +324,12 @@ CONTROL_PASSED = '        passed = control_counts["enforced"] >= 1 and control_c
 MUST_NOT = '    (r"\\bmust not\\b", "must not", 1.0),\n    (r"\\bmust\\b", "must", 0.8),\n'
 CONTROL_SUBJECTS = ("        enforced_only = {s for row in rows for s in [r.subject for r in row.readings if "
                     'r.verdict == "ENFORCED"]}\n')
+THRESHOLD = "        eligible = bool(pr >= 60 and tier >= 0.7 and (c > 0 or census_ok) and not control)\n"
+NOVELTY_OVERLAP = ('        return 0.5, (f"a code-only span touches the same file ({sorted(same_file)}), '
+                   'with a newly quoted "\n')
+MAX_SITES = "            if len(reading.consumes) > MAX_SUBJECT_SITES:\n"
+PRONOUN = "                if not subjects and _PRONOUN.match(unit) and declaration:\n"
+REGISTRY_EXPORT = "rel=imports.get(symbol, main_entry.rel),"
 
 MUTATIONS: list[Mutation] = [
     Mutation(
@@ -318,6 +412,52 @@ MUTATIONS: list[Mutation] = [
         test="test_composition_reports_each_sampled_interior_point_and_the_slice_carries_it",
         probe=probe_composition_is_in_the_slice_record,
         note="the join/census record stops reporting the composition percentage it measured",
+    ),
+    Mutation(
+        name="score-threshold-admits-below-threshold",
+        leaf="join",
+        old=THRESHOLD,
+        new="        eligible = bool(pr >= 0 and tier >= 0.7 and (c > 0 or census_ok) and not control)   # mutation: every priority admits\n",
+        test="test_a_below_threshold_row_is_not_speced_even_with_a_control_gap",
+        probe=probe_a_below_threshold_row_is_not_speced,
+        note="a 53-priority row with a control gap is speced, so the threshold no longer excludes its stated class",
+    ),
+    Mutation(
+        name="novelty-span-overlap-reported-as-new",
+        leaf="join",
+        old=NOVELTY_OVERLAP,
+        new=('        return 1.0, (f"a code-only span touches the same file ({sorted(same_file)}), '
+             'with a newly quoted "   # mutation: overlap reads as new\n'),
+        test="test_novelty_is_decided_by_span_never_by_similarity",
+        probe=probe_novelty_is_decided_by_span,
+        note="a code-only span in the same file but a different line scores 1.0 (new) instead of 0.5 (refine)",
+    ),
+    Mutation(
+        name="max-subject-sites-refusal-dropped",
+        leaf="join",
+        old=MAX_SITES,
+        new="            if len(reading.consumes) > 999999:   # mutation: no subject is ever too wide to attribute\n",
+        test="test_a_subject_with_too_many_sites_is_refused_rather_than_attributed",
+        probe=probe_a_subject_with_too_many_sites_is_refused,
+        note="a subject located at more than the cap is attributed instead of refused, printing a wall of sites",
+    ),
+    Mutation(
+        name="pronoun-anchors-an-empty-subject",
+        leaf="anchors",
+        old=PRONOUN,
+        new="                if not subjects and _PRONOUN.match(unit):   # mutation: a bare pronoun anchors an empty subject\n",
+        test="test_a_pronoun_takes_the_paragraph_s_declaration_and_nothing_else",
+        probe=probe_a_pronoun_takes_the_paragraph_declaration,
+        note="a bare pronoun with no paragraph term anchors an empty subject instead of being unanchored prose",
+    ),
+    Mutation(
+        name="registry-export-stays-on-entry-file",
+        leaf="boundary",
+        old=REGISTRY_EXPORT,
+        new="rel=main_entry.rel,   # mutation: the registry export stays on the entry file",
+        test="test_the_boundary_is_the_manifest_s_registry_and_the_instruction_files_kinds_are_printed",
+        probe=probe_the_boundary_resolves_the_registry_export,
+        note="the registry export no longer resolves to the file that declares the exported class",
     ),
 ]
 
