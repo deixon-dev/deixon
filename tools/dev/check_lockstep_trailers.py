@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """CI lockstep backstop: a landing that touches ``src/deixon_engine/`` must carry a ``Claim/Evidence:`` trailer.
 
-The product repository has no evals release matrix, so this is the claims-existence + ``none — reason`` half only;
-the matrix-mapped half lives in the evals gate (``evals/release/check_lockstep.py``). Each commit in
+The product repository has no release matrix, so this is the claims-existence + ``none — reason`` half only;
+the matrix-mapped half lives in the release gate outside this repository. Each commit in
 ``since..until`` touching ``src/deixon_engine/`` must carry a trailer naming a claim id that exists in
 ``docs/claims.md``, or ``none — <reason>``. Silence is the violation.
 
