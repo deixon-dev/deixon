@@ -159,8 +159,8 @@ print-from-file handler reads in a tight loop without yielding, so other
 event-loop events (temperature checks, endstop watches) stall during long
 reads. The slice ranks on loop-without-yield plus cross-task state.
 Recommended action: spec-and-check — the fix (pause after each read)
-changes timing for every other event; the model verifies no event starves
-past its deadline.
+changes timing for every other event; the model is checked for the property
+that no event starves past its deadline.
 
 **1c. Hypothetical: cross-component assumption (missing-check).** In a
 motion controller, the endstop steppers must share one microcontroller, but
@@ -604,6 +604,27 @@ This repository runs it over `src/deixon_engine`, against the committed store
 look like a package change. The full test suite stays on demand:
 `python3 -m pytest`.
 
+The separate release gate is a *different* hook, and it is the one that needs a
+verifier. `install-pre-push` writes a `pre-push` block that checks a release receipt
+before a tag push, and **the install is refused when no verifier is configured** —
+nothing is guessed, because a hook that cannot name the program that checks a
+receipt checks nothing. Name it with `--verifier PATH` on `install-pre-push`
+(or the `DEIXON_VERIFIER` environment variable); name the receipt itself with
+`--receipt PATH` (or `DEIXON_RELEASE_RECEIPT`), defaulting to `RELEASE-OK.json`
+beside the verifier. The post-commit `install` above needs neither: it succeeds
+with no verifier set. Remove the release gate with `uninstall-pre-push`.
+
+### Blends: when instructions are part of the tree
+
+One review-root can be read as a blend of agent instructions (skills and tool
+declarations included) and code (tested; no real-world use reported yet). The
+instruction share of non-blank lines is measured, and both poles — code-only
+and instruction-only — are refused with a construct-scope note, never read as a
+verdict about the tree. An obligation is reported only against one quoted
+instruction line and one located code path, with no correspondence between the
+two claimed or checked. This is an E3-shaped read of an agentic tree, not a
+second checker: it can be asked for, and it reports composition beside the join.
+
 ### Skeleton drift and graduation
 
 Modelled slices get before/after verdicts on every change. Unmodelled code gets a
@@ -673,6 +694,33 @@ needs. No test failed; the interleaving that loses a release needs
 two threads and a specific pause. The fix is a two-line reorder,
 found because the report named the state, the new writer, and
 nothing else.
+
+## Limitations, in one place
+
+These are stated where they bite, in the pages cited; collected here so a reader
+need not hunt for them. None of them is softened by repetition elsewhere.
+
+- **Bounded checks, never whole-tree proof.** A check covers its model within
+  stated bounds; a timeout keeps a *bounded hold* to the stated length and never
+  flows downstream dressed as exhaustive (`key-concepts.md`: "a bounded hold
+  never flows downstream dressed as exhaustive").
+- **Unmodelled code gets a tripwire, not a verdict.** The review regenerates a
+  touched proposal's skeleton on both trees and compares shapes; "a drifted flag
+  is a proposal, not a finding: no checker has judged it yet" (above,
+  *Skeleton drift and graduation*).
+- **Abstentions are listed, not hidden.** Branch properties report verdicts over
+  the modelled guards only; guards the abstraction abstains on "are listed as
+  not modelled" (`key-concepts.md`), with no whole-function cover claimed.
+- **Languages are uneven.** Pattern kinds differ by language — Python 18, Java 8,
+  Go 4, Node.js 3, Lean 0 detector kinds (`README.md` capability table) — so depth
+  varies with the tree you bring.
+- **No merge gate, no hosted CI for the guard today.** "There is no hosted CI and
+  no merge gate" (above, *Running it today*): the hook is advisory, and a review
+  refusal blocks neither a push nor a landing.
+- **Silence is not "safe".** An empty report means "no temporal or structural
+  change in modelled slices" (above, *Walkthrough* step 3) — renames and refactors
+  that touch no modelled state produce that line, which is a statement about the
+  modelled slices, not about the whole tree.
 
 ## Reading guide
 

@@ -27,6 +27,37 @@ Rule of thumb: state decisions you've made; admit what you haven't.
 "I don't know, pick the standard choice" is a valid answer — the
 assumption gets recorded, not buried.
 
+### Code mode: five prompts that work
+
+Same shape, from code instead of prose — mirroring E0/E2/E3 in
+[use-cases.md](use-cases.md). Mid-run corrections are the
+[recovery recipes](#recovery-recipes) below; phrasing a correction
+there is a prompt too.
+
+- *First look (E0).* "Take a first look at /path/to/code with deixon."
+  Expect a census and ranked slices, not verdicts on everything.
+- *Model a suspect function (E2).* "Model `send_with_response` — two
+  concurrent senders, and check whether one sender can consume
+  another's response." Name the function and the property you fear.
+- *Review my diff (E3).* "Review this change against the golden
+  copy." Expect BLOCKING / WARN / FYI tiers; silence means no
+  temporal or structural change in modelled slices, not "safe".
+- *Argue with a finding.* "I think this counterexample can't happen —
+  `release` is only called by the owner. Why do you say otherwise?"
+  Argue with the interleaving, not the verdict word.
+- *Pin a golden.* "Pin the property that held after this fix as a
+  golden." Pinning is your accept step; the agent proposes, you confirm.
+
+### What not to ask
+
+- Don't ask the agent to waive or skip a gate for you — waivers,
+  drops, and golden accepts need your recorded yes, and an agent's
+  say-so is refused by design.
+- Don't ask it to confirm a bug is gone by running your code: it
+  checks models statically and never executes to reach a verdict.
+- Don't ask for whole-tree proof: checks are bounded, and a bounded
+  hold is stated as one, never dressed as exhaustive.
+
 ## Reading reports
 
 Every report line ends in an action. The common ones:
