@@ -592,6 +592,45 @@ def _guard_step_problems(suites: list[str]) -> list[str]:
     return problems
 
 
+#: The fast tier's landing-time lockstep backstop: a blocking step that runs the trailer script over the push
+#: range, after the capability-map report and before Fast tests.
+LOCKSTEP_STEP = "Claim/Evidence lockstep trailers (blocking)"
+LOCKSTEP_SCRIPT = "tools/dev/check_lockstep_trailers.py"
+CAPABILITY_MAP_STEP = "Capability map impact report (non-failing)"
+LOCKSTEP_MISSING = "fast has no lockstep trailer backstop step"
+LOCKSTEP_NOT_RUN = "fast's lockstep backstop does not run tools/dev/check_lockstep_trailers.py"
+LOCKSTEP_ORDER_AFTER = "fast's lockstep backstop is not after the capability-map report"
+LOCKSTEP_ORDER_BEFORE = "fast's lockstep backstop is not before Fast tests"
+
+
+def lockstep_backstop_problems(wf: dict) -> list[str]:
+    """The fast tier must run the lockstep trailer script, after the capability-map report and before Fast tests.
+
+    The step is a blocking landing check (claim-existence + `none — reason` only; the matrix-mapped half is the
+    evals-side gate), so its presence, its order and the script it invokes are each read here.
+    """
+    job = wf["jobs"].get("fast")
+    if job is None:
+        return ["no fast job"]
+    steps = job.get("steps", [])
+    names = [str(s.get("name", "")) for s in steps]
+    if LOCKSTEP_STEP not in names:
+        return [LOCKSTEP_MISSING]
+    lock = names.index(LOCKSTEP_STEP)
+    cap = next((i for i, n in enumerate(names) if n == CAPABILITY_MAP_STEP), None)
+    fast = next((i for i, n in enumerate(names) if n == "Fast tests"), None)
+    problems = []
+    if cap is not None and lock <= cap:
+        problems.append(LOCKSTEP_ORDER_AFTER)
+    if fast is not None and lock >= fast:
+        problems.append(LOCKSTEP_ORDER_BEFORE)
+    if LOCKSTEP_SCRIPT not in str(steps[lock].get("run", "")):
+        problems.append(LOCKSTEP_NOT_RUN)
+    if not (WORKFLOW.parents[2] / LOCKSTEP_SCRIPT).is_file():
+        problems.append(f"fast names {LOCKSTEP_SCRIPT}, which does not exist")
+    return problems
+
+
 def fast_tier_problems(wf: dict) -> list[str]:
     """`fast` is the only tier a push to main, a v* tag or a pull request reaches, so a guard placed anywhere else
     runs in no gate: the weekly `full` run is skipped while the repository is private. Running in that tier is
@@ -616,6 +655,7 @@ def fast_tier_problems(wf: dict) -> list[str]:
     guard_steps = [s for s in job.get("steps", []) if FAST_TIER_GUARD in str(s.get("run", ""))]
     if _continues_on_error(job) or any(_continues_on_error(s) for s in guard_steps):
         problems.append(CONTINUE_ON_ERROR)
+    problems += lockstep_backstop_problems(wf)
     return problems
 
 
@@ -812,6 +852,11 @@ def test_the_full_suite_asserts_the_runtime_preconditions_it_skips_on():
 def test_the_fast_tier_is_network_free_outside_its_pinned_fetches():
     """The fast tier's only network calls are its two pinned setup fetches."""
     assert fast_network_problems(_load()) == []
+
+
+def test_the_lockstep_backstop_runs_in_the_fast_tier():
+    """The lockstep trailer script is a blocking fast-tier step, after the capability-map report and before tests."""
+    assert lockstep_backstop_problems(_load()) == []
 
 
 def test_the_skip_and_network_checks_fire_on_planted_faults():
@@ -1033,6 +1078,45 @@ def _fast_download_added() -> dict:
     return wf
 
 
+def _lockstep_step_removed() -> dict:
+    """The shipped workflow with the lockstep backstop step removed."""
+    wf = _load()
+    wf["jobs"]["fast"]["steps"] = [s for s in wf["jobs"]["fast"]["steps"]
+                                   if str(s.get("name", "")) != LOCKSTEP_STEP]
+    return wf
+
+
+def _lockstep_script_neutered() -> dict:
+    """The shipped workflow with the lockstep step's script replaced by a no-op, so the gate never runs."""
+    wf = _load()
+    for s in wf["jobs"]["fast"]["steps"]:
+        if str(s.get("name", "")) == LOCKSTEP_STEP:
+            s["run"] = "python3 -c 'pass'"
+    return wf
+
+
+def _lockstep_before_capability_map() -> dict:
+    """The shipped workflow with the lockstep step moved before the capability-map report."""
+    wf = _load()
+    steps = wf["jobs"]["fast"]["steps"]
+    lock = next(i for i, s in enumerate(steps) if str(s.get("name", "")) == LOCKSTEP_STEP)
+    step = steps.pop(lock)
+    cap = next(i for i, s in enumerate(steps) if str(s.get("name", "")) == CAPABILITY_MAP_STEP)
+    steps.insert(cap, step)
+    return wf
+
+
+def _lockstep_after_fast_tests() -> dict:
+    """The shipped workflow with the lockstep step moved after Fast tests."""
+    wf = _load()
+    steps = wf["jobs"]["fast"]["steps"]
+    lock = next(i for i, s in enumerate(steps) if str(s.get("name", "")) == LOCKSTEP_STEP)
+    step = steps.pop(lock)
+    fast = next(i for i, s in enumerate(steps) if str(s.get("name", "")) == "Fast tests")
+    steps.insert(fast + 1, step)
+    return wf
+
+
 #: One spelling per planted shape, written once. The planted family and `REPLAY` build their cases from these,
 #: so a plant and the row that replays it cannot drift into covering two different faults while both pass.
 PLANT_TAILS = ("|| true", "|| :", "|| echo guard-ran", "|| /bin/true", "|| sleep 0")
@@ -1145,6 +1229,12 @@ def _planted_fast_tier_faults():
 
     # A guard step set `continue-on-error: true`: the guard runs, fails, and the job stays green.
     yield _guard_with_continue_on_error(), CONTINUE_ON_ERROR
+
+    # The lockstep backstop: a step deleted, its script neutered, or the step moved out of its ordered slot.
+    yield _lockstep_step_removed(), LOCKSTEP_MISSING
+    yield _lockstep_script_neutered(), LOCKSTEP_NOT_RUN
+    yield _lockstep_before_capability_map(), LOCKSTEP_ORDER_AFTER
+    yield _lockstep_after_fast_tests(), LOCKSTEP_ORDER_BEFORE
 
 
 def test_a_tail_that_re_raises_is_not_a_fault():
@@ -1291,6 +1381,8 @@ REPLAY = {
         "Python is CPython 3.12 with the GIL and opcode events"),
     "py314-job-removed": lambda: _py314_job_removed(),
     "fast-download-added": lambda: _fast_download_added(),
+    "lockstep-step-deleted": lambda: _lockstep_step_removed(),
+    "lockstep-script-neutered": lambda: _lockstep_script_neutered(),
 }
 
 #: Rule 12's replay: (the line that reports the fault, the same line with the report dropped, the planted workflow
@@ -1477,6 +1569,19 @@ MUTATIONS = {
         _trap("        problems.append(", '"no py314 job runs the PEP758 tests that Python 3.12 skips")\n'),
         "        pass  # mutation: a missing py314 job is not reported\n",
         "py314-job-removed",
+    ),
+    # a landing backstop step deleted leaves the tier green with no trailer gate; dropping the report lets the
+    # planted workflow pass.
+    "lockstep-step-deleted": (
+        _trap("return [LOCKSTEP_", "MISSING]"),
+        "return []  # mutation: a missing lockstep backstop is not reported\n",
+        "lockstep-step-deleted",
+    ),
+    # the script neutered (the step runs a no-op instead) is the same hole; the row drops the report that reads it.
+    "lockstep-script-neutered": (
+        _trap("problems.append(", "LOCKSTEP_NOT_RUN)"),
+        "pass  # mutation: a neutered lockstep script is not reported\n",
+        "lockstep-script-neutered",
     ),
 }
 

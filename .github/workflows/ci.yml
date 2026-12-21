@@ -109,6 +109,24 @@ jobs:
         # tuning, never fail the tier on them yet. Enforcing over a push range belongs to the
         # pre-push hook, not to this tier (see tools/dev/change_impact.py).
         run: python3 tools/dev/change_impact.py --repo . --report
+      - name: Claim/Evidence lockstep trailers (blocking)
+        # The landing-time backstop this repository can run on its own: a commit in the push range that touches
+        # src/deixon_engine/ must carry a Claim/Evidence trailer naming a claim id that exists in docs/claims.md,
+        # or `none — reason`. The mapped-set half (a claim id must also be mapped in the release matrix) lives in
+        # the evals gate, not here. The range is what this run introduces: the pushed before..HEAD, or the pull
+        # request's base..HEAD. First run on a main push is before..HEAD with only post-adoption commits, so it is
+        # green by construction.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            since="${{ github.event.pull_request.base.sha }}"
+          else
+            since="${{ github.event.before }}"
+          fi
+          since="${since:-HEAD~1}"
+          if [ "$since" = "0000000000000000000000000000000000000000" ]; then
+            since="HEAD~1"
+          fi
+          python3 tools/dev/check_lockstep_trailers.py --since "$since" --until HEAD --claims docs/claims.md
       - name: Coordination state stays out (CLAUDE.md 3)
         run: |
           test ! -e docs/project/coordination
