@@ -126,10 +126,10 @@ def test_entry_sites_pinned():
     assert _lean_call_sites() == PINNED_SITES
 
 
-def test_no_product_code_calls_ensure_build():
+def _ensure_build_hits(root: Path) -> list[str]:
     import ast as _ast
     hits = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(root.rglob("*.py")):
         tree = _ast.parse(path.read_text())
         for node in _ast.walk(tree):
             if not isinstance(node, _ast.Call):
@@ -137,8 +137,12 @@ def test_no_product_code_calls_ensure_build():
             f = node.func
             if ((isinstance(f, _ast.Name) and f.id == "_ensure_build")
                     or (isinstance(f, _ast.Attribute) and f.attr == "_ensure_build")):
-                hits.append(str(path.relative_to(SRC)))
-    assert hits == []
+                hits.append(str(path.relative_to(root)))
+    return hits
+
+
+def test_no_product_code_calls_ensure_build():
+    assert _ensure_build_hits(SRC) == []
 
 
 @pytest.fixture()
@@ -353,3 +357,46 @@ def test_the_variable_set_to_a_program_still_runs_nothing(planted, monkeypatch, 
     assert _WATCH["hits"] == []
     assert not marker.exists()
     _no_markers(planted)
+
+
+# ---------------------------------------------------------------- the planted-spawn mutation row
+
+MUTATIONS = {
+    "a-planted-ensure-build-is-seen-by-the-source-sweep": (
+        "index/lean.py",
+        '    if r.returncode != 0:\n'
+        '        raise LeanError(f"`lake build` in {root} failed: {(r.stderr or r.stdout or \'\')[-2000:]}")',
+        '    if r.returncode != 0:\n'
+        '        raise LeanError(f"`lake build` in {root} failed: {(r.stderr or r.stdout or \'\')[-2000:]}")'
+        '\n\n\n_ensure_build(Path("."))  # mutation: planted so the no-spawn source sweep sees a build call',
+        "test_no_product_code_calls_ensure_build",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"a-planted-ensure-build-is-seen-by-the-source-sweep"}
+    assert len(MUTATIONS) == 1
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (SRC / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def test_mutations_replay(tmp_path):
+    """The planted build call makes the source-sweep test red; the shipped engine stays clean."""
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (SRC / rel).read_text()
+        assert text.count(old) == 1
+        dest = tmp_path / name
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        (dest / rel).write_text(text.replace(old, new, 1))
+        original = globals()["SRC"]
+        globals()["SRC"] = dest
+        try:
+            with pytest.raises(AssertionError):
+                globals()[test_name]()
+        finally:
+            globals()["SRC"] = original
+    assert _ensure_build_hits(SRC) == []

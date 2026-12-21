@@ -102,3 +102,22 @@ def test_import_hash_matches_live_artifacts(tmp_path):
     # and the output hashes are plain content hashes of the artifacts
     base = json.loads((lib / "Base.trace").read_text())
     assert base["outputs"]["o"] == [file_hash((lib / "Base.olean").read_bytes()) + ".olean"]
+
+
+def test_the_hash_is_deterministic_for_the_same_facts():
+    """``index/lean_hash`` is a pure function of its bytes: no refusal branch, so determinism is the pin."""
+    from deixon_engine.index.lean_hash import file_hash, file_hash_int, import_hash, source_hash_int
+    for data in (b"", b"--a\n", b"--x\r\ndef cr : Nat := 1\r\n", b"\x00\xffole"):
+        assert file_hash(data) == file_hash(data)
+        assert file_hash_int(data) == file_hash_int(data)
+        assert source_hash_int(data) == source_hash_int(data)
+    assert import_hash(b"olean-bytes") == import_hash(b"olean-bytes")
+
+
+def test_the_hash_distinguishes_different_facts():
+    """Different input bytes give different hashes (the whole point of a source-identity hash)."""
+    from deixon_engine.index.lean_hash import file_hash, file_hash_int, source_hash_int
+    assert file_hash(b"--a\n") != file_hash(b"--ab\n")
+    assert file_hash_int(b"--a\n") != file_hash_int(b"--ab\n")
+    assert source_hash_int(b"--a\n") != source_hash_int(b"--ab\n")
+    assert file_hash(b"") != file_hash(b"\n")
