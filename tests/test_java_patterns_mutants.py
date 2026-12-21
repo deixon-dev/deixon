@@ -629,6 +629,13 @@ def test_mutant_table_has_one_row_per_detector_and_the_fixture_pair_row():
     assert len(EXPECTED) == len(DETECTOR_KINDS)
 
 
+def test_mutant_rows_and_fixture_pairs_match_detector_kinds():
+    """One detector row and one fixture pair per kind, plus the single fixture-pair mutation row
+    (Python's length-pin style)."""
+    assert len(FIXTURE_PAIRS) == len(DETECTOR_KINDS)
+    assert len(MUTANTS) == len(DETECTOR_KINDS) + 1
+
+
 def test_the_fixture_is_unmutated_control(raw, tree, found):
     assert failures(found) == []
     assert failures(load_mutant(SRC.read_text()).java_patterns(raw, tree)) == []

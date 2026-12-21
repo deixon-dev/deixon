@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+import types
+from pathlib import Path
+
 import pytest
 
 from deixon_engine import catalogue
+from deixon_engine.catalogue import reentrant as reentrant_mod
 from deixon_engine.catalogue.reentrant import CHOICES, reentrant_contract
 
 
@@ -99,3 +104,66 @@ def test_a_reentrant_slice_emits_the_contract_question(tmp_path):
     assert q["id"] == reentrant_subject("svc.box.Box.count")
     assert q["question"] == QUESTION and q["choices"] == list(CHOICES)
     assert set(q["obligations"]) == set(CHOICES)
+
+
+# ----------------------------------------------------------------------------- mutation rows and replay
+
+REENTRANT_SRC = Path(reentrant_mod.__file__)
+
+#: One textual patch per row over the shipped ``catalogue/reentrant.py``; each row's named test passes on the
+#: shipped module and fails on the patched copy (loaded under a scratch name and swapped in for the test).
+MUTANTS = {
+    "for_answer: every answer returns the same obligation": (
+        "        return self.obligation[answer]",
+        "        return next(iter(self.obligation.values()))",
+        "test_three_choices_map_to_distinct_obligations",
+    ),
+    "reentrant_contract: serialize obligation dropped": (
+        "    return ReentrantContract(QUESTION, CHOICES, dict(OBLIGATION))",
+        "    return ReentrantContract(QUESTION, CHOICES,\n"
+        "                              {k: v for k, v in OBLIGATION.items() if k != \"serialize\"})",
+        "test_three_choices_map_to_distinct_obligations",
+    ),
+    "for_answer: unknown answers are defaulted": (
+        "            raise ValueError(f\"answer must be one of {self.choices}, got {answer!r}\")",
+        "            return self.obligation[\"refuse\"]",
+        "test_no_silent_default",
+    ),
+}
+
+
+def _load_reentrant_mutant(source: str):
+    """Import ``source`` as a scratch copy of ``catalogue/reentrant.py``."""
+    name = "deixon_engine.catalogue._reentrant_mutant"
+    mod = types.ModuleType(name)
+    mod.__package__ = "deixon_engine.catalogue"
+    sys.modules[name] = mod
+    try:
+        exec(compile(source, str(REENTRANT_SRC) + " (mutant)", "exec"), mod.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return mod
+
+
+def test_mutants_have_unique_anchors_and_named_tests():
+    assert len(MUTANTS) == 3
+    for label, (old, new, named) in MUTANTS.items():
+        text = REENTRANT_SRC.read_text()
+        assert text.count(old) == 1, f"{label}: anchor matches {text.count(old)} times in {REENTRANT_SRC}"
+        assert new != old, label
+        assert callable(globals().get(named)), (label, named)
+
+
+def test_mutants_replay(monkeypatch):
+    """Each row's named test passes on the shipped contract and fails on the patched copy."""
+    for label, (old, new, named) in sorted(MUTANTS.items()):
+        source = REENTRANT_SRC.read_text()
+        assert source.count(old) == 1, f"{label}: anchor matches {source.count(old)} times, not once"
+        globals()[named]()                                   # healthy: the named test passes
+        mutant = _load_reentrant_mutant(source.replace(old, new, 1))
+        with monkeypatch.context() as mp:
+            mp.setattr(sys.modules[__name__], "reentrant_contract", mutant.reentrant_contract)
+            # ``pytest.raises`` reports an unmet expectation as ``Failed`` (a BaseException), so the
+            # replay accepts any exception: the named test must stop passing, not fail one fixed way.
+            with pytest.raises(BaseException):
+                globals()[named]()

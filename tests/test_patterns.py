@@ -835,6 +835,18 @@ MUTANTS = {
     # the pipe receivers: without them, the Connection recv is missed
     "blocking: pipe receivers ignored": ('                    and "Connection" in _Walk(self.e, fn)._ext_classes(c.func.value) \\',
                                        '                    and False \\'),
+    # 10. the suspension-inside-lock test: without it, the sync-lock-across-await positives are missed
+    "async: no suspension inside the lock": (
+        "                inside = [s for s in sus if start <= s[0] <= end]",
+        "                inside = []"),
+    # 11. the thread-local hits: without them, the thread-local-across-await positives are missed
+    "async: no thread-local hits": (
+        "            for line, k, a, how, sline, what in sorted(hits, key=lambda h: (h[4], h[0], h[1], h[2])):",
+        "            for line, k, a, how, sline, what in []:"),
+    # 17. the Django db-rmw sites: without them, db-read-modify-write never fires
+    "db: no db-rmw sites": ('    for s in index.of("db-rmw"):', '    for s in []:'),
+    # 18. the raw-SQL write sites: without them, sql-shared-write never fires
+    "sql: no sql-write sites": ('    for s in index.of("sql-write"):', '    for s in []:'),
     # the fixture pair row: one negative half removed from a copy of the fixture tree leaves the positive
     # firing and must redden the pair check
     "fixture-pair-reduced-to-one": (FIXTURE_PAIR_OLD, ""),
@@ -984,7 +996,7 @@ def test_reverting_a_fix_reddens_its_named_test(label, index):
 def test_lock_order_cycle_detector_removed_reddens_its_named_test(index):
     """The row deletes the lock-order-cycle detector; the named positive test must pass healthy and fail patched."""
     label = "lock-order-cycle-detector-removed"
-    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 52
+    assert label in MUTANTS and len(MUTANTS) == len(REVERSIONS) + 56
     old, new = MUTANTS[label]
     source = SRC.read_text()
     assert source.count(old) == 1, f"mutation site for {label!r} not found exactly once"
@@ -1009,3 +1021,36 @@ def test_the_bug_patterns_tool_returns_the_hits(tmp_path):
     tool = build_server(prerequisite_problems=[])._tool_manager._tools["bug_patterns"].fn
     out = tool(root=str(work))
     assert out["patterns"] and {"kind", "function", "file", "line", "state", "property", "evidence"} <= set(out["patterns"][0])
+
+
+def _mcp_bug_pattern_hits(root) -> set[tuple[str, str]]:
+    """The registered ``bug_patterns`` MCP tool driven in-process: the surface the protocol serves."""
+    from deixon_engine.refine.begin import note_stateless
+    from deixon_engine.mcp.server import build_server
+    note_stateless(str(root), "pattern tests run outside a run")
+    tool = build_server(prerequisite_problems=[])._tool_manager._tools["bug_patterns"].fn
+    return {(p["kind"], p["function"]) for p in tool(root=str(root))["patterns"]}
+
+
+def test_mcp_bug_patterns_reports_and_guards_the_conditional_store_family(tmp_path):
+    """MCP surface (the ``bug_patterns`` tool): the conditional-store-unconditional-read positive fires and its
+    guarded negative stays silent."""
+    import shutil
+
+    work = tmp_path / "basic"
+    shutil.copytree(FIX, work)
+    hits = _mcp_bug_pattern_hits(work)
+    assert ("conditional-store-unconditional-read", "pat.attrinits.Stepper.bad_motor_enable") in hits
+    assert ("conditional-store-unconditional-read", "pat.attrinits.Stepper.good_caught") not in hits
+
+
+def test_mcp_bug_patterns_reports_and_guards_the_cleanup_family(tmp_path):
+    """MCP surface (the ``bug_patterns`` tool): the create-without-cleanup positive fires and its guarded
+    negative stays silent."""
+    import shutil
+
+    work = tmp_path / "basic"
+    shutil.copytree(FIX, work)
+    hits = _mcp_bug_pattern_hits(work)
+    assert ("create-without-cleanup", "pat.cleanup.Queue.bad_take") in hits
+    assert ("create-without-cleanup", "pat.cleanup.Queue.good_take") not in hits
