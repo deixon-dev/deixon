@@ -1,0 +1,26 @@
+{
+  "gate": "G5",
+  "profile": "peer-kex-race",
+  "category": "CWE-362",
+  "manifest_paths": {
+    "actors.implementer": "implementer",
+    "model.spec_sha256": "6855e9002d2afa0601671b2b3c2ecd72c0dcf3baf180ee9d2f86211731cfc5ae"
+  },
+  "reading": {
+    "kind": "reading",
+    "actor": "reviewer",
+    "model_sha256": "6855e9002d2afa0601671b2b3c2ecd72c0dcf3baf180ee9d2f86211731cfc5ae"
+  },
+  "verdict": {
+    "kind": "verdict",
+    "actor": "reviewer",
+    "verdict": "real",
+    "cwe": "CWE-362",
+    "blind": true,
+    "model_sha256": "6855e9002d2afa0601671b2b3c2ecd72c0dcf3baf180ee9d2f86211731cfc5ae"
+  },
+  "expected": {
+    "passed": true,
+    "reason_contains": ["not the implementer", "before its verdict", "blind", "accepted CWE-362"]
+  }
+}

@@ -2562,6 +2562,152 @@ def test_six_of_six_admits_the_one_sentence(tmp_path):
     assert "CWE-362" in a.claim.sentence and LIMIT_CVE_NOT_ATTRIBUTED in a.statement
 
 
+# -- G1: each branch of the frozen-input check, one corruption from the healthy 6/6 -----------------
+# ``gate_g1`` reads five things and appends a named problem for each one that is not what it must be.
+# These tests take the healthy 6/6 manifest and corrupt exactly one of them, so the admission refuses at
+# G1 with that branch's own words. ``_assert_g1_refusal`` is shared with the mutation rows at the foot of
+# the file, so the named test and the row that deletes its branch cannot drift onto two assertions.
+
+def _assert_g1_refusal(gates_module, m, reason: str) -> None:
+    a = gates_module.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert a.verdict == "temporal-only" and a.claim is None, a.statement
+    g1 = next(g for g in a.gates if g.id == "G1")
+    assert g1.passed is False, g1.reason
+    assert reason in g1.reason, g1.reason
+    assert "G1" in a.failed
+
+
+def test_g1_refuses_a_tree_sha_that_is_not_40_hex(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["tree"]["sha"] = "beef"
+    _assert_g1_refusal(gate_mod, m, "tree.sha is not a 40-hex commit id")
+
+
+def test_g1_refuses_a_snapshot_digest_that_is_not_64_hex(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["tree"]["source_sha256"] = "beef"
+    _assert_g1_refusal(gate_mod, m, "tree.source_sha256 is not the frozen snapshot's 64-hex digest")
+
+
+def test_g1_refuses_a_tree_that_names_no_frozen_snapshot(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["tree"]["snapshot"] = ""
+    m.data["tree"]["url"] = None
+    _assert_g1_refusal(gate_mod, m, "tree names no frozen snapshot (snapshot path or url)")
+
+
+def test_g1_refuses_a_fix_sha_that_is_not_40_hex(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["fix"]["sha"] = "beef"
+    _assert_g1_refusal(gate_mod, m, "fix.sha is not a 40-hex commit id")
+
+
+def test_g1_refuses_a_fix_match_that_is_not_exact(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["fix"]["match"] = "partial"
+    _assert_g1_refusal(gate_mod, m, "not exact")
+
+
+# -- G3: each branch of the confirmation check, one corruption from the healthy 6/6 -----------------
+# ``gate_g3`` reads the confirmation and the abort fact beside it. These tests corrupt one of its seven
+# checks from the healthy manifest, so the admission refuses at G3 with that branch's words. The
+# sink-location *matching* rule itself is already pinned above (``admission._is_the_location``); the
+# branch here is ``gate_g3``'s comparison of the record's ``at`` to the manifest's sink.
+
+def _assert_g3_refusal(gates_module, m, reason: str) -> None:
+    a = gates_module.admit(m, PROFILE_PEER_KEX_RACE, root=m.root)
+    assert a.verdict == "temporal-only" and a.claim is None, a.statement
+    g3 = next(g for g in a.gates if g.id == "G3")
+    assert g3.passed is False, g3.reason
+    assert reason in g3.reason, g3.reason
+    assert "G3" in a.failed
+
+
+def test_g3_refuses_a_manifest_that_records_no_confirmation(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["records"] = [r for r in m.data["records"] if r["kind"] != "confirmation"]
+    _assert_g3_refusal(gate_mod, m, "the manifest records no confirmation")
+
+
+def test_g3_refuses_a_confirmation_without_the_abort_fact(tmp_path):
+    m = _manifest(tmp_path)
+    m.data["records"] = [r for r in m.data["records"]
+                         if not (r["kind"] == "obligation" and r.get("id") == PROFILE_PEER_KEX_RACE.abort.id)]
+    _assert_g3_refusal(gate_mod, m, "the abort path is not answered")
+
+
+def test_g3_refuses_an_abort_fact_that_failed(tmp_path):
+    m = _manifest(tmp_path)
+    for r in m.of("obligation"):
+        if r.get("id") == PROFILE_PEER_KEX_RACE.abort.id:
+            r["passed"] = False
+            r["missing"] = "the fault is swallowed"
+    _assert_g3_refusal(gate_mod, m, "the abort path failed")
+
+
+def test_g3_refuses_a_confirmation_whose_verdict_is_not_confirmed(tmp_path):
+    m = _manifest(tmp_path)
+    m.of("confirmation")[-1]["verdict"] = "rejected"
+    _assert_g3_refusal(gate_mod, m, "not confirmed")
+
+
+def test_g3_refuses_a_confirmation_at_a_different_site(tmp_path):
+    m = _manifest(tmp_path)
+    m.of("confirmation")[-1]["at"] = "Session.java:77"
+    _assert_g3_refusal(gate_mod, m, "not at the manifest's sink")
+
+
+def test_g3_refuses_a_confirmation_without_abort_semantics(tmp_path):
+    m = _manifest(tmp_path)
+    m.of("confirmation")[-1]["abort"] = ""
+    for r in m.of("obligation"):
+        if r.get("id") == PROFILE_PEER_KEX_RACE.abort.id:
+            r["evidence"] = ""
+    _assert_g3_refusal(gate_mod, m, "abort semantics")
+
+
+def test_g3_refuses_a_confirmation_id_absent_from_the_log(tmp_path):
+    m = _manifest(tmp_path)
+    m.of("confirmation")[-1]["id"] = "deadbeef"
+    _assert_g3_refusal(gate_mod, m, "not in this tree's confirmation log")
+
+
+# -- G5's recorded run, held as a fixture an independent seat can re-sign ----------------------------
+# The matrix's G5 cell needs an independent recorded run; the healthy manifest is that run, and the
+# fixture below records its manifest paths, the reviewer's reading and verdict, and the expected pass,
+# so the cell can be re-signed from the file rather than from this test's construction.
+G5_RECORDED_RUN = Path(__file__).parent / "fixtures" / "security" / "g5_recorded_run.json"
+
+
+def test_g5_recorded_run_matches_its_fixture_and_passes(tmp_path):
+    recorded = json.loads(G5_RECORDED_RUN.read_text())
+    m = _manifest(tmp_path)
+    paths = recorded["manifest_paths"]
+    assert m.data["actors"]["implementer"] == paths["actors.implementer"], m.data["actors"]
+    assert m.data["model"]["spec_sha256"] == paths["model.spec_sha256"], m.data["model"]
+
+    reading = m.of("reading")
+    verdict = m.of("verdict")
+    assert len(reading) == 1 and len(verdict) == 1, (reading, verdict)
+    rd, vd = reading[0], verdict[0]
+    for key, value in recorded["reading"].items():
+        assert rd.get(key) == value, (key, rd)
+    for key, value in recorded["verdict"].items():
+        assert vd.get(key) == value, (key, vd)
+    # the reviewer is somebody other than the implementer, and the reading was fixed before the verdict
+    assert vd["actor"] != m.data["actors"]["implementer"]
+    assert rd["actor"] == vd["actor"]
+    assert rd["seq"] < vd["seq"], (rd["seq"], vd["seq"])
+    # both name the manifest's model, so G5 compares the reading and the verdict to the same spec
+    assert rd["model_sha256"] == m.data["model"]["spec_sha256"]
+    assert vd["model_sha256"] == m.data["model"]["spec_sha256"]
+
+    g5 = gate_mod.gate_g5(m, PROFILE_PEER_KEX_RACE)
+    assert g5.passed is recorded["expected"]["passed"], g5.reason
+    for want in recorded["expected"]["reason_contains"]:
+        assert want in g5.reason, (want, g5.reason)
+
+
 # -- a second profile: the gates read the profile they are handed, not the shipped peer-kex one -----------------
 # The suite above exercises only PROFILE_PEER_KEX_RACE (CWE-362 -> CWE-476), so a gate that silently hardcoded
 # "CWE-362" or the peer-kex sentence would pass every one of those tests and still refuse any other category. A
@@ -4018,7 +4164,217 @@ THE_SESSIONS_OWN_CLOSE_NOT_PREFERRED = Mutation(
 
 WITNESS_MUTATIONS = [THE_WITNESS_READ_OFF_A_SET, THE_SESSIONS_OWN_CLOSE_NOT_PREFERRED]
 
-GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED]
+# -- G1 and G3's branch checks, replayed the same way ----------------------------------------------
+# One row per branch of the two gates: each deletes or weakens exactly the check that branch's test
+# corrupts, then runs the named test's own assertion (``_assert_g1_refusal`` / ``_assert_g3_refusal``)
+# against the mutant. A branch whose deletion leaves the corrupted manifest admitted is the fail-open
+# the negative fixture exists to close.
+
+def _probe_g1_tree_sha(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["tree"]["sha"] = "beef"
+    _assert_g1_refusal(module, m, "tree.sha is not a 40-hex commit id")
+
+
+def _probe_g1_source_sha256(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["tree"]["source_sha256"] = "beef"
+    _assert_g1_refusal(module, m, "tree.source_sha256 is not the frozen snapshot's 64-hex digest")
+
+
+def _probe_g1_snapshot(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["tree"]["snapshot"] = ""
+    m.data["tree"]["url"] = None
+    _assert_g1_refusal(module, m, "tree names no frozen snapshot (snapshot path or url)")
+
+
+def _probe_g1_fix_sha(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["fix"]["sha"] = "beef"
+    _assert_g1_refusal(module, m, "fix.sha is not a 40-hex commit id")
+
+
+def _probe_g1_exact_match(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["fix"]["match"] = "partial"
+    _assert_g1_refusal(module, m, "not exact")
+
+
+def _probe_g3_no_confirmation(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["records"] = [r for r in m.data["records"] if r["kind"] != "confirmation"]
+    _assert_g3_refusal(module, m, "the manifest records no confirmation")
+
+
+def _probe_g3_unanswered_abort(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.data["records"] = [r for r in m.data["records"]
+                         if not (r["kind"] == "obligation" and r.get("id") == PROFILE_PEER_KEX_RACE.abort.id)]
+    _assert_g3_refusal(module, m, "the abort path is not answered")
+
+
+def _probe_g3_failed_abort(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    for r in m.of("obligation"):
+        if r.get("id") == PROFILE_PEER_KEX_RACE.abort.id:
+            r["passed"] = False
+            r["missing"] = "the fault is swallowed"
+    _assert_g3_refusal(module, m, "the abort path failed")
+
+
+def _probe_g3_verdict(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.of("confirmation")[-1]["verdict"] = "rejected"
+    _assert_g3_refusal(module, m, "not confirmed")
+
+
+def _probe_g3_location(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.of("confirmation")[-1]["at"] = "Session.java:77"
+    _assert_g3_refusal(module, m, "not at the manifest's sink")
+
+
+def _probe_g3_abort_semantics(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.of("confirmation")[-1]["abort"] = ""
+    for r in m.of("obligation"):
+        if r.get("id") == PROFILE_PEER_KEX_RACE.abort.id:
+            r["evidence"] = ""
+    _assert_g3_refusal(module, m, "abort semantics")
+
+
+def _probe_g3_log(module, context) -> None:
+    m = context.fixtures["manifest"](context.root)
+    m.of("confirmation")[-1]["id"] = "deadbeef"
+    _assert_g3_refusal(module, m, "not in this tree's confirmation log")
+
+
+G1_TREE_SHA_NOT_40_HEX = Mutation(
+    name="G1's tree.sha check deleted (a non-40-hex tree pin admits)",
+    target="gates",
+    old=('    if not _hex(tree.get("sha"), 40):\n'
+         '        problems.append("tree.sha is not a 40-hex commit id")\n'),
+    new="",
+    test="test_g1_refuses_a_tree_sha_that_is_not_40_hex",
+    probe=_probe_g1_tree_sha,
+)
+
+G1_SOURCE_SHA256_NOT_64_HEX = Mutation(
+    name="G1's source_sha256 check deleted (a non-64-hex snapshot digest admits)",
+    target="gates",
+    old=('    if not _hex(tree.get("source_sha256"), 64):\n'
+         '        problems.append("tree.source_sha256 is not the frozen snapshot\'s 64-hex digest")\n'),
+    new="",
+    test="test_g1_refuses_a_snapshot_digest_that_is_not_64_hex",
+    probe=_probe_g1_source_sha256,
+)
+
+G1_NO_SNAPSHOT = Mutation(
+    name="G1's snapshot/url check deleted (a tree naming no frozen snapshot admits)",
+    target="gates",
+    old=('    if not (tree.get("snapshot") or tree.get("url")):\n'
+         '        problems.append("tree names no frozen snapshot (snapshot path or url)")\n'),
+    new="",
+    test="test_g1_refuses_a_tree_that_names_no_frozen_snapshot",
+    probe=_probe_g1_snapshot,
+)
+
+G1_FIX_SHA_NOT_40_HEX = Mutation(
+    name="G1's fix.sha check deleted (a non-40-hex fix pin admits)",
+    target="gates",
+    old=('    if not _hex(fix.get("sha"), 40):\n'
+         '        problems.append("fix.sha is not a 40-hex commit id")\n'),
+    new="",
+    test="test_g1_refuses_a_fix_sha_that_is_not_40_hex",
+    probe=_probe_g1_fix_sha,
+)
+
+G1_MATCH_NOT_EXACT = Mutation(
+    name="G1's exact-match check deleted (a fix match other than exact admits)",
+    target="gates",
+    old=('    if fix.get("match") != "exact":\n'
+         "        problems.append(f\"the external fix match is {fix.get('match')!r}, not exact\")\n"),
+    new="",
+    test="test_g1_refuses_a_fix_match_that_is_not_exact",
+    probe=_probe_g1_exact_match,
+)
+
+G3_NO_CONFIRMATION = Mutation(
+    name="G3's no-confirmation refusal deleted (a manifest with no confirmation admits)",
+    target="gates",
+    old=('    if conf is None:\n'
+         '        return Gate("G3", GATE_NAMES["G3"], False, "the manifest records no confirmation")\n'),
+    new=('    if conf is None:\n'
+         '        conf = {}\n'),
+    test="test_g3_refuses_a_manifest_that_records_no_confirmation",
+    probe=_probe_g3_no_confirmation,
+)
+
+G3_UNANSWERED_ABORT = Mutation(
+    name="G3's unanswered-abort refusal deleted (a confirmation without the abort fact admits)",
+    target="gates",
+    old=('    if abort_rec is None:\n'
+         '        problems.append("the abort path is not answered (the fault must leave the handler and close '
+         'the session)")\n'
+         '    elif not abort_rec.get("passed"):\n'),
+    new='    if abort_rec is not None and not abort_rec.get("passed"):\n',
+    test="test_g3_refuses_a_confirmation_without_the_abort_fact",
+    probe=_probe_g3_unanswered_abort,
+)
+
+G3_FAILED_ABORT = Mutation(
+    name="G3's failed-abort refusal deleted (a failed abort fact admits)",
+    target="gates",
+    old='    elif not abort_rec.get("passed"):\n',
+    new='    elif False:\n',
+    test="test_g3_refuses_an_abort_fact_that_failed",
+    probe=_probe_g3_failed_abort,
+)
+
+G3_VERDICT_NOT_CONFIRMED = Mutation(
+    name="G3's verdict check deleted (a confirmation verdict other than confirmed admits)",
+    target="gates",
+    old='    if conf.get("verdict") != "confirmed":\n',
+    new='    if False:\n',
+    test="test_g3_refuses_a_confirmation_whose_verdict_is_not_confirmed",
+    probe=_probe_g3_verdict,
+)
+
+G3_LOCATION_NOT_SINK = Mutation(
+    name="G3's sink-location check deleted (a confirmation at another site admits)",
+    target="gates",
+    old='    if at != want:\n',
+    new='    if False:\n',
+    test="test_g3_refuses_a_confirmation_at_a_different_site",
+    probe=_probe_g3_location,
+)
+
+G3_NO_ABORT_SEMANTICS = Mutation(
+    name="G3's abort-semantics check deleted (a confirmation that says nothing about the abort admits)",
+    target="gates",
+    old='    if not abort:\n',
+    new='    if not abort and False:\n',
+    test="test_g3_refuses_a_confirmation_without_abort_semantics",
+    probe=_probe_g3_abort_semantics,
+)
+
+G3_ID_NOT_IN_LOG = Mutation(
+    name="G3's log check deleted (a confirmation id absent from the tree's log admits)",
+    target="gates",
+    old='        if FindingLog(root).confirmation(conf["id"]) is None:\n',
+    new='        if False:\n',
+    test="test_g3_refuses_a_confirmation_id_absent_from_the_log",
+    probe=_probe_g3_log,
+)
+
+G1_BRANCH_MUTATIONS = [G1_TREE_SHA_NOT_40_HEX, G1_SOURCE_SHA256_NOT_64_HEX, G1_NO_SNAPSHOT,
+                       G1_FIX_SHA_NOT_40_HEX, G1_MATCH_NOT_EXACT]
+G3_BRANCH_MUTATIONS = [G3_NO_CONFIRMATION, G3_UNANSWERED_ABORT, G3_FAILED_ABORT, G3_VERDICT_NOT_CONFIRMED,
+                       G3_LOCATION_NOT_SINK, G3_NO_ABORT_SEMANTICS, G3_ID_NOT_IN_LOG]
+
+GATE_MUTATIONS = [G4_CAUSALITY_DROPPED, G5_PROBLEMS_DROPPED, G5_NO_WRITER_SENTENCE_REMOVED,
+                  *G1_BRANCH_MUTATIONS, *G3_BRANCH_MUTATIONS]
 
 # The two limits whose wording changed, one row each: the row puts the replaced words back in ``security/profile.py``
 # and runs the pin's own assertion against the mutant profile. A pin that cannot be moved back is a pin that cannot
