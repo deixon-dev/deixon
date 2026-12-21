@@ -15,7 +15,9 @@ or run: confirm.py reads it with ast and dis. Each check has a confirming and a 
 
 import asyncio
 import json
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -663,3 +665,111 @@ def test_a_deadlock_is_confirmed_only_where_the_blocked_thread_waits_on_a_blocki
 def test_a_mismatch_never_outranks_a_real_refutation_or_counts_as_one(app, index, facts):
     from deixon_engine.confirm import VERDICTS
     assert VERDICTS == ("confirmed", "refuted", "mismatch", "uncertain")
+
+
+# ------------------------------------------------------------------- mutation rows and replay
+
+HERE = Path(__file__).resolve()
+ROOT = Path(__file__).resolve().parents[1]
+
+
+MUTATIONS = {
+    "shared-answer-treated-as-unshared": (
+        "confirm.py",
+        '        if ans is not None and ans.get("shared") is False:',
+        '        if ans is not None and ans.get("shared") in (False, True):  # mutation: a shared answer is treated as unshared',
+        "test_a_sharing_answer_decides_the_contexts_check",
+    ),
+    "gil-switch-refutation-turned-into-a-pass": (
+        "confirm.py",
+        '    return Check("switch", "refuted", f"CPython with the GIL cannot switch threads here ({why}); real only on "',
+        '    return Check("switch", "pass", f"CPython with the GIL cannot switch threads here ({why}); real only on "',
+        "test_a_window_with_no_switch_point_is_refuted_under_the_gil_and_confirmed_free_threaded",
+    ),
+    "ambiguous-at-tag-resolves-instead-of-refusing": (
+        "trace/points.py",
+        """        raise PointError(f"{fragment!r} is ambiguous in {where}: lines {', '.join(map(str, hits))} match; "
+                         "add 'within <function>' or 'occurrence <n>'")""",
+        '        return hits[0]   # mutation: an ambiguous @at fragment resolves to its first line, not a refusal',
+        "test_resolve_point_finds_one_line_and_refuses_the_rest",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"shared-answer-treated-as-unshared", "gil-switch-refutation-turned-into-a-pass",
+                              "ambiguous-at-tag-resolves-instead-of-refusing"}
+    assert len(MUTATIONS) == 3
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path, path: Path = HERE) -> subprocess.CompletedProcess:
+    """One test of ``path``, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(path), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control first."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {' or '.join(row[3] for row in MUTATIONS.values())}: "
+          f"{_summary(control.stdout)}")
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived
