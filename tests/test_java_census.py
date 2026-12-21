@@ -32,6 +32,13 @@ def test_the_census_counts_the_java_tree(tmp_path):
     assert c["concurrency"]["contexts"] >= 7 and c["concurrency"]["candidates"] >= 1
 
 
+def test_boundary_names_java_and_reads_no_history(tmp_path):
+    c, _ = _census(tmp_path, "pools")
+    assert "Java file(s)" in c["boundary"]["denominator"]
+    assert c["boundary"]["history"] == "none: the Java census reads no history"
+    assert "no interpreter lock" in c["boundary"]["switch_note"]
+
+
 def test_workers_and_locks_are_listed(tmp_path):
     c, _ = _census(tmp_path, "pools")
     assert len(c["sites"]["worker"]) == 7 and {s["function"] for s in c["sites"]["worker"]} >= {"wp.Sized.go"}

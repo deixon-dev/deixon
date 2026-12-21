@@ -215,12 +215,40 @@ MUTATIONS = {
         '            "outcome": verdict.outcome}  # mutation: an open-ended region count\n',
         "test_the_output_carries_no_region_count_or_listing",
     ),
+    "cover-asks-for-inputs-in-no-region": (
+        "survey/branch_properties.py",
+        '                  "assert RegionsCover { all i: Input | " +\n'
+        '                  " or ".join(f"i.in_G{n} = BTrue" for n in range(len(guards))) + " }"]\n',
+        '                  "assert RegionsCover { all i: Input | " +\n'
+        '                  " or ".join(f"i.in_G{n} = BFalse" for n in range(len(guards))) + " }"]  # mutation: cover over no region\n',
+        "test_cover_and_disjoint_hold_over_the_modelled_guards",
+    ),
+    "disjoint-asks-for-inputs-in-no-region": (
+        "survey/branch_properties.py",
+        '                         f"(i.in_G{a} = BTrue and i.in_G{b} = BTrue)"\n',
+        '                         f"(i.in_G{a} = BTrue or i.in_G{b} = BTrue)"  # mutation: no input in any region\n',
+        "test_cover_and_disjoint_hold_over_the_modelled_guards",
+    ),
+    "implication-read-as-equivalence": (
+        "survey/branch_properties.py",
+        '        lines.append(f"assert Guard{a}ImpliesGuard{b} {{ all i: Input | i.in_G{a} = BTrue implies i.in_G{b} = BTrue }}")\n',
+        '        lines.append(f"assert Guard{a}ImpliesGuard{b} {{ all i: Input | i.in_G{a} = BTrue iff i.in_G{b} = BTrue }}")  # mutation: implication read as equivalence\n',
+        "test_a_guard_that_implies_another_holds_and_its_converse_is_violated",
+    ),
+    "unreachable-core-dropped": (
+        "survey/branch_properties.py",
+        '        core = {label: [f.name for f in facts] for label, facts in exc.core.items()}\n',
+        '        core = {label: [] for label, facts in exc.core.items()}  # mutation: the unreachable core is dropped\n',
+        "test_an_unreachable_guard_is_reported_with_its_core",
+    ),
 }
 
 
 def test_mutations_are_one_row_with_a_unique_anchor_and_a_named_test():
-    assert set(MUTATIONS) == {"cover-without-a-witness-reported", "region-count-emitted"}
-    assert len(MUTATIONS) == 2
+    assert set(MUTATIONS) == {"cover-without-a-witness-reported", "region-count-emitted",
+                              "cover-asks-for-inputs-in-no-region", "disjoint-asks-for-inputs-in-no-region",
+                              "implication-read-as-equivalence", "unreachable-core-dropped"}
+    assert len(MUTATIONS) == 6
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         source = (ROOT / "src" / "deixon_engine" / rel).read_text(encoding="utf-8")
         assert source.count(old) == 1, f"{name}: anchor matches {source.count(old)} times in {rel}"

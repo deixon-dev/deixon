@@ -36,3 +36,10 @@ def test_boundary_names_go_and_reads_no_history(census):
     assert census["boundary"]["history"] == "none: the Go census reads no history"
     assert "goroutines may interleave" in census["boundary"]["switch_note"]
     assert GO_NOT_DETECTED.startswith("Go: no detector for SQL writes")
+
+
+def test_census_counts_the_universe(census):
+    assert census["counts"]["files"] == 1 and census["counts"]["modules"] == 1
+    assert census["counts"]["workers"] == 1 and census["counts"]["lock_sites"] == 2
+    assert census["counts"]["check_then_act"] == 1
+    assert census["counts"]["lock_sites_in_process"] == 2 and census["counts"]["lock_sites_database"] == 0
