@@ -39,7 +39,7 @@ with the supporting run records kept privately and each grade stated in the clai
   example for Go, 4 pattern kinds and 1 for Node (Demonstrated, thin). Lean proposes from text reads, and confirms
   only from a facts file you export yourself (tested; no real-world use reported yet; 0 detector kinds — see
   `docs/user-manual/lean-audit.md`). It can also review diffs and guard
-  changes against a golden store of accepted properties (tested; no real-world use reported yet).
+  changes against a golden store of accepted properties (tested; no real-world use reported yet). One review-root can also be read as an instruction–code blend — agent instructions and code in one tree (tested; no real-world use reported yet): both poles are refused, and no correspondence between an instruction and a code path is claimed or checked.
 - **From requirements**: hand it a prose requirements document, or start from SDD specs, an EGM design doc, a
   review thread or a Lean package (tested; the readers are tested; no real-world use reported yet). It has refined prose into Alloy and TLA+ specs, found
   gaps and contradictions in worked examples ([claims and evidence](docs/claims.md)), and resolved them with you through questions only a person can answer. The questions reach past a bare contradiction: a rule whose
@@ -68,7 +68,9 @@ Pick your track:
   [spec-production.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/spec-production.md) for who writes
   which part of a spec and how far each path has met real code;
   [judge-backends-plan.md](https://github.com/deixon-dev/deixon/blob/main/docs/developer/judge-backends-plan.md) for the
-  optional direct-model judge design.
+  optional direct-model judge design; the [capability map](docs/developer/capability-map.yaml) joins its code,
+  tests, docs and claims by reference only — it stores no wording, grades or counts of its own — and
+  `tools/dev/change_impact.py` checks that its references resolve.
 
 ## Capabilities
 
@@ -79,6 +81,9 @@ Pick your track:
 | Bug confirmation | Counterexamples confirmed statically against the real code, step by step: whether the threads can run at once, the locks they hold, where a thread can be switched out, and the writes each step makes. Nothing is executed |
 | Change review | Diff review against touched slices, interface-stability checks, lazy re-checks |
 | Change guard | Golden store of accepted properties; advisory post-commit hook, and a review that refuses when an approved property newly confirms |
+| Instruction–code blend | One review-root can be read as a blend of agent instructions (skills and tool declarations included) and code (tested; no real-world use reported yet): the instruction share of non-blank lines is measured, both poles are refused with a construct-scope note, and an obligation is reported only against one quoted instruction line and one located code path, with no correspondence between the two to check ([Blends](docs/user-manual/use-cases.md#blends-when-instructions-are-part-of-the-tree)) |
+| Intent refinement | Before the gate, `refine_intent` can classify what a change's intent is missing — a `gap`, a `contradiction`, or a statement no checker can falsify (tested; no real-world use reported yet) — and each intent item then binds to a falsifiable property that `gate_change` judges per item |
+| Branch, assumption and equivalence review | Selected branch conditions can be asked as Alloy run/check properties over the modelled guards only (tested; no real-world use reported yet), with abstentions listed and no whole-function cover claimed; an `@assume` tag states what a spec action assumes of a named callee, the lint refuses an anchor that does not resolve to exactly that callee, and a change review flags a touched assumed callee without refusing the review; a change review can also report whether every behaviour the head spec allows stays within the base spec's behaviours within stated bounds, a divergence confirmed against both versions' code reported as introduced (tested; no real-world use reported yet) |
 | Requirements | Prose-to-spec refinement with user-resolved questions (contradictions, gaps, rules that never apply, timed documents, outside inputs), acceptance scenarios, model-derived tests; SDD, EGM, review-thread and Lean sources can be the requirements input (tested; no real-world use reported yet) |
 | Fresh readers | Opt-in: agents that never saw the conversation read the requirements; Alloy shows where their readings and the drafting agent's differ. The idea is from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) |
 | Judge backends | Narrow model calls answered by your agent CLI or a provider API with your key, recorded and replayable; hand-back to the agent needs neither |

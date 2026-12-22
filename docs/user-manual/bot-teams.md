@@ -10,7 +10,7 @@ So driver inputs come in a **signed envelope**, `.deixon/driver.json`. The engin
 signature against a public key you configure before it reads anything in the envelope. The agent
 skill is `src/deixon_engine/skills/bot-team.md`.
 
-## What it guarantees, and what it does not
+## What the envelope check establishes, and what it does not
 
 - **Key pinned in the server's environment: anti-forgery ("pinned driver mode").** If
   `DEIXON_DRIVER_PUBKEY` is set in an environment no dev bot controls, such as an

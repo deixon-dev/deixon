@@ -6,7 +6,7 @@ Confirmation, seam checks, and drift need elaborated facts and refuse on
 text reads. You can supply those facts yourself: build and export with your
 own toolchain, point `DX_LEAN_EXTRACT` at the file, and the same tools read
 the elaborated rows ([Option D step 2](#option-d-step-2-elaborated-facts-you-export)).
-deixon does not run, offer or script that export.
+deixon does not run, offer or script that export. The grade boundary for Lean code findings is the claim registry's: deixon can propose findings in Lean code, and can confirm from a facts file the person exports (tested; no real-world use reported yet) — nothing stronger is claimed for Lean code today.
 
 ## Lean as a requirements input
 

@@ -134,6 +134,13 @@ Example: `\* @req R2 R3` above TLA+ `AcquireTake` says the action
 carries both requirements; `-- @code code.pool.resource.Resource.acquire`
 above an Alloy predicate says it models that function.
 
+A third tag, `@assume`, states behaviour a spec action assumes of a named
+callee, anchored to the callee's source line: the lint refuses an anchor that
+does not resolve to exactly the named callee, an in-tree callee is checked
+against its modelled behaviour within stated bounds (a callee not in the tree
+stays person-declared and is reported unchecked), and a change review flags a
+touched assumed callee without refusing the review.
+
 ## Grounding, twice
 
 Two different checks share the word. *Feature grounding* (`check_grounding`) ties a feature's specs to the checked system it joins: every `@grounded`
@@ -282,6 +289,14 @@ review is where an approved property answers for a change.
 Example: a golden property guards a list that must only change under its
 lock; a change removing `synchronized` flips it to `BLOCKING — held before this
 change and fails now`.
+
+Beside the property verdicts, a paired TLA+ spec whose base and head checks
+are both modelled can get a behaviour comparison (`equivalence`): whether
+every head trace stays within the base trace set within the stated bounds —
+never as unqualified equivalence — with a diverging trace confirmed against
+both versions' code reported as introduced and an unconfirmed one as
+model-level only (tested; no real-world use reported yet; see
+[change-at-a-distance-scenarios.md](change-at-a-distance-scenarios.md)).
 
 ## Scenario and acceptance
 

@@ -354,6 +354,25 @@ refuses while one stands. You or your agent check the guardrails on the
 new code (`golden_run`, `confirm_on_both`) and decide. `gate_hook` prints
 a pre-push hook that only warns.
 
+#### Refining the intent first
+
+Before the gate, the intent itself can be refined: `refine_intent` reads the
+intent record and reports each statement as a `gap` (a symptom with no
+invariant, or a feature with no bound), a `contradiction`, `already-true`,
+`vacuous`, or `unformalizable` (tested; no real-world use reported yet).
+Each finding goes to the person through `ask_user` in their words; an
+unanswered `gap` or `contradiction` blocks completion rather than becoming
+an assumed spec, and an `unformalizable` item counts only with the person's
+recorded yes.
+
+Each refined item then binds to at least one falsifiable property before the
+gate, and `gate_change` reports PASS or BLOCK per item from that property's
+verdict — an item with no binding reads BLOCK `unrefined`. In the review,
+the three-way comparison (`head ⊆ base ∪ delta`) reports a head behaviour
+outside base-plus-delta as a `side-effect-candidate` labelled `unrequested
+change`. The step-by-step agent procedure lives in the `change-guard` skill;
+this section states only what the person sees.
+
 ### Walkthrough
 
 1. Write the intent in prose ("add a background indexer", "parallelize the
@@ -612,7 +631,7 @@ receipt checks nothing. Name it with `--verifier PATH` on `install-pre-push`
 (or the `DEIXON_VERIFIER` environment variable); name the receipt itself with
 `--receipt PATH` (or `DEIXON_RELEASE_RECEIPT`), defaulting to `RELEASE-OK.json`
 beside the verifier. The post-commit `install` above needs neither: it succeeds
-with no verifier set. Remove the release gate with `uninstall-pre-push`.
+with no verifier set. Remove the release gate with `uninstall-pre-push`. Two checks sit behind that receipt today: the publish decision travels as a release asset beside the wheel, so what was approved is what was published; and claim/evidence lockstep trailers are checked in CI, so a claim row and its evidence cannot drift apart silently.
 
 ### Blends: when instructions are part of the tree
 
