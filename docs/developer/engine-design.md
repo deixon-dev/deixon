@@ -305,6 +305,19 @@ is the other path that can run code, and SECURITY.md owns that inventory.
 Rule 11: the engine is an MCP server, with no shell CLIs (`mcp/cli.py` and
 `mcp/tty_prompt.py` are deleted) and `tests/test_mcp_only.py` enforcing it.
 
+### Capability map and lockstep
+
+`docs/developer/capability-map.yaml` is the join between capabilities and their
+code, tests, docs, claims and pins — by reference only: it stores no claim
+wording, grades, counts or results, and its header states its canonical-home
+rule. `tools/dev/change_impact.py` verifies that every reference resolves and
+that every changed code path is mapped (default-deny).
+`docs/developer/capability-exceptions.yaml` holds the owner's timed waivers
+(`waives`, each with an `expires` date; an expired waiver is reported, not
+honoured silently). Separately, CI checks claim/evidence lockstep trailers
+(`tools/dev/check_lockstep_trailers.py`), so a claim change and its evidence
+change land together.
+
 ### The checker process lifecycle
 
 A checker is a child process (a JVM for TLC and Alloy), and 0.6.0 closed the ways one could outlive its parent or

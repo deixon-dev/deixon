@@ -43,6 +43,9 @@ lists blocking drifts (**checked**: `workflow_done`).
   each intent item through `accept_intent_item` before implementing
   (**No check**: declaring first is agent discipline; a standing BLOCK refuses
   completion only once `gate_change` has run).
+- S1 at E2, refining the intent first: `change-guard.md`, "Refining the
+  change's intent first" (`refine_intent` classifies each statement; the
+  delta binding that follows is stated there).
 - You MUST run `gate_change` on the change before completing an E2 flow
   (**checked**: completion refuses an E2 run with no gate verdict on record,
   unless the person waived the gate).

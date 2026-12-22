@@ -23,10 +23,16 @@ every such move must still measure.
 
 ## Today
 
-234 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 12 skills (376 total).
-`model-slice` (800 lines) and `first-look` (507) are the two past the 500-line ceiling.
-`workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
-(one home, `confirm.py`) and the skill keeps a pointer bullet; 27 of 121 tools return `next`, counted
+The must-do counts are the lint's, not hand-kept here: run
+`PYTHONPATH=src python3 tools/dev/skill_lint.py src/deixon_engine/skills`
+and read its `counts:` line (without the engine importable its tool-name and
+finding-kind sets come back empty and it miscounts — see the header note
+above). The per-file ratchet that pins those counts lives in
+`tests/test_skill_lint.py` (`RATCHET_BASELINE`); `model-slice` and
+`first-look` remain the two past the 500-line ceiling — count them with
+`wc -l`, do not copy a number from here. `workflow` (0 unmarked) is the model
+to copy. Each diagnostic shape's remedy is its `hint` (one home, `confirm.py`)
+and the skill keeps a pointer bullet; 27 of 121 tools return `next`, counted
 by `tests/test_tool_next_count.py` off the registration table and the 9 response builders that carry
 it.
 

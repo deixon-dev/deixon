@@ -134,6 +134,10 @@ and skill say so in the result's `golden` block.
    - A flag is not a finding. When the condition is about the structure the callee writes,
      the structural proposal for its class (if one is flagged) is how to check it.
 
+## An instruction–code blend read
+
+When the person asks for one, or the tree's behaviour comes as much from its instructions as from its code: call `instruction_slices(root)`. It reads one review-root as a blend of agent instructions (skills and tool declarations included) and code, measures the instruction share of non-blank lines, and refuses both poles (code-only and instruction-only) with a construct-scope note (**checked**: the pole refusal carries the measured composition). Report an obligation only against one quoted instruction line and one located code path, and never report a correspondence between the two as checked (**No check**: the join is checked by the tool; the sentence is agent discipline). The mechanism and its limits are stated once, in the user manual's Blends section; read them there rather than restating them here.
+
 ## The lazy check (a touched slice, examined during the change)
 
 By default, whenever the change touches a proposal, unless the person says not to:
