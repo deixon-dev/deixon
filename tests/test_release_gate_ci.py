@@ -1270,14 +1270,17 @@ def receipt_before_publish_problems(wf: dict) -> list[str]:
     a job that fails; and the publisher verifies it against the wheel it received before the upload to PyPI, because
     a version on PyPI can never be replaced. The release is found in the list of releases, not at
     `releases/tags/{tag}`: that endpoint answers for a *published* release, and the cut makes a **draft**, so a
-    lookup by tag can never find the release this workflow made.
+    lookup by tag can never find the release this workflow made. Publish does not wait for `gate` at all: the gate
+    holds a read token that cannot see the draft publish reads, and publish verifies the receipt and wheel itself
+    with its write token, so a `needs: gate` on this job is the fault rather than the safety it looks like.
     """
     publish = _gate_job(wf, "publish")
     if publish is None:
         return ["no publish job"]
     problems = []
-    if "gate" not in _needs(publish):
-        problems.append("publish does not wait for the gate, so a publish can run on a commit the gate refused")
+    if "gate" in _needs(publish):
+        problems.append("publish waits for the gate, and the gate's read token cannot see the draft this publish "
+                        "reads: publish verifies the receipt and wheel itself with its write token")
     uploads = [step for step in _steps(_gate_job(wf, "cut-release") or {})
                if "gh release upload" in str(step.get("run", ""))
                and "RELEASE-OK.json" in str(step.get("run", ""))]
@@ -1333,6 +1336,24 @@ def one_operation_problems(wf: dict) -> list[str]:
         problems.append("publish does not run on the `publish` operation alone, so one dispatch can cut a release "
                         "and publish it")
     return problems
+
+
+def gate_publish_skip_problems(wf: dict) -> list[str]:
+    """The gate stays out of a publish dispatch, so it cannot post a misleading failure on a commit it cannot read.
+
+    Publish verifies the receipt and wheel itself with the write token that sees the draft; the gate holds a read
+    token, and running it on a publish dispatch would post a failure status for a release the gate was never meant
+    to judge. The condition is `inputs.operation != 'publish'`, which also lets the gate run on a push -- there the
+    inputs context is empty, so `!= 'publish'` is true.
+    """
+    gate = _gate_job(wf, "gate")
+    if gate is None:
+        return ["no gate job"]
+    condition = str(gate.get("if", ""))
+    if "inputs.operation != 'publish'" not in condition:
+        return ["the gate does not exclude the publish dispatch, so it runs there and posts a misleading failure "
+                "status on a commit it cannot read"]
+    return []
 
 
 def environment_problems(wf: dict, text: str | None = None) -> list[str]:
@@ -1984,9 +2005,18 @@ def _cut_check_moved_last():
     return edit
 
 
-def _publish_needs_removed():
+def _publish_needs_restored():
+    """The `needs: gate` this round removes: publish must verify with its write token, not wait for a read-only job."""
     def edit(wf, text):
-        _gate_job(wf, "publish").pop("needs", None)
+        _gate_job(wf, "publish")["needs"] = "gate"
+        return wf, text
+    return edit
+
+
+def _gate_runs_on_publish():
+    """Remove the gate's publish exclusion: a publish dispatch then runs the gate and posts a misleading failure."""
+    def edit(wf, text):
+        _gate_job(wf, "gate").pop("if", None)
         return wf, text
     return edit
 
@@ -2312,6 +2342,32 @@ def _publish_ready_env_dropped(key: str):
     return edit
 
 
+def _decision_download_removed():
+    """Delete only the decision-record download step, leaving the receipt and wheel download in place."""
+    def edit(wf, text):
+        job = _gate_job(wf, "publish")
+        job["steps"] = [step for step in job["steps"]
+                        if 'select(.name == "publish-decision.md")' not in str(step.get("run") or "")]
+        return wf, text
+    return edit
+
+
+def _decision_passed_unconditionally():
+    """Pass `--decision` as a bare flag: the asset may be absent, and the checker then gets a dangling path."""
+    def edit(wf, text):
+        step = _publish_ready_step(wf)
+        step["run"] = (
+            "set -eu\n"
+            "python3 tools/release/check_publish_ready.py \\\n"
+            '  --receipt receipt/RELEASE-OK.json \\\n'
+            '  --version "$VERSION" \\\n'
+            '  --commit "$commit" \\\n'
+            '  --decision receipt/publish-decision.md\n'
+        )
+        return wf, text
+    return edit
+
+
 def publish_ready_problems(wf: dict, text: str) -> list[str]:
     """The unified preconditions run after the receipt verifies and before PyPI, and their exit reaches the job.
 
@@ -2365,6 +2421,49 @@ def publish_ready_problems(wf: dict, text: str) -> list[str]:
     return problems
 
 
+def publish_decision_problems(wf: dict, text: str) -> list[str]:
+    """The decision record is a publish-decision.md asset on the release, read by id and passed to the checker.
+
+    The publish job downloads the decision record by asset id from the same release it publishes -- never from a
+    name in a list or a path in the tree -- before the preconditions run, and passes it as `--decision` only when
+    the asset was present. An unconditional `--decision receipt/publish-decision.md` points the checker at a path
+    that may not exist, so the step must gate the flag on the file it downloaded.
+    """
+    publish = _gate_job(wf, "publish")
+    if publish is None:
+        return ["no publish job"]
+    steps = _steps(publish)
+    problems = []
+    download = next((step for step in steps
+                     if 'select(.name == "publish-decision.md")' in str(step.get("run") or "")), None)
+    ready = _publish_ready_step(wf)
+    if download is None:
+        problems.append("publish does not download publish-decision.md by asset id from the release, so the "
+                        "decision record never reaches the preconditions")
+    else:
+        run = str(download.get("run") or "")
+        if "releases/$RELEASE_ID" not in run:
+            problems.append("publish downloads publish-decision.md from something other than the release it publishes")
+        if "releases/assets/" not in run:
+            problems.append("publish downloads publish-decision.md not by asset id")
+        ready_index = _index(steps, "tools/release/check_publish_ready.py")
+        if ready_index < 0:
+            problems.append("publish has no preconditions step to hand the decision record to")
+        elif steps.index(download) > ready_index:
+            problems.append("publish downloads publish-decision.md after the preconditions run, so the decision is "
+                            "never read")
+    if ready is not None:
+        rrun = str(ready.get("run") or "")
+        if "receipt/publish-decision.md" not in rrun:
+            problems.append("the publish-ready step never names the downloaded decision record")
+        elif "[ -f receipt/publish-decision.md ]" not in rrun:
+            problems.append("the publish-ready step passes --decision unconditionally, so an absent asset leaves a "
+                            "dangling path for the checker")
+        if "--decision" not in rrun:
+            problems.append("the publish-ready step never passes --decision, so the downloaded decision record is ignored")
+    return problems
+
+
 #: The checks, each keyed by the claim it makes. Every row below names one, so a row cannot be read against a check
 #: it does not drive.
 GATE_CHECKS = {
@@ -2392,6 +2491,8 @@ GATE_CHECKS = {
     "header": lambda wf, text: header_problems(text),
     "public-text": lambda wf, text: _no_private_record_problems(text),
     "publish-ready": lambda wf, text: publish_ready_problems(wf, text),
+    "gate-publish-skip": lambda wf, text: gate_publish_skip_problems(wf),
+    "publish-decision": publish_decision_problems,
 }
 
 #: Rule 12's replay, over the workflow this file reads: (the check, the edit that breaks the claim, the sentence the
@@ -2519,9 +2620,12 @@ GATE_MUTATIONS = {
     "receipt-never-uploaded": (
         "receipt-before-publish", _cut_step_removed("gh release upload"),
         "no job uploads RELEASE-OK.json to the release"),
-    "publish-does-not-wait-for-the-gate": (
-        "receipt-before-publish", _publish_needs_removed(),
-        "publish does not wait for the gate"),
+    "publish-needs-gate-restored": (
+        "receipt-before-publish", _publish_needs_restored(),
+        "publish waits for the gate"),
+    "gate-runs-on-publish": (
+        "gate-publish-skip", _gate_runs_on_publish(),
+        "the gate does not exclude the publish dispatch"),
     "publish-verifies-late": (
         "receipt-before-publish", _publish_verify_moved_last(),
         "publish uploads the wheel before it verifies the receipt"),
@@ -2676,6 +2780,12 @@ GATE_MUTATIONS = {
     "publish-ready-swallows-exit": (
         "publish-ready", _publish_ready_swallows_exit(),
         "swallows the checker's exit"),
+    "decision-download-deleted": (
+        "publish-decision", _decision_download_removed(),
+        "does not download publish-decision.md by asset id"),
+    "decision-passed-unconditionally": (
+        "publish-decision", _decision_passed_unconditionally(),
+        "passes --decision unconditionally"),
 }
 
 

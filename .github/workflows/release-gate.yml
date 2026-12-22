@@ -55,12 +55,16 @@
 #             the tag it needs is already there.
 #
 #   publish   `workflow_dispatch` with `operation: publish` and `version` set.
-#             Runs under the `pypi` environment. Takes the release for `v$VERSION` from the list of releases -- drafts
-#             included, because the cut makes a draft and a published-only lookup can never find it -- refuses when
-#             more than one release carries the tag (with two drafts under one name there is no defined one for a
-#             receipt to belong to), downloads the receipt and the wheel from it by asset id, verifies the receipt
-#             against that wheel and the commit the tag names, and only then publishes. No dispatch both cuts and
-#             publishes: the two operations are told apart by their own input.
+#             Runs under the `pypi` environment and does not wait for `gate`: that job holds a read token that cannot
+#             see the draft this job reads, so publish verifies the receipt and the wheel itself with its write token.
+#             Takes the release for `v$VERSION` from the list of releases -- drafts included, because the cut makes a
+#             draft and a published-only lookup can never find it -- refuses when more than one release carries the
+#             tag (with two drafts under one name there is no defined one for a receipt to belong to), downloads the
+#             receipt, the wheel and the decision record from it by asset id, verifies the receipt against that wheel
+#             and the commit the tag names, checks the publish preconditions, and only then publishes. The decision
+#             record travels as a `publish-decision.md` asset on the draft, attached by an operator before publish; it
+#             names the version, the full commit, and one line attesting the trusted publisher. No dispatch both cuts
+#             and publishes: the two operations are told apart by their own input.
 #
 #   Any dispatch runs on a release branch (`refs/heads/release/*`) or a release tag (`refs/tags/v*`) and refuses
 #   every other ref: `workflow_dispatch` has no ref filter of its own, so the gate checks the ref before it verifies
@@ -73,11 +77,15 @@
 # input names a path **in this checkout**, which is the commit being verified, so it carries the same defect as the
 # tracked file and the input is gone rather than kept and qualified. The only receipt before a cut is an asset on an
 # existing release -- an RELEASE-OK.json attached to a release that is already there, read by the
-# `receipt_asset_id` a dispatch names or by trying every release's asset in turn. Attaching one by hand is not a way
-# round that: the adopted release decision says CI cuts every release and no receipt is hand-attached, so a hand-made
-# carrier is a rule the people who run this follow and not a state this file can check. The bootstrap is therefore a
-# state, not a step: an existing release carries the receipt, or there is no cut. A first release, with no release
-# behind it to carry a receipt, is not cuttable by this workflow at all -- and the bootstrap is a limit of this plan.
+# `receipt_asset_id` a dispatch names or by trying every release's asset in turn. Before the first gate or cut of a
+# candidate, an operator attaches the producer's RELEASE-OK.json to the latest **published** release
+# (`gh release upload <prev-tag> RELEASE-OK.json`), so the read-only gate can read it; a release may then carry more
+# than one asset of that name, and the gate's fallback tries every one of them -- the carrier mechanism this file
+# depends on. Attaching one by hand is not a way round that: the adopted release decision says CI cuts every release
+# and no receipt is hand-attached, so a hand-made carrier is a rule the people who run this follow and not a state
+# this file can check. The bootstrap is therefore a state, not a step: an existing release carries the receipt, or
+# there is no cut. A first release, with no release behind it to carry a receipt, is not cuttable by this workflow at
+# all -- and the bootstrap is a limit of this plan.
 #
 # The draft a cut makes is a *draft*, and GitHub shows drafts only to a token with push access. That decides which
 # job may read which release: `gate` holds `contents: read`, so the release it reads the pre-cut receipt on is one
@@ -113,10 +121,12 @@
 #      another workflow does not cover this one: publishing from here fails with no token and no registration.
 #      PyPI does not expose that registration to a readable endpoint, so a recorded decision must attest it; the
 #      publish preconditions read that attestation and refuse when it is absent.
-#   5. A recorded decision naming the version and the commit being published, read by the publish preconditions
-#      from the decision source named by the `DEIXON_GOVERNANCE_REPO` repository variable (or a `--decision` path).
-#      The preconditions refuse when no decision source is configured, when none names the version and commit, or
-#      when none attests the trusted publisher above.
+#   5. A recorded decision naming the version and the commit being published, and attesting the trusted publisher
+#      above. It travels as a `publish-decision.md` asset on the draft, downloaded by the publish job and passed to
+#      the preconditions as a `--decision` path when present; when it is absent the preconditions fall back to the
+#      `DEIXON_GOVERNANCE_REPO` repository variable and refuse if that is also unset. The preconditions refuse when
+#      no decision source is configured, when none names the version and commit, or when none attests the trusted
+#      publisher above.
 #
 # Linux only. Every action is pinned to a full commit SHA. The workflow token reads, except where a job says why:
 # `gate` sets a status, `cut-release` creates a tag and a release, `publish` adds to the release and asks PyPI for
@@ -185,6 +195,10 @@ jobs:
     # The job's name is the status context, spelled once: a rule that requires one name and a workflow that sets
     # another is a rule satisfied by nothing, and the two drifting apart is the failure this pins.
     name: release-gate / receipt
+    # A publish dispatch runs its own verification in the publish job, which holds the write token a draft needs.
+    # This job stays out of a publish so it cannot post a misleading failure status on a commit it cannot read the
+    # draft for; on a push the inputs context is empty, so `!= 'publish'` is true and the gate runs.
+    if: inputs.operation != 'publish'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -651,9 +665,9 @@ jobs:
 
   publish:
     name: release-gate / publish
-    needs: gate
-    # Its own operation, never the cut's: one dispatch does one of them, so the person who cuts a draft and the
-    # person who publishes it are two acts and may be two people.
+    # No `needs: gate`: the gate holds a read token that cannot see the draft this job reads, and publish verifies
+    # the receipt and the wheel itself with its write token. Its own operation, never the cut's: one dispatch does
+    # one of them, so the person who cuts a draft and the person who publishes it are two acts and may be two people.
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' && inputs.version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -733,6 +747,24 @@ jobs:
           gh api -H "Accept: application/octet-stream" \
             "repos/$GITHUB_REPOSITORY/releases/assets/$wheel_id" > "dist/$wheel_name"
           echo "downloaded RELEASE-OK.json (asset $receipt_id) and $wheel_name (asset $wheel_id)"
+      - name: Publish — the decision record, from the release, by asset id
+        # The decision record is an asset named publish-decision.md on the release the cut made, attached before
+        # publish. Read by asset id from the same release, never by name in a list; when it is absent the
+        # preconditions below refuse for want of a decision rather than pass with a guess.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          decision_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                         --jq '.assets[] | select(.name == "publish-decision.md") | .id' | head -1)
+          if [ -n "${decision_id:-}" ]; then
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$decision_id" > receipt/publish-decision.md
+            echo "downloaded publish-decision.md (asset $decision_id)"
+          else
+            echo "release v$VERSION carries no publish-decision.md: the preconditions will refuse for want of a decision"
+          fi
       - name: Publish — the receipt verifies against the wheel this release carries
         # The wheel is measured from the file the release carries, and the commit is the one the tag names -- which
         # must be the commit this dispatch is on, or the receipt is being checked against a different release than
@@ -762,17 +794,24 @@ jobs:
       - name: Publish — the unified preconditions
         # After the receipt verifies, the preconditions that are not receipt fields: a configured signer
         # allow-list, the extended gate set (for 0.8.0 and later), and the recorded decision attesting the
-        # trusted publisher and naming the version and commit. check_publish_ready.py reads and refuses; its exit
-        # is this step's, so a refusal stops the publish before PyPI.
+        # trusted publisher and naming the version and commit. The decision is passed as `--decision` only when the
+        # release carried publish-decision.md (downloaded above); when it did not, the checker falls back to
+        # DEIXON_GOVERNANCE_REPO and refuses if that is also unset. check_publish_ready.py reads and refuses; its
+        # exit is this step's, so a refusal stops the publish before PyPI.
         env:
           RELEASE_SIGNERS: ${{ vars.RELEASE_SIGNERS }}
           DEIXON_GOVERNANCE_REPO: ${{ vars.DEIXON_GOVERNANCE_REPO }}
         run: |
           set -eu
+          decision_args=()
+          if [ -f receipt/publish-decision.md ]; then
+            decision_args=(--decision receipt/publish-decision.md)
+          fi
           python3 tools/release/check_publish_ready.py \
             --receipt receipt/RELEASE-OK.json \
             --version "$VERSION" \
-            --commit "$commit"
+            --commit "$commit" \
+            "${decision_args[@]}"
       - name: Publish to PyPI
         # PyPI first: a version on PyPI can never be replaced, so a re-run skips it rather than failing. The wheel
         # is the one cut-release built and this job just verified a receipt against.
