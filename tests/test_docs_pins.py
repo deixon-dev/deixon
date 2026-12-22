@@ -104,6 +104,106 @@ def test_tool_count_matches_server():
         assert n == live, f"{name} says {n} tools, server has {live}"
 
 
+def _emitted_pattern_kinds():
+    import ast
+
+    from deixon_engine.facts.go_patterns import KINDS as GO_KINDS
+    from deixon_engine.facts.java_patterns import JAVA_KINDS
+    from deixon_engine.facts.node_patterns import KINDS as ND_KINDS
+    from deixon_engine.index.patterns import KINDS as PY_KINDS
+    from deixon_engine.index.patterns import PROPERTY as PY_PROPERTY
+
+    def literals(rel):  # AST Pattern("kind", ...) literals in one module
+        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+        return {n.args[0].value for n in ast.walk(tree)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "Pattern" and n.args
+                and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)}
+
+    java = literals("src/deixon_engine/facts/java_patterns.py")
+    assert java == set(JAVA_KINDS) | {"lock-order-cycle"}, \
+        f"Java emitted kinds moved: emitted-not-tuple {sorted(java - set(JAVA_KINDS))}, tuple-not-emitted {sorted(set(JAVA_KINDS) - java)}"
+    assert literals("src/deixon_engine/facts/go_patterns.py") == set(GO_KINDS)
+    assert literals("src/deixon_engine/facts/node_patterns.py") == set(ND_KINDS)
+    assert set(PY_PROPERTY) == set(PY_KINDS)
+    return {"Python": set(PY_KINDS), "Java": java, "Go": set(GO_KINDS),
+            "Node": set(ND_KINDS), "Lean": set()}
+
+
+_PATTERN_COUNT_PATTERNS = (
+    (r"(\d+) pattern kinds and 1 worked example for Go, (\d+) pattern kinds and 1 for Node",
+     ("Go", "Node")),
+    (r"Python \([^,\n]*?; (\d+) pattern kinds\), Java \([^,\n]*?; (\d+)\), Go \((\d+)\), Node\.js \([^,\n]*?; (\d+)\)",
+     ("Python", "Java", "Go", "Node")),
+    (r"fewer detector kinds \((\d+) and (\d+)\)",
+     ("Go", "Node")),
+    (r"Python (\d+), Java (\d+), Go (\d+), Node\.js (\d+), Lean 0 detector kinds",
+     ("Python", "Java", "Go", "Node")),
+    (r"Python (\d+) kinds, Java (\d+) \([^)]*\), Go (\d+) \([^)]*\),? and Node\.js (\d+) dispatcher kinds",
+     ("Python", "Java", "Go", "Node")),
+)
+
+
+def _pattern_count_problems(texts):
+    """Pattern-count problems in {relative path: text}; empty when every stated count matches."""
+    expected = {lang: len(kinds) for lang, kinds in _emitted_pattern_kinds().items()}
+    problems = []
+    hits_per_pattern = [0] * len(_PATTERN_COUNT_PATTERNS)
+    for name, text in texts.items():
+        for line_no, block in _blocks(text):
+            for idx, (pattern, langs) in enumerate(_PATTERN_COUNT_PATTERNS):
+                for m in re.finditer(pattern, block):
+                    hits_per_pattern[idx] += 1
+                    for lang, stated in zip(langs, m.groups()):
+                        if int(stated) != expected[lang]:
+                            problems.append(
+                                f"{name}:{line_no} says {lang} {stated} pattern kinds, "
+                                f"registry emits {expected[lang]}")
+            for m in re.finditer(r"(\d+) detector kinds", block):
+                stated = int(m.group(1))
+                allowed = {0, expected["Go"], expected["Node"]}
+                if stated not in allowed:
+                    problems.append(
+                        f"{name}:{line_no} says {stated} detector kinds, "
+                        f"not in {{0, Go={expected['Go']}, Node={expected['Node']}}}")
+    for idx, hits in enumerate(hits_per_pattern):
+        if not hits:
+            problems.append(f"pattern-count pattern {idx + 1} was not found in any scanned file")
+    return problems
+
+
+def _pattern_count_texts():
+    paths = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
+    return {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in paths}
+
+
+def test_pattern_kind_counts_match_the_registries():
+    problems = _pattern_count_problems(_pattern_count_texts())
+    assert problems == [], problems[0] if problems else ""
+
+
+def test_guard_budget_default_matches_the_manual():
+    from deixon_engine.guard.hook import DEFAULT_BUDGET
+
+    hits = []
+    for path in sorted((ROOT / "docs").rglob("*.md")):
+        name = str(path.relative_to(ROOT))
+        for line_no, block in _blocks(path.read_text(encoding="utf-8")):
+            hits += [(name, line_no, int(v)) for v in
+                     re.findall(r"--budget`, (\d+) s unless you set", block)]
+    assert hits, "the guard-budget default sentence was not found in docs/**/*.md"
+    for name, line_no, stated in hits:
+        assert stated == DEFAULT_BUDGET, \
+            f"{name}:{line_no} says the guard budget default is {stated} s, engine ships {DEFAULT_BUDGET} s"
+
+
+def _probe_pattern_counts(row, source_text, workspace):
+    texts = _pattern_count_texts()
+    texts[row["rel"]] = source_text
+    problems = _pattern_count_problems(texts)
+    assert problems == [], problems[0]
+
+
 
 # ---------------------------------------------------------------- tool schema defaults and the release version
 
@@ -325,6 +425,13 @@ MUTATIONS = {
         "test": "test_pyproject_version_matches_latest_tag",
         "probe": _probe_version_tag,
     },
+    "a-pattern-kind-count-moved": {
+        "rel": "README.md",
+        "old": "Java (17+; 9)",
+        "new": "Java (17+; 8)",
+        "test": "test_pattern_kind_counts_match_the_registries",
+        "probe": _probe_pattern_counts,
+    },
 }
 
 
@@ -333,8 +440,9 @@ def test_mutations_are_rows_with_unique_anchors_and_named_tests():
         "jar-version-moved-under-the-ci-cache-key",
         "a-tool-default-moved",
         "version-bumped-without-a-tag",
+        "a-pattern-kind-count-moved",
     }
-    assert len(MUTATIONS) == 3
+    assert len(MUTATIONS) == 4
     for name, row in MUTATIONS.items():
         text = (ROOT / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"

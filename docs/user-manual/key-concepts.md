@@ -113,10 +113,11 @@ across paths, losing updates unless guarded or atomic) and *arithmetic retry* (J
 back-offs between components that can repeat forever; the fix is capped back-off with
 jitter and deterministic tie-breaking).
 
-The pattern tracks by language, in counts: Python 18 kinds, Java 8 (its 7 plus the lock-order cycle read from the
-Java facts), Go 4 (double close, send on a closed channel, `WaitGroup.Add` after `go`, a re-entrant
-`sync.Once`) and Node.js 3 dispatcher kinds (a listener removed unevenly across one event's handlers, sibling
-callbacks sharing one teardown callee, a destroy followed by a redrive). The init track runs on Python, Java, Node
+The pattern tracks by language, in counts: Python 19 kinds, Java 9 (8 Java-only kinds plus the lock-order cycle
+read from the Java facts), Go 5 (double close, send on a closed channel, `WaitGroup.Add` after `go`, a
+re-entrant `sync.Once`, and the reentrant-protocol kind), and Node.js 4 dispatcher kinds (a listener removed
+unevenly across one event's handlers, sibling callbacks sharing one teardown callee, a destroy followed by a
+redrive, and the same reentrant-protocol kind). The init track runs on Python, Java, Node
 and Go; in Go it binds an interface-named constructor from the return site that produces it and takes only the
 constructor's own writes, so a goroutine the constructor starts does not count as initialising the fields that
 goroutine writes later.
