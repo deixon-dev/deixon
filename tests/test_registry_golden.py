@@ -240,7 +240,13 @@ def _norm(text: str, *roots: Path) -> str:
 
 
 def test_run_identical_file_vs_registry_backends(tmp_path):
-    outs = []
+    # Both backends are reviewed and approved before either runs. A store's recorded engine digest covers
+    # the engine modules loaded so far in this process, so a run between the two approvals -- whose
+    # violated-path confirmation lazily imports the falsify chain -- would give the second approval a
+    # digest the first never saw, and the test would compare process history instead of backends. Each
+    # backend still sees review -> approve -> run in order, and a module the registry path itself imported
+    # would still land in the registry approval's digest and fail this test.
+    repos = {}
     for tag in ("file", "reg"):
         repo = _curated_repo(tmp_path / tag)
         store = repo / "golden.json"
@@ -251,6 +257,10 @@ def test_run_identical_file_vs_registry_backends(tmp_path):
         from deixon_engine.guard.jit import review
         review(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")], "accept", accept_decided_by={"action": "accept", "request_id": "t"})
         approve(str(repo), "HEAD", "pkg", store, [("Counter.tla", "Counter.cfg")])
+        repos[tag] = (repo, store)
+    outs = []
+    for tag in ("file", "reg"):
+        repo, store = repos[tag]
         if tag == "reg":
             store.write_text("garbage, not json\n")   # the registry run must not read this file
         (repo / "pkg" / "c.py").write_text(textwrap.dedent(BUGGY))
