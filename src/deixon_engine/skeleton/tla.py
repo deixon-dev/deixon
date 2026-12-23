@@ -586,6 +586,31 @@ def _other_receiver_store(src: _Source, q: str, attr: str) -> bool:
     return False
 
 
+def _verified(index: CodeIndex, mapping: dict, finder, other_receiver) -> dict:
+    """``mapping`` ({state item: functions}) with inherited-attribute conflation removed: a function F of
+    ``C.a`` is dropped only when F's own ``.a`` (found by ``finder``: ``self`` uses resolving, by the code
+    index, to ``D.a`` with ``D`` not ``C``) covers the claim and no use goes through another receiver
+    (``other_receiver``); anything the check cannot see through is kept. Callers keep their value type
+    (sets stay sets, lists stay lists)."""
+    src = _Source(index)
+    own: dict[tuple[str, str], str] = {}
+    for ref, fs in finder(src, sorted({f for fs in mapping.values() for f in fs})).items():
+        o, _, a = ref.rpartition(".")
+        for f in fs:
+            own[(f, a)] = o
+    drop: set[tuple[str, str]] = set()
+    for s, fs in mapping.items():
+        if ":" in s or s.count(".") < 2:
+            continue
+        o, _, a = s.rpartition(".")
+        for f in fs:
+            if own.get((f, a), o) != o and not other_receiver(src, f, a):
+                drop.add((f, s))
+    if not drop:
+        return mapping
+    return {s: type(fs)([f for f in fs if (f, s) not in drop]) for s, fs in mapping.items()}
+
+
 def verified_writers(index: CodeIndex, writers: dict) -> dict:
     """``writers`` ({state item: functions}) with inherited-attribute conflation removed: the concurrency facts attribute ``self._running = ...`` in ``MemoryMonitor._start`` to
     ``Manager._running`` (its base-most definer, which keeps same-object base/subclass pairing), so
@@ -593,23 +618,64 @@ def verified_writers(index: CodeIndex, writers: dict) -> dict:
     every ``.a`` write in F is a store on ``self`` resolving, by the code index, to ``D.a`` with ``D``
     not ``C`` (``_other_receiver_store``); anything the check cannot see through is kept. Callers keep
     their value type (sets stay sets, lists stay lists)."""
-    src = _Source(index)
-    own: dict[tuple[str, str], str] = {}
-    for ref, fs in _attribute_writes(src, sorted({f for fs in writers.values() for f in fs})).items():
-        o, _, a = ref.rpartition(".")
-        for f in fs:
-            own[(f, a)] = o
-    drop: set[tuple[str, str]] = set()
-    for s, fs in writers.items():
-        if ":" in s or s.count(".") < 2:
+    return _verified(index, writers, _attribute_writes, _other_receiver_store)
+
+
+def _attribute_reads(src: _Source, functions: list[str]) -> dict[str, list[str]]:
+    """``Class.attr`` -> the listed functions that read it (a load of ``self.x`` or an item of it, or an
+    augmenting assign, which reads what it updates), nested functions included. A read through any other
+    receiver is not attributed here: ``_other_receiver_load`` keeps such a claim."""
+    out: dict[str, set[str]] = {}
+    for q in functions:
+        node, rel, selfname, cls = _function_context(src, q)
+        if node is None or not selfname or cls is None:
             continue
-        o, _, a = s.rpartition(".")
-        for f in fs:
-            if own.get((f, a), o) != o and not _other_receiver_store(src, f, a):
-                drop.add((f, s))
-    if not drop:
-        return writers
-    return {s: type(fs)([f for f in fs if (f, s) not in drop]) for s, fs in writers.items()}
+        hits = set()
+        for n in ast.walk(node):
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load):
+                a = _self_attr(n, selfname)
+                if a:
+                    hits.add(a)
+            elif isinstance(n, ast.AugAssign):
+                a = _self_attr(n.target, selfname)
+                if a:
+                    hits.add(a)
+        for a in hits:
+            out.setdefault(f"{src.attribute_owner(cls, a)}.{a}", set()).add(q)
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def _other_receiver_load(src: _Source, q: str, attr: str) -> bool:
+    """Does function ``q`` read ``.attr`` through a receiver other than ``self`` (``p.attr``,
+    ``self.h.attr``, ``for v in p.attr``, ``p.attr += 1``)? Such a read may touch another
+    class's attribute of the same name, so a reader claim for it is kept, never filtered."""
+    node, rel, selfname, cls = _function_context(src, q)
+    if node is None:
+        return True                    # cannot see it: keep the claim
+    for n in ast.walk(node):
+        if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and n.attr == attr \
+                and _self_attr(n, selfname) != attr:
+            return True
+        if isinstance(n, ast.AugAssign):
+            t = n.target
+            while isinstance(t, ast.Subscript):
+                t = t.value
+            if isinstance(t, ast.Attribute) and t.attr == attr \
+                    and _self_attr(n.target, selfname) != attr:
+                return True
+    return False
+
+
+def verified_readers(index: CodeIndex, readers: dict) -> dict:
+    """``readers`` ({state item: functions}) with inherited-attribute conflation removed: the reads mirror
+    of ``verified_writers``. The concurrency facts attribute a subclass method's ``self`` read to the
+    base-most definer, so reader lists blame subclass methods for base-class state. A reader F of ``C.a``
+    is dropped only when F's ``.a`` reads resolve, by the code index, to ``D.a`` with ``D`` not ``C``
+    and no read goes through another receiver (``_other_receiver_load``); anything the check cannot see
+    through is kept. The check resolves receivers through Python AST, which has no tree for a non-Python
+    file, so on non-Python trees it keeps every read. Callers keep their value type (sets stay sets,
+    lists stay lists)."""
+    return _verified(index, readers, _attribute_reads, _other_receiver_load)
 
 
 # -- an attribute write on a receiver whose type the index does not know ---------------------------------------

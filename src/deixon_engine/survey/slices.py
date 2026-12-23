@@ -632,10 +632,13 @@ class SliceProposal:
     # rank order, capped at KIN_CAP. The discount hides below-screen kin from the ranked list; the
     # pointer lets a reader viewing this proposal find them (and choose them as companions, one slot)
     discounted_kin: list[dict] = field(default_factory=list)
-    # project event loops (module docstring, "Project event loops"): ``readers``, per state
-    # item, the functions whose READ of it is in a one-loop ordering pair (a stale read in a callback is the bug, so
-    # the spec must reach them too; ``functions`` and ``writers`` keep their meaning); ``open_questions``, the
-    # loop-thread question each such signal leaves open. Empty for every other proposal
+    # project event loops (module docstring, "Project event loops") and reader linking
+    # (``_add_proposal_readers``): ``readers``, per state item, the functions whose READ of it is in a
+    # one-loop ordering pair (a stale read in a callback is the bug, so the spec must reach them too;
+    # ``functions`` and ``writers`` keep their meaning), plus, on a proposal with a race member, the
+    # verified read-side functions of the member race candidates' recorded accesses (which join
+    # ``functions`` as well); ``open_questions``, the loop-thread question each such signal leaves open.
+    # Empty on a proposal with neither loop readers nor a race member
     readers: dict = field(default_factory=dict)
     open_questions: list[str] = field(default_factory=list)
     # project containers: per function of a container class's family
@@ -2247,6 +2250,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             if not any(r["id"] == y.id and r["how"] == how for r in x.related):
                 x.related.append({"id": y.id, "how": how})
     _add_container_callers(out, facts)
+    _add_proposal_readers(out, facts, index)
     try:
         init = _init_track(index)
         sources["init"] = f"{len(init)} lifecycle-initialisation candidate(s)" if index.language == "python" \
@@ -2497,6 +2501,38 @@ def _add_container_callers(out: list, facts) -> None:
             p.functions = sorted(set(p.functions) | {g for v in found.values() for g in v})
             p.container_holders = {g: hs for g in sorted({g for v in found.values() for g in v})
                                    if (hs := container_holders(facts, g, held, family))}
+
+
+def _add_proposal_readers(out: list, facts, index) -> None:
+    """Name the conflict's read side on each scored or pattern proposal with a race member: for each of its
+    states, the sorted verified read-side functions of the member race candidates' recorded accesses.
+    Recorded per state in ``readers`` (sorted union with any loop readers already there, never an
+    overwrite) and added to ``functions`` (sorted union) — the container-callers shape. Runs beside
+    ``_add_container_callers`` after the rank pass: it moves no score, order or id. The member guard is
+    empty ``structure`` (only race members contribute it): a proposal with no race member — a pure-pattern
+    one even on a raced state — is skipped, since with no recorded conflict "its readers" would be every
+    reader in the tree. ``.$init`` readers are dropped (the node precedent: module top-levels never link),
+    and the rest pass through ``verified_readers`` (subclass self-reads are not base reads; anything the
+    check cannot see through — non-Python trees included — is kept)."""
+    from ..skeleton.tla import verified_readers
+    by_state: dict[str, set] = {}
+    for c in facts.candidates:
+        rs = {a.function for a in c.accesses if a.rw == "read"
+              and not a.function.endswith(".$init")}
+        if rs:
+            by_state.setdefault(c.state, set()).update(rs)
+    if not by_state:
+        return
+    checked = verified_readers(index, by_state)
+    for p in out:
+        if not p.structure:
+            continue
+        for s in p.state:
+            new = checked.get(s)
+            if not new:
+                continue
+            p.readers[s] = sorted(set(p.readers.get(s) or ()) | set(new))
+        p.functions = sorted(set(p.functions) | {f for s in p.state for f in checked.get(s) or ()})
 
 
 _HOLDER = re.compile(r"\s*(?:this\.)?([A-Za-z_$][\w$]*)\s*\.")
