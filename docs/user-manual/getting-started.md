@@ -33,8 +33,8 @@ pip install ./deixon_engine-*-py3-none-any.whl
 
 That is the 0.7.0 release wheel, built and published once (with the same toolchain
 and `SOURCE_DATE_EPOCH` a rebuild of that commit is the same file, but the release
-is never rebuilt — it is retagged with the exact published bytes). `pip install deixon-engine` also works, but it installs whatever the Python package
-index holds, and the index lags a fresh release: it carries 0.6.0 while 0.7.0 is the release. Either way you can
+is never rebuilt — it is retagged with the exact published bytes). `pip install deixon-engine` also works, and installs the same release: the index
+carries 0.7.0. Either way you can
 install from a checkout with `pip install /path/to/deixon`.
 
 (The thirteen agent skills ship inside the package, under

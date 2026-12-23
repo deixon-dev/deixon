@@ -150,8 +150,8 @@ release wheel is the published 0.7.0 artifact, built from the release's own comm
 a rebuild of that commit with the same toolchain — the pinned `build`, `setuptools` and `wheel` in
 `.github/workflows/release-gate.yml`, and the same `SOURCE_DATE_EPOCH` — is the same file. With other versions of those three it may not be: a wheel
 records its contents' timestamps and the packaging tool decides the rest, so a different toolchain is a different
-file, and `RELEASE-OK.json` names the digest of the one this release carries. The release itself is never rebuilt: a retag carries the exact published bytes again. `pip install deixon-engine` works too, but installs whatever the Python package
-index holds, which lags a fresh release (0.6.0 while 0.7.0 is the release). Clone
+file, and `RELEASE-OK.json` names the digest of the one this release carries. The release itself is never rebuilt: a retag carries the exact published bytes again. `pip install deixon-engine` works too, and installs the same release: the
+index carries 0.7.0. Clone
 the repository too for the guides:
 
 ```bash

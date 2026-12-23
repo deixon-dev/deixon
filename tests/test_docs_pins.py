@@ -38,11 +38,14 @@ CURRENT_RELEASE = (
     re.compile(r"(?<![\d.])(\d+\.\d+\.\d+) is the release"),
 )
 
-#: The other half of the same sentence: the package index trails the release by one,
-#: "it carries 0.6.0 while 0.7.0 is the release" / "(0.6.0 while 0.7.0 is the release)".
-#: The pair must stay a pair — a test cannot ask the index without the network, but it
-#: can refuse a sentence whose two versions agree, which is the sentence going stale.
+#: What the package index carries, stated in the install docs. Two shapes: while the
+#: index trails the release, the lag pair ("it carries 0.6.0 while 0.7.0 is the
+#: release" / "(0.6.0 while 0.7.0 is the release)"); once the index catches up, the
+#: single figure ("the index carries 0.7.0"). A test cannot ask the index without
+#: the network, but it can pin the shape: the release side must name LATEST_TAG, and
+#: a lag pair whose two versions agree is the sentence going stale.
 INDEX_LAG = re.compile(r"(?<![\d.])(\d+\.\d+\.\d+) while (\d+\.\d+\.\d+) is the release")
+INDEX_CAUGHT_UP = re.compile(r"index carries (\d+\.\d+\.\d+)")
 
 
 def _blocks(text):
@@ -77,20 +80,23 @@ def test_release_pins_match_latest_tag():
 def test_prose_names_the_current_release():
     """Every sentence that calls a version *the* release names LATEST_TAG, not the one before it."""
     latest = LATEST_TAG.lstrip("v")
-    hits, lags = [], []
+    hits, lags, caught_up = [], [], []
     for path in [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]:
         name = str(path.relative_to(ROOT))
         for line_no, block in _blocks(path.read_text(encoding="utf-8")):
             for pattern in CURRENT_RELEASE:
                 hits += [(name, line_no, v) for v in pattern.findall(block)]
             lags += [(name, line_no, *m) for m in INDEX_LAG.findall(block)]
+            caught_up += [(name, line_no, v) for v in INDEX_CAUGHT_UP.findall(block)]
     assert hits, "no prose names the current release: the three install sites were not found"
     for name, line_no, version in hits:
         assert version == latest, f"{name}:{line_no} calls {version} the current release, not {latest}"
-    assert lags, "no prose says the package index carries an older release than the one being shipped"
+    assert lags or caught_up, "no prose says what the package index carries"
     for name, line_no, index_version, release_version in lags:
         assert release_version == latest, f"{name}:{line_no} names {release_version} as the release, not {latest}"
         assert index_version != latest, f"{name}:{line_no} says the index already carries {index_version}"
+    for name, line_no, version in caught_up:
+        assert version == latest, f"{name}:{line_no} says the index carries {version}, not {latest}"
 
 
 def test_tool_count_matches_server():
