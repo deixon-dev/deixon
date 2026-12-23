@@ -24,7 +24,11 @@ state folder, so a verdict is read with the tree it is about and a copy of the t
                 a value of any other type is a malformed manifest, refused where it is checked and never
                 coerced into a name. A coerced name is the worst of both: it is truthy, so a "the implementer
                 is named" check passes, and it names nobody, so the independence checks it feeds compare
-                against a string no session ever held.
+                against a string no session ever held. ``dispatch`` is the optional fifth: the framework-dispatch
+                target for the abort fact's pinned shapes, an in-tree ``exceptionCaught`` beside ``actors.entry``.
+                When it is absent the pinned shapes are unavailable and the abort check behaves as without it;
+                when it is present it is a non-empty string like the rest, refused malformed here rather than
+                read as a pin.
 ``model``       ``module``, ``spec_sha256``, ``cfg``, ``property``
 ``obligations`` the fact results, appended one ``kind="obligation"`` record per obligation id
 ``confirmation`` ``id``, ``verdict``, ``at`` (file:line), ``abort`` (how the fault ends the session)
@@ -296,5 +300,9 @@ class Manifest:
         problem = implementer_problem(d, missing=NO_IMPLEMENTER)
         if problem:
             problems.append(problem)
+        if isinstance(actors, dict) and "dispatch" in actors:
+            problem = _actor_problem("actors.dispatch", actors.get("dispatch"))
+            if problem:
+                problems.append(problem)
         if problems:
             raise ManifestError("; ".join(problems))

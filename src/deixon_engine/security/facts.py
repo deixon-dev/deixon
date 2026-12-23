@@ -950,7 +950,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             f"{_short(sink)} tests {field} before the use ({', '.join(tests)}): the use is guarded",
             "" if not tests else "a null test precedes the use, so the fault is not the unguarded read")
 
-    ab = abort_path(inputs, actors, profile=profile)
+    ab = abort_path(inputs, actors, profile=profile, root=root)
     add(ab.id, ab.passed, ab.evidence, ab.missing)
     return out
 
@@ -1006,7 +1006,208 @@ def _close_call(n: str, functions: dict):
     return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]
 
 
-def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE) -> ObligationResult:
+_CATCH = re.compile(r"\bcatch\b")
+_THROW = re.compile(r"\bthrow\b")
+_CLOSE = re.compile(r"\bclose(?:Now)?\s*\(")
+
+
+def _function_end(code: list[str], start: int) -> int | None:
+    """The last line of the function starting at ``start``: the ``}`` matching its opening brace.
+
+    ``code`` is the file's ``_code_only`` lines, so a brace in a comment, a string or a char literal cannot
+    open or close anything here. The opening brace is the first ``{`` at or after ``start``; the end is where
+    the depth it opens returns to zero. None when there is no opening brace or the depth never returns — a
+    region the reader cannot bound is not one it can clear.
+    """
+    depth = 0
+    opened = False
+    for no in range(start, len(code) + 1):
+        for ch in code[no - 1]:
+            if ch == "{":
+                depth += 1
+                opened = True
+            elif ch == "}":
+                depth -= 1
+                if opened and depth == 0:
+                    return no
+                if depth < 0:
+                    return None
+    return None
+
+
+def _block_end(code: list[str], line: int, col: int, last: int) -> int | None:
+    """The line of the ``}`` closing the block whose ``{`` comes first at or after ``(line, col)``.
+
+    The search stops at ``last``: a block that does not close inside the function is not bounded, and None
+    is the refusal. ``col`` is a column of ``line``, so a ``} catch`` opener on the catch's own line is
+    behind the start and never read as this block's close.
+    """
+    depth = 0
+    opened = False
+    for no in range(line, last + 1):
+        text = code[no - 1] if 0 < no <= len(code) else ""
+        for i, ch in enumerate(text):
+            if no == line and i < col:
+                continue
+            if ch == "{":
+                depth += 1
+                opened = True
+            elif ch == "}":
+                depth -= 1
+                if opened and depth == 0:
+                    return no
+                if depth < 0:
+                    return None
+    return None
+
+
+def _catch_blocks(code: list[str], first: int, last: int) -> list[tuple[int, int]] | None:
+    """Every ``catch`` block from ``first`` to ``last``: ``(catch line, block end)`` in line order.
+
+    None when a catch's block cannot be bounded, or when one line holds more than one ``catch``: the reader
+    cannot attribute a shared line's ``throw`` to either block, so the region refuses rather than guesses.
+    (``catch`` is a reserved word in Java, so a match here is a clause and never a method called ``catch``.)
+    """
+    blocks = []
+    for no in range(first, last + 1):
+        if no < 1 or no > len(code):
+            return None
+        matches = list(_CATCH.finditer(code[no - 1]))
+        if len(matches) > 1:
+            return None
+        for m in matches:
+            end = _block_end(code, no, m.end(), last)
+            if end is None:
+                return None
+            blocks.append((no, end))
+    return blocks
+
+
+def _catch_end(code: list[str], start: int, end: int, blocks: list[tuple[int, int]]) -> tuple[str, int] | None:
+    """How the catch at ``start`` ends: ``("throw"|"close", line)``, or None when it swallows.
+
+    A block nested strictly inside another catch's is blanked first: a rethrow inside an inner catch is that
+    catch's, not this one's, and counting it here would clear a block that only logs. ``close`` beside
+    ``throw`` because a catch that closes the session ends the fault as the fact's question asks.
+    """
+    inner = [(s, e) for (s, e) in blocks if s > start and e <= end]
+    for no in range(start, end + 1):
+        if any(s <= no <= e for (s, e) in inner):
+            continue
+        text = code[no - 1] if 0 < no <= len(code) else ""
+        if _THROW.search(text):
+            return ("throw", no)
+        if _CLOSE.search(text):
+            return ("close", no)
+    return None
+
+
+def _no_swallow(root: Path | None, functions: dict, fn: str, call_line: int | None) -> tuple[str, str, int]:
+    """The no-swallow reading of ``fn``'s region, from the call at ``call_line`` to the function's end.
+
+    Returns ``(verdict, text, catch count)``. ``"clean"`` carries the evidence — the catch count and the
+    rethrow lines, or "no catch in region". ``"swallow"`` names the catch line that neither rethrows nor
+    closes. ``"ambiguous"`` names what the reader could not bound: no source, no function end, a call outside
+    the function's own lines, or a catch whose block does not close. Both non-clean verdicts refuse downstream;
+    only the reason differs.
+
+    The approximation, stated: a ``throw`` on only one branch of a catch block still counts, a catch inside a
+    lambda or an inner class in the region must rethrow or close like any other, and a ``close(`` the region
+    declares rather than calls would count — narrow source-text patterns over a short region, following the
+    null-sink precedent, with the extractor-rows follow-up the named fallback rather than silent pattern growth.
+    """
+    file = functions[fn].get("file") or ""
+    lines = _lines(root, file) if root is not None else []
+    if not lines:
+        return ("ambiguous", f"the source of {file or fn} cannot be read", 0)
+    code = _code_only(lines, 1, len(lines))
+    start = functions[fn].get("line") or 1
+    end = _function_end(code, start)
+    if end is None:
+        return ("ambiguous", f"the end of {_two(fn)} cannot be bounded past line {start}", 0)
+    if not isinstance(call_line, int) or call_line < start or call_line > end:
+        return ("ambiguous", f"the call at line {call_line} is outside {_two(fn)}'s lines {start}-{end}", 0)
+    blocks = _catch_blocks(code, call_line, end)
+    if blocks is None:
+        return ("ambiguous", f"a catch in {_two(fn)} has no block the reader can bound", 0)
+    if not blocks:
+        return ("clean", "no catch in region", 0)
+    hits = [_catch_end(code, s, e, blocks) for (s, e) in blocks]
+    if not all(h is not None for h in hits):
+        bad = next(s for (s, _e), h in zip(blocks, hits) if h is None)
+        return ("swallow", f"the catch at line {bad} neither rethrows nor closes", len(blocks))
+    labels = [f"{'rethrow' if kind == 'throw' else 'close'} at line {line}" for kind, line in hits]
+    noun = "catch" if len(blocks) == 1 else "catches"
+    return ("clean", f"{len(blocks)} {noun} ({'; '.join(labels)})", len(blocks))
+
+
+def _call_line(functions: dict, caller: str, target: str) -> int | None:
+    """The first line of ``caller`` that calls ``target``: the region a throwable crosses starts there."""
+    lines = [c.get("line") for c in functions[caller].get("calls", [])
+             if target in (c.get("targets") or []) and isinstance(c.get("line"), int)]
+    return min(lines) if lines else None
+
+
+def _callers_of(functions: dict, target: str) -> list[str]:
+    """Every in-tree function calling ``target``, in one order."""
+    return sorted(n for n in functions
+                  if any(target in (c.get("targets") or []) for c in functions[n].get("calls", [])))
+
+
+def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> tuple[str | None, str]:
+    """The H2/H3 hand: ``(evidence, "")`` when the pinned dispatch shape holds, else ``(None, reason)``.
+
+    Unavailable — no source root, or no pin, or a pin that is not a name — returns ``(None, "")``: the check
+    then behaves exactly as today, with today's missing string and nothing added. Any other failure returns
+    ``(None, reason)``: the pin names nothing, names a function not called ``exceptionCaught``, reaches no
+    close, or a caller of the entry swallows or cannot be read — and the refusal names it, so the G5 reviewer
+    reads why the pin did not carry.
+
+    Only the entry's direct callers are read — every one of them, but nothing above them. A swallowing caller
+    the rule skipped would be a path where the fault demonstrably does not leave, which the available evidence
+    cannot distinguish from the path the framework takes. Above the caller the rule stops, and the stop is
+    measured, not assumed: on the pinned sshd tree the frame above the caller is the in-tree NIO2 transport,
+    whose ``catch (Throwable exc) { completionHandler.failed(exc, attachment); }`` hands the fault to the
+    completion handler that dispatches ``exceptionCaught`` — the pinned dispatch itself, happening in-tree. A
+    rule that reads higher frames with this narrow ``throw``-or-``close`` text refuses that redispatch, and
+    with it the evidenced tree. Higher frames are the framework's own code by the pin's assertion, and the
+    facts cannot check the framework's code — that is the pin's trust, stated in the design — so an in-tree
+    application swallow above the caller passes: the disclosed residual, pinned by a test that names it.
+    """
+    if root is None or not isinstance(pin, str) or not pin.strip():
+        return (None, "")
+    if pin not in functions:
+        return (None, f"the pinned dispatch {pin} names no function of this tree")
+    if not pin.endswith(".exceptionCaught"):
+        return (None, f"the pinned dispatch {pin} is not named exceptionCaught")
+    close = _close_call(pin, functions)
+    if close is None:
+        return (None, f"the pinned dispatch {pin} reaches no close")
+    callers = _callers_of(functions, entry)
+    if not callers:
+        return (None, "no caller of the entry is in the tree, so no caller region can show the throwable leaving")
+    root = Path(root)
+    frames: list[tuple[str, str, int | None, str]] = []
+    catches = 0
+    for fn in callers:
+        cline = _call_line(functions, fn, entry)
+        verdict, text, found = _no_swallow(root, functions, fn, cline)
+        if verdict == "swallow":
+            return (None, f"{_two(fn)} swallows the throwable ({text})")
+        if verdict != "clean":
+            return (None, f"{_two(fn)} cannot be read ({text})")
+        frames.append((fn, functions[fn].get("file") or "?", cline, text))
+        catches += found
+    shape = "H3" if catches else "H2"
+    fn, file, cline, text = frames[0]
+    rest = "".join(f"; {_two(f)} from {fl}:{cl} ({t}) beside it" for f, fl, cl, t in frames[1:])
+    return (f"{_two(fn)} hands the throwable from {_two(entry)} on by pinned dispatch ({shape}) from "
+            f"{file}:{cline} ({text}){rest}; pinned {_two(pin)} reaches close in {_two(close[1])} at line "
+            f"{close[2]} ({close[3]!r})", "")
+
+
+def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE,
+               root: str | Path | None = None) -> ObligationResult:
     """Does the fault leave the handler and close the session? The facts, not the model, answer it."""
     functions = getattr(inputs.facts, "functions", None) or {}
     entry = actors.get("entry") or ""
@@ -1022,6 +1223,9 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
                 break
         if hand:
             break
+    pinned, pin_refusal = (None, "")
+    if not hand:
+        pinned, pin_refusal = _pinned_hand(entry, functions, actors.get("dispatch"), root)
     handler = None
     package = entry.rsplit(".", 1)[0].rsplit(".", 1)[-1]
     candidates = [n for n in functions if n.endswith(".exceptionCaught")]
@@ -1036,10 +1240,15 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
             "abort-path", True,
             f"{_two(hand[0])} hands the throwable from {_two(entry)} on at line {hand[1]} ({hand[2]!r}); "
             f"{_two(handler[0])} reaches close in {_two(handler[1])} at line {handler[2]} ({handler[3]!r})")
+    if pinned and handler:
+        return ObligationResult("abort-path", True, pinned)
     missing = []
-    if not hand:
-        missing.append("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or "
-                       "close beside the call)")
+    if not hand and not pinned:
+        hand_missing = ("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or "
+                        "close beside the call)")
+        if pin_refusal:
+            hand_missing = f"{hand_missing}; pinned dispatch refused: {pin_refusal}"
+        missing.append(hand_missing)
     if not handler:
         missing.append("no exceptionCaught handler reaches close: the fault would be logged, not ended")
     return ObligationResult("abort-path", False, "; ".join(missing), "; ".join(missing))

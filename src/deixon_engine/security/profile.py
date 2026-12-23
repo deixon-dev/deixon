@@ -125,7 +125,9 @@ PROFILE_PEER_KEX_RACE = Profile(
         "the fault is not swallowed: the throwable leaves the message handler, an exception handler takes it, and "
         "that handler closes the session",
         "facts: the entry's caller hands the throwable on (a wrapping exception, exceptionCaught or close), and a "
-        "function named exceptionCaught reaches close over resolved calls"),
+        "function named exceptionCaught reaches close over resolved calls; or the pinned dispatch shapes H2/H3: the "
+        "manifest pins an in-tree exceptionCaught that reaches close, and every catch in the entry's caller region "
+        "rethrows or closes"),
     controls=(
         Control("causal", "the main model: ReceivePeerKexMessage runs after StartKex has set the slice's "
                 "key-exchange state value to RUN (the value the reader's guard requires; RUN is the literal the "

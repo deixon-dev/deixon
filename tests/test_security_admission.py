@@ -686,6 +686,701 @@ def test_the_witness_is_the_smallest_file_line_when_the_handler_has_no_close_of_
     assert "'super.close(immediately)'" in witnesses[0], witnesses[0]
 
 
+# -- the pinned dispatch shapes: H1 kept, H2/H3 beside it --------------------------------------------
+# Pilot #85 admitted 0/6 because the abort hand half recognises only an in-caller textual handoff while the
+# real tree propagates via throws plus framework dispatch to an in-tree exceptionCaught that closes (design
+# 0.8.0-abort-evidence-shapes, gap 3). H1 below is today's shape, unchanged; H2 (throws-propagation with
+# pinned dispatch) and H3 (catch-and-rethrow, the named instance with at least one catch) read the caller's
+# source region for no-swallow beside a manifest pin. Each test fails if its own clause is removed, and
+# ABORT_MUTATIONS at the foot of this section replays each removal on every run.
+#
+# H1-preserved is the design's §5 item 3, and it needs no new test: the existing HANDLER fixture passes with
+# no pin — test_a_handler_that_closes_the_session_answers_the_abort_fact above — and the pin-mandatory mutant
+# (AB3) is measured against that test. A close inside a catch is likewise covered where it belongs: H1 already
+# accepts ``close(`` beside the call, so a close-in-catch tree passes with no pin and cannot tell H3's removal
+# apart — the close branch of the region reader is pinned at the unit level instead
+# (test_a_catch_that_closes_or_rethrows_inside_nesting_is_read_for_itself).
+
+DISPATCH_SESSION = """package fx;
+public class KexSession {
+    public void messageReceived(Object message) throws Exception {
+        handle(message);
+    }
+    public void handle(Object message) {
+    }
+    public void shutdown(Object cause) {
+        close(true);
+    }
+    public void exceptionCaught(Object cause) {
+        close(true);
+    }
+    public void close(boolean now) {
+    }
+}
+"""
+
+DISPATCH_H2_HANDLER = """package fx;
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) throws Exception {
+        KexSession session = new KexSession();
+        session.messageReceived(message);
+    }
+}
+"""
+
+DISPATCH_H3_HANDLER = """package fx;
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) throws Exception {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Error e) {
+            throw new RuntimeException(e);
+        }
+    }
+}
+"""
+
+DISPATCH_SWALLOW_HANDLER = """package fx;
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) throws Exception {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Exception e) {
+            log(e);
+        }
+    }
+    private void log(Object e) {
+    }
+}
+"""
+
+DISPATCH_COMMENT_THROW_HANDLER = """package fx;
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) throws Exception {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Exception e) {
+            // throw e;
+            return;
+        }
+    }
+}
+"""
+
+DISPATCH_PARTIAL_HANDLER = """package fx;
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) throws Exception {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Error e) {
+            throw new RuntimeException(e);
+        } catch (Exception e) {
+            log(e);
+        }
+    }
+    private void log(Object e) {
+    }
+}
+"""
+
+DISPATCH_OTHER = """package fx;
+public class Other {
+    public void exceptionCaught(Object cause) {
+        note(cause);
+    }
+    public void note(Object cause) {
+    }
+}
+"""
+
+DISPATCH_ALPHA = """package fx;
+public class Alpha {
+    public void exceptionCaught(Object cause) {
+        close(true);
+    }
+    public void close(boolean now) {
+    }
+}
+"""
+
+DISPATCH_SIBLING = """package fx;
+public class KexOther {
+    public void ping(Object message) throws Exception {
+        KexSession session = new KexSession();
+        try {
+            session.messageReceived(message);
+        } catch (Exception e) {
+            log(e);
+        }
+    }
+    private void log(Object e) {
+    }
+}
+"""
+
+DISPATCH_MID = """package fx;
+public class KexMid {
+    public void relay(Object message) throws Exception {
+        KexSession session = new KexSession();
+        session.messageReceived(message);
+    }
+}
+"""
+
+DISPATCH_TOP = """package fx;
+public class KexTop {
+    public void run(Object message) throws Exception {
+        KexMid mid = new KexMid();
+        try {
+            mid.relay(message);
+        } catch (Exception e) {
+            log(e);
+        }
+    }
+    private void log(Object e) {
+    }
+}
+"""
+
+DISPATCH_ACTORS = {"entry": "fx.KexSession.messageReceived", "dispatch": "fx.KexSession.exceptionCaught"}
+
+
+def _dispatch_tree(tmp_path: Path, handler: str, *extra: tuple[str, str]) -> Path:
+    """A pinned-dispatch fixture tree: the session plus one handler, and any extra files by name."""
+    root = tree(tmp_path, DISPATCH_SESSION)
+    (root / "src/main/java/fx/KexHandler.java").write_text(handler)
+    for name, source in extra:
+        (root / "src/main/java/fx" / name).write_text(source)
+    return root
+
+
+def _abort(root: Path, actors: dict = DISPATCH_ACTORS):
+    """The abort fact on a fixture tree, through the shipped ``read`` (root threaded as the product threads it)."""
+    return {o.id: o for o in facts_mod.read(root, actors, sink_line=1)}["abort-path"]
+
+
+@requires_java
+def test_a_throws_caller_with_a_pin_hands_the_throwable_on_by_pinned_dispatch(tmp_path):
+    """§5 item 1 (H2 positive): throws-propagation, no catch, pinned exceptionCaught reaching close — pass."""
+    got = _abort(_dispatch_tree(tmp_path, DISPATCH_H2_HANDLER))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "(H2)" in got.evidence, got.evidence
+    assert "KexHandler.java:5 (no catch in region)" in got.evidence, got.evidence
+    assert "pinned KexSession.exceptionCaught reaches close in KexSession.exceptionCaught at line 12" \
+        in got.evidence, got.evidence
+
+
+@requires_java
+def test_a_catch_and_rethrow_caller_with_a_pin_is_the_named_h3(tmp_path):
+    """§5 item 2 (H3 positive): the real IoHandler shape, renamed — catch Error, wrap, rethrow, pin — pass.
+
+    The ``(H3)`` tag is the point: ``throw new RuntimeException`` is not a call row (the extractor emits no
+    row for a throw, confirmed on the pilot's own caller), so H1 cannot pass this tree and only H2's region
+    rule with a catch present — the named H3 — can."""
+    got = _abort(_dispatch_tree(tmp_path, DISPATCH_H3_HANDLER))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "(H3)" in got.evidence, got.evidence
+    assert "1 catch (rethrow at line 8)" in got.evidence, got.evidence
+    assert "pinned KexSession.exceptionCaught reaches close in KexSession.exceptionCaught at line 12" \
+        in got.evidence, got.evidence
+
+
+@requires_java
+def test_a_caller_that_catches_and_returns_fails_even_with_a_valid_pin(tmp_path):
+    """§5 item 4 (swallow negative): catch-log-return with a valid pin fails — and so does a rethrow that is
+    only a comment, which pins the comment blanking beside the rule itself."""
+    for name, handler in (("swallow", DISPATCH_SWALLOW_HANDLER),
+                          ("comment-throw", DISPATCH_COMMENT_THROW_HANDLER)):
+        got = _abort(_dispatch_tree(tmp_path / name, handler))
+        assert got.passed is False, (name, got.evidence)
+        assert "pinned dispatch refused" in got.missing, (name, got.missing)
+        assert "KexHandler.messageReceived swallows the throwable (the catch at line 7 neither rethrows nor " \
+            "closes)" in got.missing, (name, got.missing)
+
+
+@requires_java
+def test_an_h2_tree_without_a_pin_fails_the_hand(tmp_path):
+    """§5 item 5 (missing-pin negative): the H2-shaped tree with no ``dispatch`` pin fails — and the refusal is
+    byte-identical to today's, because H2 without a pin is unavailable rather than refused."""
+    hand_missing = ("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or "
+                    "close beside the call)")
+    cases = {"absent": {"entry": DISPATCH_ACTORS["entry"]},
+             "none": {**DISPATCH_ACTORS, "dispatch": None},
+             "blank": {**DISPATCH_ACTORS, "dispatch": "   "},
+             "non-string": {**DISPATCH_ACTORS, "dispatch": 123}}
+    for name, actors in cases.items():
+        got = _abort(_dispatch_tree(tmp_path / name.replace("-", ""), DISPATCH_H2_HANDLER), actors)
+        assert got.passed is False, (name, got.evidence)
+        assert got.missing == hand_missing, (name, got.missing)
+
+
+@requires_java
+def test_a_pin_that_reaches_no_close_is_misnamed_or_names_nothing_fails(tmp_path):
+    """§5 item 6 (wrong-target negative), with the misnamed pin the design review asked to fold in: all three
+    validation clauses refuse, each naming its clause. The handler half passes throughout (the session's own
+    exceptionCaught closes), so the hand — the pin — is what fails."""
+    root = _dispatch_tree(tmp_path, DISPATCH_H2_HANDLER, ("Other.java", DISPATCH_OTHER))
+    cases = {"wrong-target": ("fx.Other.exceptionCaught", "the pinned dispatch fx.Other.exceptionCaught "
+                                                            "reaches no close"),
+             "misnamed": ("fx.KexSession.shutdown", "the pinned dispatch fx.KexSession.shutdown is not named "
+                                                    "exceptionCaught"),
+             "names-nothing": ("fx.Missing.exceptionCaught", "the pinned dispatch fx.Missing.exceptionCaught "
+                                                             "names no function of this tree")}
+    for name, (pin, clause) in cases.items():
+        got = _abort(root, {**DISPATCH_ACTORS, "dispatch": pin})
+        assert got.passed is False, (name, got.evidence)
+        assert f"pinned dispatch refused: {clause}" in got.missing, (name, got.missing)
+
+
+@requires_java
+def test_a_second_catch_that_logs_fails_the_every_rethrow_rule(tmp_path):
+    """§5 item 7 (partial-rethrow negative): one catch rethrows and a second logs and continues — every, not
+    any, so the second catch fails the tree."""
+    got = _abort(_dispatch_tree(tmp_path, DISPATCH_PARTIAL_HANDLER))
+    assert got.passed is False, got.evidence
+    assert "KexHandler.messageReceived swallows the throwable (the catch at line 9 neither rethrows nor " \
+        "closes)" in got.missing, got.missing
+
+
+@requires_java
+def test_the_pinned_witness_is_stable_whatever_order_the_candidates_arrive_in(tmp_path):
+    """§5 item 8 (witness stability): two exceptionCaught candidates reaching close, the pin naming the second
+    by sort order — the cited site is the pinned one's, identically under every candidate order."""
+    root = _dispatch_tree(tmp_path, DISPATCH_H2_HANDLER, ("Alpha.java", DISPATCH_ALPHA))
+    from deixon_engine.index.java import java_inputs
+    inputs = java_inputs(root)
+    functions = inputs.facts.functions
+    members = sorted(facts_mod._region(DISPATCH_ACTORS["dispatch"], functions, depth=2))
+    assert len(members) >= 2, members                      # the pinned target's region really offers a choice
+    orders = _orders(members)
+    real_region = facts_mod._region
+    witnesses = []
+    try:
+        for order in orders:
+            facts_mod._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            got = facts_mod.abort_path(inputs, DISPATCH_ACTORS, root=root)
+            assert got.passed is True, (got.evidence, got.missing)
+            witnesses.append(got.evidence)
+    finally:
+        facts_mod._region = real_region
+    assert len(set(witnesses)) == 1, witnesses              # one pin, one site, whatever the order
+    assert "pinned KexSession.exceptionCaught reaches close in KexSession.exceptionCaught at line 12" \
+        in witnesses[0], witnesses[0]
+
+
+@requires_java
+def test_every_direct_caller_is_read_a_swallowing_sibling_refuses(tmp_path):
+    """Every in-tree caller of the entry is read: a second caller that swallows refuses the tree even where the
+    first is clean — the framework may take either path, and the facts cannot show which."""
+    root = _dispatch_tree(tmp_path, DISPATCH_H2_HANDLER, ("KexOther.java", DISPATCH_SIBLING))
+    got = _abort(root)
+    assert got.passed is False, got.evidence
+    assert "pinned dispatch refused: KexOther.ping swallows the throwable (the catch at line 7 neither " \
+        "rethrows nor closes)" in got.missing, got.missing
+
+
+@requires_java
+def test_a_swallow_above_the_caller_is_outside_the_rule(tmp_path):
+    """The disclosed residual, pinned where it cannot drift silently: a swallow one frame above the entry's
+    caller passes with a valid pin, because the rule stops at the caller — and the stop is measured.
+
+    On the pinned sshd tree the frame above the caller is the in-tree NIO2 transport, whose ``catch (Throwable
+    exc) { completionHandler.failed(exc, attachment); }`` hands the fault to the completion handler that
+    dispatches ``exceptionCaught``: the pinned dispatch itself, happening in-tree. Reading higher frames with
+    the narrow throw-or-close text refuses that redispatch, and with it the evidenced tree. Higher frames are
+    the framework's own code by the pin's assertion — the pin's trust, stated in the design — so an in-tree
+    application swallow above the caller is the shape this rule does not see. If a later design covers higher
+    frames, this test goes red and forces the revisit."""
+    root = tree(tmp_path, DISPATCH_SESSION)
+    (root / "src/main/java/fx/KexMid.java").write_text(DISPATCH_MID)
+    (root / "src/main/java/fx/KexTop.java").write_text(DISPATCH_TOP)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "KexMid.relay hands the throwable" in got.evidence, got.evidence
+    assert "KexTop" not in got.evidence, got.evidence
+
+
+def _region_functions(rel: str, start: int) -> dict:
+    return {"fx.KexHandler.messageReceived": {"file": rel, "line": start, "calls": []}}
+
+
+def test_an_unreadable_caller_region_refuses(tmp_path):
+    """Refusal on ambiguity, without the extractor: no source, no function end, a call outside the function's
+    own lines, two catches sharing one line, and a catch with no block all refuse — never pass."""
+    rel = "src/main/java/fx/KexHandler.java"
+    fn = "fx.KexHandler.messageReceived"
+    verdict, text, _n = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 5)
+    assert (verdict, text) == ("ambiguous", f"the source of {rel} cannot be read"), (verdict, text)
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        f();\n")
+    verdict, text, _n = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 4)
+    assert verdict == "ambiguous" and "cannot be bounded past line 3" in text, (verdict, text)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        f();\n    }\n}\n")
+    verdict, text, _n = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 1)
+    assert verdict == "ambiguous" and "outside KexHandler.messageReceived's lines 3-5" in text, (verdict, text)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        try { f(); } catch (A a) { g(); } catch (B b) { h(); }\n    }\n}\n")
+    verdict, text, _n = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 4)
+    assert verdict == "ambiguous" and "has no block the reader can bound" in text, (verdict, text)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        f();\n        try {\n            g();\n        } catch (E e) \n    }\n}\n")
+    verdict, text, _n = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 4)
+    assert verdict == "ambiguous" and "has no block the reader can bound" in text, (verdict, text)
+
+
+def test_a_catch_that_closes_or_rethrows_inside_nesting_is_read_for_itself(tmp_path):
+    """The region reader's own edges: a catch that closes the session is clean, a rethrow inside a nested catch
+    does not clear an outer block that only logs, and two rethrowing catches are both counted."""
+    rel = "src/main/java/fx/KexHandler.java"
+    fn = "fx.KexHandler.messageReceived"
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        try {\n            f();\n        } catch (E e) {\n"
+                                "            session.close();\n        }\n    }\n}\n")
+    verdict, text, found = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 5)
+    assert (verdict, text, found) == ("clean", "1 catch (close at line 7)", 1), (verdict, text, found)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        f();\n        try {\n            g();\n        } catch (E e) {\n"
+                                "            try {\n                h();\n            } catch (F f) {\n"
+                                "                throw f;\n            }\n            log(e);\n        }\n    }\n}\n")
+    verdict, text, found = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 4)
+    assert verdict == "swallow" and "the catch at line 7 neither rethrows nor closes" in text, (verdict, text)
+    assert found == 2, (verdict, text, found)
+    (tmp_path / rel).write_text("package fx;\npublic class KexHandler {\n    public void messageReceived() {\n"
+                                "        f();\n        try {\n            g();\n        } catch (E e) {\n"
+                                "            try {\n                h();\n            } catch (F f) {\n"
+                                "                throw f;\n            }\n            throw e;\n        }\n    }\n}\n")
+    verdict, text, found = facts_mod._no_swallow(tmp_path, _region_functions(rel, 3), fn, 4)
+    assert (verdict, found) == ("clean", 2), (verdict, text, found)
+    assert "rethrow at line 11" in text and "rethrow at line 13" in text, text
+
+
+def test_a_malformed_dispatch_is_refused_at_validation_and_absence_is_allowed(tmp_path):
+    """The manifest half of the pin: absent it is unavailable (the control), well-formed it passes, and every
+    malformed shape — including a present null — is refused with the field it came from."""
+    m = _manifest(tmp_path)
+    m.validate_pins()                                              # control: no dispatch pin at all
+    good = dict(m.data["actors"])
+    good["dispatch"] = "fx.KexSession.exceptionCaught"
+    m.data["actors"] = good
+    m.validate_pins()                                              # control: a well-formed pin passes
+    for shape in (None, "", "   ", 123, True, ["fx.KexSession.exceptionCaught"],
+                  {"q": "fx.KexSession.exceptionCaught"}):
+        bad = dict(good)
+        bad["dispatch"] = shape
+        m.data["actors"] = bad
+        with pytest.raises(ManifestError, match="actors.dispatch"):
+            m.validate_pins()
+
+
+def test_the_abort_evidence_sentence_names_the_pinned_shapes():
+    """The profile half: the abort fact's question is verbatim, and its evidence source gains H2/H3."""
+    abort = PROFILE_PEER_KEX_RACE.abort
+    assert abort.question == ("the fault is not swallowed: the throwable leaves the message handler, an exception "
+                              "handler takes it, and that handler closes the session")
+    assert "H2/H3" in abort.source and "every catch in the entry's caller region rethrows or closes" in abort.source
+
+
+# -- the removal replay for the pinned dispatch shapes ------------------------------------------------
+# One row per clause the section above pins: the patch removes the clause, the probe is the named test's own
+# assertion, and the row bites when the probe passes healthy and raises under the mutant.
+
+def _mabort(module, root: Path, actors: dict = DISPATCH_ACTORS):
+    """The abort fact through ``module`` — the shipped facts, or one mutant of them."""
+    return {o.id: o for o in module.read(root, actors, sink_line=1)}["abort-path"]
+
+
+def _probe_h2_hands_on_by_pinned_dispatch(module, context) -> None:
+    """The named test's own assertion: the H2 tree passes and cites the pin and the close site."""
+    got = _mabort(module, _dispatch_tree(context.root, DISPATCH_H2_HANDLER))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "(H2)" in got.evidence, got.evidence
+    assert "pinned KexSession.exceptionCaught reaches close in KexSession.exceptionCaught at line 12" \
+        in got.evidence, got.evidence
+
+
+def _probe_h3_catch_and_rethrow_passes(module, context) -> None:
+    """The named test's own assertion: the H3 tree passes as H3, with the rethrow line cited."""
+    got = _mabort(module, _dispatch_tree(context.root, DISPATCH_H3_HANDLER))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "(H3)" in got.evidence, got.evidence
+    assert "1 catch (rethrow at line 8)" in got.evidence, got.evidence
+
+
+def _probe_h1_passes_with_no_pin(module, context) -> None:
+    """The named test's own assertion: the HANDLER tree passes with the pinless actors."""
+    root = tree(context.root)
+    (root / "src/main/java/fx/KexHandler.java").write_text(HANDLER)
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["abort-path"]
+    assert "dispatch" not in ACTORS
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_swallow_fails_with_a_pin(module, context) -> None:
+    """The named test's own assertion: catch-log-return with a valid pin fails, naming the catch."""
+    got = _mabort(module, _dispatch_tree(context.root, DISPATCH_SWALLOW_HANDLER))
+    assert got.passed is False, got.evidence
+    assert "the catch at line 7 neither rethrows nor closes" in got.missing, got.missing
+
+
+def _probe_h2_without_a_pin_fails(module, context) -> None:
+    """The named test's own assertion: the H2 tree fails unpinned, byte-identical to today."""
+    hand_missing = ("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or "
+                    "close beside the call)")
+    cases = {"absent": {"entry": DISPATCH_ACTORS["entry"]},
+             "none": {**DISPATCH_ACTORS, "dispatch": None},
+             "blank": {**DISPATCH_ACTORS, "dispatch": "   "},
+             "nonstring": {**DISPATCH_ACTORS, "dispatch": 123}}
+    for name, actors in cases.items():
+        got = _mabort(module, _dispatch_tree(context.root / name, DISPATCH_H2_HANDLER), actors)
+        assert got.passed is False, (name, got.evidence)
+        assert got.missing == hand_missing, (name, got.missing)
+
+
+def _probe_bad_pins_fail(module, context) -> None:
+    """The named test's own assertion: a pin reaching no close, misnamed, or naming nothing fails per clause."""
+    root = _dispatch_tree(context.root, DISPATCH_H2_HANDLER, ("Other.java", DISPATCH_OTHER))
+    for pin, clause in (("fx.Other.exceptionCaught", "reaches no close"),
+                        ("fx.KexSession.shutdown", "is not named exceptionCaught"),
+                        ("fx.Missing.exceptionCaught", "names no function of this tree")):
+        got = _mabort(module, root, {**DISPATCH_ACTORS, "dispatch": pin})
+        assert got.passed is False, (pin, got.evidence)
+        assert clause in got.missing, (pin, got.missing)
+
+
+def _probe_partial_rethrow_fails(module, context) -> None:
+    """The named test's own assertion: the second catch, logging, fails the every-rethrow rule."""
+    got = _mabort(module, _dispatch_tree(context.root, DISPATCH_PARTIAL_HANDLER))
+    assert got.passed is False, got.evidence
+    assert "the catch at line 9 neither rethrows nor closes" in got.missing, got.missing
+
+
+def _probe_pinned_witness_stable(module, context) -> None:
+    """The named test's own assertion: the cited site is the pinned target's own close.
+
+    A single read, not the test's order loop: the loop pins candidate orders to fixed sequences, which would
+    hand the mutant the pinned region back for whatever target it looks up and hide the uncited pin."""
+    root = _dispatch_tree(context.root, DISPATCH_H2_HANDLER, ("Alpha.java", DISPATCH_ALPHA))
+    from deixon_engine.index.java import java_inputs
+    got = module.abort_path(java_inputs(root), DISPATCH_ACTORS, root=root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "pinned KexSession.exceptionCaught reaches close in KexSession.exceptionCaught at line 12" \
+        in got.evidence, got.evidence
+
+
+def _probe_sibling_swallow_refuses(module, context) -> None:
+    """The named test's own assertion: the swallowing second caller refuses the tree."""
+    root = _dispatch_tree(context.root, DISPATCH_H2_HANDLER, ("KexOther.java", DISPATCH_SIBLING))
+    got = _mabort(module, root)
+    assert got.passed is False, got.evidence
+    assert "KexOther.ping swallows the throwable" in got.missing, got.missing
+
+
+def _probe_comment_throw_is_a_swallow(module, context) -> None:
+    """The named test's own assertion: a rethrow that is only a comment still swallows."""
+    got = _mabort(module, _dispatch_tree(context.root, DISPATCH_COMMENT_THROW_HANDLER))
+    assert got.passed is False, got.evidence
+    assert "the catch at line 7 neither rethrows nor closes" in got.missing, got.missing
+
+
+def _probe_the_contract_refuses_a_malformed_dispatch(module, context) -> None:
+    """The named test's own assertion, against ``security.manifest``: absence and a well-formed pin pass, and
+    every malformed shape is refused with the field it came from. Both ``ManifestError`` classes are accepted,
+    the shipped one and the loaded module's own."""
+    built = context.fixtures["manifest"](context.root)
+    data = built.data
+    module.Manifest(built.root, "kex", data).validate_pins()             # control: no dispatch pin at all
+    good = dict(data["actors"])
+    good["dispatch"] = "fx.KexSession.exceptionCaught"
+    module.Manifest(built.root, "kex", {**data, "actors": good}).validate_pins()
+    for shape in (None, "", "   ", 123, True, ["fx.KexSession.exceptionCaught"],
+                  {"q": "fx.KexSession.exceptionCaught"}):
+        bad = dict(good)
+        bad["dispatch"] = shape
+        try:
+            module.Manifest(built.root, "kex", {**data, "actors": bad}).validate_pins()
+        except (ManifestError, module.ManifestError) as refused:
+            assert "actors.dispatch" in str(refused), str(refused)
+        else:
+            raise AssertionError(f"validate_pins accepted dispatch={shape!r}")
+
+
+THE_PINNED_DISPATCH_SHAPE_REMOVED = Mutation(
+    name="the pinned dispatch shape removed (H2/H3 never attempted)",
+    target="facts",
+    old='    pinned, pin_refusal = (None, "")\n'
+        "    if not hand:\n"
+        '        pinned, pin_refusal = _pinned_hand(entry, functions, actors.get("dispatch"), root)\n',
+    new='    pinned, pin_refusal = (None, "")\n'
+        "    if False:\n"
+        '        pinned, pin_refusal = _pinned_hand(entry, functions, actors.get("dispatch"), root)\n',
+    test="test_a_throws_caller_with_a_pin_hands_the_throwable_on_by_pinned_dispatch",
+    probe=_probe_h2_hands_on_by_pinned_dispatch,
+)
+
+THE_CATCH_COUNTED_AS_A_SWALLOW = Mutation(
+    name="any catch counted as a swallow (H3 never passes)",
+    target="facts",
+    old="    hits = [_catch_end(code, s, e, blocks) for (s, e) in blocks]\n"
+        "    if not all(h is not None for h in hits):\n"
+        "        bad = next(s for (s, _e), h in zip(blocks, hits) if h is None)\n"
+        '        return ("swallow", f"the catch at line {bad} neither rethrows nor closes", len(blocks))\n',
+    new="    hits = [_catch_end(code, s, e, blocks) for (s, e) in blocks]\n"
+        '    return ("swallow", "the catch at line 0 neither rethrows nor closes", len(blocks))\n',
+    test="test_a_catch_and_rethrow_caller_with_a_pin_is_the_named_h3",
+    probe=_probe_h3_catch_and_rethrow_passes,
+)
+
+THE_PIN_MADE_MANDATORY = Mutation(
+    name="the pin made mandatory (H1 passes only with a dispatch)",
+    target="facts",
+    old="    if hand and handler:\n",
+    new='    if hand and handler and actors.get("dispatch"):\n',
+    test="test_a_handler_that_closes_the_session_answers_the_abort_fact",
+    probe=_probe_h1_passes_with_no_pin,
+)
+
+THE_REGION_RULE_DROPPED = Mutation(
+    name="the region rule dropped (a swallow, or an unreadable region, read as clean)",
+    target="facts",
+    old='        if verdict == "swallow":\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '        if verdict != "clean":\n'
+        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+    new='        if False:\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '        if False:\n'
+        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+    test="test_a_caller_that_catches_and_returns_fails_even_with_a_valid_pin",
+    probe=_probe_swallow_fails_with_a_pin,
+)
+
+THE_UNPINNED_DISPATCH_ALLOWED = Mutation(
+    name="the dispatch allowed unpinned (the first same-named function silently taken)",
+    target="facts",
+    old="    if root is None or not isinstance(pin, str) or not pin.strip():\n"
+        '        return (None, "")\n',
+    new="    if root is None:\n"
+        '        return (None, "")\n'
+        "    if not isinstance(pin, str) or not pin.strip():\n"
+        '        pin = sorted(n for n in functions if n.endswith(".exceptionCaught"))[0]\n',
+    test="test_an_h2_tree_without_a_pin_fails_the_hand",
+    probe=_probe_h2_without_a_pin_fails,
+)
+
+THE_PIN_VALIDATION_DROPPED = Mutation(
+    name="pin validation dropped (a pin reaching no close, misnamed, or naming nothing still carries)",
+    target="facts",
+    old="    if pin not in functions:\n"
+        '        return (None, f"the pinned dispatch {pin} names no function of this tree")\n'
+        '    if not pin.endswith(".exceptionCaught"):\n'
+        '        return (None, f"the pinned dispatch {pin} is not named exceptionCaught")\n'
+        "    close = _close_call(pin, functions)\n"
+        "    if close is None:\n"
+        '        return (None, f"the pinned dispatch {pin} reaches no close")\n',
+    new="    if pin not in functions:\n"
+        '        pin = sorted(n for n in functions if n.endswith(".exceptionCaught"))[0]\n'
+        "    close = _close_call(pin, functions)\n"
+        "    if close is None:\n"
+        '        cands = sorted(n for n in functions if n.endswith(".exceptionCaught"))\n'
+        "        pin = cands[0]\n"
+        "        close = _close_call(pin, functions)\n"
+        "    if close is None:\n"
+        '        return (None, f"the pinned dispatch {pin} reaches no close")\n',
+    test="test_a_pin_that_reaches_no_close_is_misnamed_or_names_nothing_fails",
+    probe=_probe_bad_pins_fail,
+)
+
+THE_ANY_RETHROW_ACCEPTED = Mutation(
+    name="any-rethrow accepted instead of every-rethrow (one rethrow clears a logging second catch)",
+    target="facts",
+    old="    if not all(h is not None for h in hits):\n"
+        "        bad = next(s for (s, _e), h in zip(blocks, hits) if h is None)\n"
+        '        return ("swallow", f"the catch at line {bad} neither rethrows nor closes", len(blocks))\n',
+    new="    if not any(h is not None for h in hits):\n"
+        "        bad = next(s for (s, _e), h in zip(blocks, hits) if h is None)\n"
+        '        return ("swallow", f"the catch at line {bad} neither rethrows nor closes", len(blocks))\n'
+        "    hits = [h for h in hits if h is not None]\n",
+    test="test_a_second_catch_that_logs_fails_the_every_rethrow_rule",
+    probe=_probe_partial_rethrow_fails,
+)
+
+THE_PIN_TARGET_UNCITED = Mutation(
+    name="the pinned target uncited (the first same-named function cited instead of the pin)",
+    target="facts",
+    old="    close = _close_call(pin, functions)\n",
+    new='    close = _close_call(sorted(n for n in functions if n.endswith(".exceptionCaught"))[0], functions)\n',
+    test="test_the_pinned_witness_is_stable_whatever_order_the_candidates_arrive_in",
+    probe=_probe_pinned_witness_stable,
+)
+
+THE_SIBLING_CALLER_UNREAD = Mutation(
+    name="only the first caller read (a swallowing second caller never seen)",
+    target="facts",
+    old="    for fn in callers:\n",
+    new="    for fn in callers[:1]:\n",
+    test="test_every_direct_caller_is_read_a_swallowing_sibling_refuses",
+    probe=_probe_sibling_swallow_refuses,
+)
+
+THE_COMMENT_READ_AS_A_RETHROW = Mutation(
+    name="the caller's raw lines read as code again (a commented rethrow clears its catch)",
+    target="facts",
+    old="    code = _code_only(lines, 1, len(lines))\n",
+    new="    code = lines\n",
+    test="test_a_caller_that_catches_and_returns_fails_even_with_a_valid_pin",
+    probe=_probe_comment_throw_is_a_swallow,
+)
+
+THE_MALFORMED_DISPATCH_ACCEPTED = Mutation(
+    name="the malformed dispatch accepted (presence checked, shape not)",
+    target="manifest",
+    old='        if isinstance(actors, dict) and "dispatch" in actors:\n'
+        '            problem = _actor_problem("actors.dispatch", actors.get("dispatch"))\n'
+        "            if problem:\n"
+        "                problems.append(problem)\n",
+    new="        if False:\n"
+        '            problem = _actor_problem("actors.dispatch", actors.get("dispatch"))\n'
+        "            if problem:\n"
+        "                problems.append(problem)\n",
+    test="test_a_malformed_dispatch_is_refused_at_validation_and_absence_is_allowed",
+    probe=_probe_the_contract_refuses_a_malformed_dispatch,
+)
+
+ABORT_MUTATIONS = [
+    THE_PINNED_DISPATCH_SHAPE_REMOVED,
+    THE_CATCH_COUNTED_AS_A_SWALLOW,
+    THE_PIN_MADE_MANDATORY,
+    THE_REGION_RULE_DROPPED,
+    THE_UNPINNED_DISPATCH_ALLOWED,
+    THE_PIN_VALIDATION_DROPPED,
+    THE_ANY_RETHROW_ACCEPTED,
+    THE_PIN_TARGET_UNCITED,
+    THE_SIBLING_CALLER_UNREAD,
+    THE_COMMENT_READ_AS_A_RETHROW,
+    THE_MALFORMED_DISPATCH_ACCEPTED,
+]
+
+
+@pytest.mark.parametrize("row", ABORT_MUTATIONS, ids=[row.name for row in ABORT_MUTATIONS])
+def test_every_mutation_of_the_pinned_dispatch_fails_the_named_test(row, tmp_path):
+    """Rule 12, for the pinned dispatch shapes: one clause removed, and the named test must go red under it.
+
+    The probe is the named test's own assertion, and it runs twice: it must pass on the shipped module, so a probe
+    that fails whatever the code says cannot stand in for a mutation, and it must raise under the mutant. ``measure``
+    refuses a row whose patch no longer matches exactly once."""
+    assert row.test in _definitions(_this_modules_source()), \
+        f"{row.name} names no test in this module: {row.test}"
+    verdict = measure(row, tmp_path / "mutation", {"manifest": _manifest})
+    assert verdict.bit, verdict.detail
+
+
 # -- a fact the tree cannot decide is a refusal, not a pass -----------------------------------------
 # Two findings, both measured on this fixture tree before the repair and both of one class: an obligation whose
 # evidence set was empty because nothing had been recorded, never because nothing was there — the same shape as the
@@ -4615,7 +5310,7 @@ def test_every_rows_named_test_is_a_function_this_module_defines():
     function — its docstring and loop left behind under a different ``def`` — left two rows naming a function nothing
     defines: each ran its probe, printed **196 deselected**, and failed nothing. A row whose test is absent is a gate
     that cannot fail, and it counts as one, so the absence is a failure here rather than a silent pass there."""
-    missing = _rows_naming_no_test([*MUTATIONS, *FACT_MUTATIONS], _this_modules_source())
+    missing = _rows_naming_no_test([*MUTATIONS, *FACT_MUTATIONS, *ABORT_MUTATIONS], _this_modules_source())
     assert missing == [], "these rows name no test in this module: " + ", ".join(f"{r} -> {t}" for r, t in missing)
 
 
