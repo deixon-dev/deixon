@@ -494,6 +494,11 @@ def test_proposals_drop_the_base_races_and_keep_no_unused_function(plain, unused
         "sx.servers.ProcessServer._count", "sx.servers.ThreadedServer._count", "sx.servers._SpawnerBase._count"]
     assert served["score"] < _prop(base, "sx.servers._SpawnerBase.served")["score"]
     assert "left out sx.servers.ProcessServer._count, sx.servers._SpawnerBase._count" in json.dumps(served)
+    # reader-linking respects the same scope: the only recorded read of served is the ruled-out
+    # base method's, so the threaded proposal links nothing, while the plain one links it
+    assert served["readers"] == {}
+    assert _prop(base, "sx.servers._SpawnerBase.served")["readers"] == {
+        "sx.servers._SpawnerBase.served": ["sx.servers._SpawnerBase._count"]}
 
 
 def test_intent_shown_only_by_unused_code_does_not_count(plain, unused_all):

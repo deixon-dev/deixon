@@ -191,7 +191,9 @@ def test_two_callbacks_give_a_one_loop_ordering_candidate_with_the_reader(tmp_pa
     assert all(not x.one_loop and not isinstance(x, conc.LoopCandidate) for x in old)
     props = propose_slices(index, root=tmp_path, patterns=None, history_root=None, facts=facts)
     p = next(p for p in props if "pkg.transport.redis.Poller._fd_to_chan" in p.state)
-    assert p.readers == {"pkg.transport.redis.Poller._fd_to_chan": ["pkg.transport.redis.Poller.on_readable"]}
+    # merged loop+race: the loop pair-reader plus the thread candidate's recorded reader
+    assert p.readers == {"pkg.transport.redis.Poller._fd_to_chan": ["pkg.transport.redis.Poller._register",
+                                                                     "pkg.transport.redis.Poller.on_readable"]}
     assert "pkg.transport.redis.Poller.on_readable" in p.functions
     assert any(s.label.startswith(f"one event loop: project loop {LOOP} (structure+interface)") for s in p.signals)
     assert p.open_questions == [c.loop_question]
