@@ -251,8 +251,14 @@ def _probe_cap_marker(module, fx: dict) -> None:
 
 def _probe_reader_link(module, fx: dict) -> None:
     out = module.impact(fx["repo"], fx["base"], fx["head"], fx["pkg"], store=fx.get("store"))
-    assert any("is read by app.counter.Counter.incr" in line for line in out["impact"]["lines"]), \
-        out["impact"]["lines"]
+    assert any("is read by app.counter.Counter.incr" in line and "head concurrency facts" in line
+               for line in out["impact"]["lines"]), out["impact"]["lines"]
+
+
+def _probe_map_reader_link(module, fx: dict) -> None:
+    out = module.impact(fx["repo"], fx["base"], fx["head"], fx["pkg"], store=fx.get("store"))
+    assert any("is read by app.counter.Counter.incr" in line and "slice readers map" in line
+               for line in out["impact"]["lines"]), out["impact"]["lines"]
 
 
 @dataclass(frozen=True)
@@ -295,6 +301,18 @@ MUTATIONS = [
         new="                    fact_readers = set()\n",
         probe=_probe_reader_link,
         note="readers of a state are no longer reported from the concurrency facts",
+    ),
+    Mutation(
+        name="map-reader-link-dropped",
+        old=(
+            '                prop_readers = (p.get("readers") or {}).get(st) or []\n'
+            "                if prop_readers:\n"
+            "                    readers.update(prop_readers)\n"
+            '                    sources.append("slice readers map")\n'
+        ),
+        new="                prop_readers = []\n",
+        probe=_probe_map_reader_link,
+        note="readers of a state are no longer reported from the slice readers map",
     ),
 ]
 

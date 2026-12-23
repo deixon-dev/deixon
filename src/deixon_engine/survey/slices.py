@@ -2513,12 +2513,18 @@ def _add_proposal_readers(out: list, facts, index) -> None:
     one even on a raced state — is skipped, since with no recorded conflict "its readers" would be every
     reader in the tree. ``.$init`` readers are dropped (the node precedent: module top-levels never link),
     and the rest pass through ``verified_readers`` (subclass self-reads are not base reads; anything the
-    check cannot see through — non-Python trees included — is kept)."""
+    check cannot see through — non-Python trees included — is kept). Under deployment
+    answers a read that does not run is not linked (``dead_reason``, the same per-access
+    liveness ``dep_funcs`` builds its live set from): linked readers join ``functions``, and
+    ``functions`` keeps no unused function."""
+    from ..deploy.effects import dead_reason
     from ..skeleton.tla import verified_readers
+    dep = getattr(facts, "deployment", None) or {}
     by_state: dict[str, set] = {}
     for c in facts.candidates:
         rs = {a.function for a in c.accesses if a.rw == "read"
-              and not a.function.endswith(".$init")}
+              and not a.function.endswith(".$init")
+              and not dead_reason(dep, a.function, a.file, a.line)}
         if rs:
             by_state.setdefault(c.state, set()).update(rs)
     if not by_state:
