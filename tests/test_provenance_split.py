@@ -166,6 +166,20 @@ def test_wheel_sha256_absent_without_a_wheel(monkeypatch, payload):
     assert jit._wheel_sha256() is None, payload
 
 
+@pytest.mark.parametrize("archive_info", [
+    "oops",                          # truthy but not a dict: was AttributeError
+    ["hashes"],
+    {"hashes": "oops"},               # non-dict hashes: was AttributeError
+    {"hashes": ["sha256"]},
+    {"hashes": {"sha256": None}, "hash": 42},
+])
+def test_wheel_sha256_absent_on_a_corrupt_archive_shape(monkeypatch, archive_info):
+    """A corrupt direct_url.json degrades to None, per the docstring, rather than raising."""
+    _direct_url(monkeypatch, {"url": "https://files.example/deixon_engine-0.8.0-py3-none-any.whl",
+                              "archive_info": archive_info})
+    assert jit._wheel_sha256() is None, archive_info
+
+
 def test_wheel_sha256_absent_without_metadata(monkeypatch):
     def missing(_name):
         raise metadata.PackageNotFoundError

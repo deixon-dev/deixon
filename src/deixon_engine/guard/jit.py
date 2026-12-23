@@ -312,8 +312,10 @@ def _wheel_sha256(dist: str = _ENGINE_DIST) -> str | None:
     url = str(direct.get("url") or "").split("?", 1)[0].split("#", 1)[0]
     if not url.lower().endswith(".whl"):
         return None
-    archive = direct.get("archive_info") or {}
-    hashes = archive.get("hashes") or {}
+    archive = direct.get("archive_info")
+    archive = archive if isinstance(archive, dict) else {}
+    hashes = archive.get("hashes")
+    hashes = hashes if isinstance(hashes, dict) else {}
     digest = str(hashes.get("sha256") or "").strip().lower()
     if not digest and isinstance(archive.get("hash"), str) and archive["hash"].lower().startswith("sha256="):
         digest = archive["hash"].split("=", 1)[1].strip().lower()
