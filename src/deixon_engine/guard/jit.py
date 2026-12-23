@@ -266,6 +266,70 @@ def _engine_digest(files: list[str], shims: list[str] | None = None) -> str:
     return h.hexdigest()[:16]
 
 
+#: The installed distribution's name, as ``survey/store.py`` holds it: the wheel hash is read from its own
+#: metadata.
+_ENGINE_DIST = "deixon-engine"
+
+#: A commit as the release lock holds it: all 40 hex (``tools/release/verify_receipt.py`` refuses anything
+#: shorter, since an abbreviation names whichever commit it turns out to be). A wheel digest is sha256's 64.
+_FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+_WHEEL_SHA = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _engine_git_sha() -> str | None:
+    """The full commit this engine's checkout stands at, or None when that cannot be known: an installed
+    wheel carries no checkout, and a checkout without git cannot name one. Resolved the way the release
+    lock resolves ``engine_git`` -- the commit itself, all 40 hex -- so a run record's value compares
+    equal with a receipt's."""
+    out = _git(str(ENGINE), "rev-parse", "HEAD")
+    sha = (out or "").strip().lower()
+    return sha if _FULL_SHA.match(sha) else None
+
+
+def _wheel_sha256(dist: str = _ENGINE_DIST) -> str | None:
+    """The sha256 of the wheel this engine was installed from, or None when there is no wheel to name.
+
+    The digest is the one the release lock hashes -- the wheel file's own bytes
+    (``tools/release/verify_receipt.py``'s ``wheel_digest``) -- read from the install's own record of them:
+    pip writes the downloaded archive's hashes into the distribution's PEP 610 ``direct_url.json``, so an
+    install from a wheel carries its digest without the file. Only a ``.whl`` archive counts: an sdist
+    install's ``archive_info`` names the sdist, not a wheel, and a checkout on the path or an editable
+    install has no archive at all. Anything unparseable, or a hash that is not 64 hex, is no wheel rather
+    than a half-read one."""
+    from importlib import metadata
+    try:
+        raw = metadata.distribution(dist).read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    if not raw:
+        return None
+    try:
+        direct = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(direct, dict):
+        return None
+    url = str(direct.get("url") or "").split("?", 1)[0].split("#", 1)[0]
+    if not url.lower().endswith(".whl"):
+        return None
+    archive = direct.get("archive_info") or {}
+    hashes = archive.get("hashes") or {}
+    digest = str(hashes.get("sha256") or "").strip().lower()
+    if not digest and isinstance(archive.get("hash"), str) and archive["hash"].lower().startswith("sha256="):
+        digest = archive["hash"].split("=", 1)[1].strip().lower()
+    return digest if _WHEEL_SHA.match(digest) else None
+
+
+def _engine_identity() -> dict:
+    """The running engine's stable identity: the release lock's own pair, ``engine_git`` (the checkout's
+    full commit) and ``wheel_sha256`` (the installed wheel's digest), resolved the way the lock resolves
+    them. Either is None when it cannot be known -- a checkout install names no wheel, a wheel install
+    names no commit -- and neither depends on what this process has imported, so two derivations by one
+    engine record one identity under two import histories. The loaded-modules digest stays the cache key;
+    this pair is what a run record says the engine was."""
+    return {"engine_git": _engine_git_sha(), "wheel_sha256": _wheel_sha256()}
+
+
 def _lookup(directory: Path, stem: str) -> tuple[Path, dict] | None:
     """The entry ``<stem>-<digest>.json`` whose recorded engine files still give its digest."""
     for f in sorted(directory.glob(f"{stem}-*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
@@ -284,8 +348,9 @@ def _lookup(directory: Path, stem: str) -> tuple[Path, dict] | None:
 def _store(directory: Path, stem: str, d: dict, keep: int, produced: dict | None = None) -> str:
     """Write ``d`` as this engine's entry for ``stem`` and return the engine digest it was filed under:
     the digest of the files it records, so a caller can name the engine a stored result came from.
-    ``produced`` (a derivation's ``{interpreter, language}``) is recorded beside the engine files, so a
-    cache hit can name the producer rather than the process that read the entry."""
+    ``produced`` (a derivation's ``{interpreter, language}`` plus its stable ``engine_git``/``wheel_sha256``
+    identity) is recorded beside the engine files, so a cache hit can name the producer rather than the
+    process that read the entry. The identity rides along; the filename digest stays the key."""
     files = _loaded_engine_files()
     shims = _loaded_shim_files()
     engine = _engine_digest(files, shims)
@@ -294,7 +359,9 @@ def _store(directory: Path, stem: str, d: dict, keep: int, produced: dict | None
     part = path.with_name(f"{path.name}.{os.getpid()}.part")
     part.write_text(json.dumps({**d, "engine_files": files, "shim_files": shims,
                                 **({"interpreter": produced.get("interpreter"),
-                                    "language": produced.get("language")} if produced else {})}))
+                                    "language": produced.get("language"),
+                                    "engine_git": produced.get("engine_git"),
+                                    "wheel_sha256": produced.get("wheel_sha256")} if produced else {})}))
     part.replace(path)
     for old in sorted(path.parent.glob("*.json"), key=lambda f: f.stat().st_mtime)[:-keep]:
         old.unlink(missing_ok=True)
@@ -307,16 +374,24 @@ def _cache_dir(repo: str) -> Path | None:
 
 
 #: what a derivation was given and who derived it: the proposals, the canonical map, the producer's
-#: ``{engine, interpreter, language}``, the input's own name, and the cache entry that served or stored it.
+#: ``{engine, engine_git, wheel_sha256, interpreter, language}``, the input's own name, and the cache entry
+#: that served or stored it.
 Derived = namedtuple("Derived", "proposals canonical produced name entry")
 
 
 def _producer(entry_name: str, entry: dict) -> dict:
-    """The producer's three fields, read from the entry that served the set: its ``engine`` is the digest in
-    the entry's own name (``_lookup`` re-hashed the entry to match it), and its ``interpreter`` and
-    ``language`` are the ones it recorded. An entry missing either is damaged and is derived again."""
+    """The producer's fields, read from the entry that served the set: its ``engine`` is the digest in
+    the entry's own name (``_lookup`` re-hashed the entry to match it), and its ``interpreter``,
+    ``language`` and stable identity are the ones it recorded. An entry missing the interpreter or the
+    language is damaged and is derived again. An entry missing the identity keys was stored before the
+    split recorded them, and the reader resolves its own instead: the identity is stable per engine
+    install, so that names the producer wherever one install serves the cache; a producer that recorded
+    None stays None, since that says the producer itself could not know."""
     engine = entry_name.rsplit("-", 1)[-1][: -len(".json")]
-    return {"engine": engine, "interpreter": entry["interpreter"], "language": entry["language"]}
+    fresh = _engine_identity() if "engine_git" not in entry or "wheel_sha256" not in entry else {}
+    return {"engine": engine, "interpreter": entry["interpreter"], "language": entry["language"],
+            "engine_git": entry.get("engine_git", fresh.get("engine_git")),
+            "wheel_sha256": entry.get("wheel_sha256", fresh.get("wheel_sha256"))}
 
 
 def _cache_stem(name: dict, interpreter: str) -> str | None:
@@ -336,7 +411,8 @@ def _derive_traced(repo: str, ref: str, pkg: str, dst: Path, cache: bool = True)
     so one entry can never serve two interpreters; and an entry recording no ``interpreter`` or ``language``
     is treated as damaged and derived again, because the record would otherwise have to name this process.
     The engine digest and language on a fresh derivation are taken when the derivation finished -- before the
-    property checks import more modules."""
+    property checks import more modules. The stable identity is taken with them, so the stored entry and
+    the record name the engine that ran, not whatever a later reader imports."""
     name = _input_name(repo, ref, pkg)
     interpreter = _interpreter_key()
     cdir = _cache_dir(repo) if cache and name["input"] else None
@@ -352,7 +428,7 @@ def _derive_traced(repo: str, ref: str, pkg: str, dst: Path, cache: bool = True)
     props, _, idx = _propose(dst / pkg)
     canon = canonical_proposals(props, function_bodies(dst / pkg, idx))
     fresh = {"engine": None, "interpreter": interpreter,
-             "language": getattr(idx, "language", None) or "python"}
+             "language": getattr(idx, "language", None) or "python", **_engine_identity()}
     d = json.loads(json.dumps({"proposals": props, "canonical": [[list(k), v] for k, v in canon.items()]}))
     if cdir is not None:
         fresh["engine"] = _store(cdir, stem, d, CACHE_KEEP, fresh)
@@ -669,7 +745,10 @@ def _input_name(repo: str, ref: str, pkg: str) -> dict:
     return {"input": _view(keep), "why_unnamed": None, "closure": sorted(closure)}
 
 
-#: the record's four fields: two records that agree on all four name the same input (D1, D2)
+#: the record's four compared fields: two records that agree on all four name the same input (D1, D2).
+#: The stable identity (``engine_git``, ``wheel_sha256``) is recorded but not compared: it is provenance --
+#: what engine the set came from -- while the moved-set check and the cache key stay on the
+#: history-sensitive digest, which is the strictly stronger claim about the bytes that ran.
 RECORD_FIELDS = ("input", "engine", "interpreter", "language")
 
 #: the languages whose record is complete for that language's derivation inputs. Python's derivation runs in
@@ -688,9 +767,11 @@ def moved_class(language: str | None) -> str:
 
 
 def derivation_record(name: dict, produced: dict) -> dict:
-    """The store's ``derivation`` object: the input's name, who produced the set, and -- when the name could
-    not be taken -- why, and which paths outside the package its bytes came from."""
+    """The store's ``derivation`` object: the input's name, who produced the set -- the history-sensitive
+    digest plus the engine's stable identity (``engine_git``, ``wheel_sha256``) -- and, when the name could
+    not be taken, why, and which paths outside the package its bytes came from."""
     rec = {"input": name.get("input"), "engine": produced.get("engine"),
+           "engine_git": produced.get("engine_git"), "wheel_sha256": produced.get("wheel_sha256"),
            "interpreter": produced.get("interpreter"), "language": produced.get("language")}
     if name.get("why_unnamed"):
         rec["why_unnamed"] = name["why_unnamed"]
@@ -1248,8 +1329,9 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
     malformed registry, store or pointer therefore refuses with nothing half-approved — no store file
     rewritten, no ``<store>.history`` entry and no registry snapshot for a call that never happened.
 
-    The store records the derivation input too -- ``derivation: {input, engine, interpreter, language}``,
-    where ``input`` is a digest of the exported archive's members -- so a set says what produced it.
+    The store records the derivation input too -- ``derivation: {input, engine, engine_git, wheel_sha256,
+    interpreter, language}``, where ``input`` is a digest of the exported archive's members -- so a set says
+    what produced it, by digest and by stable identity.
     Re-approving one input with a different set is refused (``MovedSetRefused``) **for a language whose
     record is complete for that derivation's inputs** (Python; ``REFUSES_ON_MOVED``), because the set becomes
     the baseline every later run is measured against. Nothing is written then: not the store, its history,

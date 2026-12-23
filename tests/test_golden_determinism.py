@@ -296,7 +296,8 @@ def test_two_approvals_of_one_tree_record_the_same_slice_ids(tmp_path):
     assert a["slices"] == b["slices"], "the same ids came back with different code hashes"
     assert a.get("derivation") and a["derivation"] == b.get("derivation"), (
         "the store does not record the derivation input its slices came from")
-    assert sorted(a["derivation"]) == ["engine", "input", "interpreter", "language"], a["derivation"]
+    assert sorted(a["derivation"]) == ["engine", "engine_git", "input", "interpreter", "language",
+                                              "wheel_sha256"], a["derivation"]
     assert a["derivation"]["input"], "the package could not be named, so the check would never fire"
     assert a["version"] == 1, "version stays 1: the presence of the key is what tells a reader it exists"
 
