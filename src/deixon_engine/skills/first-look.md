@@ -407,6 +407,8 @@ is one nothing checks, so it is yours to get right.
 
      Each callback is one whole action of the spec, so TLC tries every order the loop could run
      them in (`model-slice.md`, "A project event loop", has a worked sketch).
+   - On a scored or pattern proposal, `readers` names the conflict's read side per state item
+     (the loop proposals above carry their own pair readers): the spec reaches those functions too.
    - **How to read the ranking.** The order is diversified: a proposal whose state, code or
      class is already covered by proposals above it is discounted (`score` is after the discount;
      `score_raw` and `rank_raw` are before it), so the top spans several subsystems rather than one
