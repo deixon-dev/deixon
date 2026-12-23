@@ -71,10 +71,8 @@ print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools)
 Expect `prereq problems: []` and 121 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
-jars and set `DX_TOOLS_DIR`. While this repository is private, the TLC
-mirror needs authentication: export `GH_TOKEN` (any token with repo read
-access) before the first checker run; after the public flip no token is
-needed.)
+jars and set `DX_TOOLS_DIR`. The TLC mirror is a release asset on this
+repository, which is public, so the download needs no token.)
 
 Then open your agent with the server enabled. It fetches the skills it
 needs from the server on its own; only point it at the skills folder

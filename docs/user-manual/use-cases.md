@@ -711,9 +711,10 @@ need not hunt for them. None of them is softened by repetition elsewhere.
 - **Abstentions are listed, not hidden.** Branch properties report verdicts over
   the modelled guards only; guards the abstraction abstains on "are listed as
   not modelled" (`key-concepts.md`), with no whole-function cover claimed.
-- **Languages are uneven.** Pattern kinds differ by language — Python 18, Java 8,
-  Go 4, Node.js 3, Lean 0 detector kinds (`README.md` capability table) — so depth
-  varies with the tree you bring.
+- **Languages are uneven.** Pattern kinds differ by language — Python 19, Java 9,
+  Go 5, Node.js 4, Lean 0 detector kinds (`README.md` capability table; all four
+  ship the re-entrant-protocol detector, `reentrant-protocol-mutates-shared-resource`) —
+  so depth varies with the tree you bring.
 - **No merge gate, no hosted CI for the guard today.** "There is no hosted CI and
   no merge gate" (above, *Running it today*): the hook is advisory, and a review
   refusal blocks neither a push nor a landing.

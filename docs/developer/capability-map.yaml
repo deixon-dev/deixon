@@ -225,7 +225,7 @@ capabilities:
       - docs/user-manual/egm-and-fresh-readers.md
       - docs/user-manual/getting-started.md
       - docs/user-manual/key-concepts.md
-    claims: [C-REQ-1, C-REQ-2, C-SDD-1, C-EGM-1, C-LEAN-REQ-1]
+    claims: [C-REQ-1, C-REQ-2, C-SDD-1, C-EGM-1, C-LEAN-REQ-1, C-THREAD-1]
     pins: []
     golden: []
     delta_required: true

@@ -113,10 +113,12 @@ across paths, losing updates unless guarded or atomic) and *arithmetic retry* (J
 back-offs between components that can repeat forever; the fix is capped back-off with
 jitter and deterministic tie-breaking).
 
-The pattern tracks by language, in counts: Python 18 kinds, Java 8 (its 7 plus the lock-order cycle read from the
-Java facts), Go 4 (double close, send on a closed channel, `WaitGroup.Add` after `go`, a re-entrant
-`sync.Once`) and Node.js 3 dispatcher kinds (a listener removed unevenly across one event's handlers, sibling
-callbacks sharing one teardown callee, a destroy followed by a redrive). The init track runs on Python, Java, Node
+The pattern tracks by language, in counts: Python 19 kinds, Java 9 (its 8 plus the lock-order cycle read from the
+Java facts), Go 5 (double close, send on a closed channel, `WaitGroup.Add` after `go`, a re-entrant
+`sync.Once`, a re-entrant protocol method mutating shared state) and Node.js 4 dispatcher kinds (a listener
+removed unevenly across one event's handlers, sibling callbacks sharing one teardown callee, a destroy followed
+by a redrive, a re-entrant protocol method mutating shared state). All four ship it as
+`reentrant-protocol-mutates-shared-resource`. The init track runs on Python, Java, Node
 and Go; in Go it binds an interface-named constructor from the return site that produces it and takes only the
 constructor's own writes, so a goroutine the constructor starts does not count as initialising the fields that
 goroutine writes later.
@@ -218,8 +220,7 @@ A structural counterexample becomes a *structural defect* only when
 checks each trace step against the code, statically; filed defects list
 with the bugs, labelled. Alloy operation bodies come from skeletons:
 decidable method shapes extract mechanically (verified against the
-method, else a hand stub — measured ~3% of methods on real trees), the
-rest are hand-written.
+method, else a hand stub), the rest are hand-written.
 
 Two reachability gates ask whether a confirmed trace can run at all
 (uncertain-only): a setup read its branch skipped, and an
