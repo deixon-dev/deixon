@@ -1668,12 +1668,23 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     variables: list[tuple[str, str]] = []
     for c in columns:
         variables.append((ident(c), tagged("@origin generated", f"@code sql:{c}")))
+    status_var: dict[str, str] = {}      # status field -> the variable that models it (its transitions write it)
     for f in status_fields:
-        v = ident(f.split(".", 1)[1] if f.count(".") == 1 else ".".join(f.split(".")[-2:]))
         if f.count(".") == 1 and ident(f) in {x for x, _ in variables}:
+            status_var[f] = ident(f)      # a column: the sql:table.column variable above is this very item
             continue
-        if not any(x == v for x, _ in variables):
-            variables.append((v, var_note("status field", f)))
+        parts = f.split(".")
+        k = 1 if f.count(".") == 1 else 2
+        base = v = ident(".".join(parts[-k:]))
+        taken = {x for x, _ in variables}
+        while v in taken and k < len(parts):
+            k += 1                        # taken by another item: qualify by more of the field's dotted path
+            v = ident(".".join(parts[-k:]))
+        # never skipped: a name still taken (no path left to qualify by) is declared twice, and _require_unique
+        # refuses the skeleton below
+        note = "status field" if v == base else f"status field; named {v}, as {base} is declared for another item"
+        status_var[f] = v
+        variables.append((v, var_note(note, f)))
     vsrc0 = _Source(index)
     shared: dict[str, str] = {}          # declared item -> why it is one value for the whole class
 
@@ -1900,7 +1911,7 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
             continue
         if key not in status_fields:     # a field this skeleton does not declare: no transition cites it
             continue
-        var = ident(".".join(key.split(".")[-2:]))
+        var = status_var[key]
         aname = free_name(camel(fn) + camel(after), taken | {d.name for d in defs})
         entities = f"{camel(key.split('.')[-2])}Ids" if key.count(".") > 1 else f"{camel(key.split('.')[0])}Keys"
         actions.append((aname + "(e)", entities))
