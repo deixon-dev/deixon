@@ -4786,12 +4786,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         proposals.json; the top ``limit`` are returned (null returns all). ``view`` re-sorts
         (evidence/fix/eval); ranks are kept and the choose bar reads ``rank``. Sharing answers
         settle questions in place (``answered``) and move fully-settled proposals to
-        ``closed_by_answers``; the ranking itself is unchanged."""
+        ``closed_by_answers``; the ranking itself is unchanged. ``owed_due`` lists the owed due
+        items at this run's start: owed skips from earlier runs plus lapsed settlements, oldest
+        first, five per track, rotating."""
         try:                          # a view outside the three is a refusal the caller reads, not an error
             _check_view(view)
         except Refusal as exc:
             return _refusal(exc)
         from ..sharing import SharingAnswers
+        from ..survey.refutations import owed_due
         from ..survey.slices import partition_closed
         from ..survey.slices import propose_slices as _propose, write_proposals
         ext, lang = _inputs_for(root)
@@ -4817,6 +4820,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         out["next"] = ("read the run's modelling card before refining slices: "
                        f"read_skill(\"{_model_slice_card(lang)}\"); then screen and record the choice "
                        "with choose_slices (step 3)")
+        live = [p.to_dict() for p in list(res) + list(res.init) + list(res.structural)]
+        out["owed_due"] = owed_due(root, live)
         return out
 
     @server.tool()
@@ -5996,10 +6001,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @server.tool()
     @_needs_run()
     def next_sweep_modules(root: str) -> dict:
-        """Which modules the periodic budgeted sweep should examine next, and why."""
+        """Which modules the periodic budgeted sweep should examine next, and why. ``owed_proposals`` lists
+        the owed due items beside them: owed skips from earlier runs plus lapsed settlements, oldest first,
+        five per track, rotating."""
+        from ..survey.refutations import owed_due, saved_lapsed
         from ..survey.report import next_sweep
         try:
-            return {"due": next_sweep(root)}
+            index = build_index(root)
+            due = next_sweep(root, index=index)
+            return {"due": due, "owed_proposals": owed_due(root, saved_lapsed(root, index))}
         except Refusal as exc:
             return _refusal(exc)
 
