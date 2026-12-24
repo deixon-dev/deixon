@@ -64,7 +64,9 @@ ExpectedFromEveryUpdate == N
 TimesApplied(r) == applied[r]
 
 \* Template: NoLostUpdate == <AllDone> => <Shared> = <ExpectedFromEveryUpdate>
+\* Once everything is done, the total reflects every update.
 NoLostUpdate == AllDone => shared = ExpectedFromEveryUpdate
 \* Template: AtMostOnce   == \A r \in <Requests> : <TimesApplied>(r) <= 1
+\* Every request is applied at most once.
 AtMostOnce == \A r \in Requests : TimesApplied(r) <= 1
 ====
