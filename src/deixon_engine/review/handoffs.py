@@ -9,9 +9,14 @@ and a lagging pin never blocks the review — it escalates to a ``stale_pins`` W
 in the review result instead.
 
 A pin is stale when it is not the provider's current version (``is_stale``: digest
-compare — versions are content digests, unordered — against the tree record's version,
-the same source the review's out-of-clone computation reads). A deleted interface
-stales every pin. In-clone clients are never stale-flagged: their re-check runs for
+compare — versions are content digests, unordered). The current version follows the
+head interface, not only the tree record: it is the digest of the head interface text
+(the digest ``publish_interface`` would record), so an interface edited without a
+republish is current at its edited text. Such a row is marked an unpublished interface
+edit (``unpublished`` + ``published_version`` on the handoff row; the WARN line says
+so), and a pin equal to the stale record version warns. The handoff id carries the head
+digest too, so a second unpublished edit after a resolution opens a new item instead
+of reading as already resolved. A deleted interface stales every pin. In-clone clients are never stale-flagged: their re-check runs for
 real, so a WARN would double-report it.
 
 Unrelated to the concurrency handoffs in ``security/facts.py`` and the S2 hand-off
@@ -47,22 +52,48 @@ def is_stale(pin: str, current_version: str | None) -> bool:
     return current_version is None or pin != current_version
 
 
-def handoff_rows(provider: str, current_version: str | None, clients: dict[str, str]) -> list[dict]:
+def is_unpublished(current_version: str | None, published_version: str | None) -> bool:
+    """Whether the head interface text differs from the tree record's version: edited
+    without a republish. Unknown on either side (deleted, no record) is not an edit."""
+    return current_version is not None and published_version is not None \
+        and current_version != published_version
+
+
+def handoff_rows(provider: str, current_version: str | None, clients: dict[str, str],
+                 published_version: str | None = None) -> list[dict]:
     """One open item per out-of-clone client: id, provider, client, pin, new_version.
+
+    ``current_version`` is the head interface text's digest; ``published_version`` the
+    tree record's. When they differ (an unpublished interface edit) each row also carries
+    ``unpublished: True`` and ``published_version``; the id and ``new_version`` follow
+    the head text either way.
 
     ``clients`` maps client -> pinned version, already filtered to out-of-clone
     (the review filters by clone membership; this module never sees the index).
     Sorted by client, so the review's rows read deterministically."""
-    return [{"id": handoff_id(provider, client, pin, current_version), "provider": provider,
-             "client": client, "pin": pin, "new_version": current_version}
-            for client, pin in sorted(clients.items())]
+    edit = is_unpublished(current_version, published_version)
+    rows = []
+    for client, pin in sorted(clients.items()):
+        row = {"id": handoff_id(provider, client, pin, current_version), "provider": provider,
+               "client": client, "pin": pin, "new_version": current_version}
+        if edit:
+            row["unpublished"] = True
+            row["published_version"] = published_version
+        rows.append(row)
+    return rows
 
 
-def stale_lines(provider: str, current_version: str | None, clients: dict[str, str]) -> list[str]:
+def stale_lines(provider: str, current_version: str | None, clients: dict[str, str],
+                published_version: str | None = None) -> list[str]:
     """The review's ``stale_pins`` WARN lines for the lagging clients among ``clients``.
+
+    ``current_version`` is the head interface text's digest; when it differs from
+    ``published_version`` (the tree record's) the line names the unpublished interface
+    edit, and a pin equal to the published version still warns.
 
     Each keeps the `` (pins `` infix the out-of-clone lines use, so the report side's
     client parser keeps working if it ever pairs these lines."""
+    edit = is_unpublished(current_version, published_version)
     out = []
     for client, pin in sorted(clients.items()):
         if not is_stale(pin, current_version):
@@ -70,6 +101,10 @@ def stale_lines(provider: str, current_version: str | None, clients: dict[str, s
         if current_version is None:
             out.append(f"{client} (pins {pin}) pins {provider}'s deleted interface; "
                        f"re-check what replaces it")
+        elif edit:
+            out.append(f"{client} (pins {pin}) pins a {provider} interface with an unpublished "
+                       f"interface edit (head text {current_version}, published {published_version}); "
+                       f"re-check against the head interface")
         else:
             out.append(f"{client} (pins {pin}) pins a superseded {provider} interface "
                        f"(now {current_version}); re-check against the new interface")

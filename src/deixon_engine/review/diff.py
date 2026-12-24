@@ -29,7 +29,8 @@
    interface the diff did not change, its clients are unaffected and the review stops.
 5. Otherwise every client spec instantiating a changed interface is re-checked against
    the head interface, and clients outside this clone are listed with the version they pin.
-   A listed client whose pin is not the provider's current version is flagged in
+   A listed client whose pin is not the provider's current version (the head interface
+   text's digest; an edit without a republish is marked an unpublished interface edit) is flagged in
    ``stale_pins`` (a WARN, never a refusal); every handed-off re-check is an open item
    in ``handoffs``, with the still-open ones in ``pending_handoffs``
    (``review/handoffs.py``).
@@ -59,6 +60,7 @@ from pathlib import Path
 
 from ..compose.check import check_module_spec
 from ..compose.interfaces import check_refinement, instances, interface_file_of, library, tree_read_record
+from ..compose.interfaces import _digest as _iface_digest
 from ..deploy.infer import propose
 from ..errors import LintRejected, Refusal
 from ..index.python import CodeIndex, bundle_name
@@ -900,9 +902,12 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                 for client, pin in named.items():
                     out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
                                         f"against {bundle_name(b)}'s new interface")
-                current = rec.version if rec else None
-                handoffs += handoff_rows(bundle_name(b), current, named)
-                stale_pins += stale_lines(bundle_name(b), current, named)
+                # current follows the head interface text, not only the record: an edit
+                # without a republish is current at its edited text (review/handoffs.py)
+                published = rec.version if rec else None
+                current = _iface_digest(hi.read_text(errors="replace"))
+                handoffs += handoff_rows(bundle_name(b), current, named, published)
+                stale_pins += stale_lines(bundle_name(b), current, named, published)
         elif bi is not None:
             mr.interface["changed"] = True
             mr.interface["deleted"] = True

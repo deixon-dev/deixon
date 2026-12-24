@@ -23,6 +23,7 @@ from deixon_engine.review.handoffs import (
     handoff_id,
     handoff_rows,
     is_stale,
+    is_unpublished,
     pending,
     record,
     record_recheck,
@@ -230,6 +231,68 @@ def test_pending_handoffs_surface_in_the_review(trees):
     assert pending(head) == []
 
 
+# ---------------------------------------------------------------- an unpublished interface edit
+
+
+def _edit(head: Path, old: str, new: str) -> str:
+    """Edit the head interface text without republishing; returns the text's digest."""
+    from deixon_engine.compose.interfaces import _digest
+    p = head / IFACE
+    text = p.read_text()
+    assert text.count(old) == 1
+    p.write_text(text.replace(old, new))
+    return _digest(p.read_text())
+
+
+def test_unpublished_means_head_text_differs_from_the_record():
+    assert is_unpublished("d2", "v1") is True
+    assert is_unpublished("v1", "v1") is False
+    assert is_unpublished(None, "v1") is False    # deleted: not an edit
+    assert is_unpublished("d2", None) is False    # no record to differ from
+
+
+def test_unpublished_rows_and_lines_follow_the_head_text():
+    [row] = handoff_rows(PROV, "d2", {CLIENT: "v1"}, "v1")
+    assert row == {"id": f"{PROV}|{CLIENT}|v1|d2", "provider": PROV, "client": CLIENT,
+                   "pin": "v1", "new_version": "d2", "unpublished": True, "published_version": "v1"}
+    [line] = stale_lines(PROV, "d2", {CLIENT: "v1"}, "v1")
+    assert line == (f"{CLIENT} (pins v1) pins a {PROV} interface with an unpublished interface "
+                    f"edit (head text d2, published v1); re-check against the head interface")
+    # published and current agree: no mark, the plain wording
+    [row] = handoff_rows(PROV, "v2", {CLIENT: "v1"}, "v2")
+    assert "unpublished" not in row and "published_version" not in row
+
+
+def test_an_unpublished_edit_warns_and_a_second_edit_reopens(trees):
+    base, head = trees
+    v1 = _version(base)
+    d1 = _edit(head, "/\\ sold \\in 0..InitialStock", "/\\ sold \\in Nat")
+    assert _version(head) == v1 and d1 != v1           # the record did not move
+    r = review(base, head, service="shop", profile="dev")
+    assert r["stale_pins"] == [
+        f"{CLIENT} (pins {v1}) pins a {PROV} interface with an unpublished interface edit "
+        f"(head text {d1}, published {v1}); re-check against the head interface"]
+    first = f"{PROV}|{CLIENT}|{v1}|{d1}"
+    assert r["handoffs"] == [{"id": first, "provider": PROV, "client": CLIENT, "pin": v1,
+                              "new_version": d1, "unpublished": True, "published_version": v1}]
+    record(head, r["handoffs"], ref="c1")
+    record_recheck(head, first, {"outcome": "clean"}, client=CLIENT, provider=PROV, version=d1)
+    assert pending(head) == []
+    # a second unpublished edit after the resolution is a new item, not the resolved one
+    d2 = _edit(head, "\\* @code InventoryService.reserve\n",
+               "\\* @code InventoryService.reserve\n\\* one unit per reservation\n")
+    assert d2 not in (v1, d1) and _version(head) == v1
+    r2 = review(base, head, service="shop", profile="dev")
+    second = f"{PROV}|{CLIENT}|{v1}|{d2}"
+    assert [h["id"] for h in r2["handoffs"]] == [second]
+    assert r2["stale_pins"] == [
+        f"{CLIENT} (pins {v1}) pins a {PROV} interface with an unpublished interface edit "
+        f"(head text {d2}, published {v1}); re-check against the head interface"]
+    q = record(head, r2["handoffs"], ref="c2")
+    assert q["queued"] == [second] and q["skipped"] == []
+    assert [d["id"] for d in pending(head)] == [second]
+
+
 # ---------------------------------------------------------------- the hook queues the handoff
 
 
@@ -253,9 +316,10 @@ def test_hook_line_is_silent_without_handoffs(tmp_path):
 # ---------------------------------------------------------------- Rule 12's replay: the stale comparison bites
 
 
-#: The row inverts the stale comparison (``!=`` to ``==``): the probe's lagging pin
-#: reads current and its current pin reads stale, so the probe fails. The anchor occurs
-#: exactly once in the shipped module.
+#: Each row patches one anchor (exactly once in the shipped module) and names the probe
+#: that fails on the patched overlay. ``stale-comparison-inverted`` turns ``!=`` into
+#: ``==``: the lagging pin reads current. ``head-digest-dropped`` puts the tree record's
+#: version back as the current one: an unpublished interface edit then warns nothing.
 MUTATIONS = {
     "stale-comparison-inverted": {
         "file": "deixon_engine/review/handoffs.py",
@@ -263,11 +327,42 @@ MUTATIONS = {
         "new": ("    return current_version is None or pin == current_version   "
                 "# mutation: the stale comparison is inverted\n"),
         "test": "test_superseded_means_anything_but_the_current_version",
+        "probe": "stale",
+    },
+    "head-digest-dropped": {
+        "file": "deixon_engine/review/diff.py",
+        "old": '                current = _iface_digest(hi.read_text(errors="replace"))\n',
+        "new": "                current = published   # mutation: the record, not the head text\n",
+        "test": "test_an_unpublished_edit_warns_and_a_second_edit_reopens",
+        "probe": "unpublished",
     },
 }
 
-_PROBE = ("from deixon_engine.review.handoffs import is_stale; "
-          "assert is_stale('v1', 'v2') is True and is_stale('v2', 'v2') is False")
+_PROBES = {
+    "stale": ("from deixon_engine.review.handoffs import is_stale; "
+              "assert is_stale('v1', 'v2') is True and is_stale('v2', 'v2') is False"),
+    # an edit without a republish: the review's handoff must follow the head text
+    "unpublished": "\n".join([
+        "import json, shutil, sys, tempfile",
+        "from pathlib import Path",
+        "from deixon_engine.compose.interfaces import bind_client, publish_interface",
+        "from deixon_engine.index.python import build_index",
+        "from deixon_engine.review.diff import review",
+        "fix, iface, inv = Path(sys.argv[1]), sys.argv[2], sys.argv[3]",
+        "t = Path(tempfile.mkdtemp())",
+        "base = t / 'base'",
+        "shutil.copytree(fix / 'shop', base)",
+        "publish_interface(build_index(base), ('shop.inventory',), base / iface, module_spec=base / inv)",
+        "bind_client(base, 'shop.inventory', 'shop.reports')",
+        "head = t / 'head'",
+        "shutil.copytree(base, head)",
+        "p = head / iface",
+        "p.write_text(p.read_text().replace('/\\\\ sold \\\\in 0..InitialStock', '/\\\\ sold \\\\in Nat'))",
+        "r = review(base, head, service='shop', profile='dev')",
+        "assert [h.get('unpublished') for h in r['handoffs']] == [True], r['handoffs']",
+        "assert len(r['stale_pins']) == 1, r['stale_pins']",
+    ]),
+}
 
 
 def _overlay(tmp_path: Path, row: dict) -> Path:
@@ -290,20 +385,20 @@ def _overlay(tmp_path: Path, row: dict) -> Path:
     return dst
 
 
-def _probe(src_root: Path) -> None:
+def _probe(src_root: Path, probe: str) -> None:
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHASHSEED", "PYTHONPATH")}
     env["PYTHONPATH"] = str(src_root)
-    proc = subprocess.run([sys.executable, "-c", _PROBE], capture_output=True, text=True,
-                          env=env, timeout=120, cwd=ROOT)
-    assert proc.returncode == 0, f"the stale probe failed: {proc.stderr[-2000:]}"
+    proc = subprocess.run([sys.executable, "-c", _PROBES[probe], str(FIX), IFACE, INV],
+                          capture_output=True, text=True, env=env, timeout=600, cwd=ROOT)
+    assert proc.returncode == 0, f"the {probe} probe failed: {proc.stderr[-2000:]}"
 
 
 def test_every_mutation_row_bites(tmp_path):
     """The probe passes on the shipped src and fails on the patched overlay."""
-    assert set(MUTATIONS) == {"stale-comparison-inverted"}
+    assert set(MUTATIONS) == {"stale-comparison-inverted", "head-digest-dropped"}
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
-        _probe(SRC)
+        _probe(SRC, row["probe"])
         overlay = _overlay(tmp_path / name, row)
         with pytest.raises(AssertionError):
-            _probe(overlay)
+            _probe(overlay, row["probe"])
