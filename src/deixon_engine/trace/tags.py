@@ -53,6 +53,10 @@
     @local: why           (requirements mode, on a Next action carrying @req) this step uses nothing from
                           outside the system; ``why`` says why, in the person's words. Every @req step on Next
                           carries @input, @unknown or @local (``inputs-undeclared``)
+    @choice name: words   (requirements mode, on a @req element) a modelling choice the element makes that no
+                          requirement states (a type, range, bound or default); ``words`` say what was chosen,
+                          in the person's words. The done-gates hold until the person confirms each one
+                          (``choices-unconfirmed``)
 """
 
 from __future__ import annotations
@@ -60,9 +64,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
+_TAG = re.compile(r"@(req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for|choice)\b"
                   r"([^@\n]*)")
-_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for)\b"
+_TAG_NAMES = r"@(?:req|code|bound|saturation|not-checked|question|origin|ghost|grounded|at|external|assume|input|inputs|unknown|local|carried-from|unclassifiable|actor|seeded-for|choice)\b"
 # a symbol, sql:table.col, or path:line (refused later); ``$`` for a Java synthetic method, cited as
 # ``Class.method$lambda#56:24`` (an ``@`` would end the tag); parens for extractor state keys such as
 # a Lean ref's ``VAR(r)`` (a ``(comment`` still ends the tag: it cannot start one)
@@ -102,6 +106,7 @@ class Tags:
     grounded: list[str] = field(default_factory=list)            # grounding targets: Interface:op or golden:prop
     actor: list[str] = field(default_factory=list)               # who starts the step, per @actor tag
     seeded_for: list[str] = field(default_factory=list)          # asserts a @seeded-for check seeds (Alloy part B)
+    choice: list[tuple[str, str]] = field(default_factory=list)  # (name, words) per @choice tag
 
     def empty(self) -> bool:
         """No tag that says what the annotated element is. ``@unclassifiable`` counts: it says the element's kind is
@@ -109,7 +114,8 @@ class Tags:
         declaration path (``tla/text.py``)."""
         return not (self.req or self.code or self.bound or self.saturation or self.not_checked or self.question
                     or self.at or self.external or self.assume or self.input or self.unknown
-                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable)
+                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable
+                    or self.choice)
 
     def external_calls(self) -> list[str]:
         return [c for tag in self.external for c in tag]
@@ -127,7 +133,8 @@ class Tags:
                     unclassifiable=self.unclassifiable + other.unclassifiable,
                     carried_from=self.carried_from + other.carried_from,
                     grounded=self.grounded + other.grounded, actor=self.actor + other.actor,
-                    seeded_for=self.seeded_for + other.seeded_for)
+                    seeded_for=self.seeded_for + other.seeded_for,
+                    choice=self.choice + other.choice)
 
 
 @dataclass(frozen=True)
@@ -288,6 +295,11 @@ def parse_tags(comment: str) -> Tags:
             # but one word
             if _leads_line(comment, m.start()):
                 t.actor.extend(words)
+        elif kind == "choice":
+            # "@choice name: words", only where the tag leads its line; the lint refuses a bad name or no words
+            if _leads_line(comment, m.start()):
+                name, _, words_ = rest.partition(":")
+                t.choice.append((name.strip(), " ".join(words_.split())))
     return t
 
 
