@@ -1482,6 +1482,12 @@ def _value_names(src: "_Source", site: Site) -> str:
     return ""
 
 
+def _one_line(text: str, cap: int = 200) -> str:
+    """``text`` on one comment line: newlines folded, long causes cut with an ellipsis."""
+    t = " ".join(str(text).split())
+    return t if len(t) <= cap else t[:cap - 3] + "..."
+
+
 def _require_unique(variables: list[tuple[str, str]], constants: list[tuple[str, str]]) -> None:
     """Refuse a skeleton that would declare one name twice: SANY rejects it (an untyped receiver's
     attribute could declare ``Channel_release`` ~20 times), so the generator fails rather than emit it."""
@@ -1497,13 +1503,17 @@ def _require_unique(variables: list[tuple[str, str]], constants: list[tuple[str,
 
 def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel | None = None, *,
              functions: list[str] | None = None, module: str | None = None, state: list[str] | None = None,
-             facts=None, temporal: dict[str, dict] | None = None, slice_id: str | None = None) -> Skeleton:
+             facts=None, temporal: dict[str, dict] | None = None, slice_id: str | None = None,
+             facts_error: str | None = None) -> Skeleton:
     """The skeleton of ``bundle``; with ``functions``, of those functions only (a per-slice skeleton),
     named ``module`` when given. Without either, one skeleton per bundle over its exported operations.
 
     ``temporal``: the person's F4/F5 answers by subject (``progress:<op>``, ``failure:<kind>``: records as
     ``deploy.answers.QuestionAnswers.all()`` returns them; ``_temporal_scaffold``). With none that applies, the
-    skeleton is byte-identical to one generated without them."""
+    skeleton is byte-identical to one generated without them.
+
+    ``facts_error``: why the caller's concurrency facts could not be built (``Type: message``); the skeleton
+    then scopes its state by the ast rule and says why in its header, rather than build them again."""
     if module is not None and not re.fullmatch(r"[A-Za-z_]\w*", module):
         from ..errors import Refusal
         raise Refusal(f"module {module!r} is not a TLA+ module name (letters, digits, underscores)")
@@ -1553,12 +1563,12 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     slice_locks: dict[str, list[str]] = {}
     if chosen is not None:
         src = _Source(index)
-        if facts is None:
+        if facts is None and facts_error is None:
             try:
                 from ..index.concurrency import concurrency_facts
                 facts = concurrency_facts(index)
-            except Exception:            # noqa: BLE001 - the ast rule below still scopes the state
-                facts = None
+            except Exception as exc:     # noqa: BLE001 - the ast rule below still scopes the state; the cause is kept
+                facts, facts_error = None, f"{type(exc).__name__}: {exc}"
         sl = slice_state(index, chosen, state, facts)
         # a status field of an object the index could not name (``x.state``: ``mod.?.state``) is not this
         # slice's to declare; one the slice declares keeps its value set
@@ -1964,6 +1974,9 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                      + (" state=" + ",".join(requested[1]) if requested[1] else ""))
         if slice_id:
             lines.append(f"\\* slice: {slice_id}")
+        if facts_error is not None:
+            lines.append(f"\\* concurrency facts failed ({_one_line(facts_error)}): the slice's state is scoped by "
+                         f"the ast rule instead (state_from ast)")
         for ref, fns in sl.not_declared.items():
             extra = ""
             if ref in sl.untyped:
@@ -2048,6 +2061,8 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                                     "handed_off": sl.handed_off, "unlisted_writers": show(sl.unlisted_writers),
                                     "examples": examples, "deployment": dep_notes,
                                     "untyped": show(sl.untyped), "class_level": dict(sorted(shared.items()))}
+    if info is not None and facts_error is not None:
+        info["facts_error"] = facts_error
     return Skeleton(name, "\n".join(lines) + "\n", elements, sorted(skipped), info)
 
 

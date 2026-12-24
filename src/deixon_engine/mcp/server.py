@@ -4600,6 +4600,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     module = _slice_module_name(rec)
             # Python keeps the None-when-no-functions semantic (native->through-raw);
             # Java/Go keep always-facts.
+            facts_error = None
             if functions:
                 if inputs is not None:
                     facts = inputs.facts
@@ -4607,15 +4608,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     try:
                         from ..index.concurrency import concurrency_facts
                         facts = concurrency_facts(index)
-                    except Exception:            # noqa: BLE001 - the skeleton falls back to the ast rule
-                        facts = None
+                    except Exception as exc:     # noqa: BLE001 - the skeleton falls back to the ast rule, naming why
+                        facts, facts_error = None, f"{type(exc).__name__}: {exc}"
             elif lang in ("java", "go", "lean"):
                 facts = inputs.facts
             else:
                 facts = None
             temporal, file_refused = _temporal_answers(root)
             sk = generate(index, b, _model(root, service, profile, index), functions=functions or None, module=module,
-                          state=state, facts=facts, temporal=temporal or None, slice_id=slice)
+                          state=state, facts=facts, temporal=temporal or None, slice_id=slice,
+                          facts_error=facts_error)
         except Refusal as exc:
             return _refusal(exc)
         out = {"module": sk.name, "text": sk.text, "spec_dir": str(module_spec_dir(index, b))}
@@ -4630,6 +4632,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if sk.slice is not None:
             out.update(declared=sk.slice["declared"], not_declared=sk.slice["not_declared"],
                        inlined=sk.slice["inlined"], locks=sk.slice["locks"], state_from=sk.slice["source"])
+            if sk.slice.get("facts_error"):
+                out["facts_error"] = sk.slice["facts_error"]    # why state_from is "ast", never a silent fallback
             if sk.slice.get("container_inlined"):
                 out["container_inlined"] = sk.slice["container_inlined"]
             if sk.slice.get("container_holders"):
