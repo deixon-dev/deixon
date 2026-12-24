@@ -64,7 +64,8 @@ def workflow_done(root: str | Path, service: str | None = None,
     from ..refine.ledger import check as removals
     from ..refine.questions import QuestionLog
     from ..refine.requirements import load_requirements
-    from .active import load_active
+    from .active import active_state, load_active
+    from .active import path as active_path
     from .drift import drift_check
     root = Path(root)
     if stateless(root) is not None:
@@ -87,6 +88,10 @@ def workflow_done(root: str | Path, service: str | None = None,
         ids = ", ".join("review " + r.get("id", "")[:12] for r in naked)
         raise WorkflowRefused(f"a review has no passing report here ({ids}): submit the plain-words "
                               "report to check_review_report first")
+    if active_state(root) == "corrupt":
+        raise WorkflowRefused(f"the active specs-R marker is corrupt: {active_path(root)} is not a "
+                              "readable record with module and cfg; repair or remove it, then "
+                              "complete again")
     active = load_active(root)
     if active is None:
         if (read_entry(root) or {}).get("entry") == "E3":

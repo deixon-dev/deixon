@@ -33,6 +33,9 @@ records a one-shot bypass, which can never complete).
 The stages run in S1–S5 order for the entry; a stage the table skips is
 omitted, not stubbed. S5 MUST NOT be reported complete while `workflow_done`
 lists blocking drifts (**checked**: `workflow_done`).
+A corrupt `workflow/active.json` (unreadable, or without `module`/`cfg`)
+refuses `workflow_done` on every entry, E3 included: repair or remove it.
+The check-in hook still skips it quietly.
 
 ## Stage references
 

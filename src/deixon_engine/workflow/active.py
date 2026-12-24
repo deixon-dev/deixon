@@ -46,6 +46,16 @@ def load_active(root: str | Path) -> dict | None:
     return rec
 
 
+def active_state(root: str | Path) -> str:
+    """"absent", "active" or "corrupt": corrupt when the marker is there but `load_active`
+    cannot read a specs-R from it. The done-gate refuses a corrupt marker; the check-in hook
+    keeps calling `load_active` and skips quietly, as do the other `load_active` callers."""
+    p = path(root)
+    if not p.exists() and not p.is_symlink():
+        return "absent"
+    return "active" if load_active(root) is not None else "corrupt"
+
+
 def clear_active(root: str | Path) -> bool:
     """Forget the active specs-R (S5 archives it). True when one was recorded."""
     try:
