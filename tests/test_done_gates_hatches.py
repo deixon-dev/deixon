@@ -411,6 +411,7 @@ TABLE = {
     "refine/readings.py": {"appends": 6},        # engine owed x2 + finding follow-ups x2 + waiver x2
     "refine/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
     "refine/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes
+    "workflow/grounding.py": {"appends": 1},     # stale-context, one per moved @grounded target
 }
 
 
@@ -440,3 +441,6 @@ def test_every_reason_producer_is_audited():
         body = srv.split(f"def {gate}(")[1].split("@server.tool()")[0]
         assert "done_reasons(root)" in body and "readers_owed(root, requirements)" in body, gate
         assert "removals(root, requirements" in body, gate
+        assert "stale_context(root, requirements" in body, gate
+    sc = (SRC / "workflow/grounding.py").read_text().split("def stale_context(")[1].split("\ndef ")[0]
+    assert sc.count("out.append") == TABLE["workflow/grounding.py"]["appends"]

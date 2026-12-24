@@ -3775,8 +3775,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.nfr import done_reasons
         from ..refine.readings import done_reasons as readers_owed
         from ..integrations.lean import lean_anchor_reasons, lean_anchors_summary
+        from ..workflow.grounding import stale_context
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs) + \
-            lean_anchor_reasons(root, reqs)
+            lean_anchor_reasons(root, reqs) + stale_context(root, requirements, module)
         from ..refine.frozen import late
         via_file = [{"scenario": e["id"], "client": e.get("client"), "file": e.get("file"),
                      "after_run_began": late(root, e)}
@@ -5801,8 +5802,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.nfr import done_reasons
         from ..refine.readings import done_reasons as readers_owed
         from ..integrations.lean import lean_anchor_reasons, lean_anchors_summary
+        from ..workflow.grounding import stale_context
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + \
-            removals(root, requirements, _reqs) + lean_anchor_reasons(root, _reqs)
+            removals(root, requirements, _reqs) + lean_anchor_reasons(root, _reqs) + \
+            stale_context(root, requirements)
         out = {"done": ok and not reasons, "reasons": reasons}
         if (lean_summary := lean_anchors_summary(root, _reqs)):
             out["lean_anchors"] = lean_summary

@@ -96,6 +96,7 @@ STATE_KINDS = (
     (("first_look_checks.json",), "repo", "tree", "json", "survey/report.py"),
     (("shared-census.json",), "repo", "tree", "json", "survey/census.py"),
     (("requirements-seen.json",), "repo", "tree", "json", "refine/ledger.py"),
+    (("grounded.json",), "repo", "tree", "json", "workflow/grounding.py"),
     (("readings",), "repo", "tree", "dir", "refine/readings.py"),
     (("readings", "*.jsonl"), "repo", "tree", "jsonl", "refine/readings.py"),
     (("readings", "engine"), "repo", "tree", "dir", "refine/readings.py"),

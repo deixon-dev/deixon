@@ -210,7 +210,10 @@ When the run's goal is a new feature (the folder holds code), the flow above run
   behaviour, mark it: `@grounded <interface>:<operation>` or `@grounded golden:<property>` on the context sentence. Then run
   `check_grounding` on the feature spec: it refuses unknown interfaces, operations and goldens, refuses a spec that re-states an
   interface instead of instancing it, runs the composed check, and discloses partial coverage per target (**no check**: agent
-  action). List named goldens in the spec's cfg to count them re-checked (**no check**: agent action). If nothing is modelled yet,
+  action). It records each target's content; when a grounded interface is re-published or a golden re-approved
+  since, `refine_done` and `done_check` list `stale-context` until `check_grounding` runs again (**checked**:
+  `refine_done`). That catches a changed contract, not drifted code: a code change nobody re-publishes moves nothing.
+  List named goldens in the spec's cfg to count them re-checked (**no check**: agent action). If nothing is modelled yet,
   model the touched modules in
   code mode first (`model-slice`, then publish): until then the feature check is limited to stated context — say so (**no check**:
   agent action).

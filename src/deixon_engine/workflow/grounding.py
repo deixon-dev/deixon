@@ -149,6 +149,109 @@ def _delta_property_names(module: str | Path, cfg: str | Path) -> set[str]:
     return set(specs_r_obligations(module, cfg))
 
 
+STALE = "stale-context"
+
+
+def _grounded_store(root: Path) -> Path:
+    from ..layout import state_path
+    return state_path(root, "grounded.json")
+
+
+def _doc_key(root: Path, doc: str | Path) -> str:
+    p = Path(doc).resolve()
+    try:
+        return str(p.relative_to(Path(root).resolve()))
+    except ValueError:
+        return str(p)
+
+
+def _golden_digest(store: Path, golden_id: str) -> str | None:
+    """The accepted property record for ``golden_id`` in ``store``, hashed; None when it is gone."""
+    import hashlib
+    try:
+        data = json.loads(store.read_text())
+    except (OSError, ValueError):
+        return None
+    for p in (data.get("properties") or []) if isinstance(data, dict) else []:
+        if isinstance(p, dict) and str(p.get("id")) == golden_id:
+            return hashlib.sha256(json.dumps(p, sort_keys=True).encode()).hexdigest()
+    return None
+
+
+def _current(root: Path, target: str, rec: dict) -> tuple[str | None, str | None]:
+    """(path, digest) of ``target`` as it resolves now; (None, None) when it no longer resolves.
+    An interface is its resolved ``.tla`` (``content_sha``: whitespace never moves it); a
+    registry-routed interface resolves into its version directory, so a re-publication moves
+    the path. A golden is its accepted property record in the store the check read."""
+    from .active import content_sha
+    head, _, tail = target.partition(":")
+    if head == "golden":
+        store = Path(rec.get("path") or "")
+        return str(store), _golden_digest(store, tail)
+    p = _interfaces(root).get(head)
+    if p is None or not p.is_file():
+        return None, None
+    return str(p.resolve()), content_sha(p)
+
+
+def _record_grounded(root: Path, keys: list[str], targets: list[str], store: Path | None) -> None:
+    """Write once, after every check passed: the digest of each target, under each key."""
+    entries = {}
+    for t in targets:
+        rec = {"path": str(Path(store).resolve())} if t.startswith("golden:") and store else {}
+        path, digest = _current(root, t, rec)
+        if digest is not None:
+            entries[t] = {"path": path, "sha": digest}
+    p = _grounded_store(root)
+    try:
+        data = json.loads(p.read_text()) if p.is_file() else {}
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    for k in keys:
+        data[k] = {"targets": entries}
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+
+
+def stale_context(root: str | Path, requirements: str | Path,
+                  module: str | Path | None = None) -> list[str]:
+    """``stale-context`` reasons: a ``@grounded`` target whose interface was re-published, or
+    whose golden was re-approved, since ``check_grounding`` recorded it for this requirements
+    document (or, for spec-side markers, this feature spec). It catches a changed contract,
+    not drifted code: a code change nobody re-publishes moves no hash. Re-running
+    ``check_grounding`` clears it."""
+    root = Path(root)
+    p = _grounded_store(root)
+    try:
+        data = json.loads(p.read_text()) if p.is_file() else {}
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        return []
+    keys = [_doc_key(root, requirements)] + ([_doc_key(root, module)] if module is not None else [])
+    targets: dict[str, dict] = {}
+    for k in keys:
+        rec = data.get(k)
+        if isinstance(rec, dict) and isinstance(rec.get("targets"), dict):
+            for t, e in rec["targets"].items():
+                if isinstance(e, dict):
+                    targets.setdefault(t, e)
+    out = []
+    for t, e in sorted(targets.items()):
+        path, digest = _current(root, t, e)
+        if digest is None:
+            why = "it no longer resolves"
+        elif path != e.get("path") or digest != e.get("sha"):
+            why = "re-approved" if t.startswith("golden:") else "re-published"
+        else:
+            continue
+        out.append(f"{STALE}: {t} changed since check_grounding ({why}); re-run check_grounding "
+                   "on the feature spec")
+    return out
+
+
 def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str | Path,
                     store: str | Path | None = None,
                     requirements: str | Path | None = None,
@@ -263,4 +366,6 @@ def check_grounding(root: str | Path, feature: str, module: str | Path, cfg: str
             items[it["id"]] = {"property": pid, "requirements": it.get("requirements"),
                                "grounded": True}
         out["intent_items"] = items
+    keys = [_doc_key(root, mod_path)] + ([_doc_key(root, requirements)] if requirements is not None else [])
+    _record_grounded(root, keys, targets, Path(store) if store is not None else None)
     return out
