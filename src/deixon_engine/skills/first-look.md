@@ -323,7 +323,10 @@ ordered tool names the following step in `next`.
      of `propose_slices` states it) with
      `choose_slices(root, chosen, skipped, own)`. Slices from your own reading go under `own`. Every proposal ranked above your lowest choice MUST
      be chosen, or skipped with a reason — and so must every depth-eligible proposal below it (score at or above the threshold, or kin of one; the tool names them, and a screened-falsified verdict counts as skipped). For the eligible proposals below the screen that you did not examine, give one `below_screen_reason` instead of a skip each: each is recorded as an owed skip with that reason. It never covers a proposal inside the screen. The tool refuses otherwise, and the reasons are recorded
-     in `choices.jsonl` (**checked**: `choose_slices` refuses unexplained skips).
+     in `choices.jsonl` (**checked**: `choose_slices` refuses unexplained skips). Owed skips resurface
+     at the next run's start: `propose_slices` lists them under `owed_due`, oldest first, five per
+     track, rotating across runs, and `next_sweep_modules` lists them beside its modules as
+     `owed_proposals`.
    - A reason says why this slice is less worth the budget than the ones you took: "needs session
      expiry, which the stand-in ZooKeeper cannot model" or "same race as #2, already chosen". An
      unanswered sharing question is a valid reason ("a race only if one Channel is shared across
