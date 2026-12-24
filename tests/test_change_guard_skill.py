@@ -45,8 +45,9 @@ def test_the_skill_keeps_the_persons_decisions_theirs():
     assert "You MUST NOT decide for them" in t
     assert "You MUST NOT re-approve to clear a BLOCKING or WARN item yourself" in t
     assert "You MUST drop a property only when the person names it" in t
-    assert t.count("**No check") == 2                       # the unmechanised MUSTs say so (Rule 1); the drop is checked
+    assert t.count("**No check") == 1                       # the unmechanised MUST says so (Rule 1); the drop and the re-approve are checked
     assert "(**checked**: the drop needs an elicitation accept record)" in t
+    assert "an approval over a property that newly fails versus the store is refused" in t
 
 
 def test_the_skill_says_there_is_no_ci_job_and_what_blocking_means():

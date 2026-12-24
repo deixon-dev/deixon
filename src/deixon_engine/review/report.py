@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 from ..layout import state_path
+from . import ReviewRefused
 
 
 def _key(e: dict) -> tuple:
@@ -179,17 +180,38 @@ def check_review_report(base_root: str | Path, head_root: str | Path, service: s
                         report: dict, profile: str | None = None,
                         store: str | Path | None = None) -> dict:
     """The gate: re-run the review from the roots and check the report against it. A
-    passing report is recorded against the review, which ``unpassed`` then covers.
+    passing report is recorded against the review, which ``unpassed`` then covers. Refuses when the re-run judged
+    a different golden store than the recorded review was made with (the store swapped under the review).
 
     ``store``: the golden store the recorded review was made with. Without it the re-run resolves what the tree
     registers, so a review made with another store would be re-checked against a different one — and disagree."""
     from .diff import review
     out = review(base_root, head_root, service=service, profile=profile, store=store)
+    _refuse_when_store_swapped(base_root, out)
     checked = check_report(out, report)
     checked["reviewed"] = {"breaks": out.get("breaks", []), "restores": out.get("restores", [])}
     if checked["pass"]:
         record_pass(base_root, review_id(out))
     return checked
+
+
+def _refuse_when_store_swapped(base_root: str | Path, review_output: dict) -> None:
+    """Refuse when the re-run judged a different golden store than the recorded review was made with.
+
+    The review's id covers what the report owes, not which store bytes the golden block read, so a swapped store
+    re-reviews to the same id: the recorded digest is what catches it. No record, or a recorded review that judged
+    no store, has no baseline to have swapped, and a record from before digests were stored carries none."""
+    rec = next((r for r in _read(base_root)
+                if r.get("record") == "review" and r.get("id") == review_id(review_output)), None)
+    if rec is None or rec.get("golden_digest") is None:
+        return
+    now = (review_output.get("golden") or {}).get("digest")
+    if now != rec["golden_digest"]:
+        raise ReviewRefused(
+            "store swapped under the review: the recorded review's golden digest is "
+            f"{rec['golden_digest']}, but the re-run's is "
+            f"{now if now is not None else 'none (no store judged)'}; re-run the review against the store it was "
+            "made with, or record a new one")
 
 
 def review_id(review_output: dict) -> str:
@@ -224,7 +246,8 @@ def _read(root: str | Path) -> list[dict]:
 
 
 def record_review(root: str | Path, review_output: dict) -> dict:
-    """Record that a review ran here: its id and what it owes. One record per review id."""
+    """Record that a review ran here: its id, what it owes, and the golden digest the review was made with
+    (None when it judged no store). One record per review id."""
     rid = review_id(review_output)
     if any(r.get("record") == "review" and r.get("id") == rid for r in _read(root)):
         return {"id": rid, "recorded": False}
@@ -236,6 +259,7 @@ def record_review(root: str | Path, review_output: dict) -> dict:
                             "restores": review_output.get("restores", []),
                             "owed": len(review_output.get("implications", [])),
                             "clients": len(review_output.get("out_of_clone_clients", [])),
+                            "golden_digest": (review_output.get("golden") or {}).get("digest"),
                             "at": time.time()}, sort_keys=True) + "\n")
     return {"id": rid, "recorded": True}
 

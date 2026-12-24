@@ -111,8 +111,9 @@ break in a change they are reviewing: the review says so first, in the same repo
        inputs, engine code and Python version.
 3. You MUST NOT re-approve to clear a BLOCKING or WARN item yourself. When the person
    says a WARN's change is intended, call `golden_approve` at `head` to make the
-   after-state the new golden. **No check:** the tool cannot tell an approval the person
-   asked for from one they did not.
+   after-state the new golden (**checked**: an approval over a property that newly fails
+   versus the store is refused until the person answers its question quoting each cleared
+   claim).
 
 ## Refining the change's intent first
 
