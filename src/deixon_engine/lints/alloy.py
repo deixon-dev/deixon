@@ -17,6 +17,7 @@ from .findings import Finding
 
 _SET_ARITH = re.compile(r"(#\s*[\w.$]+|\.\s*\w+)\s*[-+]\s*\d+\b|\b\d+\s*[-+]\s*#")
 _INT_WIDTH = re.compile(r"\b(\d+)\s+Int\b")
+_TAG_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 
 def _bitwidth(model: AlloyModel) -> int:
@@ -109,6 +110,39 @@ def lint_tags(model: AlloyModel, *, requirement_ids: set[str] | None = None,
             elif code_symbols is not None and ref not in code_symbols and "/" not in ref and "#" not in ref:
                 found.append(Finding("TAG-CODE-UNKNOWN", f"{p.kind} {p.name} cites {ref}, which the code index does "
                                      "not contain", f"line {p.line}"))
+    return found
+
+
+def lint_choice_tags(model: AlloyModel) -> list[Finding]:
+    """``@choice name: words`` goes on a paragraph carrying ``@req``, with a one-word name unique in the model
+    and the choice it settles in the person's words (no spec syntax, at most ``DESCRIPTION_LIMIT`` characters, so
+    the question's form fits). One choice named on several paragraphs carries the same words on each."""
+    from ..refine.inputs import DESCRIPTION_LIMIT
+    from ..refine.questions import spec_syntax
+    found, seen = [], {}
+    for p in model.paragraphs:
+        label, where = f"{p.kind} {p.name or '@' + str(p.line)}", f"line {p.line}"
+        for n, words in p.tags.choice:
+            if not _TAG_NAME.fullmatch(n):
+                found.append(Finding("TAG-CHOICE-NAME", f"{label}'s @choice names {n!r}: write '@choice <one-word "
+                                     "name>: <what the model settles that no requirement states, in the person's "
+                                     "words>'", where))
+                continue
+            if n in seen and seen[n][1] != words:
+                found.append(Finding("TAG-CHOICE-DUPLICATE", f"@choice {n} on {seen[n][0]} and {label} says different "
+                                     "things; one choice has one description (the same words on every element it "
+                                     "is named on), or give each choice its own name", where))
+            seen.setdefault(n, (label, words))
+            if not p.tags.req:
+                found.append(Finding("TAG-CHOICE-NO-REQ", f"{label} carries @choice {n} but no @req: tag the "
+                                     "requirement the choice sits beside", where))
+            if not words:
+                found.append(Finding("TAG-CHOICE-WORDS", f"@choice {n} on {label} says nothing: write what the model "
+                                     "settles after the colon, e.g. '@choice retries: the desk retries twice'",
+                                     where))
+            elif len(words) > DESCRIPTION_LIMIT or spec_syntax(words):
+                found.append(Finding("TAG-CHOICE-WORDS", f"@choice {n}'s words must be the person's words in at most "
+                                     f"{DESCRIPTION_LIMIT} characters, with no spec syntax: {words!r}", where))
     return found
 
 
@@ -233,6 +267,7 @@ def lint_static(model: AlloyModel, *, mode: str = "requirements", requirement_id
     return (lint_witness_present(model) + lint_int_operators(model) + lint_fact_sources(model, mode=mode)
             + lint_restated_facts(model) + lint_duplicate_names(model)
             + lint_tags(model, requirement_ids=requirement_ids, code_symbols=code_symbols)
+            + lint_choice_tags(model)
             + lint_seeded_arrangement(model))
 
 

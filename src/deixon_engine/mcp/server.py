@@ -5790,7 +5790,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``assumed`` lists context requirements, stated by the person, not checked against the code."""
         try:
             model, _ = _paths(root, None, None, model, None, ".als")
-            report = analyse_alloy(model, requirements)
+            report = analyse_alloy(model, requirements, root=root)
         except Refusal as exc:                       # a model Alloy refuses to parse is a refusal, not a crash
             return _refusal(exc)
         from ..refine.requirements import load_requirements

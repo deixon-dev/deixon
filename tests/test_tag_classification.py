@@ -857,7 +857,8 @@ GHOST_HELD_CALL = ("        held = _ghost_held_by_the_code(code, mod, ghosts_, s
                    "            assumptions.append(held)\n")
 
 
-TAGS_EMPTY = "                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable)\n"
+TAGS_EMPTY = ("                    or self.inputs or self.local or self.carried_from or self.seeded_for or self.unclassifiable\n"
+              "                    or self.choice)\n")
 #: the declaration path also reads the excuse beside ``Tags.empty`` (``tla/text.py``): the reversion
 #: must take both, or the excuse still reaches ``variable_kinds`` through the second check.
 DECL_UNCLASSIFIABLE = "                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare or tags.unclassifiable \\\n"
@@ -902,7 +903,8 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="tags-empty-does-not-count-the-excuse",
         patches={"tags": (TAGS_EMPTY,
-                          "                    or self.inputs or self.local or self.carried_from or self.seeded_for)\n"),
+                          "                    or self.inputs or self.local or self.carried_from or self.seeded_for\n"
+                          "                    or self.choice)\n"),
                  "text": (DECL_UNCLASSIFIABLE,
                           "                if not tags.empty() or tags.origin or tags.ghost or tags.ghost_bare \\\n")},
         test="test_an_unclassifiable_variable_is_uncertain_with_the_authors_reason",
