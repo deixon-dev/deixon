@@ -1278,6 +1278,23 @@ def drift_line(repo: str, res: dict, ref: str | None = None) -> str | None:
         return f"  skeleton drift queue unavailable: {type(e).__name__}: {e}"
 
 
+def handoffs_line(repo: str, res: dict, ref: str | None = None) -> str | None:
+    """The report's handoff line for a review result. Headless follow-up is mechanical
+    only: collect the review's handed-off re-checks and queue them for the outcome to
+    come back (an agent in the client's clone re-checks; the outcome is filed here).
+    Never raises; None when no re-check was handed off."""
+    try:
+        from ..review.handoffs import collect, record
+        found = collect(res)
+        if not found:
+            return None
+        r = record(repo, found, ref)
+        return (f"  handoffs: {len(found)} flagged "
+                f"({len(r['queued'])} queued, {len(r['skipped'])} already queued)")
+    except Exception as e:                       # advisory: an error is written, never raised
+        return f"  handoff queue unavailable: {type(e).__name__}: {e}"
+
+
 def stage_store(repo: str, out: Path, store: str | Path | None = None) -> Path | None:
     """A byte-identical copy of the golden store the guard judged, under ``<git dir>/deixon-guard/golden.json``.
 
@@ -1350,6 +1367,9 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         dl = drift_line(root, res, commit)
         if dl is not None:
             lines.append(dl)
+        hl = handoffs_line(root, res, commit)
+        if hl is not None:
+            lines.append(hl)
         return "\n".join(lines)
     finally:
         if mine:

@@ -29,6 +29,10 @@
    interface the diff did not change, its clients are unaffected and the review stops.
 5. Otherwise every client spec instantiating a changed interface is re-checked against
    the head interface, and clients outside this clone are listed with the version they pin.
+   A listed client whose pin is not the provider's current version is flagged in
+   ``stale_pins`` (a WARN, never a refusal); every handed-off re-check is an open item
+   in ``handoffs``, with the still-open ones in ``pending_handoffs``
+   (``review/handoffs.py``).
 6. **A deployment change is a change to review**: when deployment files change, the
    deployment model is re-proposed for base and head, and every module spec is re-checked
    under each profile whose model changed. The head model is unconfirmed until a person
@@ -64,6 +68,7 @@ from ..skeleton.tla import generate as generate_skeleton
 from .implications import alloy_entry, tla_entry
 from .equivalence import check_pair as _check_equivalence
 from .equivalence import three_way_omitted_line as _three_way_omitted
+from .handoffs import handoff_rows, pending as pending_handoffs, stale_lines
 from .preconditions import call_facts, precondition_calls
 from .stale import stale_models
 from .touched import base_proposals, touched_proposals
@@ -744,6 +749,7 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
     modules: list[ModuleReview] = []
     implications: list[dict] = []                 # one entry per property broken or restored
     stop_reasons, client_rechecks, out_of_clone = [], [], []
+    stale_pins, handoffs = [], []
     for b, hs, bs, changed in spec_bundles:
         mr = ModuleReview(bundle_name(b))
         mr.renamed = renames[b]
@@ -889,10 +895,14 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
                     client_rechecks.append({"client": bundle_name(cb), "spec": _relpath(head_root, cspec),
                                             "because": f"{bundle_name(b)}: {why}", "head": res})
                 rec = tree_read_record(head_root, bundle_name(b))
-                for client, pin in sorted((rec.clients if rec else {}).items()):
-                    if not all(m in head.modules for m in client.split("+")):
-                        out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
-                                            f"against {bundle_name(b)}'s new interface")
+                named = {c: p for c, p in sorted((rec.clients if rec else {}).items())
+                         if not all(m in head.modules for m in c.split("+"))}
+                for client, pin in named.items():
+                    out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking "
+                                        f"against {bundle_name(b)}'s new interface")
+                current = rec.version if rec else None
+                handoffs += handoff_rows(bundle_name(b), current, named)
+                stale_pins += stale_lines(bundle_name(b), current, named)
         elif bi is not None:
             mr.interface["changed"] = True
             mr.interface["deleted"] = True
@@ -913,10 +923,13 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
             if rec is None:
                 out_of_clone.append(f"{bundle_name(b)}: base pin registry unavailable; out-of-clone clients "
                                     "unknown")
-            for client, pin in sorted((rec.clients if rec else {}).items()):
-                if not all(m in head.modules for m in client.split("+")):
-                    out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking: "
-                                        f"{bundle_name(b)}'s interface was deleted")
+            named = {c: p for c, p in sorted((rec.clients if rec else {}).items())
+                     if not all(m in head.modules for m in c.split("+"))}
+            for client, pin in named.items():
+                out_of_clone.append(f"{client} (pins {pin}) is not in this clone and needs re-checking: "
+                                    f"{bundle_name(b)}'s interface was deleted")
+            handoffs += handoff_rows(bundle_name(b), None, named)
+            stale_pins += stale_lines(bundle_name(b), None, named)
         modules.append(mr)
 
     # drift and unmodelled change
@@ -1018,6 +1031,9 @@ def _review(base_root: Path, head_root: Path, *, service: str, profile: str | No
         "stop_rule": stop_reasons,
         "client_rechecks": client_rechecks,
         "out_of_clone_clients": out_of_clone,
+        "stale_pins": stale_pins,
+        "handoffs": handoffs,
+        "pending_handoffs": pending_handoffs(head_root),
         "restores": sorted({p for m in modules for p in m.restores}),
         "breaks": sorted({p for m in modules for p in m.breaks}),
         "implications": implications,
