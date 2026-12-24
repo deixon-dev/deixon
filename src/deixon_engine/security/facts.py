@@ -641,15 +641,22 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         add("peer-origin", False, "the entry or the sink function is not in the tree's facts",
             "actors.entry / actors.sink name no function of this tree")
 
-    # -- async-transport: the writer is an addListener lambda target, and the publisher makes no call after
-    #    the registration that can make it wait ------------------------------------------------------
+    # -- async-transport: the writer is a completion-listener lambda target, and the publisher makes no call
+    #    after the registration that can make it wait ------------------------------------------------
     listener = None
     listener_bodies: list[str] = []
     calls = _call_targets(functions, publisher or "")
     for c in calls:
         text = (c.get("text") or "")
-        if not any(m in text for m in ("addListener", "addCallback", "onComplete", "whenComplete",
-                                       "addCompletionListener", "thenAccept", "thenRun")):
+        # The registration table: the seven historic verbs plus the JDK completion-stage family. The long
+        # distinctive verbs match by substring, as before; under that rule each Async twin is covered by its
+        # base verb — except ``handle``, which alone is boundary-matched (bare ``"handle"`` would catch the
+        # sink's own ``handleKexMessage``), so its twin ``handleAsync`` is listed outright.
+        if not (any(m in text for m in ("addListener", "addCallback", "onComplete", "whenComplete",
+                                        "addCompletionListener", "thenAccept", "thenRun",
+                                        "thenApply", "thenCombine", "thenCompose",
+                                        "exceptionally", "exceptionallyCompose", "handleAsync"))
+                or re.search(r"\bhandle\s*\(", text)):
             continue
         # the callback is an argument on the same line: the writer is its target, or is reached from it
         for arg in calls:
@@ -964,7 +971,7 @@ def _close_calls(n: str, functions: dict) -> list[tuple]:
     out: list[tuple] = []
     for f in sorted(_region(n, functions, depth=2)):
         for c in functions[f].get("calls", []):
-            if (c.get("method") == "close" or "close(" in (c.get("text") or "")
+            if (c.get("method") == "close" or _CLOSE.search(c.get("text") or "")
                     or c.get("method") == "closeNow"):
                 out.append((n, f, c.get("line"), (c.get("text") or "").strip()[:50]))
     return out
@@ -1217,7 +1224,7 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
     for n in sorted(callers):
         for c in functions[n].get("calls", []):
             text = c.get("text") or ""
-            if ("exceptionCaught" in text or "close(" in text
+            if ("exceptionCaught" in text or _CLOSE.search(text)
                     or re.search(r"\bnew \w*(?:Exception|Error)\b", text)):
                 hand = (n, c.get("line"), text.strip()[:60])
                 break
