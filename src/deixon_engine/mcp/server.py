@@ -2016,7 +2016,6 @@ ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "record_disposition", "wit
                                            "override_block",   # the BLOCK override needs no checker
                                            "check_report_draft",   # the prose gate needs no checker
                                            "override_regen",   # the regen waiver needs no checker
-                                           "first_look_status",   # the step status needs no checker
                                            "read_skill"})   # the skills need no checker
 
 
@@ -5755,7 +5754,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def first_look_status(root: str) -> dict:
         """Where the run stands in the first-look's ordered steps: step 0 standing (the static-only
         rule, verified per report), steps 1-4 reached or owed, and the next call. Each ordering tool
-        records its step when it runs; this tool only reads. Needs no checkers."""
+        records its step when it runs; this tool only reads."""
         from ..survey.firstlook import status
         return status(root)
 

@@ -134,7 +134,9 @@ def test_the_python_path_is_unchanged(tmp_path):
     index = build_index(root)
     c = census(index, [], load_shared(root))
     assert _tool("coverage")(str(root)) == {"modules": [asdict(r) for r in coverage_map(index, c)],
-                                           "parse": parse_summary(index)}
+                                           "parse": parse_summary(index),
+                                           "next": "include the map last in the report, unedited, then call "
+                                                   "first_look_report"}
     assert _tool("clone_boundary_report")(str(root)) == asdict(clone_boundary(index, load_shared(root)))
     assert "note" not in _tool("usage_questions")(str(root))
     assert "not_available" not in _tool("option_checklist")(str(root))
