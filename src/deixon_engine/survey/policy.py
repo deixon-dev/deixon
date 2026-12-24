@@ -15,6 +15,9 @@
     sweep:
       every_days: 14           # a module unexamined this long is due
       modules_per_sweep: 2
+    golden:                    # the baseline's horizon: past either, a review's golden block claims nothing
+      max_behind_commits: 100  # absent = no horizon on commits
+      max_behind_days: 30      # absent = no horizon on days
     evidence:                  # written by the choose_evidence_policy tool, from the person's answer
       modes: [static, run_local]
       test_environment: staging          # required with run_test_env; never production
@@ -105,6 +108,8 @@ class Policy:
     reserved_severity_slot: bool = False      # full read only
     every_days: int = 14
     modules_per_sweep: int = 2
+    max_behind_commits: int | None = None    # the golden horizon: past it, a review claims nothing (None = none)
+    max_behind_days: int | None = None       # same, in days between the approval's commit and the head
     evidence: Evidence = field(default_factory=Evidence)
     judge: Judge = field(default_factory=Judge)
     #: this tree's registry folder (absolute, or relative to the tree); None unconfigured
@@ -118,7 +123,8 @@ SCREEN_ALL = "all"
 _KEYS = {"first_look": {"depth_slices", "depth_threshold", "structural_depth_slices",
                         "structural_screen_slices", "screen_slices", "checker_seconds", "depth_fraction",
                         "depth_max", "reserved_severity_slot", "decided_by"},
-         "sweep": {"every_days", "modules_per_sweep"}}
+         "sweep": {"every_days", "modules_per_sweep"},
+         "golden": {"max_behind_commits", "max_behind_days"}}
 _EVIDENCE_KEYS = {"modes", "test_environment", "observations", "bug_requires", "decided_by"}
 _JUDGE_KEYS = {"enabled", "backends", "provider", "model", "budget_tokens", "allow_uncalibrated",
                "uncalibrated_requires_consensus", "decided_by"}
@@ -210,8 +216,8 @@ def parse_evidence(items, where: str = "evidence") -> Evidence:
 
 
 def _first_look_value(p, section: str, k: str, v):
-    """One validated ``first_look``/``sweep`` value (a full read adds ``screen_slices: all``, ``depth_fraction``,
-    ``depth_max``)."""
+    """One validated ``first_look``/``sweep``/``golden`` value (a full read adds ``screen_slices: all``,
+    ``depth_fraction``, ``depth_max``)."""
     if k == "depth_threshold":
         if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
             raise PolicyError(f"{p}: {section}.{k} must be a non-negative number, got {v!r}")

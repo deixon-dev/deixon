@@ -176,7 +176,7 @@ MUST_PAIRINGS = {
     ('change-guard', 'Golden accepts MUST come from the person'): ("checked_by", "deixon_engine.guard.jit.review",
                                                                                  "golden_review"),
     ('change-guard', 'You MUST NOT decide for them'): ("exempt", 'tool cannot tell who chose (prose No check)'),
-    ('change-guard', 'You MUST NOT re-approve to clear a BLOCKING or WARN item yourself'): ("exempt", 'tool cannot tell who asked (prose No check)'),
+    ('change-guard', 'You MUST NOT re-approve to clear a BLOCKING or WARN item yourself'): ("checked_by", "deixon_engine.guard.jit.approve", "golden_approve"),
     ('change-guard', 'You MUST NOT waive for them'): ("checked_by", "deixon_engine.workflow.waivers.record_recheck_waiver"),
     ('change-guard', 'You MUST drop a property only when the person names it'): ("checked_by", "deixon_engine.guard.jit.approve", "golden_approve"),
     ('change-guard', 'you MUST NOT file it'): ("checked_by", "deixon_engine.survey.contract_proposals.propose_contracts", "propose_contracts"),

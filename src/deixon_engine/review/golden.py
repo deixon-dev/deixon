@@ -110,8 +110,9 @@ def digest_of(path: Path) -> str:
 
     The bytes are the file this review read. The post-commit hook stages the parent's committed store *as the blob
     git holds it* (``guard.hook.parent_store``), so on that path the digest is ``sha256(git show <ref>:<store>)`` too
-    and a recorded review can be re-checked with the bytes it was made with. Nothing consumes the digest today: no
-    tool takes one as input and none is compared — it is what a person hashes to check the claim."""
+    and a recorded review can be re-checked with the bytes it was made with. ``record_review`` stores the digest
+    beside the review id, and ``check_review_report``'s hermetic re-run refuses when the re-run's digest differs --
+    the store swapped under the review."""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
@@ -155,6 +156,50 @@ def ancestry(ref, root: str | Path, head_sha: str | None = None) -> tuple[str, i
         return "current", 0
     rc, out = _run(root, "rev-list", "--count", f"{ref}..{head}")
     return "behind", int(out) if rc == 0 and out.isdigit() else None
+
+
+def _commit_time(root: str | Path, rev: str) -> int | None:
+    """A commit's committer date as epoch seconds, or None when git cannot say."""
+    rc, out = _run(root, "log", "-1", "--format=%ct", rev)
+    return int(out) if rc == 0 and out.isdigit() else None
+
+
+def days_between(root: str | Path, ref: str | None, head: str | None) -> int | None:
+    """Whole days between the approval commit's committer date and the head's, or None when either date cannot be
+    read here (an export carries no history)."""
+    if not ref or not head:
+        return None
+    first, last = _commit_time(root, str(ref).strip()), _commit_time(root, str(head).strip())
+    if first is None or last is None:
+        return None
+    return max(0, (last - first) // 86400)
+
+
+def _past_horizon(git_root: Path, ref, head: str | None, behind: int | None,
+                  policy_root: Path) -> str | None:
+    """The horizon note when a behind store stands past the policy's golden horizon, else None.
+
+    The horizon is the user's budget (``golden.max_behind_commits`` / ``golden.max_behind_days`` in
+    ``.deixon/policy.yaml``, read from the reviewed head): past either, the review makes no claim about the
+    approved golden. Absent keys are no horizon. A distance that cannot be read is not past it: what cannot be
+    measured cannot be over budget."""
+    from ..survey.policy import load_policy
+    policy = load_policy(policy_root)
+    if policy.max_behind_commits is None and policy.max_behind_days is None:
+        return None
+    over = []
+    if (policy.max_behind_commits is not None and behind is not None
+            and behind > policy.max_behind_commits):
+        over.append(f"{behind} commits past golden.max_behind_commits={policy.max_behind_commits}")
+    if policy.max_behind_days is not None:
+        days = days_between(git_root, ref, head)
+        if days is not None and days > policy.max_behind_days:
+            over.append(f"{days} days past golden.max_behind_days={policy.max_behind_days}")
+    if not over:
+        return None
+    back = f"{behind} commits behind" if behind is not None else "behind by an unknown number of commits"
+    return (f"approved at {ref}, {back} the reviewed head: past the golden horizon "
+            f"({'; '.join(over)}): no claim is made; re-approve at the landed tip")
 
 
 def package_tree(root: str | Path, ref: str | None, pkg: str | None) -> str | None:
@@ -467,10 +512,14 @@ def assess(base_root: str | Path, head_root: str | Path, store: str | Path | Non
         notes.insert(0, NO_PROPERTY)
     else:
         block["state"] = state if state in ("current", "behind") else "unverified"
+        horizon = _past_horizon(git_root, ref, head, behind, head_root) if state == "behind" else None
         if state == "behind":
-            notes.insert(0, f"approved at {ref}, {behind if behind is not None else 'an unknown number of'} "
-                            "commits behind the reviewed head: the claim stands at that ref")
-        if block["state"] in ("current", "behind") and block["digest"] and ref:
+            if horizon is not None:
+                notes.insert(0, horizon)
+            else:
+                notes.insert(0, f"approved at {ref}, {behind if behind is not None else 'an unknown number of'} "
+                                "commits behind the reviewed head: the claim stands at that ref")
+        if block["state"] in ("current", "behind") and block["digest"] and ref and horizon is None:
             block["claim"] = (f"approved golden for {pkg_dir or 'the whole tree'} at {ref}, store digest "
                               f"{block['digest'][:16]}")
             block["can_refuse"] = True
