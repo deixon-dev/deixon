@@ -617,7 +617,10 @@ def _close_sites(handler: str, functions: dict) -> list[tuple]:
     out = []
     for f in sorted(facts_mod._region(handler, functions, depth=2)):
         for c in functions[f].get("calls", []):
-            if (c.get("method") == "close" or "close(" in (c.get("text") or "")
+            # the same boundary the fact reads: a word-char-prefixed ``close`` (``disclose(``, ``enclose(``) is
+            # not a close, and ``closeNow(`` is one — spelled out here, not read from the fact, so the count
+            # means the same before and after the repair
+            if (c.get("method") == "close" or re.search(r"\bclose(?:Now)?\s*\(", c.get("text") or "")
                     or c.get("method") == "closeNow"):
                 out.append((f, c.get("line")))
     return out
@@ -3545,6 +3548,503 @@ def test_async_transport_reads_a_call_into_a_callee_that_blocks():
     assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
 
 
+# -- the widened registration table, and the close( word boundary (0.8.0 D7) -------------------------
+# D7 widens the async-transport registration table with the JDK completion-stage family — ``thenApply``,
+# ``thenCombine``, ``thenCompose``, ``handle``, ``exceptionally``, ``exceptionallyCompose``, and the Async-twin
+# rule — and unifies both close readers on the ``_CLOSE`` boundary the region reader already used. Each item
+# below is numbered R1–R18 / C1–C6 after the design's §5; each fails if its own clause is removed. The
+# registration items come in both polarities per verb: the positive proves the verb registers, the negative
+# proves the arg conjunct still binds it. Nothing here is a real tree: every fixture derives ``SESSION`` (or
+# ``CLOSING_SESSION``) by swapping one registration or close for the spelling under test.
+
+def _d7_session(registration: str, *, fields: str = "", helpers: str = "") -> str:
+    """``SESSION`` with its publisher's ``addListener`` registration swapped for ``registration`` (D7 §5).
+
+    ``fields`` go beside ``kexFuture`` (R2's ``other``); ``helpers`` go above ``exceptionCaught`` (R15's
+    project methods). The rest of the tree — the publication, the sink, the writer — is untouched, so the
+    verdict below answers the registration alone."""
+    src = SESSION
+    if fields:
+        src = src.replace("    private Object kexFuture = new Object();",
+                          "    private Object kexFuture = new Object();\n" + fields)
+    if helpers:
+        src = src.replace("    public void exceptionCaught", helpers + "\n    public void exceptionCaught")
+    return src.replace(PUBLISHER, PUBLISHER.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });""", registration))
+
+
+#: The refusal every D7 negative pins, spelled out here rather than read from the fact: a byte that moves in
+#: either sentence fails these, which is what §8's "missing-string bytes stay byte-identical" means.
+D7_NO_REGISTRATION_EVIDENCE = \
+    "no registration of performKexNegotiation as a completion listener in doKexNegotiation"
+D7_NO_REGISTRATION_MISSING = ("the writer is not reached as a listener callback, so the assignment may be "
+                              "inline and the window empty")
+
+R1_THEN_APPLY = _d7_session("""        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""")
+assert "thenApply(v -> {" in R1_THEN_APPLY and "addListener" not in R1_THEN_APPLY
+
+#: R2's two-arg shape, the callback second: the field ``other`` it reads sits on the registration's own line,
+#: so this tree registers and then fails the no-wait-after conjunct — never "no registration" (§5 parenthetical).
+R2_THEN_COMBINE = _d7_session("""        kexFuture.thenCombine(other, (a, b) -> {
+            performKexNegotiation();
+        });""", fields="    private Object other = new Object();\n")
+assert "thenCombine(other, (a, b) -> {" in R2_THEN_COMBINE and "addListener" not in R2_THEN_COMBINE
+
+R3_THEN_COMPOSE = _d7_session("""        kexFuture.thenCompose(v -> {
+            performKexNegotiation();
+            return other;
+        });""", fields="    private Object other = new Object();\n")
+assert "thenCompose(v -> {" in R3_THEN_COMPOSE and "addListener" not in R3_THEN_COMPOSE
+
+R4_HANDLE = _d7_session("""        kexFuture.handle((v, ex) -> {
+            performKexNegotiation();
+            return null;
+        });""")
+assert ".handle((v, ex) -> {" in R4_HANDLE and "addListener" not in R4_HANDLE
+
+#: R5's window is path-conditional — the writer runs only on exceptional completion — and the evidence quotes
+#: the call text, so a reader of it sees which verb installed the callback.
+R5_EXCEPTIONALLY = _d7_session("""        kexFuture.exceptionally(ex -> {
+            performKexNegotiation();
+            return d;
+        });""", fields="    private Object d = new Object();\n")
+assert "exceptionally(ex -> {" in R5_EXCEPTIONALLY and "addListener" not in R5_EXCEPTIONALLY
+
+R6_EXCEPTIONALLY_COMPOSE = _d7_session("""        kexFuture.exceptionallyCompose(ex -> {
+            performKexNegotiation();
+            return other;
+        });""", fields="    private Object other = new Object();\n")
+assert "exceptionallyCompose(ex -> {" in R6_EXCEPTIONALLY_COMPOSE
+assert "addListener" not in R6_EXCEPTIONALLY_COMPOSE
+
+#: R7's twin rule, both halves the table covers singly: ``thenApplyAsync`` by its base verb, ``handleAsync``
+#: listed outright (``handle``'s boundary would not catch it).
+R7_THEN_APPLY_ASYNC = _d7_session("""        kexFuture.thenApplyAsync(v -> {
+            performKexNegotiation();
+            return null;
+        });""")
+R7_HANDLE_ASYNC = _d7_session("""        kexFuture.handleAsync((v, ex) -> {
+            performKexNegotiation();
+            return null;
+        });""")
+assert "thenApplyAsync(v -> {" in R7_THEN_APPLY_ASYNC and "addListener" not in R7_THEN_APPLY_ASYNC
+assert "handleAsync((v, ex) -> {" in R7_HANDLE_ASYNC and "addListener" not in R7_HANDLE_ASYNC
+
+
+@requires_java
+def test_a_thenApply_callback_that_reaches_the_writer_registers(tmp_path):
+    """R1: ``thenApply`` differs from the listed ``thenAccept`` only in returning a value, and the obligation
+    asks when the writer runs, not what it returns. Fails "no registration" if the verb leaves the table."""
+    got = _obligations(tree(tmp_path, R1_THEN_APPLY))["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "thenApply(" in got.evidence, got.evidence
+
+
+@requires_java
+def test_a_thenCombine_callback_in_second_position_registers(tmp_path):
+    """R2: the bifunction runs when *both* futures complete, and the arg loop tries every arg — but the field
+    ``other`` read on the registration line trips no-wait-after, so this tree registers and fails there, never
+    on "no registration". Fails "no registration" if the verb (or multi-arg callbacks) goes unhandled."""
+    got = _obligations(tree(tmp_path, R2_THEN_COMBINE))["async-transport"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert "registers performKexNegotiation as a callback" in got.evidence, got.evidence
+    assert "thenCombine(" in got.evidence, got.evidence
+    assert "no registration" not in got.evidence, got.evidence
+    assert "cannot say whether it waits" in got.missing, got.missing
+
+
+@requires_java
+def test_a_thenCompose_callback_registers(tmp_path):
+    """R3: same deferral as ``thenApply``, composing shape. Fails "no registration" if the verb leaves the table."""
+    got = _obligations(tree(tmp_path, R3_THEN_COMPOSE))["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "thenCompose(" in got.evidence, got.evidence
+
+
+@requires_java
+def test_a_handle_callback_registers(tmp_path):
+    """R4: the bifunction runs on completion on both paths. Fails "no registration" if the verb leaves the table."""
+    got = _obligations(tree(tmp_path, R4_HANDLE))["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert ".handle(" in got.evidence, got.evidence
+
+
+@requires_java
+def test_an_exceptionally_callback_registers(tmp_path):
+    """R5: runs on exceptional completion only, and never inline in the publisher. Fails "no registration" if the
+    verb leaves the table."""
+    got = _obligations(tree(tmp_path, R5_EXCEPTIONALLY))["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "exceptionally(" in got.evidence, got.evidence
+
+
+@requires_java
+def test_an_exceptionallyCompose_callback_registers(tmp_path):
+    """R6: ``exceptionally``'s composing twin. Fails "no registration" if the verb leaves the table."""
+    got = _obligations(tree(tmp_path, R6_EXCEPTIONALLY_COMPOSE))["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "exceptionallyCompose(" in got.evidence, got.evidence
+
+
+@requires_java
+def test_an_async_twin_registers_by_the_twin_rule(tmp_path):
+    """R7: each twin runs its callback at completion in a pool or executor — at least as deferred as its sync twin —
+    so one rule covers all six. Fails "no registration" if the twin rule is dropped."""
+    for name, source, verb in (("thenApplyAsync", R7_THEN_APPLY_ASYNC, "thenApplyAsync("),
+                               ("handleAsync", R7_HANDLE_ASYNC, "handleAsync(")):
+        got = _obligations(tree(tmp_path / name, source))["async-transport"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert verb in got.evidence, (name, got.evidence)
+
+
+#: The R8–R14 shape: the writer called synchronously before, the callback reaching only ``validateKexState`` — a
+#: real target that never reaches the writer, so the refusal proves the arg conjunct bound the verb rather than
+#: the callback reaching nothing at all. Each passes wrongly if the verb alone sufficed.
+R8_THEN_APPLY_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.thenApply(v -> {
+            validateKexState();
+            return null;
+        });""")
+assert "performKexNegotiation();\n        kexFuture.thenApply" in R8_THEN_APPLY_UNREACHED
+
+R9_THEN_COMBINE_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.thenCombine(other, (a, b) -> {
+            validateKexState();
+        });""", fields="    private Object other = new Object();\n")
+assert "thenCombine(other, (a, b) -> {" in R9_THEN_COMBINE_UNREACHED
+
+R10_THEN_COMPOSE_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.thenCompose(v -> {
+            validateKexState();
+            return other;
+        });""", fields="    private Object other = new Object();\n")
+assert "thenCompose(v -> {" in R10_THEN_COMPOSE_UNREACHED
+
+R11_HANDLE_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.handle((v, ex) -> {
+            validateKexState();
+            return null;
+        });""")
+assert ".handle((v, ex) -> {" in R11_HANDLE_UNREACHED
+
+R12_EXCEPTIONALLY_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.exceptionally(ex -> {
+            validateKexState();
+            return d;
+        });""", fields="    private Object d = new Object();\n")
+assert "exceptionally(ex -> {" in R12_EXCEPTIONALLY_UNREACHED
+
+R13_EXCEPTIONALLY_COMPOSE_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.exceptionallyCompose(ex -> {
+            validateKexState();
+            return other;
+        });""", fields="    private Object other = new Object();\n")
+assert "exceptionallyCompose(ex -> {" in R13_EXCEPTIONALLY_COMPOSE_UNREACHED
+
+R14_HANDLE_ASYNC_UNREACHED = _d7_session("""        performKexNegotiation();
+        kexFuture.handleAsync((v, ex) -> {
+            validateKexState();
+            return null;
+        });""")
+assert "handleAsync((v, ex) -> {" in R14_HANDLE_ASYNC_UNREACHED
+
+
+def _d7_refused(source: str, tmp_path) -> tuple:
+    """The async-transport verdict on ``source``, which must be the byte-identical "no registration" refusal."""
+    got = _obligations(tree(tmp_path, source))["async-transport"]
+    assert got.passed is False, (got.evidence, got.missing)
+    assert got.evidence == D7_NO_REGISTRATION_EVIDENCE, got.evidence
+    assert got.missing == D7_NO_REGISTRATION_MISSING, got.missing
+    return got
+
+
+@requires_java
+def test_a_thenApply_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R8: the verb alone never registers — the writer is called synchronously before, and the callback does
+    unrelated work. Passes wrongly if the arg conjunct is dropped."""
+    _d7_refused(R8_THEN_APPLY_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_a_thenCombine_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R9: the two-arg shape binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R9_THEN_COMBINE_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_a_thenCompose_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R10: the composing shape binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R10_THEN_COMPOSE_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_a_handle_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R11: the boundary-matched verb binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R11_HANDLE_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_an_exceptionally_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R12: the exceptional-path verb binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R12_EXCEPTIONALLY_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_an_exceptionallyCompose_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R13: the composing twin binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R13_EXCEPTIONALLY_COMPOSE_UNREACHED, tmp_path)
+
+
+@requires_java
+def test_a_handleAsync_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """R14: the listed twin binds the conjunct too. Passes wrongly if the verb alone sufficed."""
+    _d7_refused(R14_HANDLE_ASYNC_UNREACHED, tmp_path)
+
+
+#: R15's adversarial spellings: project methods whose lambdas reach the writer, so only the ``\b…\(`` boundary
+#: stands between them and a false registration. (The sink's own ``handleKexMessage`` is the same check in
+#: every fixture already.)
+R15_HANDLE_ADVERSARIAL = _d7_session("""        handleState(x -> {
+            performKexNegotiation();
+        });
+        mishandle(x -> {
+            performKexNegotiation();
+        });""", helpers="""    private void handleState(Object x) {
+    }
+
+    private void mishandle(Object x) {
+    }
+""")
+assert "handleState(x -> {" in R15_HANDLE_ADVERSARIAL
+assert "mishandle(x -> {" in R15_HANDLE_ADVERSARIAL
+assert R15_HANDLE_ADVERSARIAL.count("performKexNegotiation();") == 2, "both lambdas must reach the writer"
+
+#: R16 pins the exclusion: a cold source runs synchronously on the subscribing thread, so bare ``subscribe``
+#: stays a false-FAIL rather than becoming a false-PASS. Moves only under the subscribe+scheduler follow-up.
+R16_SUBSCRIBE_EXCLUDED = _d7_session("""        mono.subscribe(v -> {
+            performKexNegotiation();
+        });""", fields="    private Object mono = new Object();\n")
+assert "mono.subscribe(v -> {" in R16_SUBSCRIBE_EXCLUDED
+
+#: R17's adversarial pin for that follow-up: ``unsubscribe(`` contains ``subscribe(``, so the follow-up's
+#: boundary rule has a fixture waiting for it.
+R17_UNSUBSCRIBE = _d7_session("""        sub.unsubscribe(listener);""",
+                               fields="    private Object sub = new Object();\n"
+                                      "    private Object listener = new Object();\n")
+assert "sub.unsubscribe(listener);" in R17_UNSUBSCRIBE
+
+#: R18 pins the static-combinator exclusion: genuinely deferred, but the callback is a non-first argument of a
+#: collision-prone verb. Moves only under its own design.
+R18_GUAVA_TRANSFORM = _d7_session("""        kexFuture = Futures.transform(f, v -> {
+            performKexNegotiation();
+        }, pool);""", fields="    private Object f = new Object();\n"
+                                    "    private Object pool = new Object();\n")
+assert "Futures.transform(f, v -> {" in R18_GUAVA_TRANSFORM
+
+
+@requires_java
+def test_handle_prefixed_project_methods_are_no_registration(tmp_path):
+    """R15: ``handleState(`` and ``mishandle(`` with writer-reaching lambdas still refuse — the boundary holds.
+    Passes wrongly (or refuses for another conjunct) if ``handle`` is matched by bare substring."""
+    _d7_refused(R15_HANDLE_ADVERSARIAL, tmp_path)
+
+
+@requires_java
+def test_a_bare_subscribe_is_no_registration(tmp_path):
+    """R16: cold-sync execution means bare ``subscribe`` is not deferral evidence. Passes wrongly if the verb is
+    smuggled into the table without scheduler evidence."""
+    _d7_refused(R16_SUBSCRIBE_EXCLUDED, tmp_path)
+
+
+@requires_java
+def test_unsubscribe_is_no_registration(tmp_path):
+    """R17: the follow-up's boundary warning, pinned ahead of it."""
+    _d7_refused(R17_UNSUBSCRIBE, tmp_path)
+
+
+@requires_java
+def test_a_guava_transform_is_no_registration(tmp_path):
+    """R18: the static-combinator shape stays out until its own design lands. Passes wrongly (or refuses for
+    another conjunct) if the verb is smuggled into the table."""
+    _d7_refused(R18_GUAVA_TRANSFORM, tmp_path)
+
+
+def _d7_closing(handler_body: str, *, fields: str = "", helpers: str = "") -> str:
+    """``CLOSING_SESSION`` with its handler's ``close(true)`` swapped for ``handler_body`` (D7 C1–C4, C6).
+
+    ``helpers`` are the project methods the adversarial handler reaches; the entry caller still hands the
+    throwable on, so the verdict below answers the close half alone."""
+    src = CLOSING_SESSION
+    if fields:
+        src = src.replace("    private Object kexFuture = new Object();",
+                          "    private Object kexFuture = new Object();\n" + fields)
+    src = src.replace("""    public void exceptionCaught(Throwable cause) {
+        close(true);
+    }""", "    public void exceptionCaught(Throwable cause) {\n" + handler_body + "\n    }")
+    if helpers:
+        src = src.replace("    public void exceptionCaught", helpers + "\n    public void exceptionCaught")
+    return src
+
+
+#: The abort refusal every D7 close negative pins, spelled out here: either byte-sequence moving fails these.
+D7_NO_CLOSE = "no exceptionCaught handler reaches close: the fault would be logged, not ended"
+D7_NO_HAND = ("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or "
+              "close beside the call)")
+
+C1_ENCLOSE = _d7_closing("        enclose(cause);", helpers="""    private void enclose(Object cause) {
+    }
+""")
+assert "enclose(cause);" in C1_ENCLOSE and "close(true);" not in C1_ENCLOSE
+
+C2_DISCLOSE = _d7_closing("        disclose(cause);", helpers="""    private void disclose(Object cause) {
+    }
+""")
+assert "disclose(cause);" in C2_DISCLOSE and "close(true);" not in C2_DISCLOSE
+
+#: C3's handler reaches three word-prefixed spellings and no real close.
+C3_FORECLOSE_RECLOSE_UNCLOSE = _d7_closing("""        foreclose(cause);
+        reclose(cause);
+        unclose(cause);""", helpers="""    private void foreclose(Object cause) {
+    }
+
+    private void reclose(Object cause) {
+    }
+
+    private void unclose(Object cause) {
+    }
+""")
+assert "foreclose(cause);" in C3_FORECLOSE_RECLOSE_UNCLOSE
+assert "reclose(cause);" in C3_FORECLOSE_RECLOSE_UNCLOSE
+assert "unclose(cause);" in C3_FORECLOSE_RECLOSE_UNCLOSE
+assert "close(true);" not in C3_FORECLOSE_RECLOSE_UNCLOSE
+
+#: C4's handler registers a listener and reads a getter: neither ever matched, and neither may start to.
+C4_LISTENER_AND_GETTER = _d7_closing("""        onClose(helper);
+        Object f = closeFuture();""",
+                                      fields="    private Object helper = new Object();\n",
+                                      helpers="""    private void onClose(Object h) {
+    }
+
+    private Object closeFuture() {
+        return null;
+    }
+""")
+assert "onClose(helper);" in C4_LISTENER_AND_GETTER and "closeFuture();" in C4_LISTENER_AND_GETTER
+assert "close(true);" not in C4_LISTENER_AND_GETTER
+
+#: C5's caller reaches the entry and discloses beside the call, but never hands the throwable on: the hand
+#: half fails, killing the ``:1220`` false pass, while the session's own close keeps the handler half.
+C5_DISCLOSE_BESIDE_THE_CALL = """package fx;
+
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) {
+        KexSession session = new KexSession();
+        session.messageReceived(message);
+        disclose(message);
+    }
+
+    private void disclose(Object message) {
+    }
+}
+"""
+assert "exceptionCaught" not in C5_DISCLOSE_BESIDE_THE_CALL
+
+#: C6's spaced close: the extractor normalizes the space away, so this pins the ``\s*`` half on synthetic text.
+C6_SPACED_CLOSE = _d7_closing("        close (true);")
+assert "close (true);" in C6_SPACED_CLOSE
+
+#: C6's ``closeNow`` alignment: a handoff the handler half would cite as a close reads as a close in the hand
+#: half too, and the evidence quotes the call text so the reader sees the verb.
+C6_CLOSE_NOW_SESSION = _d7_closing("        close(true);", helpers="""    public void closeNow() {
+        close(true);
+    }
+""")
+C6_CLOSE_NOW_ENTRY = """package fx;
+
+public class KexHandler {
+    public void messageReceived(Object ioSession, Object message) {
+        KexSession session = new KexSession();
+        session.messageReceived(message);
+        session.closeNow();
+    }
+}
+"""
+assert "closeNow()" in C6_CLOSE_NOW_SESSION and "closeNow()" in C6_CLOSE_NOW_ENTRY
+assert "exceptionCaught" not in C6_CLOSE_NOW_ENTRY
+
+
+def _d7_abort(session: str, tmp_path, name: str, entry: str | None = None):
+    """The abort-path verdict on the closing tree built from ``session`` (and ``entry`` for C5/C6)."""
+    from deixon_engine.index.java import java_inputs
+    root = _closing_tree(tmp_path / name, session)
+    if entry is not None:
+        (root / "src/main/java/fx/KexHandler.java").write_text(entry)
+    return facts_mod.abort_path(java_inputs(root), ACTORS)
+
+
+@requires_java
+def test_a_handler_that_only_encloses_reaches_no_close(tmp_path):
+    """C1: ``enclose(`` has no word boundary before ``close``. Passes wrongly if the substring stays."""
+    got = _d7_abort(C1_ENCLOSE, tmp_path, "c1")
+    assert got.passed is False, got.evidence
+    assert got.evidence == D7_NO_CLOSE, got.evidence
+    assert got.missing == D7_NO_CLOSE, got.missing
+
+
+@requires_java
+def test_a_handler_that_only_discloses_reaches_no_close(tmp_path):
+    """C2: the reported false pass, killed at ``_close_calls``. Passes wrongly if the substring stays."""
+    got = _d7_abort(C2_DISCLOSE, tmp_path, "c2")
+    assert got.passed is False, got.evidence
+    assert got.evidence == D7_NO_CLOSE, got.evidence
+    assert got.missing == D7_NO_CLOSE, got.missing
+
+
+@requires_java
+def test_a_handler_that_only_forecloses_recloses_or_uncloses_reaches_no_close(tmp_path):
+    """C3: three prefixed spellings, no real close. Passes wrongly if the substring stays."""
+    got = _d7_abort(C3_FORECLOSE_RECLOSE_UNCLOSE, tmp_path, "c3")
+    assert got.passed is False, got.evidence
+    assert got.evidence == D7_NO_CLOSE, got.evidence
+    assert got.missing == D7_NO_CLOSE, got.missing
+
+
+@requires_java
+def test_a_listener_registration_and_a_getter_are_no_close(tmp_path):
+    """C4: ``onClose(`` registers a listener and ``closeFuture(`` reads a getter — neither is a close, and the
+    boundary must not grow to catch them."""
+    got = _d7_abort(C4_LISTENER_AND_GETTER, tmp_path, "c4")
+    assert got.passed is False, got.evidence
+    assert got.evidence == D7_NO_CLOSE, got.evidence
+    assert got.missing == D7_NO_CLOSE, got.missing
+
+
+@requires_java
+def test_a_disclose_beside_the_call_hands_nothing_on(tmp_path):
+    """C5: the H1-position negative — the entry caller's only close-adjacent text is ``disclose(``, so the hand
+    half fails while the session's own close holds the handler half. Passes wrongly if the ``:1220`` substring
+    stays."""
+    got = _d7_abort(CLOSING_SESSION, tmp_path, "c5", entry=C5_DISCLOSE_BESIDE_THE_CALL)
+    assert got.passed is False, got.evidence
+    assert got.evidence == D7_NO_HAND, got.evidence
+    assert got.missing == D7_NO_HAND, got.missing
+
+
+@requires_java
+def test_a_spaced_close_and_a_closeNow_hand_still_read_as_close(tmp_path):
+    """C6: ``close (true)`` reaches close, and ``closeNow(`` beside the call hands on by H1. Each fails if the
+    boundary overshoots into a plain ``close(`` equality or if H1's widening is dropped."""
+    spaced = _d7_abort(C6_SPACED_CLOSE, tmp_path, "c6a")
+    assert spaced.passed is True, (spaced.evidence, spaced.missing)
+    hand = _d7_abort(C6_CLOSE_NOW_SESSION, tmp_path, "c6b", entry=C6_CLOSE_NOW_ENTRY)
+    assert hand.passed is True, (hand.evidence, hand.missing)
+    assert "closeNow(" in hand.evidence, hand.evidence
+
+
 #: The two boundaries the review found surviving with no test: each a table the facts could decide, and each a gate
 #: that could not fail. Both are measured on the table the extractor would hand over, since no Java fixture reaches
 #: them — the Java extractor records no blocking row at all, and it always gives a resolved call its line.
@@ -5479,7 +5979,7 @@ THE_WITNESS_READ_OFF_A_SET = Mutation(
          "    return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]\n"),
     new=("    for f in _region(n, functions, depth=2):\n"
          '        for c in functions[f].get("calls", []):\n'
-         '            if (c.get("method") == "close" or "close(" in (c.get("text") or "")\n'
+         '            if (c.get("method") == "close" or _CLOSE.search(c.get("text") or "")\n'
          '                    or c.get("method") == "closeNow"):\n'
          '                return (n, f, c.get("line"), (c.get("text") or "").strip()[:50])\n'
          "    return None\n"),
