@@ -468,7 +468,7 @@ def test_an_inline_assignment_has_no_async_transport(tmp_path):
     root = tree(tmp_path, reversed_)
     got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["async-transport"].passed is False
-    assert "not reached as a listener callback" in got["async-transport"].missing
+    assert "no call in doKexNegotiation registers performKexNegotiation as a completion listener" in got["async-transport"].missing
 
 
 @requires_java
@@ -3578,8 +3578,14 @@ def _d7_session(registration: str, *, fields: str = "", helpers: str = "") -> st
 #: either sentence fails these, which is what §8's "missing-string bytes stay byte-identical" means.
 D7_NO_REGISTRATION_EVIDENCE = \
     "no registration of performKexNegotiation as a completion listener in doKexNegotiation"
-D7_NO_REGISTRATION_MISSING = ("the writer is not reached as a listener callback, so the assignment may be "
-                              "inline and the window empty")
+#: The two cause-free miss sentences, one per miss mode (R4): no verb call at all (mode A), or a verb call that no
+#: writer-reaching argument pairs with (mode B). A single sentence for both is false for N-A/N-B and the
+#: closed-list case, so the refusal names only what was checked and never asserts an inline cause.
+D7_NO_REGISTRATION_MISSING_NO_VERB = \
+    "no call in doKexNegotiation registers performKexNegotiation as a completion listener"
+D7_NO_REGISTRATION_MISSING_UNPAIRED = \
+    "no completion-listener call in doKexNegotiation is paired with an argument that reaches " \
+    "performKexNegotiation as its callback"
 
 R1_THEN_APPLY = _d7_session("""        kexFuture.thenApply(v -> {
             performKexNegotiation();
@@ -3753,12 +3759,15 @@ R14_HANDLE_ASYNC_UNREACHED = _d7_session("""        performKexNegotiation();
 assert "handleAsync((v, ex) -> {" in R14_HANDLE_ASYNC_UNREACHED
 
 
-def _d7_refused(source: str, tmp_path) -> tuple:
-    """The async-transport verdict on ``source``, which must be the byte-identical "no registration" refusal."""
+def _d7_refused(source: str, tmp_path, missing) -> tuple:
+    """The async-transport verdict on ``source``, which must be the byte-identical "no registration" refusal.
+
+    ``missing`` is the miss-mode sentence this fixture expects (mode A for no verb call, mode B for an unpaired
+    verb call); each caller names it, so the two modes never share a pin."""
     got = _obligations(tree(tmp_path, source))["async-transport"]
     assert got.passed is False, (got.evidence, got.missing)
     assert got.evidence == D7_NO_REGISTRATION_EVIDENCE, got.evidence
-    assert got.missing == D7_NO_REGISTRATION_MISSING, got.missing
+    assert got.missing == missing, got.missing
     return got
 
 
@@ -3766,43 +3775,43 @@ def _d7_refused(source: str, tmp_path) -> tuple:
 def test_a_thenApply_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R8: the verb alone never registers — the writer is called synchronously before, and the callback does
     unrelated work. Passes wrongly if the arg conjunct is dropped."""
-    _d7_refused(R8_THEN_APPLY_UNREACHED, tmp_path)
+    _d7_refused(R8_THEN_APPLY_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_a_thenCombine_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R9: the two-arg shape binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R9_THEN_COMBINE_UNREACHED, tmp_path)
+    _d7_refused(R9_THEN_COMBINE_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_a_thenCompose_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R10: the composing shape binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R10_THEN_COMPOSE_UNREACHED, tmp_path)
+    _d7_refused(R10_THEN_COMPOSE_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_a_handle_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R11: the boundary-matched verb binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R11_HANDLE_UNREACHED, tmp_path)
+    _d7_refused(R11_HANDLE_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_an_exceptionally_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R12: the exceptional-path verb binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R12_EXCEPTIONALLY_UNREACHED, tmp_path)
+    _d7_refused(R12_EXCEPTIONALLY_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_an_exceptionallyCompose_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R13: the composing twin binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R13_EXCEPTIONALLY_COMPOSE_UNREACHED, tmp_path)
+    _d7_refused(R13_EXCEPTIONALLY_COMPOSE_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 @requires_java
 def test_a_handleAsync_callback_that_reaches_nothing_is_no_registration(tmp_path):
     """R14: the listed twin binds the conjunct too. Passes wrongly if the verb alone sufficed."""
-    _d7_refused(R14_HANDLE_ASYNC_UNREACHED, tmp_path)
+    _d7_refused(R14_HANDLE_ASYNC_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
 
 
 #: R15's adversarial spellings: project methods whose lambdas reach the writer, so only the ``\b…\(`` boundary
@@ -3850,27 +3859,321 @@ assert "Futures.transform(f, v -> {" in R18_GUAVA_TRANSFORM
 def test_handle_prefixed_project_methods_are_no_registration(tmp_path):
     """R15: ``handleState(`` and ``mishandle(`` with writer-reaching lambdas still refuse — the boundary holds.
     Passes wrongly (or refuses for another conjunct) if ``handle`` is matched by bare substring."""
-    _d7_refused(R15_HANDLE_ADVERSARIAL, tmp_path)
+    _d7_refused(R15_HANDLE_ADVERSARIAL, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
 
 
 @requires_java
 def test_a_bare_subscribe_is_no_registration(tmp_path):
     """R16: cold-sync execution means bare ``subscribe`` is not deferral evidence. Passes wrongly if the verb is
     smuggled into the table without scheduler evidence."""
-    _d7_refused(R16_SUBSCRIBE_EXCLUDED, tmp_path)
+    _d7_refused(R16_SUBSCRIBE_EXCLUDED, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
 
 
 @requires_java
 def test_unsubscribe_is_no_registration(tmp_path):
     """R17: the follow-up's boundary warning, pinned ahead of it."""
-    _d7_refused(R17_UNSUBSCRIBE, tmp_path)
+    _d7_refused(R17_UNSUBSCRIBE, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
 
 
 @requires_java
 def test_a_guava_transform_is_no_registration(tmp_path):
     """R18: the static-combinator shape stays out until its own design lands. Passes wrongly (or refuses for
     another conjunct) if the verb is smuggled into the table."""
-    _d7_refused(R18_GUAVA_TRANSFORM, tmp_path)
+    _d7_refused(R18_GUAVA_TRANSFORM, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+# -- P2 span pairing: split-line registration arguments (0.8.0) --------------------------------------
+# The same-line arg rule missed a registration whose callback sat on the line below the carrier, and it wrongly
+# registered a same-line argument of a *different* call. Span pairing replaces it: an argument pairs with a carrier
+# when the argument's place lies inside the carrier's span (containment, any depth), or, for a place-less argument
+# (a method reference), when the table-order owner is the carrier. Every fixture below derives ``SESSION`` the way
+# ``_d7_session`` does — swap only the publisher's registration — so the verdict answers the pairing alone.
+
+#: The publish-before-assign miss the negatives share, spelled out here: the R1 reword, byte-pinned in the same
+#: change that widens the async-transport miss into two modes.
+PBA_NO_REGISTRATION_EVIDENCE = ("doKexNegotiation has no completion-listener registration of "
+                                "performKexNegotiation, so there is no registration for a publication to precede")
+PBA_NO_REGISTRATION_MISSING = "no completion-listener registration for a publication to precede"
+
+P_A_SPLIT_LAMBDA = _d7_session("""        kexFuture.addListener(
+            f -> {
+                performKexNegotiation();
+            });""")
+assert "addListener(\n            f -> {" in P_A_SPLIT_LAMBDA
+
+P_B_CHAINED = _d7_session("""        kexFuture
+            .addListener(f -> {
+                performKexNegotiation();
+            });""")
+assert "kexFuture\n            .addListener(f -> {" in P_B_CHAINED
+
+P_C_SPLIT_METHOD_REF = _d7_session("""        kexFuture.addListener(
+            this::performKexNegotiation);""")
+assert "addListener(\n            this::performKexNegotiation);" in P_C_SPLIT_METHOD_REF
+
+P_E_WRAPPED_SPLIT = _d7_session("""        kexFuture.addListener(wrap(
+            f -> {
+                performKexNegotiation();
+            }));""", helpers="    private Object wrap(Object o) {\n        return o;\n    }\n")
+assert "addListener(wrap(\n            f -> {" in P_E_WRAPPED_SPLIT
+
+N_A_SAME_LINE_DIFFERENT_CALL = _d7_session(
+    "        noop(f -> { performKexNegotiation(); }); kexFuture.addListener(f -> { validateKexState(); });",
+    helpers="    private void noop(Object o) {\n    }\n")
+assert ("noop(f -> { performKexNegotiation(); }); kexFuture.addListener(f -> { validateKexState(); });"
+        in N_A_SAME_LINE_DIFFERENT_CALL)
+
+N_B_SPLIT_DIFFERENT_CALL = _d7_session("""        noop(
+            f -> { performKexNegotiation(); });
+        kexFuture.addListener(
+            f -> { validateKexState(); });""", helpers="    private void noop(Object o) {\n    }\n")
+assert "noop(\n            f -> { performKexNegotiation(); });" in N_B_SPLIT_DIFFERENT_CALL
+
+N_C_PAIRED_UNREACHING_SPLIT = _d7_session("""        performKexNegotiation();
+        kexFuture.addListener(
+            f -> {
+                validateKexState();
+            });""")
+assert "performKexNegotiation();\n        kexFuture.addListener(" in N_C_PAIRED_UNREACHING_SPLIT
+
+N_D_VERB_ABSENT_SPLIT = _d7_session("""        handleState(
+            x -> { performKexNegotiation(); });""",
+                                     helpers="    private void handleState(Object x) {\n    }\n")
+assert "handleState(\n            x -> { performKexNegotiation(); });" in N_D_VERB_ABSENT_SPLIT
+
+#: P-D: every verb in the table, split across lines, the callback reaching the writer. ``thenCombine``'s first
+#: argument is ``null`` rather than a field so the tree registers and passes — a field there would trip the
+#: no-wait-after conjunct (R2), which is orthogonal to the pairing this loop pins. ``thenApplyAsync`` is the
+#: Async-twin representative (the substring rule covers its base verb).
+P_D_SPLIT_VERBS = [
+    ("addListener", """        kexFuture.addListener(
+            f -> {
+                performKexNegotiation();
+            });"""),
+    ("addCallback", """        kexFuture.addCallback(
+            f -> {
+                performKexNegotiation();
+            });"""),
+    ("onComplete", """        kexFuture.onComplete(
+            f -> {
+                performKexNegotiation();
+            });"""),
+    ("whenComplete", """        kexFuture.whenComplete(
+            f -> {
+                performKexNegotiation();
+            });"""),
+    ("addCompletionListener", """        kexFuture.addCompletionListener(
+            f -> {
+                performKexNegotiation();
+            });"""),
+    ("thenAccept", """        kexFuture.thenAccept(
+            v -> {
+                performKexNegotiation();
+            });"""),
+    ("thenRun", """        kexFuture.thenRun(
+            () -> {
+                performKexNegotiation();
+            });"""),
+    ("thenApply", """        kexFuture.thenApply(
+            v -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("thenCombine", """        kexFuture.thenCombine(
+            null, (a, b) -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("thenCompose", """        kexFuture.thenCompose(
+            v -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("exceptionally", """        kexFuture.exceptionally(
+            ex -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("exceptionallyCompose", """        kexFuture.exceptionallyCompose(
+            ex -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("handle", """        kexFuture.handle(
+            (v, ex) -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("handleAsync", """        kexFuture.handleAsync(
+            (v, ex) -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+    ("thenApplyAsync", """        kexFuture.thenApplyAsync(
+            v -> {
+                performKexNegotiation();
+                return null;
+            });"""),
+]
+
+
+@requires_java
+def test_a_split_lambda_registers_by_span_not_by_line(tmp_path):
+    """P-A: the callback's argument row sits a line below the carrier, and the verdict no longer misses it.
+
+    At HEAD this tree produced the false double-FAIL — "no registration" plus the inline/window sentence — because
+    the same-line rule never saw the argument. Span pairing finds the lambda's place inside the carrier's span, the
+    async-transport obligation passes, and publish-before-assign keeps its SESSION pass."""
+    root = tree(tmp_path, P_A_SPLIT_LAMBDA)
+    registration = sink_line(root, "kexFuture.addListener(")
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert f"registers performKexNegotiation as a callback at line {registration}" in at.evidence, at.evidence
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].evidence
+
+
+@requires_java
+def test_a_chained_registration_registers_at_the_chain_root(tmp_path):
+    """P-B: the carrier's begin line is the chain root's line, and the argument sits on the verb's line below it.
+
+    Span pairing finds the argument inside the carrier's span; the registration line stays the carrier's begin (the
+    chain root), not the verb's own line — the begin-line semantics the scan keeps (R6)."""
+    root = tree(tmp_path, P_B_CHAINED)
+    registration = sink_line(root, "        kexFuture")
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert f"registers performKexNegotiation as a callback at line {registration}" in at.evidence, at.evidence
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].evidence
+
+
+@requires_java
+def test_a_split_method_reference_registers_by_table_order(tmp_path):
+    """P-C: the method reference carries no ``@place``, so the fallback owner — the next non-arg row, which is the
+    carrier — is what pairs it. A span-only reader drops this tree (THE_REGISTRATION_FALLBACK_DROPPED)."""
+    root = tree(tmp_path, P_C_SPLIT_METHOD_REF)
+    registration = sink_line(root, "kexFuture.addListener(")
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert f"registers performKexNegotiation as a callback at line {registration}" in at.evidence, at.evidence
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].evidence
+
+
+@requires_java
+def test_every_verb_registers_a_split_callback_by_span(tmp_path):
+    """P-D: the pairing sits below the verb table, so every verb the table admits pairs a split callback.
+
+    The callback is split onto the line after the carrier's begin for each verb; ``thenCombine``'s callback is the
+    second argument (its first is ``null``, so no field read trips the no-wait-after conjunct). Each passes — the
+    point is that span pairing, not a per-verb rule, is what finds the listener — and the sentence quotes the
+    carrier's begin line."""
+    for name, registration in P_D_SPLIT_VERBS:
+        root = tree(tmp_path / name, _d7_session(registration))
+        registration_line = sink_line(root, f"kexFuture.{name}(")
+        got = _obligations(root)["async-transport"]
+        assert got.passed is True, (name, got.evidence, got.missing)
+        assert f"registers performKexNegotiation as a callback at line {registration_line}" in got.evidence, \
+            (name, got.evidence)
+        assert f"{name}(" in got.evidence, (name, got.evidence)
+        assert "no registration" not in got.evidence, (name, got.evidence)
+
+
+@requires_java
+def test_a_wrapped_split_callback_is_still_the_registrations_own(tmp_path):
+    """P-E: containment, not innermost pairing, keeps ``addListener(wrap(λ))`` registering.
+
+    The lambda pairs innermost with ``wrap``, so an innermost-only registration reader would flip this to "no
+    registration". Containment finds the lambda inside ``addListener``'s span too, the listener is found, and
+    publish-before-assign keeps its SESSION pass — the polarity BODY_THROUGH_ANOTHER_CALL already pins."""
+    root = tree(tmp_path, P_E_WRAPPED_SPLIT)
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert "registers performKexNegotiation as a callback" in at.evidence, at.evidence
+    assert "no registration" not in at.evidence, at.evidence
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].evidence
+
+
+@requires_java
+def test_a_same_line_argument_of_a_different_call_is_no_registration(tmp_path):
+    """N-A: the writer-reaching lambda belongs to ``noop``, not ``addListener``, so the registration refuses.
+
+    At HEAD the same-line rule wrongly registered this tree (publish-before-assign passed) and the async-transport
+    obligation failed with a false after-call cause. The refusal must now be the cause-free mode-B sentence, and
+    publish-before-assign must refuse too — a verdict-only assertion is masked by that after-call failure."""
+    root = tree(tmp_path, N_A_SAME_LINE_DIFFERENT_CALL)
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is False, at.evidence
+    assert at.evidence == D7_NO_REGISTRATION_EVIDENCE, at.evidence
+    assert at.missing == D7_NO_REGISTRATION_MISSING_UNPAIRED, at.missing
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is False, pb.evidence
+    assert pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+    assert pb.missing == PBA_NO_REGISTRATION_MISSING, pb.missing
+
+
+@requires_java
+def test_a_split_argument_of_a_different_call_is_no_registration(tmp_path):
+    """N-B: N-A with both lambdas split; the writer-reaching lambda's place is inside ``noop``'s span and outside
+    ``addListener``'s, so the same refusal holds."""
+    root = tree(tmp_path, N_B_SPLIT_DIFFERENT_CALL)
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is False and at.evidence == D7_NO_REGISTRATION_EVIDENCE, (at.evidence, at.missing)
+    assert at.missing == D7_NO_REGISTRATION_MISSING_UNPAIRED, at.missing
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is False and pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+    assert pb.missing == PBA_NO_REGISTRATION_MISSING, pb.missing
+
+
+@requires_java
+def test_a_split_callback_that_reaches_nothing_is_no_registration(tmp_path):
+    """N-C: pairing holds but the reachability conjunct still binds — the split callback reaches only
+    validateKexState, never the writer, so the registration refuses."""
+    root = tree(tmp_path, N_C_PAIRED_UNREACHING_SPLIT)
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is False and at.evidence == D7_NO_REGISTRATION_EVIDENCE, (at.evidence, at.missing)
+    assert at.missing == D7_NO_REGISTRATION_MISSING_UNPAIRED, at.missing
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is False and pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+
+
+@requires_java
+def test_a_split_argument_of_a_non_verb_call_is_no_registration(tmp_path):
+    """N-D: the verb table still binds before pairing is consulted — a split ``handleState`` lambda reaching the
+    writer is no registration (mode A, no verb call present)."""
+    root = tree(tmp_path, N_D_VERB_ABSENT_SPLIT)
+    got = _obligations(root)
+    at = got["async-transport"]
+    assert at.passed is False and at.evidence == D7_NO_REGISTRATION_EVIDENCE, (at.evidence, at.missing)
+    assert at.missing == D7_NO_REGISTRATION_MISSING_NO_VERB, at.missing
+    assert "may be inline" not in at.missing and "window empty" not in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is False and pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+
+
+def test_the_registration_pairing_is_inert_where_no_argument_place_exists():
+    """The pairing predicate argues nothing span-based when an argument carries no ``@place`` (§10).
+
+    A non-Java tree never reaches the scan — ``facts.read`` refuses it before the extractor runs (``not a Java tree``).
+    A Java argument with no place (a method reference, an anonymous class) has ``_arg_place`` return ``None``, and
+    ``_registration_pairs`` then falls back to the next non-argument row — it never invents a span claim."""
+    calls = [
+        {"status": "arg", "line": 33, "targets": ["fx.KexSession.performKexNegotiation"],
+         "text": "this::performKexNegotiation"},
+        {"status": "ext", "line": 32, "targets": [],
+         "text": "kexFuture.addListener(this::performKexNegotiation)"},
+    ]
+    assert facts_mod._arg_place(calls[0]) is None
+    assert facts_mod._registration_pairs(None, "", calls) == {(1, 0)}, facts_mod._registration_pairs(None, "", calls)
 
 
 def _d7_closing(handler_body: str, *, fields: str = "", helpers: str = "") -> str:
@@ -7346,6 +7649,84 @@ THE_CALLEES_BLOCKING_NOT_READ = Mutation(
     probe=_probe_a_call_into_a_callee_that_blocks_is_a_wait,
 )
 
+def _probe_split_registrations_pair_by_span(module, context) -> None:
+    """P-A/P-C/P-D's own assertions: a split carrier registers under span pairing; a line pairing misses it."""
+    then_apply_split = next(registration for name, registration in P_D_SPLIT_VERBS if name == "thenApply")
+    for name, source, fragment in (("split-lambda", P_A_SPLIT_LAMBDA, "kexFuture.addListener("),
+                                   ("split-method-ref", P_C_SPLIT_METHOD_REF, "kexFuture.addListener("),
+                                   ("split-thenApply", _d7_session(then_apply_split), "kexFuture.thenApply(")):
+        root = tree(context.root / name, source)
+        registration = sink_line(root, fragment)
+        got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+        assert got["async-transport"].passed is True, (name, got["async-transport"].evidence)
+        assert f"registers performKexNegotiation as a callback at line {registration}" in \
+            got["async-transport"].evidence, (name, got["async-transport"].evidence)
+
+
+def _probe_an_unpaired_argument_does_not_register(module, context) -> None:
+    """N-A/N-B's own assertions: a writer-reaching argument of a different call must not register."""
+    for name, source in (("same-line", N_A_SAME_LINE_DIFFERENT_CALL), ("split", N_B_SPLIT_DIFFERENT_CALL)):
+        root = tree(context.root / name, source)
+        got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+        assert got["async-transport"].passed is False, (name, got["async-transport"].evidence)
+        assert got["async-transport"].missing == D7_NO_REGISTRATION_MISSING_UNPAIRED, \
+            (name, got["async-transport"].missing)
+        assert got["publish-before-assign"].passed is False, (name, got["publish-before-assign"].evidence)
+
+
+def _probe_a_split_method_reference_registers_by_table_order(module, context) -> None:
+    """P-C's own assertion: the place-less method reference pairs with the carrier via table order."""
+    root = tree(context.root, P_C_SPLIT_METHOD_REF)
+    registration = sink_line(root, "kexFuture.addListener(")
+    got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
+    assert got["async-transport"].passed is True, got["async-transport"].evidence
+    assert f"registers performKexNegotiation as a callback at line {registration}" in \
+        got["async-transport"].evidence, got["async-transport"].evidence
+
+
+THE_REGISTRATION_PAIRED_BY_LINE = Mutation(
+    name="a split callback missed again (the registration paired by the argument's line, not its span)",
+    target="facts",
+    old="    paired = _registration_pairs(root, publisher_file, calls)\n",
+    new=("    paired = {(ci, ai) for ci in range(len(calls)) for ai in range(len(calls))\n"
+         "              if calls[ai].get(\"status\") == \"arg\" and calls[ai].get(\"line\") == calls[ci].get(\"line\")}\n"),
+    test="test_a_split_lambda_registers_by_span_not_by_line",
+    probe=_probe_split_registrations_pair_by_span,
+    note="restores the same-line rule in the registration scan; the probe reads P-A, P-C and one P-D verb, all of "
+         "which a line pairing drops",
+)
+
+THE_REGISTRATION_ARG_UNPAIRED = Mutation(
+    name="any writer-reaching argument registers (the pairing test dropped)",
+    target="facts",
+    old="            if arg.get(\"status\") != \"arg\" or (ci, ai) not in paired:\n                continue\n",
+    new="            if arg.get(\"status\") != \"arg\":\n                continue\n",
+    test="test_a_same_line_argument_of_a_different_call_is_no_registration",
+    probe=_probe_an_unpaired_argument_does_not_register,
+    note="drops only the pairing conjunct, keeping the argument-status check; N-A and N-B then pass wrongly",
+)
+
+THE_REGISTRATION_FALLBACK_DROPPED = Mutation(
+    name="a place-less argument never pairs (the table-order fallback dropped)",
+    target="facts",
+    old=("            oi = after[ai]\n"
+         "            if (oi is None or calls[oi].get(\"line\") != arg.get(\"line\")) and before[ai] is not None \\\n"
+         "                    and calls[before[ai]].get(\"line\") == arg.get(\"line\"):\n"
+         "                oi = before[ai]\n"
+         "            if oi is None:\n"
+         "                continue\n"
+         "            if oi == ci:\n"
+         "                pairs.add((ci, ai))\n"
+         "                continue\n"
+         "            o_span = spans.get(oi)\n"
+         "            if o_span is not None and c_span is not None and c_span[0] <= o_span[0] and o_span[1] <= c_span[1]:\n"
+         "                pairs.add((ci, ai))\n"),
+    new="            continue  # the finding: the table-order fallback is dropped, so span-only pairing\n",
+    test="test_a_split_method_reference_registers_by_table_order",
+    probe=_probe_a_split_method_reference_registers_by_table_order,
+    note="the method reference carries no ``@place``, so without the fallback its owner never pairs",
+)
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -7387,6 +7768,9 @@ FACT_MUTATIONS = [
     THE_GUARD_CHAIN_BOUND_NARROWED,
     THE_GUARD_CHAIN_BOUND_WIDENED,
     THE_RACED_WRITE_ON_THE_LINE_PLACED_BEFORE,
+    THE_REGISTRATION_PAIRED_BY_LINE,
+    THE_REGISTRATION_ARG_UNPAIRED,
+    THE_REGISTRATION_FALLBACK_DROPPED,
 ]
 
 

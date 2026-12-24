@@ -396,22 +396,19 @@ def _arg_place(arg: dict) -> tuple[int, int] | None:
     return None
 
 
-def _pairs_with_their_call(root: str | Path | None, file: str,
-                           calls: list[dict]) -> list[tuple[dict, dict]]:
-    """Each argument row of one function's table with the call row it was handed to.
+def _call_spans(root: str | Path | None, file: str,
+                calls: list[dict]) -> tuple[dict[int, tuple[int, int] | None], str, list[tuple[int, int]]]:
+    """The source span of each non-argument call row of one function's table, and the file it was found in.
 
-    A line number is not the pairing: two calls share a line (``noop(); future.addListener(..)``) and a call and its
-    argument often do not (``opt.ifPresent(\\n x -> ...)``, a chained ``.ifPresent``). What pairs them is the source:
-    the extractor stamps an argument's own place into the name it gives the body (``$lambda@12:31``), and a call row's
-    ``text`` is that call as the parser prints it, so the call a body was handed to is the call whose span of source
-    holds the body's place — the innermost one where calls nest, since ``addListener(wrap(f -> ...))`` hands the body
-    to ``wrap`` and not to the registration.
+    A call row's ``text`` is that call as the parser prints it — the same tokens, whitespace normalised — so it is
+    the file's own text of that call with the whitespace taken out (``_collapsed``). Each non-argument row's span is
+    the run of that normalised text in the collapsed file, searched from the row's own line; an argument row carries
+    no span, because an argument is not a call the publisher makes. The returned ``places`` list is how an argument's
+    own place (``_arg_place``) is turned into a position inside one of these spans.
 
-    Two rows carry no place in their name — a method reference (``this::writer``), an anonymous class — and for those,
-    and for a call whose printed text cannot be found in the file (a comment inside it is not in the printed form),
-    the table's own order decides: the extractor writes an argument's rows before the call that took it, so the next
-    call row after it is its own. Nothing here changes a verdict: an argument row is out of the publisher's region by
-    status, and this only says which call the refusal names.
+    Two byte-identical carriers on one line share a span: the search takes the first occurrence at or after each
+    call's line, so the later one reuses the earlier one's. That is a pre-existing ``_pairs_with_their_call`` limit,
+    inherited here and accepted rather than pinned — today's same-line rule is strictly wider.
     """
     lines = _lines(Path(root) if root else Path("."), file) if file else []
     blob, places = _collapsed(lines) if lines else ("", [])
@@ -426,6 +423,29 @@ def _pairs_with_their_call(root: str | Path | None, file: str,
             if found >= 0:
                 span = (found, found + len(norm))
         spans[i] = span
+    return spans, blob, places
+
+
+def _pairs_with_their_call(root: str | Path | None, file: str,
+                           calls: list[dict]) -> list[tuple[dict, dict]]:
+    """Each argument row of one function's table with the call row it was handed to.
+
+    A line number is not the pairing: two calls share a line (``noop(); future.addListener(..)``) and a call and its
+    argument often do not (``opt.ifPresent(\\n x -> ...)``, a chained ``.ifPresent``). What pairs them is the source:
+    the extractor stamps an argument's own place into the name it gives the body (``$lambda@12:31``), and a call row's
+    ``text`` is that call as the parser prints it, so the call a body was handed to is the call whose span of source
+    holds the body's place — the innermost one where calls nest, since ``addListener(wrap(f -> ...))`` hands the body
+    to ``wrap`` and not to the registration.
+
+    Two rows carry no place in their name — a method reference (``this::writer``), an anonymous class — and for those,
+    and for a call whose printed text cannot be found in the file (a comment inside it is not in the printed form),
+    the table's own order decides: the extractor writes an argument's rows before the call that took it, so the next
+    call row after it is its own. This pairing names the call a handed body was given to — it never decides a verdict.
+    The registration scan decides ``listener`` with its own reader, ``_registration_pairs``, which reuses the same
+    spans but pairs by containment (any nesting depth), so a callback passed through ``wrap`` is still the
+    registration's own.
+    """
+    spans, blob, places = _call_spans(root, file, calls)
     out: list[tuple[dict, dict]] = []
     for i, arg in enumerate(calls):
         if arg.get("status") != "arg":
@@ -444,6 +464,71 @@ def _pairs_with_their_call(root: str | Path | None, file: str,
         if owner is not None:
             out.append((arg, owner))
     return out
+
+
+def _registration_pairs(root: str | Path | None, file: str, calls: list[dict]) -> set[tuple[int, int]]:
+    """The ``(carrier index, argument index)`` pairs a registration scan counts as one registration.
+
+    A carrier registers an argument when the argument's place lies inside the carrier's span — **containment at any
+    nesting depth**, unlike ``_pairs_with_their_call``'s innermost pairing. That is what keeps
+    ``addListener(wrap(f -> ...))`` registering: the lambda's place is inside ``wrap``'s span and inside
+    ``addListener``'s, and the registration is the verb carrier that holds it, whatever inner carrier it was handed
+    through.
+
+    Where no place or no usable span is available — a method reference, an anonymous class, a comment inside the call
+    text, a span cut short by the 120-character text cap, or unreadable source — the table's own order decides, as it
+    already does for ``_pairs_with_their_call``: an argument's next non-argument row is its owner. A hand-written
+    table that reverses the extractor's order (carrier before its argument, both on one line, as the synthetic
+    ``from_inputs`` fixtures do) is read by the same-line leg instead: a preceding non-argument row on the argument's
+    own line is its owner there. That owner pairs the argument with a carrier either directly (it *is* the carrier)
+    or, where the owner is itself an inner carrier, when the owner's span is contained in the carrier's
+    (``addListener(wrap(this::writer))``). The residual this fallback still cannot place is a place-less argument
+    whose true carrier is emitted as a non-call row: table order can then fall through to a later unrelated call. No
+    reachable case of that is known at HEAD.
+    """
+    spans, blob, places = _call_spans(root, file, calls)
+    # The emission-order fallback: an argument's next non-argument row is its owner. A hand-written table that
+    # reverses that order (carrier before its argument, both on one line — the synthetic ``from_inputs`` fixtures)
+    # is read by the same-line leg: a preceding non-argument row on the argument's own line is its owner there.
+    after: dict[int, int | None] = {}
+    before: dict[int, int | None] = {}
+    nxt: int | None = None
+    for i in range(len(calls) - 1, -1, -1):
+        if calls[i].get("status") != "arg":
+            nxt = i
+        after[i] = nxt
+    prev: int | None = None
+    for i in range(len(calls)):
+        if calls[i].get("status") != "arg":
+            prev = i
+        before[i] = prev
+    pairs: set[tuple[int, int]] = set()
+    for ci, c in enumerate(calls):
+        if c.get("status") == "arg":
+            continue
+        c_span = spans.get(ci)
+        for ai, arg in enumerate(calls):
+            if arg.get("status") != "arg":
+                continue
+            place = _arg_place(arg)
+            if place is not None and blob and c_span is not None:
+                at = bisect_left(places, place)
+                if c_span[0] <= at < c_span[1]:
+                    pairs.add((ci, ai))
+                    continue
+            oi = after[ai]
+            if (oi is None or calls[oi].get("line") != arg.get("line")) and before[ai] is not None \
+                    and calls[before[ai]].get("line") == arg.get("line"):
+                oi = before[ai]
+            if oi is None:
+                continue
+            if oi == ci:
+                pairs.add((ci, ai))
+                continue
+            o_span = spans.get(oi)
+            if o_span is not None and c_span is not None and c_span[0] <= o_span[0] and o_span[1] <= c_span[1]:
+                pairs.add((ci, ai))
+    return pairs
 
 
 def _call_targets(functions: dict, fn: str) -> list[dict]:
@@ -705,8 +790,12 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     #    after the registration that can make it wait ------------------------------------------------
     listener = None
     listener_bodies: list[str] = []
+    listener_idx: int | None = None
     calls = _call_targets(functions, publisher or "")
-    for c in calls:
+    publisher_file = (functions.get(publisher) or {}).get("file") or ""
+    paired = _registration_pairs(root, publisher_file, calls)
+    verb_call = False
+    for ci, c in enumerate(calls):
         text = (c.get("text") or "")
         # The registration table: the seven historic verbs plus the JDK completion-stage family. The long
         # distinctive verbs match by substring, as before; under that rule each Async twin is covered by its
@@ -718,13 +807,16 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                                         "exceptionally", "exceptionallyCompose", "handleAsync"))
                 or re.search(r"\bhandle\s*\(", text)):
             continue
-        # the callback is an argument on the same line: the writer is its target, or is reached from it
-        for arg in calls:
-            if arg.get("status") != "arg" or arg.get("line") != c.get("line"):
+        verb_call = True
+        # the callback is an argument paired with the carrier by source span, not by line: the writer is its
+        # target, or is reached from it
+        for ai, arg in enumerate(calls):
+            if arg.get("status") != "arg" or (ci, ai) not in paired:
                 continue
             for t in arg.get("targets") or []:
                 if t == writer or (writer or "") in _region(t, functions):
                     listener = c
+                    listener_idx = ci
                     # every body the registration installs: what runs when the future completes, and so not what
                     # the publisher did before the window opened
                     listener_bodies = [body for body in arg.get("targets") or [] if body in functions]
@@ -732,17 +824,27 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         if listener is not None:
             break
     if listener is None:
+        if verb_call:
+            missing = (f"no completion-listener call in {_short(publisher or '?')} is paired with an argument "
+                       f"that reaches {_short(writer or '?')} as its callback")
+        else:
+            missing = (f"no call in {_short(publisher or '?')} registers {_short(writer or '?')} as a completion "
+                       f"listener")
         add("async-transport", False,
             f"no registration of {_short(writer or '?')} as a completion listener in {_short(publisher or '?')}",
-            "the writer is not reached as a listener callback, so the assignment may be inline and the window empty")
+            missing)
     else:
         registration = listener.get("line") or 0
         # What the registering function does once the registration is on record: a call on a later line, or a
-        # second call on the registration's own line (the registration row and its lambda argument are the
-        # registration itself, not work done after it).
+        # second call on the registration's own line. The registration's own rows — the carrier and the argument
+        # rows paired with it — are the registration itself, not work done after it, wherever the argument's line
+        # falls: a split registration's argument sits a line below the carrier's begin.
+        registration_arg_ids = {id(calls[ai]) for (ci, ai) in paired if ci == listener_idx}
         after_calls = [c for c in calls
-                       if (c.get("line") or 0) > registration
-                       or (c.get("line") == registration and c is not listener and c.get("status") != "arg")]
+                       if c is not listener
+                       and id(c) not in registration_arg_ids
+                       and ((c.get("line") or 0) > registration
+                            or (c.get("line") == registration and c.get("status") != "arg"))]
         publisher_fn = functions.get(publisher) or {}
         # A wait the facts name, at or after the registration: the publisher's own blocking call, or a call into a
         # callee the tree records as blocking. Both rows carry a line *in the publisher*, so neither is a line read
@@ -904,9 +1006,9 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
               and a.get("via") != "construction"]
     if listener_line is None:
         add("publish-before-assign", False,
-            f"{_short(publisher or '?')} registers no listener, so there is no registration for a publication to "
-            f"precede",
-            "no listener registration for a publication to precede")
+            f"{_short(publisher or '?')} has no completion-listener registration of {_short(writer or '?')}, so "
+            f"there is no registration for a publication to precede",
+            "no completion-listener registration for a publication to precede")
     else:
         # A publication is the publisher's own write, on a line *before* the registration, of a state that is not the
         # field the fault line reads: the assignment to that field is the window itself, and a writer method that
