@@ -98,7 +98,7 @@ def test_shared_spec_pair_is_deduplicated_across_bundles(tmp_path, monkeypatch):
     def fake_check(index, bundle, spec, cfg, profile, timeout=None):
         calls.append(bundle)
         return SimpleNamespace(outcome="clean", violated=None, subject="Sh", strength=lambda: "spec",
-                               falsified={"TypeOK": "m1"}), object(), []
+                               falsified={"TypeOK": "m1"}, unrefuted=()), object(), []
 
     monkeypatch.setattr(flr, "check_module_spec", fake_check)
     monkeypatch.setattr(flr, "run_warnings", lambda run, mod, cfg: [])

@@ -54,7 +54,8 @@ def _stub(monkeypatch, outcome, calls, *, violated="NoLost", subject="A", falsif
     def fake_check(index, bundle, spec, cfg, profile, timeout=None):
         calls.append(bundle)
         return SimpleNamespace(outcome=outcome, violated=violated, subject=subject, strength=lambda: "spec",
-                               falsified={"TypeOK": "m1"} if falsified is None else falsified), object(), []
+                               falsified={"TypeOK": "m1"} if falsified is None else falsified,
+                               unrefuted=()), object(), []
 
     monkeypatch.setattr(flr, "check_module_spec", fake_check)
     monkeypatch.setattr(flr, "run_warnings", lambda run, mod, cfg: [])
