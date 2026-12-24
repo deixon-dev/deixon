@@ -98,6 +98,37 @@ def test_no_unlisted_writer_note_when_every_writer_is_listed(tmp_path):
     assert sk.slice["unlisted_writers"] == {}
 
 
+def test_a_reader_outside_the_slice_functions_is_named(tmp_path):
+    root = _write(tmp_path / "r", {"cpkg/__init__.py": "", "cpkg/clock.py": CLOCK})
+    sk = _gen(root, "cpkg", ["cpkg.clock.ClockSync._handle_clock", "cpkg.clock.ClockSync.is_active"],
+              state=["cpkg.clock.ClockSync.queries_pending"], module="ClockQ")
+    assert ("\\* unlisted reader: cpkg.clock.ClockSync.queries_pending is also read by "
+            "ClockSync._get_clock_event, outside the slice's functions: add a placeholder if the "
+            "property needs it") in sk.text
+    assert sk.slice["unlisted_readers"] == {
+        "cpkg.clock.ClockSync.queries_pending": ["cpkg.clock.ClockSync._get_clock_event"]}
+
+
+def test_the_unlisted_reader_note_merges_whole(tmp_path):
+    # the note is a generated header line: a merge keeps one copy, not one per regeneration
+    root = _write(tmp_path / "r", {"cpkg/__init__.py": "", "cpkg/clock.py": CLOCK})
+    index = build_index(root)
+    sk = generate(index, ("cpkg",),
+                  functions=["cpkg.clock.ClockSync._handle_clock", "cpkg.clock.ClockSync.is_active"],
+                  module="ClockQ", state=["cpkg.clock.ClockSync.queries_pending"],
+                  facts=concurrency_facts(index))
+    assert merge(sk.text, sk.text, index).text == sk.text
+
+
+def test_no_unlisted_reader_note_when_every_reader_is_listed(tmp_path):
+    root = _write(tmp_path / "r", {"cpkg/__init__.py": "", "cpkg/clock.py": CLOCK})
+    sk = _gen(root, "cpkg", ["cpkg.clock.ClockSync._handle_clock", "cpkg.clock.ClockSync.is_active",
+                             "cpkg.clock.ClockSync._get_clock_event"],
+              state=["cpkg.clock.ClockSync.queries_pending"], module="ClockQ")
+    assert "unlisted reader" not in sk.text
+    assert sk.slice["unlisted_readers"] == {}
+
+
 def test_a_dropped_main_alone_in_its_module_keeps_the_composition_hint(tmp_path):
     root = _write(tmp_path / "e", {"spkg/__init__.py": "", "spkg/box.py": BOX, "spkg/runner.py": RUNNER})
     sk = _gen(root, "spkg", ["spkg.box.Box.put", "spkg.box.Box.take", "spkg.runner.main"],

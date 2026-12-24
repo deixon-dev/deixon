@@ -308,6 +308,14 @@ still reads ``rank``.
 innermost function containing them by parsing *that commit's* version of the file with ``ast``
 (an indentation scan when it does not parse, e.g. Python 2 syntax), and keyed by qualified name.
 Only names present in the current tree count. A renamed function loses its earlier history.
+
+**Known-blind snapshot (named, deferred).** ``_add_container_callers`` still unions, after the
+rank pass, the callers outside a project container's family into ``functions`` (the "container
+callers" shape), so the snapshots computed before that pass — modules, ``needs_composition``,
+claims/``B``, history ``H``, census ``P``, diversity footprints, eligibility and ``relations`` —
+do not see those callers. This is a *named* known-blind snapshot, deferred by the c7e2
+reader-union adjudication (D4): joining it to the reader union point is out of scope for that
+change and sits adjacent to the ``_select_kin`` wound (A2) it must not disturb.
 """
 
 from __future__ import annotations
@@ -639,13 +647,12 @@ class SliceProposal:
     # counter is len(kin_dropped_ids) -- one source of truth, no separate int -- and a "more" signal
     # beside it names the counts for readers of signals
     kin_dropped_ids: list[str] = field(default_factory=list)
-    # project event loops (module docstring, "Project event loops") and reader linking
-    # (``_add_proposal_readers``): ``readers``, per state item, the functions whose READ of it is in a
-    # one-loop ordering pair (a stale read in a callback is the bug, so the spec must reach them too;
-    # ``functions`` and ``writers`` keep their meaning), plus, on a proposal with a race member, the
-    # verified read-side functions of the member race candidates' recorded accesses (which join
-    # ``functions`` as well); ``open_questions``, the loop-thread question each such signal leaves open.
-    # Empty on a proposal with neither loop readers nor a race member
+    # project event loops (module docstring, "Project event loops") and the reader union
+    # (``_reader_union``): ``readers``, per state item, the verified read-side functions of the
+    # member race candidates' recorded accesses plus the surviving loop candidates' ``c.readers``
+    # (which join ``functions`` too, before the snapshots are computed); a stale read in a callback
+    # is the bug, so the spec must reach them; ``open_questions``, the loop-thread question each such
+    # signal leaves open. Empty on a proposal with no race or loop member
     readers: dict = field(default_factory=dict)
     open_questions: list[str] = field(default_factory=list)
     # project containers: per function of a container class's family
@@ -1984,6 +1991,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
     # project event loops: one-loop ORDERING signals (cross-context weight x S x same-code),
     # never demoted (the callbacks run on the loop), labelled, with their readers and the loop-thread question. They
     # only add evidence: the thread signals of the same item above are unchanged
+    loop_readers: dict[str, set] = {}
     for c in getattr(facts, "loop_candidates", None) or []:
         if dep and dep_skip(c, "loop_candidates"):
             continue
@@ -2020,6 +2028,8 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
                     "loop_desc": _loop_desc(facts, c.project_loop),
                     "readers": {c.state: list(c.readers)} if c.readers else {},
                     "open_questions": [c.loop_question] if c.loop_question else []})
+        if c.readers:
+            loop_readers.setdefault(c.state, set()).update(c.readers)
     scripts = set(getattr(facts, "script_files", None) or [])
     for p in pats:
         st = getattr(p, "state", None)
@@ -2074,6 +2084,11 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         sources["node_init"] = (f"node lifecycle: {node_init_dropped} race candidate(s) dropped as $init-only, "
                                 f"{node_init_signals} caller-vs-caller signal(s) dropped as $init-only")
 
+    # the reader union is precomputed once, before the group loop, so every snapshot downstream
+    # (modules, needs_composition, claims/B, history H, census P, relations, subsystems, diversify
+    # footprints, eligibility) reads the unioned set with no rebuild pass and no stale-copy risk
+    checked = _reader_union(facts, index, dep, loop_readers)
+
     # ---- grouping
     uf = _UF()
     for i, r in enumerate(raw):
@@ -2108,6 +2123,20 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         funcs = sorted(set().union(*(m["functions"] for m in members)))
         writers = {s: sorted(writers_of.get(s, set())) for s in states}
         involved = sorted(set(funcs) | {w for ws in writers.values() for w in ws})
+        # the reader union, applied once per group before any snapshot: only a group with a race or
+        # loop member contributes (the member guard that was ``if not p.structure: continue``); the
+        # unioned readers replace the raw loop preset, so ``readers`` and ``functions`` cannot diverge
+        # for a reader ``verified_readers`` drops (C4)
+        readers: dict[str, set] = {}
+        if any(m["kind"] == "race" and m.get("structure") for m in members):
+            for s in states:
+                new = checked.get(s)
+                if new:
+                    readers[s] = set(new)
+            extra = {f for s in states for f in checked.get(s) or ()} - set(funcs)
+            if extra:
+                funcs = sorted(set(funcs) | extra)
+                involved = sorted(set(funcs) | {w for ws in writers.values() for w in ws})
         contexts = sorted(set().union(*(m["contexts"] for m in members)))
         qids = sorted(set().union(*(m["questions"] for m in members)))
         props: list[str] = []
@@ -2197,10 +2226,6 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         anchors = sorted(m["anchor"] for m in members if not m.get("no_id"))   # the signal-delivery rank signal: not the id
         pid = "sl-" + hashlib.sha1("\n".join(anchors).encode()).hexdigest()[:10]
         structure = {k: v for m in members for k, v in m.get("structure", {}).items()}
-        readers: dict[str, set] = {}
-        for m in members:
-            for k, v in (m.get("readers") or {}).items():
-                readers.setdefault(k, set()).update(v)
         oq = sorted({q for m in members for q in m.get("open_questions", [])})
         shown = [q for q in qids if q in questions]
         lm = _loop_member(members)
@@ -2234,7 +2259,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
                             contract_qs.append(q)
         out.append(SliceProposal(
             id=pid, rank=0, score=score, why=_why(members, states, writers, contexts, gil, shown,
-                                                  runtime=getattr(facts, "runtime", "")),
+                                                  runtime=getattr(facts, "runtime", ""), readers=readers),
             properties=props, state=states, functions=funcs, writers=writers, contexts=contexts,
             cycle_pairs=[list(q) for q in cyc],
             modules=bundles, needs_composition=len(bundles) > 1,
@@ -2293,7 +2318,6 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             if not any(r["id"] == y.id and r["how"] == how for r in x.related):
                 x.related.append({"id": y.id, "how": how})
     _add_container_callers(out, facts)
-    _add_proposal_readers(out, facts, index)
     try:
         init = _init_track(index)
         sources["init"] = f"{len(init)} lifecycle-initialisation candidate(s)" if index.language == "python" \
@@ -2553,23 +2577,18 @@ def _add_container_callers(out: list, facts) -> None:
                                    if (hs := container_holders(facts, g, held, family))}
 
 
-def _add_proposal_readers(out: list, facts, index) -> None:
-    """Name the conflict's read side on each scored or pattern proposal with a race member: for each of its
-    states, the sorted verified read-side functions of the member race candidates' recorded accesses.
-    Recorded per state in ``readers`` (sorted union with any loop readers already there, never an
-    overwrite) and added to ``functions`` (sorted union) — the container-callers shape. Runs beside
-    ``_add_container_callers`` after the rank pass: it moves no score, order or id. The member guard is
-    empty ``structure`` (only race members contribute it): a proposal with no race member — a pure-pattern
-    one even on a raced state — is skipped, since with no recorded conflict "its readers" would be every
-    reader in the tree. ``.$init`` readers are dropped (the node precedent: module top-levels never link),
-    and the rest pass through ``verified_readers`` (subclass self-reads are not base reads; anything the
-    check cannot see through — non-Python trees included — is kept). Under deployment
-    answers a read that does not run is not linked (``dead_reason``, the same per-access
-    liveness ``dep_funcs`` builds its live set from): linked readers join ``functions``, and
-    ``functions`` keeps no unused function."""
+def _reader_union(facts, index, dep, loop_readers: dict | None = None) -> dict[str, set[str]]:
+    """The reader-union precompute (module docstring, "Known-blind snapshot", and the ``readers`` field):
+    for every state, the verified read-side functions of the race candidates' recorded accesses
+    (``.$init`` dropped, deployment-dead reads dropped via ``dead_reason`` — the same filters the
+    post-rank pass used) plus the surviving loop candidates' ``c.readers`` verbatim, passed through
+    ``verified_readers`` once. ``loop_readers`` is the ``{state: readers}`` collected from loop
+    candidates that survived the whole-candidate ``dep_skip``; loop readers union verbatim because
+    their only liveness gate is that loud whole-candidate skip (a function-level filter would invent
+    liveness evidence that does not exist). The returned ``checked`` is applied per group in
+    ``propose_slices`` before the snapshots are computed."""
     from ..deploy.effects import dead_reason
     from ..skeleton.tla import verified_readers
-    dep = getattr(facts, "deployment", None) or {}
     by_state: dict[str, set] = {}
     for c in facts.candidates:
         rs = {a.function for a in c.accesses if a.rw == "read"
@@ -2577,18 +2596,12 @@ def _add_proposal_readers(out: list, facts, index) -> None:
               and not dead_reason(dep, a.function, a.file, a.line)}
         if rs:
             by_state.setdefault(c.state, set()).update(rs)
+    for s, rs in (loop_readers or {}).items():
+        if rs:
+            by_state.setdefault(s, set()).update(rs)
     if not by_state:
-        return
-    checked = verified_readers(index, by_state)
-    for p in out:
-        if not p.structure:
-            continue
-        for s in p.state:
-            new = checked.get(s)
-            if not new:
-                continue
-            p.readers[s] = sorted(set(p.readers.get(s) or ()) | set(new))
-        p.functions = sorted(set(p.functions) | {f for s in p.state for f in checked.get(s) or ()})
+        return {}
+    return verified_readers(index, by_state)
 
 
 _HOLDER = re.compile(r"\s*(?:this\.)?([A-Za-z_$][\w$]*)\s*\.")
@@ -2741,10 +2754,14 @@ def _select_kin(props: list, screen) -> None:
 
 def _relations(facts, struct: "_Structure", involved) -> dict:
     """What a companion link is checked against (module docstring, "Choosing"), from the concurrency facts:
-    the state the involved functions access, the non-caller contexts that run them, and their blocking calls
-    that wait on a known non-caller context (a join, a future's result, an Event or Condition wait)."""
+    the state the involved functions access (attribute accesses plus start-/process-shared rows, construction
+    excluded), the non-caller contexts that run them, and their blocking calls that wait on a known non-caller
+    context (a join, a future's result, an Event or Condition wait)."""
     fns = facts.functions or {}
-    accesses = sorted({a["state"] for q in involved for a in fns.get(q, {}).get("accesses", [])
+    accesses = sorted({a["state"] for q in involved
+                       for a in (fns.get(q, {}).get("accesses", [])
+                                 + fns.get(q, {}).get("start_shared", [])
+                                 + fns.get(q, {}).get("process_shared", []))
                        if a.get("via") != "construction"})
     runs = sorted({c for q in involved for c in struct.ctx_of.get(q, set()) if c != "caller"})
     waits = []
@@ -2973,9 +2990,9 @@ def _db_row_why(c, n: int, writers, tail: str) -> str:
             f"{tail}")
 
 
-def _why(members, states, writers, contexts, gil, qids=(), runtime: str = "") -> str:
+def _why(members, states, writers, contexts, gil, qids=(), runtime: str = "", readers: dict | None = None) -> str:
     top = max(members, key=lambda m: m["signal"].contribution)
-    text = _why_top(members, writers, top, runtime)
+    text = _why_top(members, writers, top, runtime, readers)
     lm = _loop_member(members)
     if lm is None:
         return text
@@ -2986,7 +3003,7 @@ def _why(members, states, writers, contexts, gil, qids=(), runtime: str = "") ->
             f"access `{_short(c.state)}` ({c.confidence}). {_loop_sentence(lm, qids)}")
 
 
-def _why_top(members, writers, top, runtime: str = "") -> str:
+def _why_top(members, writers, top, runtime: str = "", readers: dict | None = None) -> str:
     more = len(members) - 1
     tail = f" ({more} more signal{'s' if more != 1 else ''} merged)" if more else ""
     if top["kind"] == "race":
@@ -3053,8 +3070,10 @@ def _why_top(members, writers, top, runtime: str = "") -> str:
                    f"cross-context races." if top.get("loop") else
                    f" `{_short(c.state.rsplit('.', 1)[0], 1)}` shows no thread-safety intent, so it needs sharing"
                    + (f" ({q})" if q else "") + " and ranks well below cross-context races.")
+        rs = sorted((readers or {}).get(c.state) or ())
+        rd = f"; also read by {', '.join(_short(r) for r in rs)} (linked readers)" if rs else ""
         return (f"`{_short(c.state)}` is written by {n} function{'s' if n != 1 else ''} and reached from {where} "
-                f"with no lock in common{ro}; {gil_txt}{tail}.{cfg}{dem}")
+                f"with no lock in common{ro}; {gil_txt}{tail}.{cfg}{dem}{rd}")
     s = top["signal"]
     return f"Static bug pattern: {s.detail.split(':', 1)[0]}{tail}."
 
@@ -3452,7 +3471,9 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
             raise SliceChoiceRefused(
                 f"companions {a} and {b} are not linked: they share no function, writer or state item, neither "
                 f"waits on (joins) a thread or context that runs the other's functions, and no function of one "
-                f"calls a function of the other directly; choose them separately")
+                f"calls a function of the other directly. Neither proposal's functions or writers, accesses "
+                f"(including start-/process-shared), waits, or calls overlap; if a reader was linked after "
+                f"this file was written, regenerate proposals; choose them separately")
         ta, tb = by_id[a]["track"], by_id[b]["track"]
         if (ta == STRUCTURAL) != (tb == STRUCTURAL):
             raise SliceChoiceRefused(

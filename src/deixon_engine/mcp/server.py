@@ -4593,7 +4593,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             if slice:
                 rec = _slice_record(root, slice)
                 functions = list(dict.fromkeys(list(functions or []) + list(rec.get("functions") or []) +
-                                               [w for ws in (rec.get("writers") or {}).values() for w in ws]))
+                                               [w for ws in (rec.get("writers") or {}).values() for w in ws] +
+                                               [r for rs in (rec.get("readers") or {}).values() for r in rs]))
                 state = list(rec.get("state") or []) + [s for s in (rec.get("writers") or {}) if s not in
                                                         (rec.get("state") or [])]
                 if module is None:
