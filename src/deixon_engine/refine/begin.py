@@ -197,8 +197,12 @@ def clear_stateless(root: str | Path) -> None:
 
 def record_entry(root: str | Path, goal: str, entry: str, skill: str) -> dict:
     """Record where the run entered (goal, entry, skill): completion gates read it
-    (an E2 run completes only over a gated diff). Overwrites on re-entry."""
-    rec = {"goal": goal, "entry": entry, "skill": skill, "at": time.time()}
+    (an E2 run completes only over a gated diff). Overwrites on re-entry.
+    ``skill_sha_at_start`` pins the skill's bytes, so a resume after an upgrade can tell
+    the agent its cached read went stale (``resume_skill_hint``)."""
+    from ..mcp.skills import skill_sha
+    rec = {"goal": goal, "entry": entry, "skill": skill, "at": time.time(),
+           "skill_sha_at_start": skill_sha(skill)}
     state = state_path(root, "entry.json")
     _refuse_non_file(state, "entry.json")
     state.parent.mkdir(parents=True, exist_ok=True)
@@ -217,6 +221,44 @@ def read_entry(root: str | Path) -> dict | None:
         raise StateTreeRefused("entry.json is not a run-entry record (a JSON object with an entry); "
                                "repair or remove it")
     return rec
+
+
+def resume_skill_hint(root: str | Path) -> dict:
+    """The skill-sha resume hint for the ``begin_run`` returning reply: ``skill_sha_at_start``
+    (the entry record's pin) plus ``skill_sha_now`` (today's bytes), with ``next`` naming a
+    re-read when they differ. Never raises: a resume hint must not brick a run, so an
+    unreadable record reads as no hint (every gate that needs the entry still refuses it
+    by name), a renamed or removed skill reads as stale, and a pre-schema record (no pin)
+    is baselined at today's bytes so it nags exactly once."""
+    try:
+        entry = read_entry(root)
+    except (Refusal, OSError, ValueError):
+        return {}
+    if not entry or not entry.get("skill"):
+        return {}
+    skill = entry["skill"]
+    from ..mcp.skills import skill_sha
+    try:
+        now = skill_sha(skill)
+    except (Refusal, OSError, ValueError):
+        return {"skill_sha_at_start": entry.get("skill_sha_at_start"), "skill_sha_now": None,
+                "next": f"the {skill!r} skill this run began with is gone or renamed; "
+                        "re-read the skill for this work before continuing"}
+    start = entry.get("skill_sha_at_start")
+    if start is None:
+        try:
+            state = state_path(root, "entry.json")
+            state.write_text(json.dumps({**entry, "skill_sha_at_start": now}, sort_keys=True) + "\n")
+        except (OSError, ValueError):
+            pass
+        return {"skill_sha_at_start": None, "skill_sha_now": now,
+                "next": f"this run began before skill versions were recorded; re-read the {skill!r} "
+                        f"skill before continuing: read_skill(\"{skill}\")"}
+    if start != now:
+        return {"skill_sha_at_start": start, "skill_sha_now": now,
+                "next": f"the {skill!r} skill changed since this run began; re-read it before "
+                        f"continuing: read_skill(\"{skill}\")"}
+    return {"skill_sha_at_start": start, "skill_sha_now": now}
 
 
 def require_run(root: str | Path) -> None:

@@ -22,7 +22,7 @@ credits every tool that *dispatches* to ``_judge_setup_status`` by tool name, wh
 tools returns. Both lists below are pinned, so a tool that starts (or stops) carrying ``next`` fails
 with the tool named, next to the sentence that has to change with it.
 
-The counts on the landed tree are 121 tools and 27 that return ``next``. The thread digest (E7) moved
+The counts on the landed tree are 121 tools and 28 that return ``next``. The thread digest (E7) moved
 both: ``read_thread_source`` is one more registration, and it returns its builder whole — its reply is
 ``{"path": rel, "changed": None, **body}`` where ``body`` is ``thread_index``'s dict (or the slice
 read's), whose ``next`` is a key of that dict, so it lands at the top level of the reply rather than
@@ -53,19 +53,21 @@ NEXT_BUILDERS = frozenset({
     ("deixon_engine.mcp.server", "_judge_setup_status"),
     ("deixon_engine.mcp.server", "_paused_for_discussion"),
     ("deixon_engine.mcp.server", "lazy_check"),
+    ("deixon_engine.refine.begin", "resume_skill_hint"),
     ("deixon_engine.refine.readings", "record_reading"),
     ("deixon_engine.review.diff", "review"),
 })
 
 #: The tools whose reply can carry one: 20 spread ``_paused_for_discussion`` into the reply dict,
-#: ``set_scan_policy`` passes it to its ``written`` helper as ``**`` kwargs, ``lazy_check`` builds its
-#: own, and four return an import whole (``read_egm_source``, ``export_for_egm``,
-#: ``read_thread_source``, ``record_reading``). The thread reader's response is
+#: ``begin_run`` spreads ``resume_skill_hint``, ``set_scan_policy`` passes it to its ``written``
+#: helper as ``**`` kwargs, ``lazy_check`` builds its own, and five return an import whole
+#: (``read_egm_source``, ``export_for_egm``, ``read_thread_source``, ``record_reading``,
+#: ``read_lean_source``). The thread reader's response is
 #: ``{"path": rel, "changed": None, **body}`` and ``body`` (``thread_index`` or the slice read) carries
 #: ``next`` as its own key, so the next step lands at the top level of the reply, not under a sub-key.
 NEXT_TOOLS = frozenset({
     "accept_intent_item", "accept_recovered", "answer_question", "answer_sharing_question",
-    "ask_deployment_question", "ask_user", "assume_worst_case", "choose_evidence_policy", "choose_judge",
+    "ask_deployment_question", "ask_user", "assume_worst_case", "begin_run", "choose_evidence_policy", "choose_judge",
     "confirm_deployment_model", "drop_recovered", "export_for_egm", "file_issue", "golden_approve",
     "golden_review", "judge_setup", "lazy_check", "override_block", "override_regen", "promote_interface",
     "read_egm_source", "read_lean_source", "read_thread_source", "record_reading", "set_scan_policy",

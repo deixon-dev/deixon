@@ -56,7 +56,7 @@ from .. import provenance as P
 from .. import rundir
 from ..progress import ProgressMiddleware
 from ..refine.analysis import QUESTION_KINDS, analyse_alloy, done
-from ..refine.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, route_for, run_state
+from ..refine.begin import clear_stateless, entry_prompt, has_code, note_stateless as record_stateless, read_entry, record_entry, require_run, resume_skill_hint, route_for, run_state
 from ..refine.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one_line, check_question_text,  # noqa: F401
                                question_form)
 from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
@@ -3226,7 +3226,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if not fresh:
             state = run_state(root)
             if state is not None:
-                return {"status": "returning", **state,
+                return {"status": "returning", **state, **resume_skill_hint(root),
                         "hint": "a run is already active here; call begin_run with fresh=true to start over"}
         clear_stateless(root)   # a real run supersedes one-shot use
         code = has_code(root)
