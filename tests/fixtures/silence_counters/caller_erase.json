@@ -1,0 +1,1121 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 12",
+      "function": "pkg.gen.Gen.tick_a",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 12",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 14",
+      "function": "pkg.gen.Gen.tick_b",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 14",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 16",
+      "function": "pkg.gen.Gen.tick_c",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 16",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 18",
+      "function": "pkg.gen.Gen.tick_d",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 18",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 20",
+      "function": "pkg.gen.Gen.tick_e",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 20",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 22",
+      "function": "pkg.gen.Gen.tick_f",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 22",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 24",
+      "function": "pkg.gen.Gen.tick_g",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 24",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 26",
+      "function": "pkg.gen.Gen.tick_h",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 26",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_a",
+      "line": 12,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_a",
+      "line": 12,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_b",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_b",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_c",
+      "line": 16,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_c",
+      "line": 16,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_d",
+      "line": 18,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_d",
+      "line": 18,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_e",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_e",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_f",
+      "line": 22,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_f",
+      "line": 22,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_g",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_g",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_h",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.tick_h",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "context": "thread:pkg.gen.Gen._net",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen._net",
+      "line": 10,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "unreachable",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "thread:pkg.gen.Gen._net"
+    ],
+    "depends_on_sharing": false,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "cross-context",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every read-then-write of this item has no switch point in between"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_a",
+       "line": 12,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_b",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_b"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_c",
+       "line": 16,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_c"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_d",
+       "line": 18,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_d"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_e",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_e"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.tick_f",
+       "line": 22,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.tick_f"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      },
+      {
+       "context": "thread:pkg.gen.Gen._net",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen._net",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen._net"
+       ],
+       "rw": "read",
+       "state": "pkg.gen.Gen.ticks",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "question": "",
+    "score": 4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.gen.Gen.ticks",
+    "windows": [
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 12",
+      "function": "pkg.gen.Gen.tick_a",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 12",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 14",
+      "function": "pkg.gen.Gen.tick_b",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 14",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 16",
+      "function": "pkg.gen.Gen.tick_c",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 16",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 18",
+      "function": "pkg.gen.Gen.tick_d",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 18",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 20",
+      "function": "pkg.gen.Gen.tick_e",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 20",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 22",
+      "function": "pkg.gen.Gen.tick_f",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 22",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 24",
+      "function": "pkg.gen.Gen.tick_g",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 24",
+      "switch": false
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "read pkg.gen.Gen.ticks at line 26",
+      "function": "pkg.gen.Gen.tick_h",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.gen.Gen.ticks at line 26",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.gen.Gen._net"
+    ],
+    "evidence": [
+     "pkg/gen.py:7 (threading.Thread(target=...) in pkg.gen.Gen.__init__)"
+    ],
+    "handoff": "",
+    "id": "thread:pkg.gen.Gen._net",
+    "kind": "thread",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "",
+    "origin": "",
+    "reach": 1,
+    "workers": null
+   },
+   {
+    "entries": [
+     "pkg.gen.Gen.__init__",
+     "pkg.gen.Gen.tick_a",
+     "pkg.gen.Gen.tick_b",
+     "pkg.gen.Gen.tick_c",
+     "pkg.gen.Gen.tick_d",
+     "pkg.gen.Gen.tick_e",
+     "pkg.gen.Gen.tick_f",
+     "pkg.gen.Gen.tick_g",
+     "pkg.gen.Gen.tick_h"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 9,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 1,
+   "candidates_caller_caller": 0,
+   "candidates_cross_context": 1,
+   "candidates_gil_unreachable": 1,
+   "contexts": 2,
+   "contexts_by_kind": {
+    "caller": 1,
+    "thread": 1
+   },
+   "questions": 0,
+   "unresolved_calls": 0
+  },
+  "functions": {
+   "pkg.gen.Gen.__init__": {
+    "accesses": [
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "construction"
+     },
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen._t",
+      "via": "construction"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen._t",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 7,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "threading.Thread"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self._t.start"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [
+     {
+      "api": "threading.Thread(target=...)",
+      "confidence": "type",
+      "contexts": [
+       "thread:pkg.gen.Gen._net"
+      ],
+      "kind": "thread",
+      "line": 7,
+      "locks": [],
+      "targets": [
+       "pkg.gen.Gen._net"
+      ]
+     }
+    ],
+    "line": 5,
+    "switch_points": [
+     [
+      5,
+      "RESUME"
+     ],
+     [
+      7,
+      "call threading.Thread"
+     ],
+     [
+      8,
+      "call self._t.start"
+     ]
+    ]
+   },
+   "pkg.gen.Gen._net": {
+    "accesses": [
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 9,
+    "switch_points": [
+     [
+      9,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_a": {
+    "accesses": [
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 11,
+    "switch_points": [
+     [
+      11,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_b": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_c": {
+    "accesses": [
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 15,
+    "switch_points": [
+     [
+      15,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_d": {
+    "accesses": [
+     {
+      "line": 18,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 18,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 17,
+    "switch_points": [
+     [
+      17,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_e": {
+    "accesses": [
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 19,
+    "switch_points": [
+     [
+      19,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_f": {
+    "accesses": [
+     {
+      "line": 22,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 22,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 21,
+    "switch_points": [
+     [
+      21,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_g": {
+    "accesses": [
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 23,
+    "switch_points": [
+     [
+      23,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.tick_h": {
+    "accesses": [
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.ticks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 25,
+    "switch_points": [
+     [
+      25,
+      "RESUME"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [],
+  "project_loops": {},
+  "questions": [],
+  "unresolved_accesses": 0
+ }
+}

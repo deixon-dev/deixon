@@ -1,0 +1,6247 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 63",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 63",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 84",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 84",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 86",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 88",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 88",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 89",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 89",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 90",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 91",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 92",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 93",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 89",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 70",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 72",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 74",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 76",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 78",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 80",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 82",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 84",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 84",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 84",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 86",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 86",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 86",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 88",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 89",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 90",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 91",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 64)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 68)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 73",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 75",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 71",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 72)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 73",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 77",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 79",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 75",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 76)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 77",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 81",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 83",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 79",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 80)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 81",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 85",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 87",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 83",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 84)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 85",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 89",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 91",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 87",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 88)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 89",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "write pkg.table.Table.rows at line 91",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "switch point between them: call self.rows.get (line 92)",
+      "second": "write pkg.table.Table.rows at line 93",
+      "switch": true
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get00",
+      "line": 12,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get01",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get02",
+      "line": 16,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get03",
+      "line": 18,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get04",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get05",
+      "line": 22,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get06",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get07",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get08",
+      "line": 28,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get09",
+      "line": 30,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get10",
+      "line": 32,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get11",
+      "line": 34,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.get12",
+      "line": 36,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 62,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 63,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 63,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 64,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 65,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 65,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/table.py",
+      "function": "pkg.table.Table.multi",
+      "line": 66,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "reachable",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put00",
+       "line": 38,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put00"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put01",
+       "line": 40,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put01"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put02",
+       "line": 42,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put02"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put03",
+       "line": 44,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put03"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put04",
+       "line": 46,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put04"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.multi",
+       "line": 62,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.multi"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.put05",
+       "line": 48,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.put05"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "thread:pkg.table.Table._bg"
+    ],
+    "depends_on_sharing": false,
+    "gil": "reachable",
+    "gil_note": "a switch point exists in at least one window; 53 window(s) have none (GIL-unreachable there)",
+    "kind": "cross-context",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get00",
+       "line": 12,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get00"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get01",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get01"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get02",
+       "line": 16,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get02"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get03",
+       "line": 18,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get03"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get04",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get04"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table.get05",
+       "line": 22,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table.get05"
+       ],
+       "rw": "read",
+       "state": "pkg.table.Table.rows",
+       "via": "item"
+      },
+      {
+       "context": "thread:pkg.table.Table._bg",
+       "file": "pkg/table.py",
+       "function": "pkg.table.Table._bg",
+       "line": 10,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.table.Table._bg"
+       ],
+       "rw": "write",
+       "state": "pkg.table.Table.rows",
+       "via": "clear"
+      }
+     ]
+    ],
+    "question": "",
+    "score": 10,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.table.Table.rows",
+    "windows": [
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 62",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 63",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 63",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 63",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 64",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 65",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 65",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 66",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 67",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 67",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 68",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 69",
+      "switch": false
+     },
+     {
+      "file": "pkg/table.py",
+      "first": "read pkg.table.Table.rows at line 69",
+      "function": "pkg.table.Table.multi",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.table.Table.rows at line 71",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.table.Table._bg"
+    ],
+    "evidence": [
+     "pkg/table.py:7 (threading.Thread(target=...) in pkg.table.Table.__init__)"
+    ],
+    "handoff": "",
+    "id": "thread:pkg.table.Table._bg",
+    "kind": "thread",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "",
+    "origin": "",
+    "reach": 1,
+    "workers": null
+   },
+   {
+    "entries": [
+     "pkg.table.Table.__init__",
+     "pkg.table.Table.get00",
+     "pkg.table.Table.get01",
+     "pkg.table.Table.get02",
+     "pkg.table.Table.get03",
+     "pkg.table.Table.get04",
+     "pkg.table.Table.get05",
+     "pkg.table.Table.get06",
+     "pkg.table.Table.get07",
+     "pkg.table.Table.get08",
+     "pkg.table.Table.get09",
+     "pkg.table.Table.get10",
+     "pkg.table.Table.get11",
+     "pkg.table.Table.get12",
+     "pkg.table.Table.multi",
+     "pkg.table.Table.put00",
+     "pkg.table.Table.put01",
+     "pkg.table.Table.put02",
+     "pkg.table.Table.put03",
+     "pkg.table.Table.put04",
+     "pkg.table.Table.put05",
+     "pkg.table.Table.put06",
+     "pkg.table.Table.put07",
+     "pkg.table.Table.put08",
+     "pkg.table.Table.put09",
+     "pkg.table.Table.put10",
+     "pkg.table.Table.put11"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 27,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 1,
+   "candidates_caller_caller": 1,
+   "candidates_cross_context": 1,
+   "candidates_gil_unreachable": 0,
+   "contexts": 2,
+   "contexts_by_kind": {
+    "caller": 1,
+    "thread": 1
+   },
+   "questions": 0,
+   "unresolved_calls": 0
+  },
+  "functions": {
+   "pkg.table.Table.__init__": {
+    "accesses": [
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "construction"
+     },
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table._t",
+      "via": "construction"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table._t",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 7,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "threading.Thread"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self._t.start"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [
+     {
+      "api": "threading.Thread(target=...)",
+      "confidence": "type",
+      "contexts": [
+       "thread:pkg.table.Table._bg"
+      ],
+      "kind": "thread",
+      "line": 7,
+      "locks": [],
+      "targets": [
+       "pkg.table.Table._bg"
+      ]
+     }
+    ],
+    "line": 5,
+    "switch_points": [
+     [
+      5,
+      "RESUME"
+     ],
+     [
+      7,
+      "call threading.Thread"
+     ],
+     [
+      8,
+      "call self._t.start"
+     ]
+    ]
+   },
+   "pkg.table.Table._bg": {
+    "accesses": [
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "clear"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 10,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.clear"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 9,
+    "switch_points": [
+     [
+      9,
+      "RESUME"
+     ],
+     [
+      10,
+      "call self.rows.clear"
+     ]
+    ]
+   },
+   "pkg.table.Table.get00": {
+    "accesses": [
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 12,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 11,
+    "switch_points": [
+     [
+      11,
+      "RESUME"
+     ],
+     [
+      12,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get01": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 14,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      14,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get02": {
+    "accesses": [
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 16,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 15,
+    "switch_points": [
+     [
+      15,
+      "RESUME"
+     ],
+     [
+      16,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get03": {
+    "accesses": [
+     {
+      "line": 18,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 18,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 18,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 17,
+    "switch_points": [
+     [
+      17,
+      "RESUME"
+     ],
+     [
+      18,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get04": {
+    "accesses": [
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 20,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 19,
+    "switch_points": [
+     [
+      19,
+      "RESUME"
+     ],
+     [
+      20,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get05": {
+    "accesses": [
+     {
+      "line": 22,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 22,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 22,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 21,
+    "switch_points": [
+     [
+      21,
+      "RESUME"
+     ],
+     [
+      22,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get06": {
+    "accesses": [
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 24,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 23,
+    "switch_points": [
+     [
+      23,
+      "RESUME"
+     ],
+     [
+      24,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get07": {
+    "accesses": [
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 26,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 25,
+    "switch_points": [
+     [
+      25,
+      "RESUME"
+     ],
+     [
+      26,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get08": {
+    "accesses": [
+     {
+      "line": 28,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 28,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 28,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 27,
+    "switch_points": [
+     [
+      27,
+      "RESUME"
+     ],
+     [
+      28,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get09": {
+    "accesses": [
+     {
+      "line": 30,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 30,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 30,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 29,
+    "switch_points": [
+     [
+      29,
+      "RESUME"
+     ],
+     [
+      30,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get10": {
+    "accesses": [
+     {
+      "line": 32,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 32,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 32,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 31,
+    "switch_points": [
+     [
+      31,
+      "RESUME"
+     ],
+     [
+      32,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get11": {
+    "accesses": [
+     {
+      "line": 34,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 34,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 34,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 33,
+    "switch_points": [
+     [
+      33,
+      "RESUME"
+     ],
+     [
+      34,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.get12": {
+    "accesses": [
+     {
+      "line": 36,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 36,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 36,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 35,
+    "switch_points": [
+     [
+      35,
+      "RESUME"
+     ],
+     [
+      36,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.multi": {
+    "accesses": [
+     {
+      "line": 62,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 63,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 63,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 64,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 64,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 65,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 65,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 66,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 67,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 67,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 68,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 68,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 69,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 69,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 70,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 71,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 71,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 72,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 72,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 73,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 73,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 74,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 75,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 75,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 76,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 76,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 77,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 77,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 78,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 79,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 79,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 80,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 80,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 81,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 81,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 82,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 83,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 83,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 84,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 84,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 85,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 85,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 86,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 87,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 87,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 88,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 88,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 89,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 89,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 90,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 91,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 91,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 92,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 92,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 93,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 93,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 94,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     },
+     {
+      "line": 94,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 64,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 68,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 72,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 76,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 80,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 84,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 88,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 92,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     },
+     {
+      "line": 94,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.rows.get"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 61,
+    "switch_points": [
+     [
+      61,
+      "RESUME"
+     ],
+     [
+      64,
+      "call self.rows.get"
+     ],
+     [
+      68,
+      "call self.rows.get"
+     ],
+     [
+      72,
+      "call self.rows.get"
+     ],
+     [
+      76,
+      "call self.rows.get"
+     ],
+     [
+      80,
+      "call self.rows.get"
+     ],
+     [
+      84,
+      "call self.rows.get"
+     ],
+     [
+      88,
+      "call self.rows.get"
+     ],
+     [
+      92,
+      "call self.rows.get"
+     ],
+     [
+      94,
+      "call self.rows.get"
+     ]
+    ]
+   },
+   "pkg.table.Table.put00": {
+    "accesses": [
+     {
+      "line": 38,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 38,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 37,
+    "switch_points": [
+     [
+      37,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put01": {
+    "accesses": [
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 39,
+    "switch_points": [
+     [
+      39,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put02": {
+    "accesses": [
+     {
+      "line": 42,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 42,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 41,
+    "switch_points": [
+     [
+      41,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put03": {
+    "accesses": [
+     {
+      "line": 44,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 44,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 43,
+    "switch_points": [
+     [
+      43,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put04": {
+    "accesses": [
+     {
+      "line": 46,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 46,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 45,
+    "switch_points": [
+     [
+      45,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put05": {
+    "accesses": [
+     {
+      "line": 48,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 48,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 47,
+    "switch_points": [
+     [
+      47,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put06": {
+    "accesses": [
+     {
+      "line": 50,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 50,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 49,
+    "switch_points": [
+     [
+      49,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put07": {
+    "accesses": [
+     {
+      "line": 52,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 52,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 51,
+    "switch_points": [
+     [
+      51,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put08": {
+    "accesses": [
+     {
+      "line": 54,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 54,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 53,
+    "switch_points": [
+     [
+      53,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put09": {
+    "accesses": [
+     {
+      "line": 56,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 56,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 55,
+    "switch_points": [
+     [
+      55,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put10": {
+    "accesses": [
+     {
+      "line": 58,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 58,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 57,
+    "switch_points": [
+     [
+      57,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.table.Table.put11": {
+    "accesses": [
+     {
+      "line": 60,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.table.Table.rows",
+      "via": "attribute"
+     },
+     {
+      "line": 60,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.table.Table.rows",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/table.py",
+    "handoffs": [],
+    "line": 59,
+    "switch_points": [
+     [
+      59,
+      "RESUME"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [],
+  "project_loops": {},
+  "questions": [],
+  "unresolved_accesses": 0
+ }
+}

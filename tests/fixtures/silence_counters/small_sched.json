@@ -1,0 +1,1551 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/sched.py",
+      "first": "read pkg.sched.Sched.cbs at line 13",
+      "function": "pkg.sched.Sched.reset",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.sched.Sched.cbs at line 13",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/sched.py",
+      "function": "pkg.sched.Sched.poll",
+      "line": 9,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/sched.py",
+      "function": "pkg.sched.Sched.register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/sched.py",
+      "function": "pkg.sched.Sched.register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "append"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/sched.py",
+      "function": "pkg.sched.Sched.reset",
+      "line": 13,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/sched.py",
+      "function": "pkg.sched.Sched.reset",
+      "line": 13,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "reachable",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.poll",
+       "line": 9,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.poll"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "iter"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.poll",
+       "line": 9,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.poll"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "iter"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "item"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "reachable",
+    "gil_note": "iteration of pkg.sched.Sched.cbs spans switch points (mutation during iteration raises); the windows above judge single accesses only (no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python))",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them",
+     "every read-then-write of this item has no switch point in between",
+     "iteration of pkg.sched.Sched.cbs spans switch points (mutation during iteration raises): the caller pairs stay although no single-access window switches"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.register"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "read",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/sched.py",
+       "function": "pkg.sched.Sched.reset",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.sched.Sched.reset"
+       ],
+       "rw": "write",
+       "state": "pkg.sched.Sched.cbs",
+       "via": "item"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": 3,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.sched.Sched.cbs",
+    "windows": [
+     {
+      "file": "pkg/sched.py",
+      "first": "read pkg.sched.Sched.cbs at line 13",
+      "function": "pkg.sched.Sched.reset",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.sched.Sched.cbs at line 13",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/work.py",
+      "first": "read pkg.work.Box.n at line 8",
+      "function": "pkg.work.Box.tick",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.work.Box.n at line 8",
+      "switch": false
+     },
+     {
+      "file": "pkg/work.py",
+      "first": "read pkg.work.Box.n at line 11",
+      "function": "pkg.work.Box.tock",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.work.Box.n at line 11",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.teardown",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tick",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tick",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tock",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tock",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "unreachable",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "every read-then-write of this item has no switch point in between"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.work.Box.tick"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.work.Box.tick"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.work.Box.tock"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.work.Box.tock"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "question": "Q2",
+    "score": -4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.work.Box.n",
+    "windows": [
+     {
+      "file": "pkg/work.py",
+      "first": "read pkg.work.Box.n at line 8",
+      "function": "pkg.work.Box.tick",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.work.Box.n at line 8",
+      "switch": false
+     },
+     {
+      "file": "pkg/work.py",
+      "first": "read pkg.work.Box.n at line 11",
+      "function": "pkg.work.Box.tock",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.work.Box.n at line 11",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.sched.Sched.__init__",
+     "pkg.sched.Sched.poll",
+     "pkg.sched.Sched.register",
+     "pkg.sched.Sched.reset",
+     "pkg.work.Box.__init__",
+     "pkg.work.Box.arm",
+     "pkg.work.Box.teardown",
+     "pkg.work.Box.tick",
+     "pkg.work.Box.tock",
+     "pkg.work.setup"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 10,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 2,
+   "candidates_caller_caller": 1,
+   "candidates_cross_context": 0,
+   "candidates_gil_unreachable": 1,
+   "contexts": 1,
+   "contexts_by_kind": {
+    "caller": 1
+   },
+   "questions": 2,
+   "unresolved_calls": 2
+  },
+  "functions": {
+   "pkg.sched.Sched.__init__": {
+    "accesses": [
+     {
+      "line": 3,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/sched.py",
+    "handoffs": [],
+    "line": 2,
+    "switch_points": [
+     [
+      2,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.sched.Sched.poll": {
+    "accesses": [
+     {
+      "line": 9,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     },
+     {
+      "line": 9,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "iter"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 10,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "cb"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "status": "dispatch:pkg.sched.Sched.cbs",
+      "targets": [
+       "pkg.work.Box.tick",
+       "pkg.work.Box.tock"
+      ],
+      "text": "cb() [stored callables]"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/sched.py",
+    "handoffs": [],
+    "line": 8,
+    "switch_points": [
+     [
+      8,
+      "RESUME"
+     ],
+     [
+      10,
+      "JUMP_BACKWARD"
+     ],
+     [
+      10,
+      "call cb"
+     ]
+    ]
+   },
+   "pkg.sched.Sched.register": {
+    "accesses": [
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "append"
+     },
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 6,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.cbs.append"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/sched.py",
+    "handoffs": [],
+    "line": 5,
+    "switch_points": [
+     [
+      5,
+      "RESUME"
+     ],
+     [
+      6,
+      "call self.cbs.append"
+     ]
+    ]
+   },
+   "pkg.sched.Sched.reset": {
+    "accesses": [
+     {
+      "line": 13,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "attribute"
+     },
+     {
+      "line": 13,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.sched.Sched.cbs",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/sched.py",
+    "handoffs": [],
+    "line": 12,
+    "switch_points": [
+     [
+      12,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.work.Box.__init__": {
+    "accesses": [
+     {
+      "line": 5,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 4,
+    "switch_points": [
+     [
+      4,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.work.Box.arm": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 14,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.sched.Sched.register"
+      ],
+      "text": "sched.register"
+     },
+     {
+      "line": 14,
+      "locks": [],
+      "status": "arg:pkg.sched.Sched.register",
+      "targets": [
+       "pkg.work.Box.tick"
+      ],
+      "text": "sched.register(<self.tick>)"
+     },
+     {
+      "line": 15,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.sched.Sched.register"
+      ],
+      "text": "sched.register"
+     },
+     {
+      "line": 15,
+      "locks": [],
+      "status": "arg:pkg.sched.Sched.register",
+      "targets": [
+       "pkg.work.Box.tock"
+      ],
+      "text": "sched.register(<self.tock>)"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      14,
+      "call sched.register"
+     ],
+     [
+      15,
+      "call sched.register"
+     ]
+    ]
+   },
+   "pkg.work.Box.teardown": {
+    "accesses": [
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 18,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "sched.reset"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 17,
+    "switch_points": [
+     [
+      17,
+      "RESUME"
+     ],
+     [
+      18,
+      "call sched.reset"
+     ]
+    ]
+   },
+   "pkg.work.Box.tick": {
+    "accesses": [
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 7,
+    "switch_points": [
+     [
+      7,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.work.Box.tock": {
+    "accesses": [
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 10,
+    "switch_points": [
+     [
+      10,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.work.setup": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 22,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.sched.Sched.__init__"
+      ],
+      "text": "Sched"
+     },
+     {
+      "line": 23,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.work.Box.__init__"
+      ],
+      "text": "Box"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.work.Box.arm"
+      ],
+      "text": "b.arm"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/work.py",
+    "handoffs": [],
+    "line": 21,
+    "switch_points": [
+     [
+      21,
+      "RESUME"
+     ],
+     [
+      22,
+      "call Sched"
+     ],
+     [
+      23,
+      "call Box"
+     ],
+     [
+      24,
+      "call b.arm"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "sched:pkg.sched.Sched",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tick",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "sched:pkg.sched.Sched",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tick",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "sched:pkg.sched.Sched",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tock",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     },
+     {
+      "context": "sched:pkg.sched.Sched",
+      "file": "pkg/work.py",
+      "function": "pkg.work.Box.tock",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.work.Box.n",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "callbacks": [
+     "pkg.work.Box.tick",
+     "pkg.work.Box.tock"
+    ],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_only": false,
+    "caller_pairs": [],
+    "caller_steps": [
+     "pkg.work.Box.teardown"
+    ],
+    "common_lockset": [],
+    "confidence": "structure",
+    "contexts": [
+     "sched:pkg.sched.Sched"
+    ],
+    "depends_on_sharing": false,
+    "gil": "no-window",
+    "gil_note": "one deferred-callback scheduler (sched:pkg.sched.Sched, structure): each access runs inside one callback, which the scheduler runs whole; only the order of whole callbacks is open. No window is judged and none is called unreachable: until the code shows the scheduler's callbacks run only on its thread, the thread rules stand for every other context",
+    "kind": "cross-context",
+    "loop_note": "one scheduler: callbacks of sched:pkg.sched.Sched (structure)",
+    "loop_question": "Are `Sched`'s callbacks and `Sched.register` called only from one thread?",
+    "may_aliases": [],
+    "notes": [
+     "deferred-callback scheduler sched:pkg.sched.Sched: accesses in 2 runs of the scheduler (pkg.work.Box.tick, pkg.work.Box.tock); one runs whole before the other, so the open question is their order, not an interleaving (ranking only)",
+     "caller code also accesses it (pkg.work.Box.teardown): ordered against the scheduler's callbacks on its thread, the thread rules otherwise"
+    ],
+    "one_loop": true,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tick (callback)",
+        "pkg.work.Box.tick"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tock (callback)",
+        "pkg.work.Box.tock"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tick (callback)",
+        "pkg.work.Box.tick"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tock (callback)",
+        "pkg.work.Box.tock"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tock (callback)",
+        "pkg.work.Box.tock"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tick (callback)",
+        "pkg.work.Box.tick"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "project_loop": "sched:pkg.sched.Sched",
+    "question": "",
+    "readers": [
+     "pkg.work.Box.tick",
+     "pkg.work.Box.tock"
+    ],
+    "score": 0,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.work.Box.n",
+    "step_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.teardown",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.teardown (caller step)",
+        "pkg.work.Box.teardown"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tick (callback)",
+        "pkg.work.Box.tick"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.teardown",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.teardown (caller step)",
+        "pkg.work.Box.teardown"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tick",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tick (callback)",
+        "pkg.work.Box.tick"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.teardown",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.teardown (caller step)",
+        "pkg.work.Box.teardown"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tock (callback)",
+        "pkg.work.Box.tock"
+       ],
+       "rw": "read",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.teardown",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.teardown (caller step)",
+        "pkg.work.Box.teardown"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      },
+      {
+       "context": "sched:pkg.sched.Sched",
+       "file": "pkg/work.py",
+       "function": "pkg.work.Box.tock",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.work.Box.tock (callback)",
+        "pkg.work.Box.tock"
+       ],
+       "rw": "write",
+       "state": "pkg.work.Box.n",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "windows": [],
+    "write_lockset": [],
+    "writers": [
+     "pkg.work.Box.tick",
+     "pkg.work.Box.tock"
+    ]
+   }
+  ],
+  "project_loops": {
+   "sched:pkg.sched.Sched": {
+    "callbacks": [
+     "pkg.work.Box.tick",
+     "pkg.work.Box.tock"
+    ],
+    "class": "pkg.sched.Sched",
+    "cross_thread": [],
+    "done_callback_threads": [],
+    "drains": {
+     "pkg.sched.Sched.cbs": [
+      "pkg.sched.Sched.poll"
+     ]
+    },
+    "handoff_methods": [
+     "pkg.sched.Sched.register"
+    ],
+    "handoffs": [
+     {
+      "api": "sched.register()",
+      "confidence": "structure",
+      "function": "pkg.work.Box.arm",
+      "line": 14,
+      "slot": "pkg.sched.Sched.cbs",
+      "targets": [
+       "pkg.work.Box.tick"
+      ]
+     },
+     {
+      "api": "sched.register()",
+      "confidence": "structure",
+      "function": "pkg.work.Box.arm",
+      "line": 15,
+      "slot": "pkg.sched.Sched.cbs",
+      "targets": [
+       "pkg.work.Box.tock"
+      ]
+     }
+    ],
+    "question": "Are `Sched`'s callbacks and `Sched.register` called only from one thread?",
+    "receivers": [],
+    "slot": "pkg.sched.Sched.cbs"
+   }
+  },
+  "questions": [
+   {
+    "about": "pkg.sched.Sched",
+    "evidence": [
+     "pkg.sched.Sched.cbs: pkg.sched.Sched.register reads at pkg/sched.py:6, writes at line 6 (locks in common: none)",
+     "pkg.sched.Sched.cbs: pkg.sched.Sched.reset reads at pkg/sched.py:13, writes at line 13 (locks in common: none)",
+     "pkg.sched.Sched.reset: read pkg.sched.Sched.cbs at line 13 -> write pkg.sched.Sched.cbs at line 13: no switch point"
+    ],
+    "id": "Q1",
+    "question": "Is one `pkg.sched.Sched` object used by several threads at once?",
+    "states": [
+     "pkg.sched.Sched.cbs"
+    ]
+   },
+   {
+    "about": "pkg.work.Box",
+    "evidence": [
+     "pkg.work.Box.n: pkg.work.Box.tick reads at pkg/work.py:8, writes at line 8 (locks in common: none)",
+     "pkg.work.Box.n: pkg.work.Box.tock reads at pkg/work.py:11, writes at line 11 (locks in common: none)",
+     "pkg.work.Box.tick: read pkg.work.Box.n at line 8 -> write pkg.work.Box.n at line 8: no switch point",
+     "pkg.work.Box.tock: read pkg.work.Box.n at line 11 -> write pkg.work.Box.n at line 11: no switch point"
+    ],
+    "id": "Q2",
+    "question": "Is one `pkg.work.Box` object used by several threads at once?",
+    "states": [
+     "pkg.work.Box.n"
+    ]
+   }
+  ],
+  "unresolved_accesses": 0
+ }
+}

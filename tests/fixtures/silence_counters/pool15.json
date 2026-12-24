@@ -1,0 +1,488 @@
+{
+ "proposals": {
+  "budget": {
+   "counting": "one slot per chosen proposal outside a companion group, one per companion group (a pair or a chain of pairs, however many members: they are modelled in one spec), one per own slice; choose_slices refuses more than depth_slices unless over_budget_reason is given; every depth-eligible proposal (score at/above depth_threshold, or kin of one) must be chosen, skipped with a reason, or screened-falsified, and choosing below the threshold needs over_budget_reason (screened survivors bypass it: surviving falsification substitutes for score)",
+   "depth_slices": 3,
+   "depth_threshold": 1.5,
+   "from": "default",
+   "screen_slices": 50,
+   "structural_depth_slices": 2,
+   "structural_screen_slices": "all"
+  },
+  "notes": [
+   "patterns unavailable: no provider",
+   "no history: disabled by the caller"
+  ],
+  "pattern_proposals": [],
+  "scored_proposals": [
+   {
+    "actions": [
+     {
+      "action": "confirm",
+      "detail": "Check at depth: choose this slice (choose_slices), then specify and confirm it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "data-consistency",
+      "gate": null,
+      "remedy": "Guard every access path to the state with one lock."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "data-consistency",
+      "gate": null,
+      "remedy": "Make the update atomic: one indivisible step, or build privately then publish in one assignment."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "data-consistency",
+      "gate": null,
+      "remedy": "Serialize mutations through the owning object."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "data-consistency",
+      "gate": null,
+      "remedy": "Make the update idempotent so applying it twice is safe."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "atomicity",
+      "gate": null,
+      "remedy": "Hold one lock across the whole multi-step operation."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "atomicity",
+      "gate": null,
+      "remedy": "Publish the result in one assignment: build privately, then swap."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Hold one lock across the check and the use."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Re-check the condition after acquiring the lock (check-lock-check)."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "consistency-coherence",
+      "gate": null,
+      "remedy": "Keep dependents consistent with the referent: update or invalidate them together, under one lock."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "consistency-coherence",
+      "gate": null,
+      "remedy": "Re-validate cached or derived copies against the source before use."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "consistency-coherence",
+      "gate": null,
+      "remedy": "Reset a change-suppressing cache on restart, or default it to a value no real update equals."
+     },
+     {
+      "action": "dismiss",
+      "detail": "Skip with a recorded reason (choose_slices skipped): the judgement stays as data."
+     }
+    ],
+    "closed_by": [],
+    "code_hash": "d1d759b16a04a29f",
+    "container_callers": {},
+    "container_holders": {},
+    "contexts": [
+     "caller",
+     "thread:pkg.pool.Pool._reap"
+    ],
+    "cycle_pairs": [],
+    "demotion": "",
+    "depth_value": 0.0,
+    "discounted_kin": [],
+    "disposition": "fix",
+    "diversity": "",
+    "eligible": true,
+    "eligible_why": "score 2.228 >= 1.5",
+    "eval_rank": 1,
+    "fix_rank": 1,
+    "floor": false,
+    "functions": [
+     "pkg.pool.Pool._reap",
+     "pkg.pool.Pool.store",
+     "pkg.pool.Pool.worker0",
+     "pkg.pool.Pool.worker1",
+     "pkg.pool.Pool.worker2"
+    ],
+    "gil": "free-threaded only",
+    "hints": [
+     {
+      "function": "pkg.pool.Pool.worker0",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Adds the entry in a thread-safe way.",
+      "where": "pkg/pool.py:11"
+     },
+     {
+      "function": "pkg.pool.Pool.worker0",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Blocks until the write lands.",
+      "where": "pkg/pool.py:11"
+     },
+     {
+      "function": "pkg.pool.Pool.worker0",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Empties the staging buffer atomically.",
+      "where": "pkg/pool.py:11"
+     },
+     {
+      "function": "pkg.pool.Pool.worker0",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Guarantees exactly-once delivery.",
+      "where": "pkg/pool.py:11"
+     },
+     {
+      "function": "pkg.pool.Pool.worker0",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "At least once per call the indexes sync.",
+      "where": "pkg/pool.py:11"
+     },
+     {
+      "function": "pkg.pool.Pool.worker1",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Adds the entry in a thread-safe way.",
+      "where": "pkg/pool.py:14"
+     },
+     {
+      "function": "pkg.pool.Pool.worker1",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Blocks until the write lands.",
+      "where": "pkg/pool.py:14"
+     },
+     {
+      "function": "pkg.pool.Pool.worker1",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Empties the staging buffer atomically.",
+      "where": "pkg/pool.py:14"
+     },
+     {
+      "function": "pkg.pool.Pool.worker1",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Guarantees exactly-once delivery.",
+      "where": "pkg/pool.py:14"
+     },
+     {
+      "function": "pkg.pool.Pool.worker1",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "At least once per call the indexes sync.",
+      "where": "pkg/pool.py:14"
+     },
+     {
+      "function": "pkg.pool.Pool.worker2",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Adds the entry in a thread-safe way.",
+      "where": "pkg/pool.py:17"
+     },
+     {
+      "function": "pkg.pool.Pool.worker2",
+      "kind": "docstring",
+      "label": "a claim to test, not a fact",
+      "text": "Blocks until the write lands.",
+      "where": "pkg/pool.py:17"
+     }
+    ],
+    "id": "sl-f54c9711d8",
+    "markers": [],
+    "meta_patterns": [
+     "data-consistency",
+     "atomicity",
+     "interleaving",
+     "consistency-coherence"
+    ],
+    "modules": [
+     "pkg"
+    ],
+    "needs_composition": false,
+    "open_questions": [],
+    "properties": [
+     "lost update",
+     "orphaned reference"
+    ],
+    "rank": 1,
+    "rank_raw": 1,
+    "readers": {
+     "pkg.pool.Pool.items": [
+      "pkg.pool.Pool._reap",
+      "pkg.pool.Pool.store",
+      "pkg.pool.Pool.worker0",
+      "pkg.pool.Pool.worker1",
+      "pkg.pool.Pool.worker2"
+     ]
+    },
+    "related": [],
+    "relations": {
+     "accesses": [
+      "pkg.pool.Pool.items"
+     ],
+     "calls": [],
+     "runs_in": [
+      "thread:pkg.pool.Pool._reap"
+     ],
+     "waits": []
+    },
+    "score": 2.228,
+    "score_breakdown": "E=1.257 (evidence 1.26; race structure S 1.396); B=0.60; H=1.000 (C=0, F=0); P=1.200 (r=Reset a change-suppressing cache on restart, or default it to a value no real update equals., r_max=1); score=(E+B)*H*P=2.228",
+    "score_raw": 2.228,
+    "screen_assist": [],
+    "severity": 3,
+    "severity_why": "lost update",
+    "sharing_questions": [],
+    "signals": [
+     {
+      "contribution": 1.2568,
+      "detail": "cross-context on pkg.pool.Pool.items: contexts caller, thread:pkg.pool.Pool._reap; locks in common: none; locks at every write: none; GIL: unreachable (no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)); structure: 2 writer function(s) in 2 context(s); S=1.396",
+      "effect": "+1.26",
+      "kind": "race",
+      "label": "free-threaded only",
+      "source": "concurrency_facts candidate pkg.pool.Pool.items"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Adds the entry in a thread-safe way.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker0 at pkg/pool.py:11"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Blocks until the write lands.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker0 at pkg/pool.py:11"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Empties the staging buffer atomically.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker0 at pkg/pool.py:11"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Guarantees exactly-once delivery.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker0 at pkg/pool.py:11"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "At least once per call the indexes sync.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker0 at pkg/pool.py:11"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Adds the entry in a thread-safe way.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker1 at pkg/pool.py:14"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Blocks until the write lands.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker1 at pkg/pool.py:14"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Empties the staging buffer atomically.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker1 at pkg/pool.py:14"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Guarantees exactly-once delivery.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker1 at pkg/pool.py:14"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "At least once per call the indexes sync.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker1 at pkg/pool.py:14"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Adds the entry in a thread-safe way.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker2 at pkg/pool.py:17"
+     },
+     {
+      "contribution": 0.2,
+      "detail": "Blocks until the write lands.",
+      "effect": "+0.20",
+      "kind": "claim",
+      "label": "a claim to test, not a fact",
+      "source": "docstring/comment of pkg.pool.Pool.worker2 at pkg/pool.py:17"
+     },
+     {
+      "contribution": 1.0,
+      "detail": "no history: disabled by the caller",
+      "effect": "x1.000",
+      "kind": "history",
+      "label": "",
+      "source": "git log"
+     },
+     {
+      "contribution": 1.2,
+      "detail": "highest module risk 1 of top 1",
+      "effect": "x1.200",
+      "kind": "census",
+      "label": "weak prior",
+      "source": "census risk ranking"
+     }
+    ],
+    "state": [
+     "pkg.pool.Pool.items"
+    ],
+    "status": "open",
+    "structure": {
+     "pkg.pool.Pool.items": {
+      "configuration": false,
+      "factor": 1.3964,
+      "inconsistent_write_locks": false,
+      "only_unlocked_reads_conflict": false,
+      "read_modify_write": false,
+      "write_lockset": [],
+      "writer_contexts": [
+       "caller",
+       "thread:pkg.pool.Pool._reap"
+      ],
+      "writers": 2
+     }
+    },
+    "subsystems": [
+     "pkg.pool.Pool"
+    ],
+    "track": "scored",
+    "track_rank": 1,
+    "why": "`Pool.items` is written by 2 functions and reached from 2 contexts with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.",
+    "writers": {
+     "pkg.pool.Pool.items": [
+      "pkg.pool.Pool._reap",
+      "pkg.pool.Pool.store"
+     ]
+    }
+   }
+  ],
+  "sequential_proposals": [],
+  "sources": {
+   "census": "module risk prior over 1 modules (top score 1)",
+   "concurrency": "1 race candidates, 0 sharing questions; switch analysis: bytecode of this interpreter (CPython 3.12-3.14 rules from dxshim.gil); GIL verdicts are for the interpreter whose bytecode was read (cpython 3.14.6) and may differ on other Python versions, whose switch points differ (iterating a WeakSet snapshots it in one C call on 3.14 but is a Python loop with back-edges on 3.9)",
+   "history": "no history: disabled by the caller",
+   "init": "0 lifecycle-initialisation candidate(s)",
+   "intent": "thread-safety intent read for 1 classes and modules",
+   "patterns": "patterns unavailable: no provider",
+   "structural": "0 structural candidate(s)"
+  },
+  "structural_proposals": [],
+  "total": 1,
+  "tracks": {
+   "pattern": {
+    "shown": 0,
+    "total": 0
+   },
+   "rule": "choose_slices applies its bar within each track (track_rank); the pattern, sequential and structural tracks are always returned whole",
+   "scored": {
+    "shown": 1,
+    "total": 1
+   },
+   "sequential": {
+    "shown": 0,
+    "total": 0
+   },
+   "structural": {
+    "shown": 0,
+    "total": 0
+   }
+  },
+  "weights": {
+   "census_prior": "1 + 0.2*r/r_max",
+   "claim_cap": 0.6,
+   "claim_each": 0.2,
+   "decay": 0.5,
+   "diversity": {
+    "lambda": 0.5,
+    "overlap": "mean of the covered fractions of state items, functions and writers, and subsystems (innermost class, else module)",
+    "score": "score_raw * (1 - lambda * overlap), greedy over the proposals placed above"
+   },
+   "gil_factor": {
+    "no-window": 1.0,
+    "reachable": 1.0,
+    "unknown": 0.8,
+    "unreachable": 0.3
+   },
+   "history": "min(1.2, 1 + 0.5*log10(1+C) + 1.0*log10(1+F))",
+   "no_thread_safety_intent": 0.75,
+   "no_thread_safety_intent_loop": 0.25,
+   "one_loop_nowindow": 0.5,
+   "pattern": 3.0,
+   "race_caller_read_then_write": 1.5,
+   "race_caller_vs_caller": 2.5,
+   "race_cross_context": 3.0,
+   "same_code_factor": 0.5,
+   "sibling_each": 0.0,
+   "structure": {
+    "S": "sqrt(product of the terms)",
+    "configuration": 1.0,
+    "contexts": 1.5,
+    "inconsistent_write_locks": 1.25,
+    "only_unlocked_reads_conflict": 0.5,
+    "read_modify_write": 1.25,
+    "writers": "1 + 0.3*log2(n writer functions)"
+   }
+  }
+ }
+}

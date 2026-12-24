@@ -928,6 +928,14 @@ class Candidate:
     gil: str                      # reachable | unreachable | unknown | no-window
     gil_note: str
     depends_on_sharing: bool
+    # silence counters (0.8.0 D2): the pre-cap distinct counts beside the capped ``pairs``,
+    # ``caller_pairs`` and ``accesses``. A binding cap also appends a "shown ... unlisted" note; a
+    # non-binding path sets each total to the length kept, so total == kept means nothing was dropped.
+    # Scope is the Python engine: extractor-built records (``facts/raw.py``'s parallel sampler) keep the
+    # unwired 0, so a total below the length kept means unwired there, never undisclosed.
+    pairs_total: int = 0
+    caller_pairs_total: int = 0
+    accesses_total: int = 0
     question: str = ""
     score: int = 0
     notes: list[str] = field(default_factory=list)
@@ -983,6 +991,9 @@ class LoopCandidate(Candidate):
     # rules stand for them: on the loop's thread the pair is an ordering, on another thread a race
     caller_steps: list[str] = field(default_factory=list)
     step_pairs: list = field(default_factory=list)
+    # silence counter (0.8.0 D2, C-A2): ``step_pairs`` keeps the first 6 of the caller-step pairs on
+    # every path, so it owes its own pre-cut count beside ``pairs_total`` (which covers the kept sample)
+    step_pairs_total: int = 0
     # every pair is a caller step vs a run (no two runs conflict): ``one_loop`` is then False, and ``pairs`` holds
     # ``step_pairs``
     caller_only: bool = False
@@ -8842,7 +8853,9 @@ class _Analysis:
                 out.append((r, w))
         return out
 
-    def _sample(self, pairs: list, n: int = 6) -> list[list[Access]]:
+    def _sample(self, pairs: list, n: int = 6) -> tuple[list[list[Access]], int]:
+        """The ranked, deduped head of ``pairs`` plus its pre-cap distinct count (0.8.0 D2: the
+        count is over every distinct pair, not the kept head, so callers can disclose the drop)."""
         prio = {"thread": 0, "greenlet": 1, "async-task": 1, "caller": 2, "callback": 3, "process": 0}
         ranked = sorted(pairs, key=lambda p: (p[0][2] == p[1][2] and p[0][1].line == p[1][1].line,
                                               min(prio[p[0][0].kind], prio[p[1][0].kind]),
@@ -8855,16 +8868,15 @@ class _Analysis:
                                               p[0][1].via != "iter" and p[1][1].via != "iter",
                                               p[0][2], p[0][1].line, p[1][2], p[1][1].line,
                                               _raw_order(p[0]), _raw_order(p[1])))
-        sample, seen = [], set()
+        deduped, seen = [], set()
         for p in ranked:
             k = (p[0][2], p[0][1].line, p[1][2], p[1][1].line)
             if k in seen:
                 continue
             seen.add(k)
-            sample.append([self._access(p[0]), self._access(p[1])])
-            if len(sample) >= n:
-                break
-        return sample
+            deduped.append(p)
+        sample = [[self._access(p[0]), self._access(p[1])] for p in deduped[:n]]
+        return sample, len(deduped)
 
     # -- one event loop ---------------------------------------------------------
     def _loop_model(self, ctxs: list[Context]) -> None:
@@ -9007,10 +9019,15 @@ class _Analysis:
         if c.one_loop and not self._on_loop([x for p in cpairs for x in p])[0]:
             c.one_loop, c.loop_note = False, ""
         c.caller_caller = True
-        c.caller_pairs = self._sample(cpairs)
+        c.caller_pairs, c.caller_pairs_total = self._sample(cpairs)
         if c.kind != "caller-caller":
             c.notes.append("caller-vs-caller: two user threads in the caller context also conflict on this "
                            "item (caller_pairs); that part depends on one object being shared between them")
+        if c.caller_pairs_total > len(c.caller_pairs):
+            # the "caller-vs-caller" prefix is what the GIL-erase strip matches, so the note goes with
+            # the erased pairs; the total survives erasure (the erased triple: [] pairs, total kept)
+            c.notes.append(f"caller-vs-caller: {len(c.caller_pairs)} of {c.caller_pairs_total} pairs shown "
+                           f"(ranked sample); {c.caller_pairs_total - len(c.caller_pairs)} unlisted")
 
     def _start_sharing_candidates(self, raw_start_shared: dict) -> list[Candidate]:
         """Candidates on objects shared with a started thread or pool task. A pair is two accesses in
@@ -9198,7 +9215,7 @@ class _Analysis:
         common = frozenset.intersection(*[x[3] for x in involved]) if involved else frozenset()
         wl = [x[3] for x in involved if x[1].rw == "write"]
         wcommon = frozenset.intersection(*wl) if wl else frozenset()
-        sample = self._sample(pairs)
+        sample, pairs_total = self._sample(pairs)
         accs, seen = [], set()
         # one access reached through several owner nodes with different locksets is one access per lockset: which
         # one survived used to follow the worklist (the hash seed), and with it whether "one write lacks a lock
@@ -9217,9 +9234,16 @@ class _Analysis:
             notes.append("every conflicting pair involves an internally locked queue call on one side")
         if wcommon and not common:
             notes.append(f"every write holds {', '.join(sorted(wcommon))}; only unlocked reads lack it")
+        if pairs_total > len(sample):
+            notes.append(f"{len(sample)} of {pairs_total} conflicting pairs shown (ranked sample); "
+                         f"{pairs_total - len(sample)} unlisted")
+        if len(accs) > 20:
+            notes.append(f"20 of {len(accs)} accesses shown; {len(accs) - 20} unlisted")
         c = Candidate(state=state, kind=kind, contexts=ctx_ids, pairs=sample, accesses=accs[:20],
                       common_lockset=sorted(common), windows=[], gil="no-window", gil_note="",
-                      depends_on_sharing=kind != "cross-context", notes=notes, write_lockset=sorted(wcommon))
+                      depends_on_sharing=kind != "cross-context", pairs_total=pairs_total,
+                      caller_pairs_total=0, accesses_total=len(accs),
+                      notes=notes, write_lockset=sorted(wcommon))
         self._set_one_loop(c, involved)
         return c
 
@@ -11974,9 +11998,22 @@ class _Analysis:
                 if any(fns[r].is_gen for r in runs_in if r in fns):
                     notes.append("a callback is a generator: the loop may resume it, so it may also be suspended at a "
                                  "yield (not modelled)")
+                pairs_total = len(spairs) if caller_only else len(pairs)
+                if pairs_total > len(sample):
+                    notes.append(f"{len(sample)} of {pairs_total} conflicting pairs shown; "
+                                 f"{pairs_total - len(sample)} unlisted")
+                if len(involved) > 20:
+                    notes.append(f"20 of {len(involved)} accesses shown; {len(involved) - 20} unlisted")
+                if not caller_only and len(spairs) > len(ssample):
+                    # C-A2: off the caller-only path step_pairs keeps its own head of spairs beside the
+                    # kept sample, so it discloses its own cut (on the caller-only path sample IS ssample
+                    # and the pairs note above already covers the kept list)
+                    notes.append(f"{len(ssample)} of {len(spairs)} caller-step pairs shown; "
+                                 f"{len(spairs) - len(ssample)} unlisted")
                 cands.append(LoopCandidate(
                     state=st, kind="cross-context", contexts=[cid] + (["caller"] if caller_only else []),
                     pairs=sample, accesses=involved[:20],
+                    pairs_total=pairs_total, accesses_total=len(involved),
                     common_lockset=[], windows=[], gil="no-window",
                     gil_note=(f"project event loop ({cid}, {conf}): caller code and a callback the loop runs whole; "
                               f"if the caller runs on the loop's thread only their order is open, otherwise the thread "
@@ -11990,7 +12027,8 @@ class _Analysis:
                     loop_note=(f"project event loop {cid} ({conf}): caller code vs its callbacks" if caller_only else
                                f"one project event loop: callbacks of {cid} ({conf})"),
                     project_loop=cid, confidence=conf, callbacks=runs_in, readers=readers, writers=writers,
-                    loop_question=question, caller_steps=steps, step_pairs=ssample, caller_only=caller_only))
+                    loop_question=question, caller_steps=steps, step_pairs=ssample,
+                    step_pairs_total=len(spairs), caller_only=caller_only))
             out_loops[cid] = {
                 "class": cls,
                 "drains": {k: sorted(drains[k]) for k in sorted(slots)},
@@ -12617,9 +12655,22 @@ class _Analysis:
                 if any(fns[r].is_gen for r in runs_in if r in fns):
                     notes.append("a callback is a generator: the loop may resume it, so it may also be suspended at a "
                                  "yield (not modelled)")
+                pairs_total = len(spairs) if caller_only else len(pairs)
+                if pairs_total > len(sample):
+                    notes.append(f"{len(sample)} of {pairs_total} conflicting pairs shown; "
+                                 f"{pairs_total - len(sample)} unlisted")
+                if len(involved) > 20:
+                    notes.append(f"20 of {len(involved)} accesses shown; {len(involved) - 20} unlisted")
+                if not caller_only and len(spairs) > len(ssample):
+                    # C-A2: off the caller-only path step_pairs keeps its own head of spairs beside the
+                    # kept sample, so it discloses its own cut (on the caller-only path sample IS ssample
+                    # and the pairs note above already covers the kept list)
+                    notes.append(f"{len(ssample)} of {len(spairs)} caller-step pairs shown; "
+                                 f"{len(spairs) - len(ssample)} unlisted")
                 cands.append(LoopCandidate(
                     state=st, kind="cross-context", contexts=[cid] + (["caller"] if caller_only else []),
                     pairs=sample, accesses=involved[:20],
+                    pairs_total=pairs_total, accesses_total=len(involved),
                     common_lockset=[], windows=[], gil="no-window",
                     gil_note=(f"deferred-callback scheduler ({cid}, {conf}): caller code and a callback the "
                               f"scheduler runs whole; if the caller runs on the scheduler's thread only their order "
@@ -12634,7 +12685,8 @@ class _Analysis:
                     loop_note=(f"deferred-callback scheduler {cid} ({conf}): caller code vs its callbacks"
                                if caller_only else f"one scheduler: callbacks of {cid} ({conf})"),
                     project_loop=cid, confidence=conf, callbacks=runs_in, readers=readers, writers=writers,
-                    loop_question=question, caller_steps=steps, step_pairs=ssample, caller_only=caller_only))
+                    loop_question=question, caller_steps=steps, step_pairs=ssample,
+                    step_pairs_total=len(spairs), caller_only=caller_only))
             out_loops[cid] = {
                 "class": C,
                 "slot": k,

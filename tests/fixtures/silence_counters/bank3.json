@@ -1,0 +1,599 @@
+{
+ "proposals": {
+  "budget": {
+   "counting": "one slot per chosen proposal outside a companion group, one per companion group (a pair or a chain of pairs, however many members: they are modelled in one spec), one per own slice; choose_slices refuses more than depth_slices unless over_budget_reason is given; every depth-eligible proposal (score at/above depth_threshold, or kin of one) must be chosen, skipped with a reason, or screened-falsified, and choosing below the threshold needs over_budget_reason (screened survivors bypass it: surviving falsification substitutes for score)",
+   "depth_slices": 3,
+   "depth_threshold": 3.0,
+   "from": ".deixon/policy.yaml (the default where it is unset)",
+   "screen_slices": 4,
+   "structural_depth_slices": 2,
+   "structural_screen_slices": "all"
+  },
+  "notes": [
+   "patterns unavailable: no provider",
+   "no history: disabled by the caller"
+  ],
+  "pattern_proposals": [],
+  "scored_proposals": [
+   {
+    "actions": [
+     {
+      "action": "confirm",
+      "detail": "Check at depth: choose this slice (choose_slices), then specify and confirm it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Guard the critical section with one lock held on every path through it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Confine the section to a single thread or event loop instead of locking."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Hold one lock across the check and the use."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Re-check the condition after acquiring the lock (check-lock-check)."
+     },
+     {
+      "action": "dismiss",
+      "detail": "Skip with a recorded reason (choose_slices skipped): the judgement stays as data."
+     }
+    ],
+    "closed_by": [],
+    "code_hash": "ae75cf68345a8495",
+    "container_callers": {},
+    "container_holders": {},
+    "contexts": [
+     "caller",
+     "thread:pkg.bank.Bank._run"
+    ],
+    "cycle_pairs": [],
+    "demotion": "",
+    "depth_value": 0.0,
+    "discounted_kin": [
+     {
+      "id": "sl-9f2a713eb4",
+      "rank": 2,
+      "shared": {
+       "functions": [
+        "pkg.bank.Bank._run"
+       ],
+       "state": [],
+       "subsystems": [
+        "pkg.bank.Bank"
+       ]
+      },
+      "track_rank": 2
+     },
+     {
+      "id": "sl-f859c97d48",
+      "rank": 3,
+      "shared": {
+       "functions": [
+        "pkg.bank.Bank._run"
+       ],
+       "state": [],
+       "subsystems": [
+        "pkg.bank.Bank"
+       ]
+      },
+      "track_rank": 3
+     }
+    ],
+    "disposition": "fix",
+    "diversity": "",
+    "eligible": true,
+    "eligible_why": "score 3.6 >= 3.0",
+    "eval_rank": 1,
+    "fix_rank": 1,
+    "floor": false,
+    "functions": [
+     "pkg.bank.Bank._run",
+     "pkg.bank.Bank.set00"
+    ],
+    "gil": "no-window",
+    "hints": [],
+    "id": "sl-8aec080da3",
+    "markers": [],
+    "meta_patterns": [
+     "mutual-exclusion",
+     "interleaving"
+    ],
+    "modules": [
+     "pkg"
+    ],
+    "needs_composition": false,
+    "open_questions": [],
+    "properties": [
+     "mutual exclusion"
+    ],
+    "rank": 1,
+    "rank_raw": 1,
+    "readers": {
+     "pkg.bank.Bank.a00": [
+      "pkg.bank.Bank._run"
+     ]
+    },
+    "related": [],
+    "relations": {
+     "accesses": [
+      "pkg.bank.Bank.a00",
+      "pkg.bank.Bank.a01",
+      "pkg.bank.Bank.a02"
+     ],
+     "calls": [],
+     "runs_in": [
+      "thread:pkg.bank.Bank._run"
+     ],
+     "waits": []
+    },
+    "score": 3.6,
+    "score_breakdown": "E=3.000 (evidence 3.00; race structure S 1.000); B=0.00; H=1.000 (C=0, F=0); P=1.200 (r=Re-check the condition after acquiring the lock (check-lock-check)., r_max=1); score=(E+B)*H*P=3.6",
+    "score_raw": 3.6,
+    "screen_assist": [],
+    "severity": 2,
+    "severity_why": "mutual exclusion",
+    "sharing_questions": [],
+    "signals": [
+     {
+      "contribution": 3.0,
+      "detail": "cross-context on pkg.bank.Bank.a00: contexts caller, thread:pkg.bank.Bank._run; locks in common: none; locks at every write: none; GIL: no-window (no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open); structure: 1 writer function(s) in 1 context(s); configuration state (caller-only plain stores before any visible thread start); S=1.000",
+      "effect": "+3.00",
+      "kind": "race",
+      "label": "configuration read race (stale read)",
+      "source": "concurrency_facts candidate pkg.bank.Bank.a00"
+     },
+     {
+      "contribution": 1.0,
+      "detail": "no history: disabled by the caller",
+      "effect": "x1.000",
+      "kind": "history",
+      "label": "",
+      "source": "git log"
+     },
+     {
+      "contribution": 1.2,
+      "detail": "highest module risk 1 of top 1",
+      "effect": "x1.200",
+      "kind": "census",
+      "label": "weak prior",
+      "source": "census risk ranking"
+     }
+    ],
+    "state": [
+     "pkg.bank.Bank.a00"
+    ],
+    "status": "open",
+    "structure": {
+     "pkg.bank.Bank.a00": {
+      "configuration": true,
+      "factor": 1.0,
+      "inconsistent_write_locks": false,
+      "only_unlocked_reads_conflict": false,
+      "read_modify_write": false,
+      "write_lockset": [],
+      "writer_contexts": [
+       "caller"
+      ],
+      "writers": 1
+     }
+    },
+    "subsystems": [
+     "pkg.bank.Bank"
+    ],
+    "track": "scored",
+    "track_rank": 1,
+    "why": "`Bank.a00` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "writers": {
+     "pkg.bank.Bank.a00": [
+      "pkg.bank.Bank.set00"
+     ]
+    }
+   },
+   {
+    "actions": [
+     {
+      "action": "confirm",
+      "detail": "Check at depth: choose this slice (choose_slices), then specify and confirm it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Guard the critical section with one lock held on every path through it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Confine the section to a single thread or event loop instead of locking."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Hold one lock across the check and the use."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Re-check the condition after acquiring the lock (check-lock-check)."
+     },
+     {
+      "action": "dismiss",
+      "detail": "Skip with a recorded reason (choose_slices skipped): the judgement stays as data."
+     }
+    ],
+    "closed_by": [],
+    "code_hash": "8ecae7a2f53f9146",
+    "container_callers": {},
+    "container_holders": {},
+    "contexts": [
+     "caller",
+     "thread:pkg.bank.Bank._run"
+    ],
+    "cycle_pairs": [],
+    "demotion": "",
+    "depth_value": 0.0,
+    "discounted_kin": [],
+    "disposition": "fix",
+    "diversity": "discounted x0.750 (overlap 0.50, lambda 0.5) for overlap with #1 sl-8aec080da3 on functions pkg.bank.Bank._run [0.50]; subsystem pkg.bank.Bank [1.00]; raw rank 2, score_raw 3.6; shares code with a proposal above, so it may be chosen as that proposal's companion (one slot)",
+    "eligible": true,
+    "eligible_why": "kin of sl-8aec080da3 (score 3.6 >= 3.0)",
+    "eval_rank": 2,
+    "fix_rank": 2,
+    "floor": false,
+    "functions": [
+     "pkg.bank.Bank._run",
+     "pkg.bank.Bank.set01"
+    ],
+    "gil": "no-window",
+    "hints": [],
+    "id": "sl-9f2a713eb4",
+    "markers": [],
+    "meta_patterns": [
+     "mutual-exclusion",
+     "interleaving"
+    ],
+    "modules": [
+     "pkg"
+    ],
+    "needs_composition": false,
+    "open_questions": [],
+    "properties": [
+     "mutual exclusion"
+    ],
+    "rank": 2,
+    "rank_raw": 2,
+    "readers": {
+     "pkg.bank.Bank.a01": [
+      "pkg.bank.Bank._run"
+     ]
+    },
+    "related": [],
+    "relations": {
+     "accesses": [
+      "pkg.bank.Bank.a00",
+      "pkg.bank.Bank.a01",
+      "pkg.bank.Bank.a02"
+     ],
+     "calls": [],
+     "runs_in": [
+      "thread:pkg.bank.Bank._run"
+     ],
+     "waits": []
+    },
+    "score": 2.7,
+    "score_breakdown": "E=3.000 (evidence 3.00; race structure S 1.000); B=0.00; H=1.000 (C=0, F=0); P=1.200 (r=Re-check the condition after acquiring the lock (check-lock-check)., r_max=1); score=(E+B)*H*P=3.6",
+    "score_raw": 3.6,
+    "screen_assist": [],
+    "severity": 2,
+    "severity_why": "mutual exclusion",
+    "sharing_questions": [],
+    "signals": [
+     {
+      "contribution": 3.0,
+      "detail": "cross-context on pkg.bank.Bank.a01: contexts caller, thread:pkg.bank.Bank._run; locks in common: none; locks at every write: none; GIL: no-window (no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open); structure: 1 writer function(s) in 1 context(s); configuration state (caller-only plain stores before any visible thread start); S=1.000",
+      "effect": "+3.00",
+      "kind": "race",
+      "label": "configuration read race (stale read)",
+      "source": "concurrency_facts candidate pkg.bank.Bank.a01"
+     },
+     {
+      "contribution": 1.0,
+      "detail": "no history: disabled by the caller",
+      "effect": "x1.000",
+      "kind": "history",
+      "label": "",
+      "source": "git log"
+     },
+     {
+      "contribution": 1.2,
+      "detail": "highest module risk 1 of top 1",
+      "effect": "x1.200",
+      "kind": "census",
+      "label": "weak prior",
+      "source": "census risk ranking"
+     }
+    ],
+    "state": [
+     "pkg.bank.Bank.a01"
+    ],
+    "status": "open",
+    "structure": {
+     "pkg.bank.Bank.a01": {
+      "configuration": true,
+      "factor": 1.0,
+      "inconsistent_write_locks": false,
+      "only_unlocked_reads_conflict": false,
+      "read_modify_write": false,
+      "write_lockset": [],
+      "writer_contexts": [
+       "caller"
+      ],
+      "writers": 1
+     }
+    },
+    "subsystems": [
+     "pkg.bank.Bank"
+    ],
+    "track": "scored",
+    "track_rank": 2,
+    "why": "`Bank.a01` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "writers": {
+     "pkg.bank.Bank.a01": [
+      "pkg.bank.Bank.set01"
+     ]
+    }
+   },
+   {
+    "actions": [
+     {
+      "action": "confirm",
+      "detail": "Check at depth: choose this slice (choose_slices), then specify and confirm it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Guard the critical section with one lock held on every path through it."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "mutual-exclusion",
+      "gate": null,
+      "remedy": "Confine the section to a single thread or event loop instead of locking."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Hold one lock across the check and the use."
+     },
+     {
+      "action": "fix",
+      "detail": "Guidance, not a verdict: applies when the finding is real; nothing gates it",
+      "from": "interleaving",
+      "gate": null,
+      "remedy": "Re-check the condition after acquiring the lock (check-lock-check)."
+     },
+     {
+      "action": "dismiss",
+      "detail": "Skip with a recorded reason (choose_slices skipped): the judgement stays as data."
+     }
+    ],
+    "closed_by": [],
+    "code_hash": "9f4034ad978350d3",
+    "container_callers": {},
+    "container_holders": {},
+    "contexts": [
+     "caller",
+     "thread:pkg.bank.Bank._run"
+    ],
+    "cycle_pairs": [],
+    "demotion": "",
+    "depth_value": 0.0,
+    "discounted_kin": [],
+    "disposition": "eval",
+    "diversity": "discounted x0.750 (overlap 0.50, lambda 0.5) for overlap with #1 sl-8aec080da3 on functions pkg.bank.Bank._run [0.50]; subsystem pkg.bank.Bank [1.00]; raw rank 3, score_raw 3.6; shares code with a proposal above, so it may be chosen as that proposal's companion (one slot)",
+    "eligible": true,
+    "eligible_why": "kin of sl-8aec080da3 (score 3.6 >= 3.0)",
+    "eval_rank": 3,
+    "fix_rank": 3,
+    "floor": false,
+    "functions": [
+     "pkg.bank.Bank._run",
+     "pkg.bank.Bank.set02"
+    ],
+    "gil": "no-window",
+    "hints": [],
+    "id": "sl-f859c97d48",
+    "markers": [],
+    "meta_patterns": [
+     "mutual-exclusion",
+     "interleaving"
+    ],
+    "modules": [
+     "pkg"
+    ],
+    "needs_composition": false,
+    "open_questions": [],
+    "properties": [
+     "mutual exclusion"
+    ],
+    "rank": 3,
+    "rank_raw": 3,
+    "readers": {
+     "pkg.bank.Bank.a02": [
+      "pkg.bank.Bank._run"
+     ]
+    },
+    "related": [],
+    "relations": {
+     "accesses": [
+      "pkg.bank.Bank.a00",
+      "pkg.bank.Bank.a01",
+      "pkg.bank.Bank.a02"
+     ],
+     "calls": [],
+     "runs_in": [
+      "thread:pkg.bank.Bank._run"
+     ],
+     "waits": []
+    },
+    "score": 2.7,
+    "score_breakdown": "E=3.000 (evidence 3.00; race structure S 1.000); B=0.00; H=1.000 (C=0, F=0); P=1.200 (r=Re-check the condition after acquiring the lock (check-lock-check)., r_max=1); score=(E+B)*H*P=3.6",
+    "score_raw": 3.6,
+    "screen_assist": [],
+    "severity": 2,
+    "severity_why": "mutual exclusion",
+    "sharing_questions": [],
+    "signals": [
+     {
+      "contribution": 3.0,
+      "detail": "cross-context on pkg.bank.Bank.a02: contexts caller, thread:pkg.bank.Bank._run; locks in common: none; locks at every write: none; GIL: no-window (no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open); structure: 1 writer function(s) in 1 context(s); configuration state (caller-only plain stores before any visible thread start); S=1.000",
+      "effect": "+3.00",
+      "kind": "race",
+      "label": "configuration read race (stale read)",
+      "source": "concurrency_facts candidate pkg.bank.Bank.a02"
+     },
+     {
+      "contribution": 1.0,
+      "detail": "no history: disabled by the caller",
+      "effect": "x1.000",
+      "kind": "history",
+      "label": "",
+      "source": "git log"
+     },
+     {
+      "contribution": 1.2,
+      "detail": "highest module risk 1 of top 1",
+      "effect": "x1.200",
+      "kind": "census",
+      "label": "weak prior",
+      "source": "census risk ranking"
+     }
+    ],
+    "state": [
+     "pkg.bank.Bank.a02"
+    ],
+    "status": "open",
+    "structure": {
+     "pkg.bank.Bank.a02": {
+      "configuration": true,
+      "factor": 1.0,
+      "inconsistent_write_locks": false,
+      "only_unlocked_reads_conflict": false,
+      "read_modify_write": false,
+      "write_lockset": [],
+      "writer_contexts": [
+       "caller"
+      ],
+      "writers": 1
+     }
+    },
+    "subsystems": [
+     "pkg.bank.Bank"
+    ],
+    "track": "scored",
+    "track_rank": 3,
+    "why": "`Bank.a02` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "writers": {
+     "pkg.bank.Bank.a02": [
+      "pkg.bank.Bank.set02"
+     ]
+    }
+   }
+  ],
+  "sequential_proposals": [],
+  "sources": {
+   "census": "module risk prior over 1 modules (top score 1)",
+   "concurrency": "3 race candidates, 0 sharing questions; switch analysis: bytecode of this interpreter (CPython 3.12-3.14 rules from dxshim.gil); GIL verdicts are for the interpreter whose bytecode was read (cpython 3.14.6) and may differ on other Python versions, whose switch points differ (iterating a WeakSet snapshots it in one C call on 3.14 but is a Python loop with back-edges on 3.9)",
+   "history": "no history: disabled by the caller",
+   "init": "0 lifecycle-initialisation candidate(s)",
+   "intent": "thread-safety intent read for 1 classes and modules",
+   "patterns": "patterns unavailable: no provider",
+   "structural": "0 structural candidate(s)"
+  },
+  "structural_proposals": [],
+  "total": 3,
+  "tracks": {
+   "pattern": {
+    "shown": 0,
+    "total": 0
+   },
+   "rule": "choose_slices applies its bar within each track (track_rank); the pattern, sequential and structural tracks are always returned whole",
+   "scored": {
+    "shown": 3,
+    "total": 3
+   },
+   "sequential": {
+    "shown": 0,
+    "total": 0
+   },
+   "structural": {
+    "shown": 0,
+    "total": 0
+   }
+  },
+  "weights": {
+   "census_prior": "1 + 0.2*r/r_max",
+   "claim_cap": 0.6,
+   "claim_each": 0.2,
+   "decay": 0.5,
+   "diversity": {
+    "lambda": 0.5,
+    "overlap": "mean of the covered fractions of state items, functions and writers, and subsystems (innermost class, else module)",
+    "score": "score_raw * (1 - lambda * overlap), greedy over the proposals placed above"
+   },
+   "gil_factor": {
+    "no-window": 1.0,
+    "reachable": 1.0,
+    "unknown": 0.8,
+    "unreachable": 0.3
+   },
+   "history": "min(1.2, 1 + 0.5*log10(1+C) + 1.0*log10(1+F))",
+   "no_thread_safety_intent": 0.75,
+   "no_thread_safety_intent_loop": 0.25,
+   "one_loop_nowindow": 0.5,
+   "pattern": 3.0,
+   "race_caller_read_then_write": 1.5,
+   "race_caller_vs_caller": 2.5,
+   "race_cross_context": 3.0,
+   "same_code_factor": 0.5,
+   "sibling_each": 0.0,
+   "structure": {
+    "S": "sqrt(product of the terms)",
+    "configuration": 1.0,
+    "contexts": 1.5,
+    "inconsistent_write_locks": 1.25,
+    "only_unlocked_reads_conflict": 0.5,
+    "read_modify_write": 1.25,
+    "writers": "1 + 0.3*log2(n writer functions)"
+   }
+  }
+ }
+}

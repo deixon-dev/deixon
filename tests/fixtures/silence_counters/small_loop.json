@@ -1,0 +1,1464 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.add",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.create_loop",
+      "line": 35,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.remove",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.remove",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "pop"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "no-window",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "item"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "no-window",
+    "gil_note": "no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "item"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": -1,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.hub.Hub.readers",
+    "windows": [],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/transport/redis.py",
+      "first": "read pkg.transport.redis.Poller._fd_to_chan at line 7",
+      "function": "pkg.transport.redis.Poller._register",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.transport.redis.Poller._fd_to_chan at line 7",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 7,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 7,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "unreachable",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "every read-then-write of this item has no switch point in between"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.transport.redis.Poller.on_poll_start:11",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.transport.redis.Poller.on_poll_start:11",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ]
+    ],
+    "question": "Q2",
+    "score": -4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.transport.redis.Poller._fd_to_chan",
+    "windows": [
+     {
+      "file": "pkg/transport/redis.py",
+      "first": "read pkg.transport.redis.Poller._fd_to_chan at line 7",
+      "function": "pkg.transport.redis.Poller._register",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.transport.redis.Poller._fd_to_chan at line 7",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.loop.hub.Hub.__init__",
+     "pkg.loop.hub.Hub.add",
+     "pkg.loop.hub.Hub.add_reader",
+     "pkg.loop.hub.Hub.call_soon",
+     "pkg.loop.hub.Hub.create_loop",
+     "pkg.loop.hub.Hub.remove",
+     "pkg.transport.redis.Poller.__init__",
+     "pkg.transport.redis.Poller.on_poll_start",
+     "pkg.transport.redis.Poller.on_readable",
+     "pkg.transport.redis.Transport.__init__",
+     "pkg.transport.redis.Transport.on_readable",
+     "pkg.transport.redis.Transport.register_with_event_loop"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 14,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 2,
+   "candidates_caller_caller": 1,
+   "candidates_cross_context": 0,
+   "candidates_gil_unreachable": 1,
+   "contexts": 1,
+   "contexts_by_kind": {
+    "caller": 1
+   },
+   "questions": 2,
+   "unresolved_calls": 7
+  },
+  "functions": {
+   "pkg.loop.hub.Hub.__init__": {
+    "accesses": [
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "construction"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "construction"
+     },
+     {
+      "line": 9,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.on_tick",
+      "via": "construction"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "construction"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 9,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "threading.Lock"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 6,
+    "switch_points": [
+     [
+      6,
+      "RESUME"
+     ],
+     [
+      9,
+      "call set"
+     ],
+     [
+      10,
+      "call set"
+     ],
+     [
+      11,
+      "call threading.Lock"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub._pop_ready": {
+    "accesses": [
+     {
+      "line": 29,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "attribute"
+     },
+     {
+      "line": 30,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     },
+     {
+      "line": 31,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [
+     {
+      "held": [],
+      "line": 29,
+      "lock": "pkg.loop.hub.Hub._ready_lock",
+      "try": false
+     }
+    ],
+    "async": false,
+    "blocking": [
+     {
+      "call": "with self._ready_lock",
+      "confidence": "type",
+      "line": 29,
+      "locks": [],
+      "on": "Lock",
+      "op": "acquire",
+      "timeout": false,
+      "via": "",
+      "waits_on": []
+     }
+    ],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 31,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 28,
+    "switch_points": [
+     [
+      28,
+      "RESUME"
+     ],
+     [
+      29,
+      "call ?"
+     ],
+     [
+      31,
+      "call set"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.add": {
+    "accesses": [
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 18,
+    "switch_points": [
+     [
+      18,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.add_reader": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 23,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.hub.Hub.add"
+      ],
+      "text": "self.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 22,
+    "switch_points": [
+     [
+      22,
+      "RESUME"
+     ],
+     [
+      23,
+      "call self.add"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.call_soon": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "attribute"
+     },
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "add"
+     },
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [
+     {
+      "held": [],
+      "line": 14,
+      "lock": "pkg.loop.hub.Hub._ready_lock",
+      "try": false
+     }
+    ],
+    "async": false,
+    "blocking": [
+     {
+      "call": "with self._ready_lock",
+      "confidence": "type",
+      "line": 14,
+      "locks": [],
+      "on": "Lock",
+      "op": "acquire",
+      "timeout": false,
+      "via": "",
+      "waits_on": []
+     }
+    ],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "status": "ext",
+      "targets": [],
+      "text": "self._ready.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      14,
+      "call ?"
+     ],
+     [
+      15,
+      "call self._ready.add"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.create_loop": {
+    "accesses": [
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "attribute"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.on_tick",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [
+     {
+      "callee": "pkg.loop.hub.Hub._pop_ready",
+      "line": 37,
+      "ops": [
+       "acquire"
+      ]
+     }
+    ],
+    "calls": [
+     {
+      "line": 37,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.hub.Hub._pop_ready"
+      ],
+      "text": "self._pop_ready"
+     },
+     {
+      "line": 39,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "item"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "copy.copy"
+     },
+     {
+      "line": 41,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "tick_callback"
+     },
+     {
+      "line": 42,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "poll"
+     },
+     {
+      "line": 44,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "cb"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 34,
+    "switch_points": [
+     [
+      34,
+      "RESUME"
+     ],
+     [
+      37,
+      "call self._pop_ready"
+     ],
+     [
+      39,
+      "JUMP_BACKWARD"
+     ],
+     [
+      39,
+      "call item"
+     ],
+     [
+      40,
+      "call copy.copy"
+     ],
+     [
+      41,
+      "JUMP_BACKWARD"
+     ],
+     [
+      41,
+      "call tick_callback"
+     ],
+     [
+      42,
+      "call poll"
+     ],
+     [
+      44,
+      "JUMP_BACKWARD"
+     ],
+     [
+      44,
+      "call cb"
+     ],
+     [
+      45,
+      "JUMP_BACKWARD"
+     ],
+     [
+      45,
+      "RESUME"
+     ],
+     [
+      45,
+      "YIELD_VALUE"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.remove": {
+    "accesses": [
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "pop"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "item"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 26,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.readers.pop"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 25,
+    "switch_points": [
+     [
+      25,
+      "RESUME"
+     ],
+     [
+      26,
+      "call self.readers.pop"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.__init__": {
+    "accesses": [
+     {
+      "line": 3,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "construction"
+     },
+     {
+      "line": 4,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 2,
+    "switch_points": [
+     [
+      2,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller._register": {
+    "accesses": [
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 6,
+    "switch_points": [
+     [
+      6,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_poll_start": {
+    "accesses": [
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "attribute"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "iter"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 11,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller._register"
+      ],
+      "text": "self._register"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 9,
+    "switch_points": [
+     [
+      9,
+      "RESUME"
+     ],
+     [
+      11,
+      "JUMP_BACKWARD"
+     ],
+     [
+      11,
+      "call self._register"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 15,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      15,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.__init__": {
+    "accesses": [
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 20,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.__init__"
+      ],
+      "text": "Poller"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 19,
+    "switch_points": [
+     [
+      19,
+      "RESUME"
+     ],
+     [
+      20,
+      "call Poller"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_readable": {
+    "accesses": [
+     {
+      "line": 34,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 34,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable"
+      ],
+      "text": "self.cycle.on_readable"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 33,
+    "switch_points": [
+     [
+      33,
+      "RESUME"
+     ],
+     [
+      34,
+      "call self.cycle.on_readable"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.register_with_event_loop": {
+    "accesses": [
+     {
+      "line": 23,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 31,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "loop.on_tick.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 22,
+    "switch_points": [
+     [
+      22,
+      "RESUME"
+     ],
+     [
+      31,
+      "call loop.on_tick.add"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 28,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "cycle_poll_start"
+     },
+     {
+      "line": 30,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 27,
+    "switch_points": [
+     [
+      27,
+      "RESUME"
+     ],
+     [
+      28,
+      "call cycle_poll_start"
+     ],
+     [
+      30,
+      "JUMP_BACKWARD"
+     ],
+     [
+      30,
+      "call add_reader"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 7,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 7,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "callbacks": [
+     "pkg.transport.redis.Transport.on_readable",
+     "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+    ],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_only": false,
+    "caller_pairs": [],
+    "caller_steps": [],
+    "common_lockset": [],
+    "confidence": "structure+interface",
+    "contexts": [
+     "loop:pkg.loop.hub.Hub"
+    ],
+    "depends_on_sharing": false,
+    "gil": "no-window",
+    "gil_note": "one project event loop (loop:pkg.loop.hub.Hub, structure+interface): each access runs inside one callback, which the loop runs whole; only the order of whole callbacks is open. No window is judged and none is called unreachable: until the code shows the loop's callbacks run only on its thread, the thread rules stand for every other context",
+    "kind": "cross-context",
+    "loop_note": "one project event loop: callbacks of loop:pkg.loop.hub.Hub (structure+interface)",
+    "loop_question": "Are `Hub`'s callbacks and `Hub.add` / `Hub.add_reader` / `Hub.call_soon` called only from the loop's thread?",
+    "may_aliases": [],
+    "notes": [
+     "project event loop loop:pkg.loop.hub.Hub: accesses in 2 runs of the loop (pkg.transport.redis.Transport.on_readable, pkg.transport.redis.Transport.register_with_event_loop.on_poll_start); one runs whole before the other, so the open question is their order, not an interleaving (ranking only)"
+    ],
+    "one_loop": true,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_readable (callback)",
+        "pkg.transport.redis.Transport.on_readable:34",
+        "pkg.transport.redis.Poller.on_readable"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:28",
+        "pkg.transport.redis.Poller.on_poll_start:11",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ]
+    ],
+    "project_loop": "loop:pkg.loop.hub.Hub",
+    "question": "",
+    "readers": [
+     "pkg.transport.redis.Poller.on_readable"
+    ],
+    "score": 0,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.transport.redis.Poller._fd_to_chan",
+    "step_pairs": [],
+    "windows": [],
+    "write_lockset": [],
+    "writers": [
+     "pkg.transport.redis.Poller._register"
+    ]
+   }
+  ],
+  "project_loops": {
+   "loop:pkg.loop.hub.Hub": {
+    "callbacks": [
+     "pkg.transport.redis.Transport.on_readable",
+     "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+    ],
+    "class": "pkg.loop.hub.Hub",
+    "cross_thread": [
+     {
+      "function": "pkg.loop.hub.Hub.call_soon",
+      "why": "public and takes a lock"
+     }
+    ],
+    "done_callback_threads": [],
+    "drains": {
+     "pkg.loop.hub.Hub._ready": [
+      "pkg.loop.hub.Hub.create_loop"
+     ],
+     "pkg.loop.hub.Hub.on_tick": [
+      "pkg.loop.hub.Hub.create_loop"
+     ],
+     "pkg.loop.hub.Hub.readers": [
+      "pkg.loop.hub.Hub.create_loop"
+     ]
+    },
+    "handoff_methods": [
+     "pkg.loop.hub.Hub.add",
+     "pkg.loop.hub.Hub.add_reader",
+     "pkg.loop.hub.Hub.call_soon"
+    ],
+    "handoffs": [
+     {
+      "api": "loop.on_tick <- on_poll_start",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop",
+      "line": 31,
+      "slot": "pkg.loop.hub.Hub.on_tick",
+      "targets": [
+       "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 30,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_readable"
+      ]
+     }
+    ],
+    "question": "Are `Hub`'s callbacks and `Hub.add` / `Hub.add_reader` / `Hub.call_soon` called only from the loop's thread?",
+    "receivers": [
+     {
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop",
+      "handoff_uses": [
+       "add_reader"
+      ],
+      "members": [
+       "add_reader",
+       "on_tick"
+      ],
+      "parameter": "loop",
+      "why": "the only one of 1 structurally detected loop class(es) whose methods, properties and attributes contain every member used on `loop`"
+     }
+    ]
+   }
+  },
+  "questions": [
+   {
+    "about": "pkg.loop.hub.Hub",
+    "evidence": [
+     "pkg.loop.hub.Hub.readers: pkg.loop.hub.Hub.remove reads at pkg/loop/hub.py:26, writes at line 26 (locks in common: none)"
+    ],
+    "id": "Q1",
+    "question": "Is one `pkg.loop.hub.Hub` object used by several threads at once?",
+    "states": [
+     "pkg.loop.hub.Hub.readers"
+    ]
+   },
+   {
+    "about": "pkg.transport.redis.Poller",
+    "evidence": [
+     "pkg.transport.redis.Poller._fd_to_chan: pkg.transport.redis.Poller._register reads at pkg/transport/redis.py:7, writes at line 7 (locks in common: none)",
+     "pkg.transport.redis.Poller._register: read pkg.transport.redis.Poller._fd_to_chan at line 7 -> write pkg.transport.redis.Poller._fd_to_chan at line 7: no switch point"
+    ],
+    "id": "Q2",
+    "question": "Is one `pkg.transport.redis.Poller` object used by several threads at once?",
+    "states": [
+     "pkg.transport.redis.Poller._fd_to_chan"
+    ]
+   }
+  ],
+  "unresolved_accesses": 2
+ }
+}

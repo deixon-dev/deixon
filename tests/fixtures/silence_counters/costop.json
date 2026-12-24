@@ -1,0 +1,3743 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._callbacks at line 28",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._running at line 27",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "write pkg.loop.ioloop.Loop._running at line 26",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.add_callback",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.add_callback",
+      "line": 14,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "append"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 28,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 29,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 30,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "iter"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 28,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 29,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 30,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "iter"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "reachable",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "iter"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 28,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "append"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "iter"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 28,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "append"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "loop:pkg.loop.ioloop.Loop"
+    ],
+    "depends_on_sharing": false,
+    "gil": "reachable",
+    "gil_note": "iteration of pkg.loop.ioloop.Loop._callbacks spans switch points (mutation during iteration raises); the windows above judge single accesses only (no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python))",
+    "kind": "cross-context",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them",
+     "every read-then-write of this item has no switch point in between",
+     "iteration of pkg.loop.ioloop.Loop._callbacks spans switch points (mutation during iteration raises): the caller pairs stay although no single-access window switches"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "append"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "iter"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "append"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 28,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_callback",
+       "line": 14,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_callback"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "iter"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "iter"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 28,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 29,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._callbacks",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "question": "",
+    "score": 10,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.ioloop.Loop._callbacks",
+    "windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._callbacks at line 28",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._running at line 27",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "write pkg.loop.ioloop.Loop._running at line 26",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._handlers at line 8",
+      "function": "pkg.loop.ioloop.Loop.add_handler",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._handlers at line 8",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.add_handler",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.add_handler",
+      "line": 8,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.remove_handler",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.remove_handler",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "pop"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 33,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 33,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "unreachable",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "loop:pkg.loop.ioloop.Loop"
+    ],
+    "depends_on_sharing": false,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "cross-context",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every read-then-write of this item has no switch point in between"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.add_handler",
+       "line": 8,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.add_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ]
+    ],
+    "question": "",
+    "score": 4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.ioloop.Loop._handlers",
+    "windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._handlers at line 8",
+      "function": "pkg.loop.ioloop.Loop.add_handler",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._handlers at line 8",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._running at line 27",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "write pkg.loop.ioloop.Loop._running at line 26",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 27,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 27,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "loop:pkg.loop.ioloop.Loop"
+    ],
+    "depends_on_sharing": false,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "cross-context",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 27,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 27,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._running",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "question": "",
+    "score": 4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.ioloop.Loop._running",
+    "windows": [
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "read pkg.loop.ioloop.Loop._running at line 27",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     },
+     {
+      "file": "pkg/loop/ioloop.py",
+      "first": "write pkg.loop.ioloop.Loop._running at line 26",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.loop.ioloop.Loop._callbacks at line 29",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/app/server.py",
+      "first": "read pkg.app.server.Server.sockets at line 20",
+      "function": "pkg.app.server.Server.add_sockets",
+      "model": "threads",
+      "reason": "switch point between them: call sock.fileno (line 20)",
+      "second": "write pkg.app.server.Server.sockets at line 20",
+      "switch": true
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.add_sockets",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.add_sockets",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop",
+      "line": 33,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop0",
+      "line": 36,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop1",
+      "line": 39,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop2",
+      "line": 42,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop3",
+      "line": 45,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop4",
+      "line": 48,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop5",
+      "line": 51,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop6",
+      "line": 54,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server.stop7",
+      "line": 57,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "reachable",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "reachable",
+    "gil_note": "a switch point exists in at least one window",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": 3,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.app.server.Server.sockets",
+    "windows": [
+     {
+      "file": "pkg/app/server.py",
+      "first": "read pkg.app.server.Server.sockets at line 20",
+      "function": "pkg.app.server.Server.add_sockets",
+      "model": "threads",
+      "reason": "switch point between them: call sock.fileno (line 20)",
+      "second": "write pkg.app.server.Server.sockets at line 20",
+      "switch": true
+     }
+    ],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._handle_connection",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._handle_connection",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "append"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._reap",
+      "line": 30,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "no-window",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets:21",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._reap",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.reap:27",
+        "pkg.app.server.Server._reap"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets:21",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets:21",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "append"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "no-window",
+    "gil_note": "no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets:21",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets:21",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "append"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": -1,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.app.server.Server.conns",
+    "windows": [],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.loop.ioloop.Loop.start"
+    ],
+    "evidence": [
+     "pkg/loop/ioloop.py:25 (pkg.loop.ioloop.Loop.start drains pkg.loop.ioloop.Loop._handlers)"
+    ],
+    "handoff": "loop",
+    "id": "loop:pkg.loop.ioloop.Loop",
+    "kind": "caller",
+    "loop_thread": true,
+    "model": "threads",
+    "note": "the loop thread: the callables handed to this event loop run where it is drained; no thread start reaches the drain, so it runs on a caller thread, but on one thread, the loop's",
+    "origin": "",
+    "reach": 4,
+    "workers": null
+   },
+   {
+    "entries": [
+     "pkg.app.server.Server.__init__",
+     "pkg.app.server.Server.add_sockets",
+     "pkg.app.server.Server.reap",
+     "pkg.app.server.Server.stop",
+     "pkg.app.server.Server.stop0",
+     "pkg.app.server.Server.stop1",
+     "pkg.app.server.Server.stop2",
+     "pkg.app.server.Server.stop3",
+     "pkg.app.server.Server.stop4",
+     "pkg.app.server.Server.stop5",
+     "pkg.app.server.Server.stop6",
+     "pkg.app.server.Server.stop7",
+     "pkg.app.server.add_accept_handler",
+     "pkg.loop.ioloop.Loop.__init__",
+     "pkg.loop.ioloop.Loop.add_callback",
+     "pkg.loop.ioloop.Loop.add_handler",
+     "pkg.loop.ioloop.Loop.remove_handler",
+     "pkg.loop.ioloop.Loop.start"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 22,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 5,
+   "candidates_caller_caller": 3,
+   "candidates_cross_context": 3,
+   "candidates_gil_unreachable": 2,
+   "contexts": 2,
+   "contexts_by_kind": {
+    "caller": 2
+   },
+   "questions": 1,
+   "unresolved_calls": 3
+  },
+  "functions": {
+   "pkg.app.server.Server.__init__": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.loop",
+      "via": "construction"
+     },
+     {
+      "line": 15,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "construction"
+     },
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.app.server.Server._handle_connection": {
+    "accesses": [
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "append"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 24,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.conns.append"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 23,
+    "switch_points": [
+     [
+      23,
+      "RESUME"
+     ],
+     [
+      24,
+      "call self.conns.append"
+     ]
+    ]
+   },
+   "pkg.app.server.Server._reap": {
+    "accesses": [
+     {
+      "line": 30,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 29,
+    "switch_points": [
+     [
+      29,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.add_sockets": {
+    "accesses": [
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "item"
+     },
+     {
+      "line": 21,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 20,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "sock.fileno"
+     },
+     {
+      "line": 21,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.app.server.add_accept_handler"
+      ],
+      "text": "add_accept_handler"
+     },
+     {
+      "line": 21,
+      "locks": [],
+      "status": "arg:pkg.app.server.add_accept_handler",
+      "targets": [
+       "pkg.app.server.Server._handle_connection"
+      ],
+      "text": "add_accept_handler(<self._handle_connection>)"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 18,
+    "switch_points": [
+     [
+      18,
+      "RESUME"
+     ],
+     [
+      20,
+      "call sock.fileno"
+     ],
+     [
+      21,
+      "JUMP_BACKWARD"
+     ],
+     [
+      21,
+      "call add_accept_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.reap": {
+    "accesses": [
+     {
+      "line": 27,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 27,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.add_callback"
+      ],
+      "text": "self.loop.add_callback"
+     },
+     {
+      "line": 27,
+      "locks": [],
+      "status": "arg:pkg.loop.ioloop.Loop.add_callback",
+      "targets": [
+       "pkg.app.server.Server._reap"
+      ],
+      "text": "self.loop.add_callback(<self._reap>)"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 26,
+    "switch_points": [
+     [
+      26,
+      "RESUME"
+     ],
+     [
+      27,
+      "call self.loop.add_callback"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop": {
+    "accesses": [
+     {
+      "line": 33,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 34,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 33,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 34,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 32,
+    "switch_points": [
+     [
+      32,
+      "RESUME"
+     ],
+     [
+      33,
+      "call list"
+     ],
+     [
+      34,
+      "JUMP_BACKWARD"
+     ],
+     [
+      34,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop0": {
+    "accesses": [
+     {
+      "line": 36,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 37,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 36,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 37,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 35,
+    "switch_points": [
+     [
+      35,
+      "RESUME"
+     ],
+     [
+      36,
+      "call list"
+     ],
+     [
+      37,
+      "JUMP_BACKWARD"
+     ],
+     [
+      37,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop1": {
+    "accesses": [
+     {
+      "line": 39,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 39,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 38,
+    "switch_points": [
+     [
+      38,
+      "RESUME"
+     ],
+     [
+      39,
+      "call list"
+     ],
+     [
+      40,
+      "JUMP_BACKWARD"
+     ],
+     [
+      40,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop2": {
+    "accesses": [
+     {
+      "line": 42,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 43,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 42,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 43,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 41,
+    "switch_points": [
+     [
+      41,
+      "RESUME"
+     ],
+     [
+      42,
+      "call list"
+     ],
+     [
+      43,
+      "JUMP_BACKWARD"
+     ],
+     [
+      43,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop3": {
+    "accesses": [
+     {
+      "line": 45,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 46,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 45,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 46,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 44,
+    "switch_points": [
+     [
+      44,
+      "RESUME"
+     ],
+     [
+      45,
+      "call list"
+     ],
+     [
+      46,
+      "JUMP_BACKWARD"
+     ],
+     [
+      46,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop4": {
+    "accesses": [
+     {
+      "line": 48,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 49,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 48,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 49,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 47,
+    "switch_points": [
+     [
+      47,
+      "RESUME"
+     ],
+     [
+      48,
+      "call list"
+     ],
+     [
+      49,
+      "JUMP_BACKWARD"
+     ],
+     [
+      49,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop5": {
+    "accesses": [
+     {
+      "line": 51,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 52,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 51,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 52,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 50,
+    "switch_points": [
+     [
+      50,
+      "RESUME"
+     ],
+     [
+      51,
+      "call list"
+     ],
+     [
+      52,
+      "JUMP_BACKWARD"
+     ],
+     [
+      52,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop6": {
+    "accesses": [
+     {
+      "line": 54,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 55,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 54,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 55,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 53,
+    "switch_points": [
+     [
+      53,
+      "RESUME"
+     ],
+     [
+      54,
+      "call list"
+     ],
+     [
+      55,
+      "JUMP_BACKWARD"
+     ],
+     [
+      55,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.Server.stop7": {
+    "accesses": [
+     {
+      "line": 57,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.sockets",
+      "via": "attribute"
+     },
+     {
+      "line": 58,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.loop",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 57,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "list"
+     },
+     {
+      "line": 58,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.remove_handler"
+      ],
+      "text": "self.loop.remove_handler"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 56,
+    "switch_points": [
+     [
+      56,
+      "RESUME"
+     ],
+     [
+      57,
+      "call list"
+     ],
+     [
+      58,
+      "JUMP_BACKWARD"
+     ],
+     [
+      58,
+      "call self.loop.remove_handler"
+     ]
+    ]
+   },
+   "pkg.app.server.add_accept_handler": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 9,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop.add_handler"
+      ],
+      "text": "loop.add_handler"
+     },
+     {
+      "line": 9,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "sock.fileno"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [
+     {
+      "api": "loop.add_handler()",
+      "confidence": "structure+name",
+      "contexts": [
+       "loop:pkg.loop.ioloop.Loop"
+      ],
+      "kind": "loop",
+      "line": 9,
+      "locks": [],
+      "slots": [
+       "pkg.loop.ioloop.Loop._handlers"
+      ],
+      "targets": [
+       "pkg.app.server.add_accept_handler.accept_handler"
+      ]
+     }
+    ],
+    "line": 4,
+    "switch_points": [
+     [
+      4,
+      "RESUME"
+     ],
+     [
+      9,
+      "call loop.add_handler"
+     ],
+     [
+      9,
+      "call sock.fileno"
+     ]
+    ]
+   },
+   "pkg.app.server.add_accept_handler.accept_handler": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 6,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "range"
+     },
+     {
+      "line": 7,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "sock.accept"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "callback"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/app/server.py",
+    "handoffs": [],
+    "line": 5,
+    "switch_points": [
+     [
+      5,
+      "RESUME"
+     ],
+     [
+      6,
+      "call range"
+     ],
+     [
+      7,
+      "call sock.accept"
+     ],
+     [
+      8,
+      "JUMP_BACKWARD"
+     ],
+     [
+      8,
+      "call callback"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop.__init__": {
+    "accesses": [
+     {
+      "line": 3,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "construction"
+     },
+     {
+      "line": 4,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "construction"
+     },
+     {
+      "line": 5,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 2,
+    "switch_points": [
+     [
+      2,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop._poll": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 16,
+    "switch_points": [
+     [
+      16,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop._run_callback": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 21,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "callback"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 19,
+    "switch_points": [
+     [
+      19,
+      "RESUME"
+     ],
+     [
+      21,
+      "call callback"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop.add_callback": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "append"
+     },
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 14,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self._callbacks.append"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      14,
+      "call self._callbacks.append"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop.add_handler": {
+    "accesses": [
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "attribute"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 7,
+    "switch_points": [
+     [
+      7,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop.remove_handler": {
+    "accesses": [
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "pop"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 11,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self._handlers.pop"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 10,
+    "switch_points": [
+     [
+      10,
+      "RESUME"
+     ],
+     [
+      11,
+      "call self._handlers.pop"
+     ]
+    ]
+   },
+   "pkg.loop.ioloop.Loop.start": {
+    "accesses": [
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     },
+     {
+      "line": 27,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._running",
+      "via": "attribute"
+     },
+     {
+      "line": 28,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "line": 29,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "attribute"
+     },
+     {
+      "line": 30,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._callbacks",
+      "via": "iter"
+     },
+     {
+      "line": 33,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "line": 33,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 31,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop._run_callback"
+      ],
+      "text": "self._run_callback"
+     },
+     {
+      "line": 32,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.ioloop.Loop._poll"
+      ],
+      "text": "self._poll"
+     },
+     {
+      "line": 33,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "self._handlers[fd]"
+     },
+     {
+      "line": 33,
+      "locks": [],
+      "status": "drain:pkg.loop.ioloop.Loop._handlers",
+      "targets": [
+       "pkg.app.server.add_accept_handler.accept_handler"
+      ],
+      "text": "self._handlers[fd]() [stored callables]"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/ioloop.py",
+    "handoffs": [],
+    "line": 25,
+    "switch_points": [
+     [
+      25,
+      "RESUME"
+     ],
+     [
+      31,
+      "JUMP_BACKWARD"
+     ],
+     [
+      31,
+      "call self._run_callback"
+     ],
+     [
+      32,
+      "JUMP_BACKWARD"
+     ],
+     [
+      32,
+      "call self._poll"
+     ],
+     [
+      33,
+      "JUMP_BACKWARD"
+     ],
+     [
+      33,
+      "call self._handlers[fd]"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._handle_connection",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._handle_connection",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "append"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/app/server.py",
+      "function": "pkg.app.server.Server._reap",
+      "line": 30,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.app.server.Server.conns",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "callbacks": [
+     "pkg.app.server.Server._reap",
+     "pkg.app.server.add_accept_handler.accept_handler"
+    ],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_only": false,
+    "caller_pairs": [],
+    "caller_steps": [],
+    "common_lockset": [],
+    "confidence": "structure+name",
+    "contexts": [
+     "loop:pkg.loop.ioloop.Loop"
+    ],
+    "depends_on_sharing": false,
+    "gil": "no-window",
+    "gil_note": "one project event loop (loop:pkg.loop.ioloop.Loop, structure+name): each access runs inside one callback, which the loop runs whole; only the order of whole callbacks is open. No window is judged and none is called unreachable: until the code shows the loop's callbacks run only on its thread, the thread rules stand for every other context",
+    "kind": "cross-context",
+    "loop_note": "one project event loop: callbacks of loop:pkg.loop.ioloop.Loop (structure+name)",
+    "loop_question": "Are `Loop`'s callbacks and `Loop.add_callback` / `Loop.add_handler` called only from the loop's thread?",
+    "may_aliases": [],
+    "notes": [
+     "project event loop loop:pkg.loop.ioloop.Loop: accesses in 2 runs of the loop (pkg.app.server.Server._reap, pkg.app.server.add_accept_handler.accept_handler); one runs whole before the other, so the open question is their order, not an interleaving (ranking only)"
+    ],
+    "one_loop": true,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.add_accept_handler.accept_handler (callback)",
+        "pkg.app.server.add_accept_handler.accept_handler:8",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._reap",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server._reap (callback)",
+        "pkg.app.server.Server._reap"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._reap",
+       "line": 30,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server._reap (callback)",
+        "pkg.app.server.Server._reap"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "attribute"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server._handle_connection",
+       "line": 24,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.add_accept_handler.accept_handler (callback)",
+        "pkg.app.server.add_accept_handler.accept_handler:8",
+        "pkg.app.server.Server._handle_connection"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.conns",
+       "via": "append"
+      }
+     ]
+    ],
+    "project_loop": "loop:pkg.loop.ioloop.Loop",
+    "question": "",
+    "readers": [
+     "pkg.app.server.Server._handle_connection"
+    ],
+    "score": 0,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.app.server.Server.conns",
+    "step_pairs": [],
+    "windows": [],
+    "write_lockset": [],
+    "writers": [
+     "pkg.app.server.Server._handle_connection",
+     "pkg.app.server.Server._reap"
+    ]
+   },
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.remove_handler",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.remove_handler",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "pop"
+     },
+     {
+      "context": "loop:pkg.loop.ioloop.Loop",
+      "file": "pkg/loop/ioloop.py",
+      "function": "pkg.loop.ioloop.Loop.start",
+      "line": 33,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.ioloop.Loop._handlers",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "callbacks": [
+     "<drain>"
+    ],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_only": true,
+    "caller_pairs": [],
+    "caller_steps": [
+     "pkg.app.server.Server.stop",
+     "pkg.app.server.Server.stop0",
+     "pkg.app.server.Server.stop1",
+     "pkg.app.server.Server.stop2",
+     "pkg.app.server.Server.stop3",
+     "pkg.app.server.Server.stop4",
+     "pkg.app.server.Server.stop5",
+     "pkg.app.server.Server.stop6",
+     "pkg.app.server.Server.stop7"
+    ],
+    "common_lockset": [],
+    "confidence": "structure+name",
+    "contexts": [
+     "loop:pkg.loop.ioloop.Loop",
+     "caller"
+    ],
+    "depends_on_sharing": false,
+    "gil": "no-window",
+    "gil_note": "project event loop (loop:pkg.loop.ioloop.Loop, structure+name): caller code and a callback the loop runs whole; if the caller runs on the loop's thread only their order is open, otherwise the thread rules apply. No window is judged and none is called unreachable",
+    "kind": "cross-context",
+    "loop_note": "project event loop loop:pkg.loop.ioloop.Loop (structure+name): caller code vs its callbacks",
+    "loop_question": "Are `Loop`'s callbacks and `Loop.add_callback` / `Loop.add_handler` called only from the loop's thread?",
+    "may_aliases": [],
+    "notes": [
+     "project event loop loop:pkg.loop.ioloop.Loop: caller code (pkg.app.server.Server.stop, pkg.app.server.Server.stop0, pkg.app.server.Server.stop1, pkg.app.server.Server.stop2, pkg.app.server.Server.stop3, pkg.app.server.Server.stop4, ...) and 1 run(s) of the loop (<drain>) access it: on the loop's thread one runs whole before the other (ordering); from another thread the thread rules apply (ranking only)"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop (caller step)",
+        "pkg.app.server.Server.stop:34",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop0 (caller step)",
+        "pkg.app.server.Server.stop0:37",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop1 (caller step)",
+        "pkg.app.server.Server.stop1:40",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop2 (caller step)",
+        "pkg.app.server.Server.stop2:43",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop3 (caller step)",
+        "pkg.app.server.Server.stop3:46",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop4 (caller step)",
+        "pkg.app.server.Server.stop4:49",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ]
+    ],
+    "project_loop": "loop:pkg.loop.ioloop.Loop",
+    "question": "",
+    "readers": [
+     "pkg.loop.ioloop.Loop.start"
+    ],
+    "score": 0,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.ioloop.Loop._handlers",
+    "step_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop (caller step)",
+        "pkg.app.server.Server.stop:34",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop0 (caller step)",
+        "pkg.app.server.Server.stop0:37",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop1 (caller step)",
+        "pkg.app.server.Server.stop1:40",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop2 (caller step)",
+        "pkg.app.server.Server.stop2:43",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop3 (caller step)",
+        "pkg.app.server.Server.stop3:46",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.remove_handler",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.app.server.Server.stop4 (caller step)",
+        "pkg.app.server.Server.stop4:49",
+        "pkg.loop.ioloop.Loop.remove_handler"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "pop"
+      },
+      {
+       "context": "loop:pkg.loop.ioloop.Loop",
+       "file": "pkg/loop/ioloop.py",
+       "function": "pkg.loop.ioloop.Loop.start",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.loop.ioloop.Loop.start"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.ioloop.Loop._handlers",
+       "via": "item"
+      }
+     ]
+    ],
+    "windows": [],
+    "write_lockset": [],
+    "writers": [
+     "pkg.loop.ioloop.Loop.remove_handler"
+    ]
+   }
+  ],
+  "project_loops": {
+   "loop:pkg.loop.ioloop.Loop": {
+    "callbacks": [
+     "pkg.app.server.Server._reap",
+     "pkg.app.server.add_accept_handler.accept_handler"
+    ],
+    "class": "pkg.loop.ioloop.Loop",
+    "cross_thread": [],
+    "done_callback_threads": [],
+    "drains": {
+     "pkg.loop.ioloop.Loop._callbacks": [
+      "pkg.loop.ioloop.Loop.start"
+     ],
+     "pkg.loop.ioloop.Loop._handlers": [
+      "pkg.loop.ioloop.Loop.start"
+     ]
+    },
+    "handoff_methods": [
+     "pkg.loop.ioloop.Loop.add_callback",
+     "pkg.loop.ioloop.Loop.add_handler"
+    ],
+    "handoffs": [
+     {
+      "api": "self.loop.add_callback()",
+      "confidence": "structure+name",
+      "function": "pkg.app.server.Server.reap",
+      "line": 27,
+      "slot": "pkg.loop.ioloop.Loop._callbacks",
+      "targets": [
+       "pkg.app.server.Server._reap"
+      ]
+     },
+     {
+      "api": "loop.add_handler()",
+      "confidence": "structure+name",
+      "function": "pkg.app.server.add_accept_handler",
+      "line": 9,
+      "slot": "pkg.loop.ioloop.Loop._handlers",
+      "targets": [
+       "pkg.app.server.add_accept_handler.accept_handler"
+      ]
+     }
+    ],
+    "question": "Are `Loop`'s callbacks and `Loop.add_callback` / `Loop.add_handler` called only from the loop's thread?",
+    "receivers": []
+   },
+   "sched:pkg.loop.ioloop.Loop": {
+    "callbacks": [
+     "pkg.app.server.add_accept_handler.accept_handler"
+    ],
+    "class": "pkg.loop.ioloop.Loop",
+    "cross_thread": [],
+    "done_callback_threads": [],
+    "drains": {
+     "pkg.loop.ioloop.Loop._handlers": [
+      "pkg.loop.ioloop.Loop.start"
+     ]
+    },
+    "handoff_methods": [
+     "pkg.loop.ioloop.Loop.add_handler"
+    ],
+    "handoffs": [
+     {
+      "api": "loop.add_handler()",
+      "confidence": "structure",
+      "function": "pkg.app.server.add_accept_handler",
+      "line": 9,
+      "slot": "pkg.loop.ioloop.Loop._handlers",
+      "targets": [
+       "pkg.app.server.add_accept_handler.accept_handler"
+      ]
+     }
+    ],
+    "question": "Are `Loop`'s callbacks and `Loop.add_handler` called only from one thread?",
+    "receivers": [],
+    "slot": "pkg.loop.ioloop.Loop._handlers"
+   }
+  },
+  "questions": [
+   {
+    "about": "pkg.app.server.Server",
+    "evidence": [
+     "pkg.app.server.Server.conns: pkg.app.server.Server._handle_connection reads at pkg/app/server.py:24, writes at line 24 (locks in common: none)",
+     "pkg.app.server.Server.sockets: pkg.app.server.Server.add_sockets reads at pkg/app/server.py:20, writes at line 20 (locks in common: none)",
+     "pkg.app.server.Server.add_sockets: read pkg.app.server.Server.sockets at line 20 -> write pkg.app.server.Server.sockets at line 20: switch point"
+    ],
+    "id": "Q1",
+    "question": "Is one `pkg.app.server.Server` object used by several threads at once?",
+    "states": [
+     "pkg.app.server.Server.conns",
+     "pkg.app.server.Server.sockets"
+    ]
+   }
+  ],
+  "unresolved_accesses": 0
+ }
+}

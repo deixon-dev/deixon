@@ -1,0 +1,978 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 7",
+      "function": "pkg.gen.Gen.set_a",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 8)",
+      "second": "write pkg.gen.Gen.mode at line 9",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 11",
+      "function": "pkg.gen.Gen.set_b",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 12)",
+      "second": "write pkg.gen.Gen.mode at line 13",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 15",
+      "function": "pkg.gen.Gen.set_c",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 16)",
+      "second": "write pkg.gen.Gen.mode at line 17",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 19",
+      "function": "pkg.gen.Gen.set_d",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 20)",
+      "second": "write pkg.gen.Gen.mode at line 21",
+      "switch": true
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_a",
+      "line": 7,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_a",
+      "line": 9,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_b",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_b",
+      "line": 13,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_c",
+      "line": 15,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_c",
+      "line": 17,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_d",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/gen.py",
+      "function": "pkg.gen.Gen.set_d",
+      "line": 21,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "reachable",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_b",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_b"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_b",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_b"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_c",
+       "line": 15,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_c"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_c",
+       "line": 17,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_c"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_d",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_d"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_d",
+       "line": 21,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_d"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller",
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "reachable",
+    "gil_note": "a switch point exists in at least one window",
+    "kind": "caller-caller",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_b",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_b"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_b",
+       "line": 13,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_b"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_c",
+       "line": 15,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_c"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_c",
+       "line": 17,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_c"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_d",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_d"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_a",
+       "line": 7,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_a"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/gen.py",
+       "function": "pkg.gen.Gen.set_d",
+       "line": 21,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.gen.Gen.set_d"
+       ],
+       "rw": "write",
+       "state": "pkg.gen.Gen.mode",
+       "via": "attribute"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": 5,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.gen.Gen.mode",
+    "windows": [
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 7",
+      "function": "pkg.gen.Gen.set_a",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 8)",
+      "second": "write pkg.gen.Gen.mode at line 9",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 11",
+      "function": "pkg.gen.Gen.set_b",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 12)",
+      "second": "write pkg.gen.Gen.mode at line 13",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 15",
+      "function": "pkg.gen.Gen.set_c",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 16)",
+      "second": "write pkg.gen.Gen.mode at line 17",
+      "switch": true
+     },
+     {
+      "file": "pkg/gen.py",
+      "first": "write pkg.gen.Gen.mode at line 19",
+      "function": "pkg.gen.Gen.set_d",
+      "model": "threads",
+      "reason": "switch point between them: call self._note (line 20)",
+      "second": "write pkg.gen.Gen.mode at line 21",
+      "switch": true
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.gen.Gen.__init__",
+     "pkg.gen.Gen.set_a",
+     "pkg.gen.Gen.set_b",
+     "pkg.gen.Gen.set_c",
+     "pkg.gen.Gen.set_d"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 6,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 1,
+   "candidates_caller_caller": 1,
+   "candidates_cross_context": 0,
+   "candidates_gil_unreachable": 0,
+   "contexts": 1,
+   "contexts_by_kind": {
+    "caller": 1
+   },
+   "questions": 1,
+   "unresolved_calls": 0
+  },
+  "functions": {
+   "pkg.gen.Gen.__init__": {
+    "accesses": [
+     {
+      "line": 3,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 2,
+    "switch_points": [
+     [
+      2,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen._note": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 4,
+    "switch_points": [
+     [
+      4,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.set_a": {
+    "accesses": [
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "line": 9,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 8,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.gen.Gen._note"
+      ],
+      "text": "self._note"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 6,
+    "switch_points": [
+     [
+      6,
+      "RESUME"
+     ],
+     [
+      8,
+      "call self._note"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.set_b": {
+    "accesses": [
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "line": 13,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 12,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.gen.Gen._note"
+      ],
+      "text": "self._note"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 10,
+    "switch_points": [
+     [
+      10,
+      "RESUME"
+     ],
+     [
+      12,
+      "call self._note"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.set_c": {
+    "accesses": [
+     {
+      "line": 15,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "line": 17,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 16,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.gen.Gen._note"
+      ],
+      "text": "self._note"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 14,
+    "switch_points": [
+     [
+      14,
+      "RESUME"
+     ],
+     [
+      16,
+      "call self._note"
+     ]
+    ]
+   },
+   "pkg.gen.Gen.set_d": {
+    "accesses": [
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     },
+     {
+      "line": 21,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.gen.Gen.mode",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 20,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.gen.Gen._note"
+      ],
+      "text": "self._note"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/gen.py",
+    "handoffs": [],
+    "line": 18,
+    "switch_points": [
+     [
+      18,
+      "RESUME"
+     ],
+     [
+      20,
+      "call self._note"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [],
+  "project_loops": {},
+  "questions": [
+   {
+    "about": "pkg.gen.Gen",
+    "evidence": [
+     "pkg.gen.Gen.mode: pkg.gen.Gen.set_a reads at pkg/gen.py:7, writes at line 11 (locks in common: none)",
+     "pkg.gen.Gen.mode: pkg.gen.Gen.set_a reads at pkg/gen.py:7, writes at line 13 (locks in common: none)",
+     "pkg.gen.Gen.mode: pkg.gen.Gen.set_a reads at pkg/gen.py:7, writes at line 15 (locks in common: none)",
+     "pkg.gen.Gen.set_a: write pkg.gen.Gen.mode at line 7 -> write pkg.gen.Gen.mode at line 9: switch point",
+     "pkg.gen.Gen.set_b: write pkg.gen.Gen.mode at line 11 -> write pkg.gen.Gen.mode at line 13: switch point",
+     "pkg.gen.Gen.set_c: write pkg.gen.Gen.mode at line 15 -> write pkg.gen.Gen.mode at line 17: switch point"
+    ],
+    "id": "Q1",
+    "question": "Is one `pkg.gen.Gen` object used by several threads at once?",
+    "states": [
+     "pkg.gen.Gen.mode"
+    ]
+   }
+  ],
+  "unresolved_accesses": 0
+ }
+}

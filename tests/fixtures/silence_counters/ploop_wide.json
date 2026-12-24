@@ -1,0 +1,3571 @@
+{
+ "facts": {
+  "candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.add",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.create_loop",
+      "line": 35,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.remove",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/loop/hub.py",
+      "function": "pkg.loop.hub.Hub.remove",
+      "line": 26,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "pop"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": true,
+    "caller_gil": "no-window",
+    "caller_pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "item"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ]
+    ],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "no-window",
+    "gil_note": "no access of this item is followed by a write in the same function: each access is atomic under the GIL; only the order between the contexts is open",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "caller-vs-caller: two user threads in the caller context also conflict on this item (caller_pairs); that part depends on one object being shared between them"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "item"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ]
+    ],
+    "question": "Q1",
+    "score": -1,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.loop.hub.Hub.readers",
+    "windows": [],
+    "write_lockset": []
+   },
+   {
+    "_all_windows": [
+     {
+      "file": "pkg/transport/redis.py",
+      "first": "read pkg.transport.redis.Poller._fd_to_chan at line 6",
+      "function": "pkg.transport.redis.Poller._register",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.transport.redis.Poller._fd_to_chan at line 6",
+      "switch": false
+     }
+    ],
+    "accesses": [
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable0",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable0",
+      "line": 12,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable1",
+      "line": 15,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable1",
+      "line": 16,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable10",
+      "line": 51,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable10",
+      "line": 52,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable11",
+      "line": 55,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable11",
+      "line": 56,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable2",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable2",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable3",
+      "line": 23,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable3",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable4",
+      "line": 27,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable4",
+      "line": 28,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable5",
+      "line": 31,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable5",
+      "line": 32,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable6",
+      "line": 35,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "caller",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable6",
+      "line": 36,
+      "locks": [],
+      "name": "",
+      "owner": [
+       "?"
+      ],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "caller_caller": false,
+    "caller_gil": "unreachable",
+    "caller_pairs": [],
+    "common_lockset": [],
+    "contexts": [
+     "caller"
+    ],
+    "depends_on_sharing": true,
+    "gil": "unreachable",
+    "gil_note": "no window has a switch point: under the GIL these interleavings cannot happen in these functions (real on free-threaded Python)",
+    "kind": "caller-read-then-write",
+    "loop_note": "",
+    "may_aliases": [],
+    "notes": [
+     "every conflicting pair is the same code reached from two contexts",
+     "every read-then-write of this item has no switch point in between"
+    ],
+    "one_loop": false,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "caller",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ]
+    ],
+    "question": "Q2",
+    "score": -4,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.transport.redis.Poller._fd_to_chan",
+    "windows": [
+     {
+      "file": "pkg/transport/redis.py",
+      "first": "read pkg.transport.redis.Poller._fd_to_chan at line 6",
+      "function": "pkg.transport.redis.Poller._register",
+      "model": "threads",
+      "reason": "no switch point between them (no RESUME, back-edge, call or property access); assumes C-level operators (see assumption)",
+      "second": "write pkg.transport.redis.Poller._fd_to_chan at line 6",
+      "switch": false
+     }
+    ],
+    "write_lockset": []
+   }
+  ],
+  "contexts": [
+   {
+    "entries": [
+     "pkg.loop.hub.Hub.__init__",
+     "pkg.loop.hub.Hub.add",
+     "pkg.loop.hub.Hub.add_reader",
+     "pkg.loop.hub.Hub.call_soon",
+     "pkg.loop.hub.Hub.create_loop",
+     "pkg.loop.hub.Hub.remove",
+     "pkg.transport.redis.Poller.__init__",
+     "pkg.transport.redis.Poller.on_poll_start",
+     "pkg.transport.redis.Poller.on_readable0",
+     "pkg.transport.redis.Poller.on_readable1",
+     "pkg.transport.redis.Poller.on_readable10",
+     "pkg.transport.redis.Poller.on_readable11",
+     "pkg.transport.redis.Poller.on_readable2",
+     "pkg.transport.redis.Poller.on_readable3",
+     "pkg.transport.redis.Poller.on_readable4",
+     "pkg.transport.redis.Poller.on_readable5",
+     "pkg.transport.redis.Poller.on_readable6",
+     "pkg.transport.redis.Poller.on_readable7",
+     "pkg.transport.redis.Poller.on_readable8",
+     "pkg.transport.redis.Poller.on_readable9",
+     "pkg.transport.redis.Transport.__init__",
+     "pkg.transport.redis.Transport.on_read0",
+     "pkg.transport.redis.Transport.on_read1",
+     "pkg.transport.redis.Transport.on_read10",
+     "pkg.transport.redis.Transport.on_read11",
+     "pkg.transport.redis.Transport.on_read2",
+     "pkg.transport.redis.Transport.on_read3",
+     "pkg.transport.redis.Transport.on_read4",
+     "pkg.transport.redis.Transport.on_read5",
+     "pkg.transport.redis.Transport.on_read6",
+     "pkg.transport.redis.Transport.on_read7",
+     "pkg.transport.redis.Transport.on_read8",
+     "pkg.transport.redis.Transport.on_read9",
+     "pkg.transport.redis.Transport.register_with_event_loop"
+    ],
+    "evidence": [
+     "every public function and method: the user's threads may call it"
+    ],
+    "handoff": "",
+    "id": "caller",
+    "kind": "caller",
+    "loop_thread": false,
+    "model": "threads",
+    "note": "whether one object is shared between caller threads is not known statically",
+    "origin": "",
+    "reach": 36,
+    "workers": null
+   }
+  ],
+  "counts": {
+   "candidates": 2,
+   "candidates_caller_caller": 1,
+   "candidates_cross_context": 0,
+   "candidates_gil_unreachable": 1,
+   "contexts": 1,
+   "contexts_by_kind": {
+    "caller": 1
+   },
+   "questions": 2,
+   "unresolved_calls": 18
+  },
+  "functions": {
+   "pkg.loop.hub.Hub.__init__": {
+    "accesses": [
+     {
+      "line": 7,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "construction"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "construction"
+     },
+     {
+      "line": 9,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.on_tick",
+      "via": "construction"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "construction"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 9,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     },
+     {
+      "line": 10,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "threading.Lock"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 6,
+    "switch_points": [
+     [
+      6,
+      "RESUME"
+     ],
+     [
+      9,
+      "call set"
+     ],
+     [
+      10,
+      "call set"
+     ],
+     [
+      11,
+      "call threading.Lock"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub._pop_ready": {
+    "accesses": [
+     {
+      "line": 29,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "attribute"
+     },
+     {
+      "line": 30,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     },
+     {
+      "line": 31,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [
+     {
+      "held": [],
+      "line": 29,
+      "lock": "pkg.loop.hub.Hub._ready_lock",
+      "try": false
+     }
+    ],
+    "async": false,
+    "blocking": [
+     {
+      "call": "with self._ready_lock",
+      "confidence": "type",
+      "line": 29,
+      "locks": [],
+      "on": "Lock",
+      "op": "acquire",
+      "timeout": false,
+      "via": "",
+      "waits_on": []
+     }
+    ],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 31,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "status": "ext",
+      "targets": [],
+      "text": "set"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 28,
+    "switch_points": [
+     [
+      28,
+      "RESUME"
+     ],
+     [
+      29,
+      "call ?"
+     ],
+     [
+      31,
+      "call set"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.add": {
+    "accesses": [
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 18,
+    "switch_points": [
+     [
+      18,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.add_reader": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 23,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.hub.Hub.add"
+      ],
+      "text": "self.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 22,
+    "switch_points": [
+     [
+      22,
+      "RESUME"
+     ],
+     [
+      23,
+      "call self.add"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.call_soon": {
+    "accesses": [
+     {
+      "line": 14,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready_lock",
+      "via": "attribute"
+     },
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "add"
+     },
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "locks_with_entry": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub._ready",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [
+     {
+      "held": [],
+      "line": 14,
+      "lock": "pkg.loop.hub.Hub._ready_lock",
+      "try": false
+     }
+    ],
+    "async": false,
+    "blocking": [
+     {
+      "call": "with self._ready_lock",
+      "confidence": "type",
+      "line": 14,
+      "locks": [],
+      "on": "Lock",
+      "op": "acquire",
+      "timeout": false,
+      "via": "",
+      "waits_on": []
+     }
+    ],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 15,
+      "locks": [
+       "pkg.loop.hub.Hub._ready_lock"
+      ],
+      "status": "ext",
+      "targets": [],
+      "text": "self._ready.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 13,
+    "switch_points": [
+     [
+      13,
+      "RESUME"
+     ],
+     [
+      14,
+      "call ?"
+     ],
+     [
+      15,
+      "call self._ready.add"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.create_loop": {
+    "accesses": [
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     },
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.writers",
+      "via": "attribute"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.on_tick",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [
+     {
+      "callee": "pkg.loop.hub.Hub._pop_ready",
+      "line": 37,
+      "ops": [
+       "acquire"
+      ]
+     }
+    ],
+    "calls": [
+     {
+      "line": 37,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.loop.hub.Hub._pop_ready"
+      ],
+      "text": "self._pop_ready"
+     },
+     {
+      "line": 39,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "item"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "copy.copy"
+     },
+     {
+      "line": 41,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "tick_callback"
+     },
+     {
+      "line": 42,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "poll"
+     },
+     {
+      "line": 44,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "cb"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 34,
+    "switch_points": [
+     [
+      34,
+      "RESUME"
+     ],
+     [
+      37,
+      "call self._pop_ready"
+     ],
+     [
+      39,
+      "JUMP_BACKWARD"
+     ],
+     [
+      39,
+      "call item"
+     ],
+     [
+      40,
+      "call copy.copy"
+     ],
+     [
+      41,
+      "JUMP_BACKWARD"
+     ],
+     [
+      41,
+      "call tick_callback"
+     ],
+     [
+      42,
+      "call poll"
+     ],
+     [
+      44,
+      "JUMP_BACKWARD"
+     ],
+     [
+      44,
+      "call cb"
+     ],
+     [
+      45,
+      "JUMP_BACKWARD"
+     ],
+     [
+      45,
+      "RESUME"
+     ],
+     [
+      45,
+      "YIELD_VALUE"
+     ]
+    ]
+   },
+   "pkg.loop.hub.Hub.remove": {
+    "accesses": [
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "pop"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "item"
+     },
+     {
+      "line": 26,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.loop.hub.Hub.readers",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 26,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "self.readers.pop"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/loop/hub.py",
+    "handoffs": [],
+    "line": 25,
+    "switch_points": [
+     [
+      25,
+      "RESUME"
+     ],
+     [
+      26,
+      "call self.readers.pop"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.__init__": {
+    "accesses": [
+     {
+      "line": 3,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "construction"
+     },
+     {
+      "line": 4,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 2,
+    "switch_points": [
+     [
+      2,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller._register": {
+    "accesses": [
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 6,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 5,
+    "switch_points": [
+     [
+      5,
+      "RESUME"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_poll_start": {
+    "accesses": [
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "attribute"
+     },
+     {
+      "line": 8,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._chans",
+      "via": "iter"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 9,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller._register"
+      ],
+      "text": "self._register"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 7,
+    "switch_points": [
+     [
+      7,
+      "RESUME"
+     ],
+     [
+      9,
+      "JUMP_BACKWARD"
+     ],
+     [
+      9,
+      "call self._register"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable0": {
+    "accesses": [
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 11,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 12,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 13,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 10,
+    "switch_points": [
+     [
+      10,
+      "RESUME"
+     ],
+     [
+      13,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable1": {
+    "accesses": [
+     {
+      "line": 15,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 15,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 16,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 17,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 14,
+    "switch_points": [
+     [
+      14,
+      "RESUME"
+     ],
+     [
+      17,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable10": {
+    "accesses": [
+     {
+      "line": 51,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 51,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 52,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 52,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 53,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 50,
+    "switch_points": [
+     [
+      50,
+      "RESUME"
+     ],
+     [
+      53,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable11": {
+    "accesses": [
+     {
+      "line": 55,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 55,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 56,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 56,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 57,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 54,
+    "switch_points": [
+     [
+      54,
+      "RESUME"
+     ],
+     [
+      57,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable2": {
+    "accesses": [
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 19,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 20,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 21,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 18,
+    "switch_points": [
+     [
+      18,
+      "RESUME"
+     ],
+     [
+      21,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable3": {
+    "accesses": [
+     {
+      "line": 23,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 23,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 24,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 25,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 22,
+    "switch_points": [
+     [
+      22,
+      "RESUME"
+     ],
+     [
+      25,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable4": {
+    "accesses": [
+     {
+      "line": 27,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 27,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 28,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 28,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 29,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 26,
+    "switch_points": [
+     [
+      26,
+      "RESUME"
+     ],
+     [
+      29,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable5": {
+    "accesses": [
+     {
+      "line": 31,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 31,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 32,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 32,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 33,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 30,
+    "switch_points": [
+     [
+      30,
+      "RESUME"
+     ],
+     [
+      33,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable6": {
+    "accesses": [
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 35,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 36,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 36,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 37,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 34,
+    "switch_points": [
+     [
+      34,
+      "RESUME"
+     ],
+     [
+      37,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable7": {
+    "accesses": [
+     {
+      "line": 39,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 39,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 40,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 41,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 38,
+    "switch_points": [
+     [
+      38,
+      "RESUME"
+     ],
+     [
+      41,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable8": {
+    "accesses": [
+     {
+      "line": 43,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 43,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 44,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 44,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 45,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 42,
+    "switch_points": [
+     [
+      42,
+      "RESUME"
+     ],
+     [
+      45,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Poller.on_readable9": {
+    "accesses": [
+     {
+      "line": 47,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 47,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "line": 48,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "line": 48,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 49,
+      "locks": [],
+      "status": "ext",
+      "targets": [],
+      "text": "chan.read"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 46,
+    "switch_points": [
+     [
+      46,
+      "RESUME"
+     ],
+     [
+      49,
+      "call chan.read"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.__init__": {
+    "accesses": [
+     {
+      "line": 61,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "construction"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 61,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.__init__"
+      ],
+      "text": "Poller"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 60,
+    "switch_points": [
+     [
+      60,
+      "RESUME"
+     ],
+     [
+      61,
+      "call Poller"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read0": {
+    "accesses": [
+     {
+      "line": 83,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 83,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable0"
+      ],
+      "text": "self.cycle.on_readable0"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 82,
+    "switch_points": [
+     [
+      82,
+      "RESUME"
+     ],
+     [
+      83,
+      "call self.cycle.on_readable0"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read1": {
+    "accesses": [
+     {
+      "line": 85,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 85,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable1"
+      ],
+      "text": "self.cycle.on_readable1"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 84,
+    "switch_points": [
+     [
+      84,
+      "RESUME"
+     ],
+     [
+      85,
+      "call self.cycle.on_readable1"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read10": {
+    "accesses": [
+     {
+      "line": 103,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 103,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable10"
+      ],
+      "text": "self.cycle.on_readable10"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 102,
+    "switch_points": [
+     [
+      102,
+      "RESUME"
+     ],
+     [
+      103,
+      "call self.cycle.on_readable10"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read11": {
+    "accesses": [
+     {
+      "line": 105,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 105,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable11"
+      ],
+      "text": "self.cycle.on_readable11"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 104,
+    "switch_points": [
+     [
+      104,
+      "RESUME"
+     ],
+     [
+      105,
+      "call self.cycle.on_readable11"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read2": {
+    "accesses": [
+     {
+      "line": 87,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 87,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable2"
+      ],
+      "text": "self.cycle.on_readable2"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 86,
+    "switch_points": [
+     [
+      86,
+      "RESUME"
+     ],
+     [
+      87,
+      "call self.cycle.on_readable2"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read3": {
+    "accesses": [
+     {
+      "line": 89,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 89,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable3"
+      ],
+      "text": "self.cycle.on_readable3"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 88,
+    "switch_points": [
+     [
+      88,
+      "RESUME"
+     ],
+     [
+      89,
+      "call self.cycle.on_readable3"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read4": {
+    "accesses": [
+     {
+      "line": 91,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 91,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable4"
+      ],
+      "text": "self.cycle.on_readable4"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 90,
+    "switch_points": [
+     [
+      90,
+      "RESUME"
+     ],
+     [
+      91,
+      "call self.cycle.on_readable4"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read5": {
+    "accesses": [
+     {
+      "line": 93,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 93,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable5"
+      ],
+      "text": "self.cycle.on_readable5"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 92,
+    "switch_points": [
+     [
+      92,
+      "RESUME"
+     ],
+     [
+      93,
+      "call self.cycle.on_readable5"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read6": {
+    "accesses": [
+     {
+      "line": 95,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 95,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable6"
+      ],
+      "text": "self.cycle.on_readable6"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 94,
+    "switch_points": [
+     [
+      94,
+      "RESUME"
+     ],
+     [
+      95,
+      "call self.cycle.on_readable6"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read7": {
+    "accesses": [
+     {
+      "line": 97,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 97,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable7"
+      ],
+      "text": "self.cycle.on_readable7"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 96,
+    "switch_points": [
+     [
+      96,
+      "RESUME"
+     ],
+     [
+      97,
+      "call self.cycle.on_readable7"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read8": {
+    "accesses": [
+     {
+      "line": 99,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 99,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable8"
+      ],
+      "text": "self.cycle.on_readable8"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 98,
+    "switch_points": [
+     [
+      98,
+      "RESUME"
+     ],
+     [
+      99,
+      "call self.cycle.on_readable8"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.on_read9": {
+    "accesses": [
+     {
+      "line": 101,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 101,
+      "locks": [],
+      "status": "proj",
+      "targets": [
+       "pkg.transport.redis.Poller.on_readable9"
+      ],
+      "text": "self.cycle.on_readable9"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 100,
+    "switch_points": [
+     [
+      100,
+      "RESUME"
+     ],
+     [
+      101,
+      "call self.cycle.on_readable9"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.register_with_event_loop": {
+    "accesses": [
+     {
+      "line": 63,
+      "locks": [],
+      "locks_with_entry": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Transport.cycle",
+      "via": "attribute"
+     }
+    ],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 81,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "loop.on_tick.add"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 62,
+    "switch_points": [
+     [
+      62,
+      "RESUME"
+     ],
+     [
+      81,
+      "call loop.on_tick.add"
+     ]
+    ]
+   },
+   "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start": {
+    "accesses": [],
+    "acquires": [],
+    "async": false,
+    "blocking": [],
+    "blocks_via": [],
+    "calls": [
+     {
+      "line": 67,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "cycle_poll_start"
+     },
+     {
+      "line": 69,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 70,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 71,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 72,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 73,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 74,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 75,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 76,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 77,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 78,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 79,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     },
+     {
+      "line": 80,
+      "locks": [],
+      "status": "unresolved",
+      "targets": [],
+      "text": "add_reader"
+     }
+    ],
+    "entry_locks": [],
+    "file": "pkg/transport/redis.py",
+    "handoffs": [],
+    "line": 66,
+    "switch_points": [
+     [
+      66,
+      "RESUME"
+     ],
+     [
+      67,
+      "call cycle_poll_start"
+     ],
+     [
+      69,
+      "call add_reader"
+     ],
+     [
+      70,
+      "call add_reader"
+     ],
+     [
+      71,
+      "call add_reader"
+     ],
+     [
+      72,
+      "call add_reader"
+     ],
+     [
+      73,
+      "call add_reader"
+     ],
+     [
+      74,
+      "call add_reader"
+     ],
+     [
+      75,
+      "call add_reader"
+     ],
+     [
+      76,
+      "call add_reader"
+     ],
+     [
+      77,
+      "call add_reader"
+     ],
+     [
+      78,
+      "call add_reader"
+     ],
+     [
+      79,
+      "call add_reader"
+     ],
+     [
+      80,
+      "JUMP_BACKWARD"
+     ],
+     [
+      80,
+      "call add_reader"
+     ]
+    ]
+   }
+  },
+  "limits": [
+   "state kept outside Python objects (a database, ZooKeeper nodes, files) is invisible: only attributes and module globals are accesses",
+   "closure variables (nonlocal) and objects reached through unknown receivers are not state items (except the closure cells, locals and parameters a function hands to a thread or pool task it starts; index/start_sharing.py); an element of a container has a class only when every store into it agrees; attribute accesses on receivers of unknown class are counted as unresolved_accesses",
+   "an object built in a function and written there before it is published (e.g. stored into a shared container) is treated as shared: only writes to self inside __init__ are construction",
+   "the classes of an expression come from assignments, annotations and resolved call sites; an object built by a factory the analysis cannot resolve has no class, and its calls are unresolved",
+   "one context per start site group; two threads running the same entry are not paired with each other, and contexts with the same entries under different models (a handler that may be threading or gevent) are alternatives, never paired",
+   "the caller context assumes any public function may run on any user thread; whether an object is shared between them is a question, not a fact",
+   "windows are within one loop iteration; a window across calls runs from a read in the function or in a callee that reads the item itself to a write in the function or one or two calls deep, under the thread rules only; a read deeper in a callee is not a check of that function",
+   "switch points are for the interpreter that compiled the code here; operators are assumed to run C code",
+   "aliases are found only through call sites the facts resolve: a function also called from code outside the project (a public constructor a user calls with another queue) is still a must-alias when every project call site agrees",
+   "owner paths know which object an access touches only by the attribute it is reached through (one key for every object of the owner class, whichever subclass or construction site built the owner); allocation sites come from resolved project call sites (as must-aliases do), so an object user code takes out of an owner, to call it directly or pass it to a public constructor, is a sharing question, not a fact",
+   "a callable is followed into an event loop only through attributes and containers the analysis can name; a queue reached through an unknown receiver, a tuple element or a library loop's internals is not followed, and a virtual hand-off reaches every implementation's loop"
+  ],
+  "loop_candidates": [
+   {
+    "_all_windows": [],
+    "accesses": [
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "attribute"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller._register",
+      "line": 6,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "write",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable0",
+      "line": 11,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable0",
+      "line": 12,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable1",
+      "line": 15,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable1",
+      "line": 16,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable10",
+      "line": 51,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable10",
+      "line": 52,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable11",
+      "line": 55,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable11",
+      "line": 56,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable2",
+      "line": 19,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable2",
+      "line": 20,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable3",
+      "line": 23,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable3",
+      "line": 24,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable4",
+      "line": 27,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable4",
+      "line": 28,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable5",
+      "line": 31,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable5",
+      "line": 32,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable6",
+      "line": 35,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     },
+     {
+      "context": "loop:pkg.loop.hub.Hub",
+      "file": "pkg/transport/redis.py",
+      "function": "pkg.transport.redis.Poller.on_readable6",
+      "line": 36,
+      "locks": [],
+      "name": "",
+      "owner": [],
+      "path": [],
+      "rw": "read",
+      "state": "pkg.transport.redis.Poller._fd_to_chan",
+      "via": "item"
+     }
+    ],
+    "aliases": [],
+    "callbacks": [
+     "pkg.transport.redis.Transport.on_read0",
+     "pkg.transport.redis.Transport.on_read1",
+     "pkg.transport.redis.Transport.on_read10",
+     "pkg.transport.redis.Transport.on_read11",
+     "pkg.transport.redis.Transport.on_read2",
+     "pkg.transport.redis.Transport.on_read3",
+     "pkg.transport.redis.Transport.on_read4",
+     "pkg.transport.redis.Transport.on_read5",
+     "pkg.transport.redis.Transport.on_read6",
+     "pkg.transport.redis.Transport.on_read7",
+     "pkg.transport.redis.Transport.on_read8",
+     "pkg.transport.redis.Transport.on_read9",
+     "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+    ],
+    "caller_caller": false,
+    "caller_gil": "",
+    "caller_only": false,
+    "caller_pairs": [],
+    "caller_steps": [],
+    "common_lockset": [],
+    "confidence": "structure+interface",
+    "contexts": [
+     "loop:pkg.loop.hub.Hub"
+    ],
+    "depends_on_sharing": false,
+    "gil": "no-window",
+    "gil_note": "one project event loop (loop:pkg.loop.hub.Hub, structure+interface): each access runs inside one callback, which the loop runs whole; only the order of whole callbacks is open. No window is judged and none is called unreachable: until the code shows the loop's callbacks run only on its thread, the thread rules stand for every other context",
+    "kind": "cross-context",
+    "loop_note": "one project event loop: callbacks of loop:pkg.loop.hub.Hub (structure+interface)",
+    "loop_question": "Are `Hub`'s callbacks and `Hub.add` / `Hub.add_reader` / `Hub.call_soon` called only from the loop's thread?",
+    "may_aliases": [],
+    "notes": [
+     "project event loop loop:pkg.loop.hub.Hub: accesses in 13 runs of the loop (pkg.transport.redis.Transport.on_read0, pkg.transport.redis.Transport.on_read1, pkg.transport.redis.Transport.on_read10, pkg.transport.redis.Transport.on_read11, pkg.transport.redis.Transport.on_read2, pkg.transport.redis.Transport.on_read3, ...); one runs whole before the other, so the open question is their order, not an interleaving (ranking only)"
+    ],
+    "one_loop": true,
+    "owner_only": false,
+    "owners": [],
+    "pairs": [
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable0",
+       "line": 11,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read0 (callback)",
+        "pkg.transport.redis.Transport.on_read0:83",
+        "pkg.transport.redis.Poller.on_readable0"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable0",
+       "line": 12,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read0 (callback)",
+        "pkg.transport.redis.Transport.on_read0:83",
+        "pkg.transport.redis.Poller.on_readable0"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable1",
+       "line": 15,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read1 (callback)",
+        "pkg.transport.redis.Transport.on_read1:85",
+        "pkg.transport.redis.Poller.on_readable1"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable1",
+       "line": 16,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read1 (callback)",
+        "pkg.transport.redis.Transport.on_read1:85",
+        "pkg.transport.redis.Poller.on_readable1"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable10",
+       "line": 51,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read10 (callback)",
+        "pkg.transport.redis.Transport.on_read10:103",
+        "pkg.transport.redis.Poller.on_readable10"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller.on_readable10",
+       "line": 52,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.on_read10 (callback)",
+        "pkg.transport.redis.Transport.on_read10:103",
+        "pkg.transport.redis.Poller.on_readable10"
+       ],
+       "rw": "read",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      },
+      {
+       "context": "loop:pkg.loop.hub.Hub",
+       "file": "pkg/transport/redis.py",
+       "function": "pkg.transport.redis.Poller._register",
+       "line": 6,
+       "locks": [],
+       "name": "",
+       "owner": [],
+       "path": [
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start (callback)",
+        "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start:67",
+        "pkg.transport.redis.Poller.on_poll_start:9",
+        "pkg.transport.redis.Poller._register"
+       ],
+       "rw": "write",
+       "state": "pkg.transport.redis.Poller._fd_to_chan",
+       "via": "item"
+      }
+     ]
+    ],
+    "project_loop": "loop:pkg.loop.hub.Hub",
+    "question": "",
+    "readers": [
+     "pkg.transport.redis.Poller.on_readable0",
+     "pkg.transport.redis.Poller.on_readable1",
+     "pkg.transport.redis.Poller.on_readable10",
+     "pkg.transport.redis.Poller.on_readable11",
+     "pkg.transport.redis.Poller.on_readable2",
+     "pkg.transport.redis.Poller.on_readable3",
+     "pkg.transport.redis.Poller.on_readable4",
+     "pkg.transport.redis.Poller.on_readable5",
+     "pkg.transport.redis.Poller.on_readable6",
+     "pkg.transport.redis.Poller.on_readable7",
+     "pkg.transport.redis.Poller.on_readable8",
+     "pkg.transport.redis.Poller.on_readable9"
+    ],
+    "score": 0,
+    "script_contexts": [],
+    "script_only": false,
+    "state": "pkg.transport.redis.Poller._fd_to_chan",
+    "step_pairs": [],
+    "windows": [],
+    "write_lockset": [],
+    "writers": [
+     "pkg.transport.redis.Poller._register"
+    ]
+   }
+  ],
+  "project_loops": {
+   "loop:pkg.loop.hub.Hub": {
+    "callbacks": [
+     "pkg.transport.redis.Transport.on_read0",
+     "pkg.transport.redis.Transport.on_read1",
+     "pkg.transport.redis.Transport.on_read10",
+     "pkg.transport.redis.Transport.on_read11",
+     "pkg.transport.redis.Transport.on_read2",
+     "pkg.transport.redis.Transport.on_read3",
+     "pkg.transport.redis.Transport.on_read4",
+     "pkg.transport.redis.Transport.on_read5",
+     "pkg.transport.redis.Transport.on_read6",
+     "pkg.transport.redis.Transport.on_read7",
+     "pkg.transport.redis.Transport.on_read8",
+     "pkg.transport.redis.Transport.on_read9",
+     "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+    ],
+    "class": "pkg.loop.hub.Hub",
+    "cross_thread": [
+     {
+      "function": "pkg.loop.hub.Hub.call_soon",
+      "why": "public and takes a lock"
+     }
+    ],
+    "done_callback_threads": [],
+    "drains": {
+     "pkg.loop.hub.Hub._ready": [
+      "pkg.loop.hub.Hub.create_loop"
+     ],
+     "pkg.loop.hub.Hub.on_tick": [
+      "pkg.loop.hub.Hub.create_loop"
+     ],
+     "pkg.loop.hub.Hub.readers": [
+      "pkg.loop.hub.Hub.create_loop"
+     ]
+    },
+    "handoff_methods": [
+     "pkg.loop.hub.Hub.add",
+     "pkg.loop.hub.Hub.add_reader",
+     "pkg.loop.hub.Hub.call_soon"
+    ],
+    "handoffs": [
+     {
+      "api": "loop.on_tick <- on_poll_start",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop",
+      "line": 81,
+      "slot": "pkg.loop.hub.Hub.on_tick",
+      "targets": [
+       "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 69,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read0"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 70,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read1"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 71,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read2"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 72,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read3"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 73,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read4"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 74,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read5"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 75,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read6"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 76,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read7"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 77,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read8"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 78,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read9"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 79,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read10"
+      ]
+     },
+     {
+      "api": "add_reader()",
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop.on_poll_start",
+      "line": 80,
+      "slot": "pkg.loop.hub.Hub.readers",
+      "targets": [
+       "pkg.transport.redis.Transport.on_read11"
+      ]
+     }
+    ],
+    "question": "Are `Hub`'s callbacks and `Hub.add` / `Hub.add_reader` / `Hub.call_soon` called only from the loop's thread?",
+    "receivers": [
+     {
+      "confidence": "structure+interface",
+      "function": "pkg.transport.redis.Transport.register_with_event_loop",
+      "handoff_uses": [
+       "add_reader"
+      ],
+      "members": [
+       "add_reader",
+       "on_tick"
+      ],
+      "parameter": "loop",
+      "why": "the only one of 1 structurally detected loop class(es) whose methods, properties and attributes contain every member used on `loop`"
+     }
+    ]
+   }
+  },
+  "questions": [
+   {
+    "about": "pkg.loop.hub.Hub",
+    "evidence": [
+     "pkg.loop.hub.Hub.readers: pkg.loop.hub.Hub.remove reads at pkg/loop/hub.py:26, writes at line 26 (locks in common: none)"
+    ],
+    "id": "Q1",
+    "question": "Is one `pkg.loop.hub.Hub` object used by several threads at once?",
+    "states": [
+     "pkg.loop.hub.Hub.readers"
+    ]
+   },
+   {
+    "about": "pkg.transport.redis.Poller",
+    "evidence": [
+     "pkg.transport.redis.Poller._fd_to_chan: pkg.transport.redis.Poller._register reads at pkg/transport/redis.py:6, writes at line 6 (locks in common: none)",
+     "pkg.transport.redis.Poller._register: read pkg.transport.redis.Poller._fd_to_chan at line 6 -> write pkg.transport.redis.Poller._fd_to_chan at line 6: no switch point"
+    ],
+    "id": "Q2",
+    "question": "Is one `pkg.transport.redis.Poller` object used by several threads at once?",
+    "states": [
+     "pkg.transport.redis.Poller._fd_to_chan"
+    ]
+   }
+  ],
+  "unresolved_accesses": 2
+ }
+}

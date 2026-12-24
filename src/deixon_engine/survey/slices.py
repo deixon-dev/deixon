@@ -255,7 +255,8 @@ spec cannot be both Alloy and TLA+.
 ``depth_slices`` is the backstop; the primary gate is the eligibility threshold:
 a proposal is *eligible* for depth when its post-MMR score clears ``depth_threshold``
 (policy ``first_look.depth_threshold``, default 1.5), or it is the discounted kin of an
-eligible proposal (one hop: the same-bug-other-place candidates MMR discounts). Every
+eligible proposal (one hop: the same-bug-other-place candidates MMR discounts, read before
+kin narrowing, so kin past ``KIN_CAP`` clear too). Every
 eligible proposal must be chosen, skipped with a reason, or screened-falsified with a
 reason -- a skip below the spend line is owed-debt, recorded as such; a discounted kin
 may be skipped as ``kin of <representative id>`` (validated strictly: the cited id
@@ -632,6 +633,10 @@ class SliceProposal:
     # rank order, capped at KIN_CAP. The discount hides below-screen kin from the ranked list; the
     # pointer lets a reader viewing this proposal find them (and choose them as companions, one slot)
     discounted_kin: list[dict] = field(default_factory=list)
+    # silence counter (0.8.0 D2): the kin ids the KIN_CAP narrowing dropped, in rank order. The
+    # counter is len(kin_dropped_ids) -- one source of truth, no separate int -- and a "more" signal
+    # beside it names the counts for readers of signals
+    kin_dropped_ids: list[str] = field(default_factory=list)
     # project event loops (module docstring, "Project event loops") and reader linking
     # (``_add_proposal_readers``): ``readers``, per state item, the functions whose READ of it is in a
     # one-loop ordering pair (a stale read in a callback is the bug, so the spec must reach them too;
@@ -652,8 +657,8 @@ class SliceProposal:
     floor: bool = False
     # depth eligibility (module docstring, "Budget"): ``eligible`` when the post-MMR score
     # clears the depth threshold, or the proposal is the discounted kin of an eligible one (one
-    # hop); ``eligible_why`` cites the score or the representative. ``severity`` is the advisory
-    # consequence class (gates nothing, orders nothing).
+    # hop over the pre-narrowing kin list); ``eligible_why`` cites the score or the
+    # representative. ``severity`` is the advisory consequence class (gates nothing, orders nothing).
     severity: int = 0
     severity_why: str = ""
     eligible: bool = False
@@ -785,7 +790,8 @@ _DV_COST_COMP = 1.0
 _DV_COST_EACH = 0.1
 
 # Eligibility for depth (module docstring, "Budget"): a proposal is eligible when its post-MMR
-# score clears DEPTH_THRESHOLD, or it is the discounted kin of an eligible proposal (one hop). The
+# score clears DEPTH_THRESHOLD, or it is the discounted kin of an eligible proposal (one hop over
+# the pre-narrowing kin list). The
 # threshold was fixed in advance on development operating points (minimum true-hit scores of 1.64 and
 # 2.08 on two sets, rounded down to 1.5): it sits between typical caller-only maxima and cross-context
 # minima, so single-threaded-quiet trees model ~nothing while demoted-but-supported caller pairs
@@ -863,10 +869,11 @@ def _assign_disposition(out: list, answers, owner_of: dict) -> None:
 def _assign_eligibility(out: list, threshold: float) -> None:
     """Per-proposal severity + depth eligibility (module docstring, "Budget").
 
-    Runs after MMR and kin selection: eligibility reads the post-MMR score and the narrowed kin
-    pointers. The kin exemption is one hop: a below-threshold proposal is eligible when an
-    eligible representative lists it in ``discounted_kin`` (the same-bug-other-place candidates
-    MMR discounts, which is why kin pointers exist; boundary true hits can clear this way)."""
+    Runs after MMR, before kin selection: eligibility reads the post-MMR score and the full
+    (pre-narrowing) kin list, since MMR discounts the full list. The kin exemption is one hop: a
+    below-threshold proposal is eligible when an eligible representative lists it in
+    ``discounted_kin`` (the same-bug-other-place candidates MMR discounts, which is why kin
+    pointers exist; boundary true hits can clear this way)."""
     for p in out:
         p.severity, p.severity_why = _severity_of(p.properties)
         if p.score >= threshold:
@@ -2120,10 +2127,11 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         # so its claim list is identical by construction). The feed self-dedups; src.claims stays verbatim.
         contracts = (getattr(facts, "_derived", None) or {}).get("contracts") or []
         claims += contract_claims(contracts, involved, states)
+        n_claims = len(claims)       # the pre-clip count: B reads all, the hints clip (0.8.0 D2)
         claims = claims[:MAX_CLAIMS]
         race_only = any(m["kind"] == "race" for m in members) and not any(m["kind"] == "pattern" for m in members)
         heat, fired = sibling_heat(hist, involved if history_scope == "involved" else funcs) if race_only else (0, [])
-        B = min(CLAIM_CAP, CLAIM_EACH * len(claims) + SIBLING_EACH * (1 if heat else 0))
+        B = min(CLAIM_CAP, CLAIM_EACH * n_claims + SIBLING_EACH * (1 if heat else 0))
         H, hc, hf = history_factor(hist, involved if history_scope == "involved" else funcs)
         hs.append(H)
         r = max((risk.get(m, 0) for m in modnames), default=0)
@@ -2144,8 +2152,12 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             src_word = "docstring/comment" if c.get("kind") in ("docstring", "comment") else c.get("kind")
             sigs.append(Signal("claim", f"{src_word} of {c['function']} at {c['where']}", c["text"],
                                f"+{CLAIM_EACH:.2f}" if B else "hint", CLAIM_EACH, CLAIM_LABEL))
+        if n_claims > len(claims):
+            sigs.append(Signal("more", "propose_slices",
+                               f"{n_claims - len(claims)} more claims not shown ({len(claims)} of {n_claims} "
+                               f"as hints); B counts all {n_claims}", "hint", 0.0))
         if heat:
-            room = CLAIM_EACH * len(claims) < CLAIM_CAP
+            room = CLAIM_EACH * n_claims < CLAIM_CAP
             sigs.append(Signal("sibling", "git log",
                                f"{heat} race-fix commit{'s' if heat != 1 else ''} in sibling scope "
                                f"{', '.join(fired)} (none touching the involved functions)",
@@ -2238,8 +2250,10 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
     _order_pattern_track(out, getattr(index, "language", "python"))
     budget = _budget(root)
     _screen_reminder(notes, seen_in, budget, state_rel(root, "policy.yaml"))
-    _select_kin(out, {t: _scaled_depth(budget["screen_slices"], seen_in.get(t, 0)) for t in (SCORED, PATTERN)})
+    # eligibility before kin selection (0.8.0 D2): the one-hop exemption reads the full kin list,
+    # as the exemption's own docstring promises (MMR discounts the full list); narrowing is presentation
     _assign_eligibility(out, budget["depth_threshold"])
+    _select_kin(out, {t: _scaled_depth(budget["screen_slices"], seen_in.get(t, 0)) for t in (SCORED, PATTERN)})
     _assign_disposition(out, answers, owner_of)
     owner = {s: p for p in out for s in p.state}
     for s1, s2 in sorted(links):
@@ -2373,11 +2387,14 @@ def _structural_track(index: CodeIndex, facts, *, hist=None, risk=None, r_max: i
         ev = structural_evidence(x, bool(outside))
         E = sum(c * DECAY ** j for j, c in enumerate(ev))
         claims = []
+        n_claims = 0
         if claims_of is not None:
             for f in x["functions"]:
                 claims += claims_of(f)
-            claims = structural_hints(claims)[:MAX_CLAIMS]
-        B = min(CLAIM_CAP, CLAIM_EACH * len(claims))
+            claims = structural_hints(claims)
+            n_claims = len(claims)   # the pre-clip count: B reads all, the claim signals clip (0.8.0 D2)
+            claims = claims[:MAX_CLAIMS]
+        B = min(CLAIM_CAP, CLAIM_EACH * n_claims)
         H, hc, hf = history_factor(hist, x["functions"])
         modnames = {m for f in [x["file"]] + [index.symbols[w].file for w in x["functions"]
                                                if w in (index.symbols or {})]
@@ -2411,6 +2428,10 @@ def _structural_track(index: CodeIndex, facts, *, hist=None, risk=None, r_max: i
         for c in claims:
             sigs.append(Signal("claim", f"docstring/comment of {c['function']} at {c['where']}", c["text"],
                                f"+{CLAIM_EACH:.2f}" if B else "hint", CLAIM_EACH, CLAIM_LABEL))
+        if n_claims > len(claims):
+            sigs.append(Signal("more", "propose_slices structural",
+                               f"{n_claims - len(claims)} more claims not shown ({len(claims)} of {n_claims} "
+                               f"as hints); B counts all {n_claims}", "hint", 0.0))
         if hist is not None and hist.available:
             sigs.append(Signal("history", "git log", f"most-changed class method: {hc} commits; most "
                                f"fix-like: {hf} commits", f"x{H:.3f}", round(H, 4)))
@@ -2661,7 +2682,9 @@ def _select_kin(props: list, screen) -> None:
     Below-screen kin first (their track rank is past the screen, so the ranked list hides them and the
     pointer is their only discovery path), then above-screen kin, each by track rank; the kept entries
     are shown in rank order with their track rank attached. ``screen`` is per-track depths or a
-    number; ``<= 0`` (the screen disabled) keeps the nearest kin by track rank."""
+    number; ``<= 0`` (the screen disabled) keeps the nearest kin by track rank. Narrowing is
+    presentation: eligibility already read the full list (``_assign_eligibility`` runs first), and the
+    narrowed-out ids land in ``kin_dropped_ids`` with a "more" signal naming the counts."""
     by_id = {p.id: p for p in props}
 
     def above(e) -> bool:
@@ -2673,10 +2696,18 @@ def _select_kin(props: list, screen) -> None:
         if not p.discounted_kin:
             continue
         key = lambda e: (above(e), by_id[e["id"]].track_rank)
-        kept = sorted(p.discounted_kin, key=key)[:KIN_CAP]
+        ordered = sorted(p.discounted_kin, key=key)
+        kept, dropped = ordered[:KIN_CAP], ordered[KIN_CAP:]
         for e in kept:
             e["track_rank"] = by_id[e["id"]].track_rank
         p.discounted_kin = sorted(kept, key=lambda e: e["rank"])
+        p.kin_dropped_ids = [e["id"] for e in sorted(dropped, key=lambda e: e["rank"])]
+        if dropped:
+            total = len(ordered)
+            p.signals.append(Signal("more", "propose_slices",
+                                    f"{len(dropped)} more kin not shown ({len(kept)} of {total} kept); "
+                                    f"eligibility reads all {total}; dropped ids in kin_dropped_ids",
+                                    "hint", 0.0))
 
 
 def _relations(facts, struct: "_Structure", involved) -> dict:
