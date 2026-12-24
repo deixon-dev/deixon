@@ -8506,6 +8506,7 @@ class _Analysis:
         self._q_answers = {k: v for k, v in facts_answers(getattr(e, "root", None)).items()
                            if k.startswith(("process_lock:", "loop:"))}
         self._process_sharing: dict = {"items": {}, "contexts": []}
+        self._pp_drops: list[dict] = []      # parent-parent pairs the thread rules dropped (named, not silent)
         if PROCESS_SHARING:
             from .process_sharing import process_sharing
             self._process_sharing = process_sharing(self, ctxs)
@@ -8746,6 +8747,8 @@ class _Analysis:
                 "starts", "not_shared", "fork_while_threads", "unresolved")}
             facts.process_facts["items"] = {k: dict(v) for k, v in sorted(self._process_sharing.get("items", {}).items())}
             facts.process_facts["at_fork_child"] = list(getattr(self, "at_fork_child", []))
+            if self._pp_drops:
+                facts.process_facts["parent_parent_dropped"] = self._pp_drops
         if self._signal_masks:
             facts.signal_facts = self._signal_masks
         if self._procs:
@@ -9086,7 +9089,12 @@ class _Analysis:
             if not any(x[1].rw == "write" for x in xs):
                 continue
             life = info["kind"] == "lifecycle"
+            what = {"shm": "a shared-memory object (multiprocessing Value/Array/RawValue/RawArray or shared_memory)",
+                    "proxy": "a multiprocessing manager proxy (each method one RPC: a read-modify-write is two)",
+                    "lifecycle": "a child process's lifecycle (its exit is a write by the child; exitcode, "
+                                 "is_alive() and waitpid read and reap; join(timeout) reads)"}[info["kind"]]
             pairs, locked = [], 0
+            pp: list[tuple] = []              # parent-parent write-involving pairs: judged by the thread rules below
             for i, x in enumerate(xs):
                 rx = x[1].sharing
                 if rx[0] == "child" and x[1].rw == "write" and not life and extra.get(x[0].id, {}).get("several"):
@@ -9097,7 +9105,8 @@ class _Analysis:
                         continue
                     ry = y[1].sharing
                     if rx[0] == ry[0] == "parent":
-                        continue                  # the parent's own uses: the thread rules' business
+                        pp.append((x, y))         # the parent's own uses: judged by the thread rules below
+                        continue
                     if (rx[0] == "parent" and y[0].id not in rx[1]) or (ry[0] == "parent" and x[0].id not in ry[1]):
                         continue
                     if rx[0] == ry[0] == "child":
@@ -9108,66 +9117,168 @@ class _Analysis:
                     if x[3] & y[3]:
                         locked += 1               # counted, never dropped
                     pairs.append(tuple(sorted((x, y), key=lambda z: (z[0].id, _raw_order(z)))))
-            if not pairs:
+            if not pairs and not pp:
                 continue
-            c0 = self._candidate(state, "cross-context", pairs, xs)
-            c = ProcessCandidate(**{f.name: getattr(c0, f.name) for f in fields(Candidate)})
-            c.one_loop, c.loop_note = False, ""
-            pcs = sorted({x[0].id for p in pairs for x in p if x[0].kind == "process"})
-            c.item_kind, c.process_contexts, c.inherited = info["kind"], pcs, bool(info.get("inherited"))
-            c.start_method = sorted(set().union(*(extra.get(p, {}).get("methods", set()) for p in pcs)))
-            c.locked_pairs = locked
-            lock_ans = self._q_answers.get(f"process_lock:{state}") if locked == len(pairs) else None
-            if locked == len(pairs):
-                common = sorted(set().union(*(x[3] & y[3] for x, y in pairs)))
-                c.lock_question = (
-                    f"Is {', '.join('`' + k + '`' for k in common)} one object in both processes, held around both "
-                    f"accesses? Threading locks copy on fork; spawn/forkserver make new ones; name matches may "
-                    f"differ.")   # no "Answer ..." sentence: the form's numbered choices name yes/no/unknown,
-                                  # and the message must fit FORM_LIMIT with them
-                if lock_ans is None:
-                    c.notes.append(f"every pair holds a lock in common ({', '.join(common)}); across processes "
-                                   f"it may exclude nothing, so the candidate stays, ranked lower, with a question")
-                else:
-                    from ..deploy.answers import UNKNOWN, answered_by
-                    yes = lock_ans.get("answer") is True
-                    c._lock_answer = yes          # not a dataclass field: the facts' JSON keeps its bytes
-                    if yes:
-                        c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), and it is one "
-                                       f"object in both processes, held around both accesses ({answered_by(lock_ans)}, "
-                                       f"process_lock:{state}): the lock excludes the pairs, so the candidate ranks "
-                                       f"lower still (never dropped)")
-                    elif lock_ans.get("answer") == UNKNOWN:
-                        # unknown maps to no (the provisional benefit-of-doubt ends once unsure is declared)
-                        c.lock_question = ""
-                        c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), assumed "
-                                       f"(person unsure, {answered_by(lock_ans)}, process_lock:{state}): it excludes "
-                                       f"nothing, so the candidate is not ranked lower for it")
-                    else:
-                        c.lock_question = ""
-                        c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), but it is not "
-                                       f"one object held around both accesses ({answered_by(lock_ans)}, "
-                                       f"process_lock:{state}): it excludes nothing, so the candidate is not ranked "
-                                       f"lower for it")
-            elif locked:
-                c.notes.append(f"{locked} of {len(pairs)} pair(s) hold a lock in common (not dropped)")
-            what = {"shm": "a shared-memory object (multiprocessing Value/Array/RawValue/RawArray or shared_memory)",
-                    "proxy": "a multiprocessing manager proxy (each method one RPC: a read-modify-write is two)",
-                    "lifecycle": "a child process's lifecycle (its exit is a write by the child; exitcode, "
-                                 "is_alive() and waitpid read and reap; join(timeout) reads)"}[info["kind"]]
-            c.notes.append(f"{what}; shared with {', '.join(pcs)} ({'; '.join(info.get('how', []))}); start "
-                           f"method {', '.join(c.start_method) or '?'}; the parent's uses counted lie between the start "
-                           f"and a join() with no timeout")
-            if info["kind"] == "shm":
-                c.notes.append("Value(lock=True) takes its lock for each .value access, so a read-modify-write "
-                               "(v.value += 1) is two locked steps, not one")
-            ft = sorted({t for p in pcs for t in fwt.get(p, [])})
-            if ft:
-                c.fork_threads = ft
-                c.notes.append("fork while other threads may be live (a lock another thread holds at the fork "
-                               "stays held in the child): " + "; ".join(ft[:3]))
-            out.append(c)
+            c = self._process_candidate(state, pairs, xs, info, extra, fwt, locked, what) if pairs else None
+            if pp:
+                self._parent_parent_pairs(state, xs, pp, life, what, c, out)
+            if c is not None:
+                out.append(c)
         return out
+
+    def _process_candidate(self, state: str, pairs: list, xs: list, info: dict, extra: dict, fwt: dict,
+                           locked: int, what: str) -> ProcessCandidate:
+        """The unchanged cross-process candidate (parent-child or child-child), built only when ``pairs`` is
+        non-empty. Parent-parent pairs never enter it: they are judged by the thread rules and emitted as
+        separate plain Candidates by ``_parent_parent_pairs``."""
+        c0 = self._candidate(state, "cross-context", pairs, xs)
+        c = ProcessCandidate(**{f.name: getattr(c0, f.name) for f in fields(Candidate)})
+        c.one_loop, c.loop_note = False, ""
+        pcs = sorted({x[0].id for p in pairs for x in p if x[0].kind == "process"})
+        c.item_kind, c.process_contexts, c.inherited = info["kind"], pcs, bool(info.get("inherited"))
+        c.start_method = sorted(set().union(*(extra.get(p, {}).get("methods", set()) for p in pcs)))
+        c.locked_pairs = locked
+        lock_ans = self._q_answers.get(f"process_lock:{state}") if locked == len(pairs) else None
+        if locked == len(pairs):
+            common = sorted(set().union(*(x[3] & y[3] for x, y in pairs)))
+            c.lock_question = (
+                f"Is {', '.join('`' + k + '`' for k in common)} one object in both processes, held around both "
+                f"accesses? Threading locks copy on fork; spawn/forkserver make new ones; name matches may "
+                f"differ.")   # no "Answer ..." sentence: the form's numbered choices name yes/no/unknown,
+                              # and the message must fit FORM_LIMIT with them
+            if lock_ans is None:
+                c.notes.append(f"every pair holds a lock in common ({', '.join(common)}); across processes "
+                               f"it may exclude nothing, so the candidate stays, ranked lower, with a question")
+            else:
+                from ..deploy.answers import UNKNOWN, answered_by
+                yes = lock_ans.get("answer") is True
+                c._lock_answer = yes          # not a dataclass field: the facts' JSON keeps its bytes
+                if yes:
+                    c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), and it is one "
+                                   f"object in both processes, held around both accesses ({answered_by(lock_ans)}, "
+                                   f"process_lock:{state}): the lock excludes the pairs, so the candidate ranks "
+                                   f"lower still (never dropped)")
+                elif lock_ans.get("answer") == UNKNOWN:
+                    # unknown maps to no (the provisional benefit-of-doubt ends once unsure is declared)
+                    c.lock_question = ""
+                    c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), assumed "
+                                   f"(person unsure, {answered_by(lock_ans)}, process_lock:{state}): it excludes "
+                                   f"nothing, so the candidate is not ranked lower for it")
+                else:
+                    c.lock_question = ""
+                    c.notes.append(f"every pair holds a lock in common ({', '.join(common)}), but it is not "
+                                   f"one object held around both accesses ({answered_by(lock_ans)}, "
+                                   f"process_lock:{state}): it excludes nothing, so the candidate is not ranked "
+                                   f"lower for it")
+        elif locked:
+            c.notes.append(f"{locked} of {len(pairs)} pair(s) hold a lock in common (not dropped)")
+        c.notes.append(f"{what}; shared with {', '.join(pcs)} ({'; '.join(info.get('how', []))}); start "
+                       f"method {', '.join(c.start_method) or '?'}; the parent's uses counted lie between the start "
+                       f"and a join() with no timeout")
+        if info["kind"] == "shm":
+            c.notes.append("Value(lock=True) takes its lock for each .value access, so a read-modify-write "
+                           "(v.value += 1) is two locked steps, not one")
+        ft = sorted({t for p in pcs for t in fwt.get(p, [])})
+        if ft:
+            c.fork_threads = ft
+            c.notes.append("fork while other threads may be live (a lock another thread holds at the fork "
+                           "stays held in the child): " + "; ".join(ft[:3]))
+        return c
+
+    def _parent_parent_pairs(self, state: str, xs: list, pp: list, life: bool, what: str,
+                             sibling: Candidate | None, out: list) -> None:
+        """Judge a process-shared state's parent-parent write-involving pairs by the thread rules and append any
+        surviving plain Candidate(s) to ``out``; name every dropped subset in ``self._pp_drops`` and, when a sibling
+        ProcessCandidate exists, in its notes.
+
+        Order matters: the cids intersection gate comes first (a pair over disjoint child stretches is two different
+        runs, not a dropped conflict — silent), then lifecycle, ``_quiet``, common locks (thread polarity: dropped,
+        opposite of the cross-process loop), ``_ordered``, ``_pair_kind``, then the context split. Same-context caller
+        pairs go through ``_caller_pairs`` (caller-caller), except a same-function pair (``x[2] == y[2]``): a single
+        parent read-modify-write is the parent side of the parent-child candidate already emitted, so it is out of
+        scope here (C1 alternative)."""
+        cross, escaped = [], []
+        caller_entries: dict[int, tuple] = {}      # caller-ctx entries of the caller pairs that survive every gate
+        drops: dict[str, dict] = {}
+
+        def drop(x, y, reason: str, locks: frozenset = frozenset()) -> None:
+            rec = drops.setdefault(reason, {"functions": set(), "contexts": set(), "locks": set(), "count": 0})
+            rec["functions"].add(x[2])
+            rec["functions"].add(y[2])
+            rec["contexts"].add(x[0].id)
+            rec["contexts"].add(y[0].id)
+            rec["locks"] |= locks
+            rec["count"] += 1
+
+        for x, y in pp:
+            rx, ry = x[1].sharing, y[1].sharing
+            if not (rx[1] & ry[1]):
+                continue                              # disjoint child stretches: two runs, not a conflict (silent)
+            if life:
+                drop(x, y, "lifecycle parent–parent")
+                continue
+            if x[0].id == y[0].id == "caller" and x[2] == y[2]:
+                continue                              # a single parent's own read-modify-write (or sequential
+                                                      # writes): the parent side of the parent-child candidate already
+                                                      # emitted, out of scope here (C1 alternative)
+            if _quiet(x[1], y[1]):
+                drop(x, y, "quiet/sync")
+                continue
+            if x[3] & y[3]:
+                drop(x, y, "lock in common", x[3] & y[3])
+                continue
+            if self._ordered(x, y):
+                drop(x, y, "ordered by start/join")
+                continue
+            k = self._pair_kind(x, y)
+            if k is None:
+                drop(x, y, "owners never hold one object")
+                continue
+            if x[0].id == y[0].id:
+                if x[0].id != "caller":
+                    drop(x, y, "same context")
+                else:
+                    caller_entries[id(x[1])] = x
+                    caller_entries[id(y[1])] = y
+                continue                              # caller context: caller-caller below
+            (cross if k == "hard" else escaped).append((x, y))
+        pp_pcs = sorted(set().union(*(z[1].sharing[1] for p in pp for z in p)))
+        if cross:
+            pc = self._candidate(state, "cross-context", cross, xs)
+            pc.notes.append(f"parent-process pairs on {what} (shared with {', '.join(pp_pcs)}): "
+                            f"judged by the thread rules, not cross-process")
+            out.append(pc)
+        elif escaped:
+            pc = self._candidate(state, "cross-context", escaped, xs)
+            pc.owners, pc.owner_only, pc.depends_on_sharing = self._owner_keys(escaped), True, True
+            pc.notes.append(f"owner: parent-process pairs on {what} (shared with {', '.join(pp_pcs)}): "
+                            f"the thread rules can only pair them through an object code takes out of its owner")
+            out.append(pc)
+        caller_xs = sorted(caller_entries.values(), key=_raw_order) if not life else []
+        cpairs = [p for p in self._caller_pairs(caller_xs) if p[0][2] != p[1][2]]
+        if cpairs:
+            cc = self._candidate(state, "caller-caller", cpairs, xs)
+            cc.contexts = ["caller", "caller"]
+            self._attach_caller_pairs(cc, cpairs)
+            cc.notes.append(f"parent-process caller-vs-caller pairs on {what} (shared with {', '.join(pp_pcs)}): "
+                            f"judged by the thread rules")
+            out.append(cc)
+        for reason, rec in sorted(drops.items()):
+            reason_text = (f"lock in common: {', '.join(sorted(rec['locks']))}"
+                           if reason == "lock in common" else reason)
+            self._pp_drops.append({
+                "state": state,
+                "functions": sorted(rec["functions"]),
+                "contexts": sorted(rec["contexts"]),
+                "reason": reason_text,
+                **({"locks": sorted(rec["locks"])} if rec["locks"] else {}),
+            })
+            if sibling is not None:
+                if reason == "lifecycle parent–parent":
+                    sibling.notes.append(f"{rec['count']} parent–parent lifecycle read pair(s) not paired "
+                                         f"(the exit races the parent, already above)")
+                else:
+                    sibling.notes.append(f"{rec['count']} parent–parent pair(s) dropped ({reason_text})")
 
     def _process_sharing_questions(self, cands: list[Candidate]) -> list[Question]:
         """"Which start method?" for every start whose method the code does not set on every path, and "is the
