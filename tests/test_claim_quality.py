@@ -7,12 +7,18 @@ lints, with the Alloy parallel). A missing claim stays the claim gate's refusal
 (``tests/test_claim_gate.py``), never this lint's. The review sheet pairs each claim
 adjacently with its verdict and counterexample, and the first-look report records
 per-spec indicators with a per-session trend line.
+
+The ``MUTATIONS`` rows at the bottom are the rule-12 half: each removes one guard in a copy of the
+engine (the anchor is asserted to match the shipped source exactly once) and runs the one named test
+in a subprocess. ``test_mutations_replay`` drives every row and runs an unpatched control first.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -38,6 +44,8 @@ from deixon_engine.tla.text import read_module
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 CONFAPP = FIX / "confirm" / "confapp"
+ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
 needs_java = pytest.mark.skipif(shutil.which("java") is None, reason="TLC needs Java")
 
 
@@ -291,3 +299,115 @@ def test_trend_inputs_fingerprint_the_check_keys_and_never_match_an_unkeyed_run(
     assert trend_inputs(["k1", "k2"]) != trend_inputs(["k1", "k3"])     # a changed key is
     assert trend_inputs(["k1", None]) is None                          # unreadable: never a rerun
     assert trend_inputs([]) is None
+
+
+# ------------------------------------------------------------------ rule 12: mutation rows and replay
+
+MUTATIONS = {
+    "length-floor-removed": (
+        "lints/claim_quality.py",
+        "MIN_CLAIM_WORDS = 4\n",
+        "MIN_CLAIM_WORDS = 0\n",
+        "test_the_length_floor_alone_refuses_a_short_observable_claim",
+    ),
+    "boilerplate-words-branch-removed": (
+        "lints/claim_quality.py",
+        "    if content and all(w in _BOILERPLATE_WORDS for w in content):\n",
+        "    if False:\n",
+        "test_all_boilerplate_words_alone_refuse_a_claim_past_the_floor",
+    ),
+    "trend-rerun-counted-as-session": (
+        "survey/report.py",
+        '    rerun = bool(pairs) and inputs is not None and bool(history) and history[-1].get("inputs") == inputs\n',
+        "    rerun = False\n",
+        "test_first_look_records_indicators_and_a_trend_line",
+    ),
+    "trend-unkeyed-run-keyed": (
+        "lints/claim_quality.py",
+        "    if not keys or any(k is None for k in keys):\n"
+        "        return None\n",
+        "    if not keys or any(k is None for k in keys):\n"
+        '        return "unkeyed"\n',
+        "test_trend_inputs_fingerprint_the_check_keys_and_never_match_an_unkeyed_run",
+    ),
+}
+
+
+def test_mutations_are_gate_rows_with_unique_anchors():
+    """One row per changed gate, the named row present, and each anchor matches shipped source once."""
+    assert set(MUTATIONS) == {"length-floor-removed", "boilerplate-words-branch-removed",
+                              "trend-rerun-counted-as-session", "trend-unkeyed-run-keyed"}
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(selection: str, mutant: Path) -> subprocess.CompletedProcess:
+    """Named test(s) of this file, in a subprocess importing the engine from ``mutant`` and never the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(HERE), "-k", selection, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def _failing_assert(out: str) -> str:
+    lines = out.splitlines()
+    errors = [ln.strip() for ln in lines
+              if ln.startswith("E ") and ("Error" in ln or "assert " in ln)]
+    if errors:
+        return errors[-1]
+    for i, line in enumerate(lines):
+        if line.startswith("E ") and i and lines[i - 1].lstrip().startswith(">"):
+            return lines[i - 1].strip() + " | " + line.strip()
+    return next((ln.strip() for ln in lines if ln.startswith("E ")), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row fails the test it names; an unpatched copy passes every named test."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        print(f"[mutation] {name} failing assert: {_failing_assert(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived
