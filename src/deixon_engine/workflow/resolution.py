@@ -58,7 +58,8 @@ def _disposed(candidate: dict, harmless: list[dict]) -> dict | None:
 def workflow_done(root: str | Path, service: str | None = None,
                   profile: str | None = None) -> dict:
     """The S4 done-gate over the active specs-R. Refuses with no active specs-R (E0's
-    property confirmation is a different gate)."""
+    property confirmation is a different gate) — except an E3 run, which ends here: its
+    reviews already refused above while unreported, so nothing owed is done."""
     from ..refine.begin import stateless
     from ..refine.ledger import check as removals
     from ..refine.questions import QuestionLog
@@ -88,6 +89,9 @@ def workflow_done(root: str | Path, service: str | None = None,
                               "report to check_review_report first")
     active = load_active(root)
     if active is None:
+        if (read_entry(root) or {}).get("entry") == "E3":
+            return {"blocking": [], "uncertain": [], "recorded": [], "disposed_harmless": [],
+                    "unanswered": [], "resolved": [], "removed": [], "done": True}
         raise WorkflowRefused("no active specs-R: hand off (S2) before completing (S4)")
     req_path = Path(active["requirements"])
     if not req_path.is_file():

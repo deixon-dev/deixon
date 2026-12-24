@@ -608,12 +608,16 @@ def review(base_root: str | Path, head_root: str | Path, *, service: str, profil
     none is given, the line is omitted, never silently read as rec1's head ⊆ base."""
     from ..layout import decisions_from
     from .decisions import decision_changes
+    from .report import report_template
     base_root, head_root = Path(base_root).resolve(), Path(head_root).resolve()
     with decisions_from(head_root, base_root):
         out = _review(base_root, head_root, service=service, profile=profile, store=store,
                       git_root=git_root, head_ref=head_ref, intent=intent, delta_spec=delta_spec)
     out["decision_changes"] = decision_changes(base_root, head_root)
     out["origins"] = _origins(out)
+    out["report_template"] = report_template(out)
+    out["next"] = ("submit this review's plain-words report via check_review_report "
+                   "(report_template is the entry skeleton)")
     return out
 
 

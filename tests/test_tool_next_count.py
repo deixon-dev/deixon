@@ -54,6 +54,7 @@ NEXT_BUILDERS = frozenset({
     ("deixon_engine.mcp.server", "_paused_for_discussion"),
     ("deixon_engine.mcp.server", "lazy_check"),
     ("deixon_engine.refine.readings", "record_reading"),
+    ("deixon_engine.review.diff", "review"),
 })
 
 #: The tools whose reply can carry one: 20 spread ``_paused_for_discussion`` into the reply dict,

@@ -7,8 +7,16 @@ one sentence per broken or restored property, citing its scenario, quoting its c
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import itertools
+import json
 import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from deixon_engine.review.diff import review
 from deixon_engine.review.report import (check_report, check_review_report, record_pass, record_review,
@@ -210,3 +218,263 @@ def test_workflow_done_refuses_a_review_without_a_passing_report(tmp_path):
     record_review(tmp_path, _review_with_client())
     with pytest.raises(WorkflowRefused, match="no passing report"):
         workflow_done(tmp_path)
+
+
+# ------------------------------------------------------------------ F2: the E3 report gate
+
+
+def test_review_result_carries_report_template_and_next(tmp_path):
+    r = _breaks(tmp_path)
+    assert r["report_template"] == report_template(r)
+    assert r["report_template"]["entries"], "the template owes one entry per implication"
+    assert "check_review_report" in r["next"]
+
+
+def test_e3_entry_with_unpassed_review_refuses_naming_the_review(tmp_path):
+    import pytest
+
+    from deixon_engine.refine.begin import record_entry
+    from deixon_engine.workflow.resolution import WorkflowRefused, workflow_done
+    record_entry(tmp_path, "check in a change", "E3", "review-diff")
+    rid = record_review(tmp_path, _review_with_client())["id"]
+    with pytest.raises(WorkflowRefused, match=rid[:12]):
+        workflow_done(tmp_path)
+
+
+def test_e3_entry_with_nothing_owed_completes(tmp_path):
+    from deixon_engine.refine.begin import record_entry
+    from deixon_engine.workflow.resolution import workflow_done
+    record_entry(tmp_path, "check in a change", "E3", "review-diff")
+    assert workflow_done(tmp_path) == {"blocking": [], "uncertain": [], "recorded": [],
+                                       "disposed_harmless": [], "unanswered": [], "resolved": [],
+                                       "removed": [], "done": True}
+    rid = record_review(tmp_path, _review_with_client())["id"]
+    record_pass(tmp_path, rid)
+    assert workflow_done(tmp_path)["done"] is True
+
+
+def test_hook_review_section_embeds_review_id_and_unreported(tmp_path, monkeypatch):
+    from deixon_engine.guard import hook
+    from deixon_engine.mcp import headless
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    canned = {"implications": [], "breaks": [], "restores": [], "out_of_clone_clients": [],
+              "modules": [], "touched_proposals": {"proposals": []}}
+    monkeypatch.setattr(headless, "call_tool", lambda *a, **k: dict(canned))
+    out = tmp_path / "out"
+    out.mkdir()
+    hook.review_section(str(repo), "p" * 40, "c" * 40, out)
+    saved = out / ("c" * 12 + "-review.json")
+    rec = json.loads(saved.read_text())
+    assert rec["review_id"] == review_id(canned)
+    assert rec["reported"] is False
+    assert hook.hook_report_status(saved) == "unreported"
+
+
+def test_hook_review_json_reads_unreported_without_a_pass(tmp_path):
+    from deixon_engine.guard.hook import hook_report_status
+    p = tmp_path / ("d" * 12 + "-review.json")
+    p.write_text(json.dumps({"review_id": "e" * 64, "reported": False}))
+    assert hook_report_status(p) == "unreported"
+    p.write_text(json.dumps({"review_id": "e" * 64}))  # written before the gate: no flag
+    assert hook_report_status(p) == "unreported"
+
+
+def test_pass_marks_the_hook_review_reported(tmp_path):
+    from deixon_engine.guard.hook import hook_report_status, mark_hook_reported, report_dir
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    guard = report_dir(str(repo))
+    guard.mkdir(parents=True)
+    rid = review_id(_review_with_client())
+    p = guard / ("d" * 12 + "-review.json")
+    p.write_text(json.dumps({"review_id": rid, "reported": False}))
+    assert record_pass(repo, rid) == {"id": rid, "passed": True}
+    assert hook_report_status(p) == "reported"
+    assert json.loads(p.read_text())["review_id"] == rid  # the flip keeps the rest
+    p.write_text(json.dumps({"review_id": rid, "reported": False}))
+    record_pass(repo, "0" * 64)  # a pass for another review leaves it alone
+    assert hook_report_status(p) == "unreported"
+    assert mark_hook_reported(tmp_path / "no-repo", rid) == 0  # never raises, flips nothing
+
+
+# ------------------------------------------- F2 stickiness: the E3 branch, replayed as a mutation
+
+F2_MODULE = "deixon_engine.workflow.resolution"
+
+_SERIAL = itertools.count()
+
+
+@dataclass(frozen=True)
+class Mutation:
+    """One row: a textual patch over one module, and the probe that must fail under it."""
+
+    name: str
+    module: str        # the module under the patch, by dotted path
+    old: str
+    new: str
+    test: str          # the named test the row breaks
+    probe: Callable
+    expect: tuple[str, ...] = ("AssertionError",)
+    note: str = ""
+
+
+#: The E3 branch: an E3 run with no active specs-R ends here, done, because the unpassed
+#: gate above already refused while a review lacked a passing report.
+E3_BRANCH = (
+    "    active = load_active(root)\n"
+    "    if active is None:\n"
+    "        if (read_entry(root) or {}).get(\"entry\") == \"E3\":\n"
+    "            return {\"blocking\": [], \"uncertain\": [], \"recorded\": [], \"disposed_harmless\": [],\n"
+    "                    \"unanswered\": [], \"resolved\": [], \"removed\": [], \"done\": True}\n"
+    "        raise WorkflowRefused(\"no active specs-R: hand off (S2) before completing (S4)\")\n"
+)
+
+#: Without the branch, E3 ends refusing no-active again: the gate the fix closed is open.
+E3_BRANCH_REMOVED = (
+    "    active = load_active(root)\n"
+    "    if active is None:\n"
+    "        raise WorkflowRefused(\"no active specs-R: hand off (S2) before completing (S4)\")"
+    "  # mutation: the E3 branch is gone\n"
+)
+
+
+def probe_e3_entry_with_nothing_owed_completes(module, roots) -> None:
+    """An E3 run with no active specs-R and no unreported review completes here instead of
+    refusing no-active. The named test drives this probe against the live module."""
+    try:
+        out = module.workflow_done(str(roots["e3"]))
+    except Exception as exc:  # noqa: BLE001 - any refusal here is the probe failing
+        raise AssertionError(f"E3 with nothing owed refused: {type(exc).__name__}: {exc}")
+    assert out["done"] is True, f"E3 with nothing owed is not done: {out}"
+
+
+MUTATIONS: list[Mutation] = [
+    Mutation(
+        name="e3-branch-removed",
+        module=F2_MODULE,
+        old=E3_BRANCH,
+        new=E3_BRANCH_REMOVED,
+        test="test_e3_entry_with_nothing_owed_completes",
+        probe=probe_e3_entry_with_nothing_owed_completes,
+        note="the E3 branch is deleted, so E3 ends refusing no-active and the probe's done fails",
+    ),
+]
+
+
+def fixtures(tmp_path: Path) -> dict:
+    """An E3 run with nothing owed: the entry recorded, no active specs-R, no reviews."""
+    from deixon_engine.refine.begin import record_entry
+    root = tmp_path / "e3"
+    root.mkdir(parents=True, exist_ok=True)
+    record_entry(root, "check in a change", "E3", "review-diff")
+    return {"e3": root}
+
+
+def source_of(module: str) -> str:
+    """The live source of the module a row patches."""
+    return Path(importlib.import_module(module).__file__).read_text(encoding="utf-8")
+
+
+def load(module: str, source: str, workspace: Path):
+    """Import ``source`` as a sibling of ``module`` under a unique name, from a copy in ``workspace``."""
+    package = module.rpartition(".")[0]
+    unique = f"{package}._mutant_{module.rpartition('.')[2]}_{next(_SERIAL)}"
+    folder = workspace / "modules"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{unique.rpartition('.')[2]}.py"
+    path.write_text(source, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(unique, path)
+    copy = importlib.util.module_from_spec(spec)
+    sys.modules[unique] = copy
+    try:
+        spec.loader.exec_module(copy)
+    except BaseException:
+        sys.modules.pop(unique, None)
+        raise
+    finally:
+        path.unlink(missing_ok=True)
+    return copy
+
+
+def unload(module) -> None:
+    sys.modules.pop(getattr(module, "__name__", ""), None)
+
+
+@dataclass
+class Verdict:
+    """What one row measured."""
+
+    row: Mutation
+    bit: bool
+    detail: str = ""
+
+
+def _raised(probe, module, roots) -> BaseException | None:
+    try:
+        probe(module, roots)
+    except BaseException as raised:            # noqa: BLE001 - the exception *is* the measurement
+        return raised
+    return None
+
+
+def measure(row: Mutation, workspace: Path, roots: dict) -> Verdict:
+    """One row, both directions: the probe passes on the shipped source and fails on the patched copy."""
+    source = source_of(row.module)
+    matches = source.count(row.old)
+    if matches != 1:
+        return Verdict(row, False, f"the patch matches {row.module}'s source {matches} times, not once")
+    healthy = importlib.import_module(row.module)
+    raised = _raised(row.probe, healthy, roots)
+    if raised is not None:
+        return Verdict(row, False, f"the probe does not pass on the shipped module: "
+                                   f"{type(raised).__name__}: {raised}")
+    copy = load(row.module, source.replace(row.old, row.new), workspace)
+    try:
+        raised = _raised(row.probe, copy, roots)
+    finally:
+        unload(copy)
+    if raised is None:
+        return Verdict(row, False, "the probe still passes under the mutation, so the row is not a gate")
+    if type(raised).__name__ not in row.expect:
+        return Verdict(row, False, f"the probe failed with {type(raised).__name__}, which the row does not "
+                                   f"claim ({'/'.join(row.expect)}): {raised}")
+    return Verdict(row, True, f"{type(raised).__name__}: {raised}")
+
+
+def measure_all(rows, workspace: Path, roots: dict) -> list[Verdict]:
+    workspace.mkdir(parents=True, exist_ok=True)
+    return [measure(row, workspace, roots) for row in rows]
+
+
+def render(verdicts, only_unmeasured: bool = False) -> str:
+    """The table, rendered from the rows: the prose and the gate cannot part company."""
+    out = []
+    for number, verdict in enumerate(verdicts, start=1):
+        if only_unmeasured and verdict.bit:
+            continue
+        row = verdict.row
+        out.append(f"{number}. {row.name} -- {'bites' if verdict.bit else 'DOES NOT BITE'}: "
+                   f"{verdict.detail or 'no detail'}")
+        out.append(f"    {row.module}: {row.old.strip().splitlines()[0]} -> "
+                   f"{row.new.strip().splitlines()[0]}")
+        out.append(f"    breaks {row.test}")
+        if row.note:
+            out.append(f"    note: {row.note}")
+    return "\n".join(out) or "every row bit"
+
+
+def test_every_row_names_a_test_this_file_defines():
+    """The table and the named tests cannot part company: each row names the test it breaks."""
+    missing = sorted({row.test for row in MUTATIONS}
+                     - {name for name, obj in globals().items() if callable(obj)})
+    assert missing == [], f"a row names a test this file does not define: {missing}"
+
+
+def test_every_row_bites(tmp_path):
+    """Each row deletes the E3 branch and its probe fails; the table above is this test's output."""
+    verdicts = measure_all(MUTATIONS, tmp_path / "measure", fixtures(tmp_path))
+    assert [verdict.row.name for verdict in verdicts] == ["e3-branch-removed"]
+    assert all(verdict.bit for verdict in verdicts), render(verdicts, only_unmeasured=True)

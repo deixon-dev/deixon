@@ -23,6 +23,8 @@ client the review lists under ``out_of_clone_clients`` is named in the report's
 ``clients`` with a non-empty sentence. ``record_review``/``record_pass`` persist the
 review and its passing report in ``reviews.jsonl`` under the base root; ``unpassed``
 lists the reviews no passing report covers, which ``workflow_done`` refuses.
+``record_pass`` also marks the hook's ``<sha12>-review.json`` reported when the JSON
+carries the passed review id.
 """
 
 from __future__ import annotations
@@ -239,12 +241,16 @@ def record_review(root: str | Path, review_output: dict) -> dict:
 
 
 def record_pass(root: str | Path, rid: str) -> dict:
-    """Record that a report passed the gate for review ``rid``."""
+    """Record that a report passed the gate for review ``rid``. Also marks the hook's
+    ``<sha12>-review.json`` reported when it carries this review id (never raises: the
+    flip is bookkeeping on the pass, not part of it)."""
     path = state_path(root, "reviews.jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(json.dumps({"record": "pass", "id": rid, "at": time.time()},
                            sort_keys=True) + "\n")
+    from ..guard.hook import mark_hook_reported
+    mark_hook_reported(root, rid)
     return {"id": rid, "passed": True}
 
 

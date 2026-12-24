@@ -1342,6 +1342,9 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
             return f"  review unavailable: {e}"
         if "refused" in res:
             return f"  review refused: {res.get('reason', res)}"
+        from ..review.report import review_id
+        res["review_id"] = review_id(res)
+        res["reported"] = False
         (out / name).write_text(json.dumps(res, indent=1, sort_keys=True, default=str))
         lines = [f"  service: {svc}"] + _review_lines(res, name)
         dl = drift_line(root, res, commit)
@@ -1351,6 +1354,48 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
     finally:
         if mine:
             clear_stateless(root)
+
+
+def mark_hook_reported(root: str | Path, rid: str) -> int:
+    """Flip ``reported`` on every ``<sha12>-review.json`` under this root's repository whose
+    ``review_id`` is ``rid``. ``record_pass`` calls this on every pass, so a hook review reads
+    reported once its report passes the gate. Never raises: a missing repository, a missing
+    guard dir, or an unreadable JSON flips nothing. Returns the count flipped."""
+    try:
+        guard = report_dir(str(root))
+    except Exception:
+        return 0
+    try:
+        names = sorted(guard.glob("*-review.json"))
+    except OSError:
+        return 0
+    flipped = 0
+    for path in names:
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or rec.get("review_id") != rid or rec.get("reported"):
+            continue
+        rec["reported"] = True
+        try:
+            path.write_text(json.dumps(rec, indent=1, sort_keys=True, default=str))
+        except OSError:
+            continue
+        flipped += 1
+    return flipped
+
+
+def hook_report_status(review_json: str | Path) -> str:
+    """``reported``/``unreported`` for a hook-written ``<sha12>-review.json``: reported once
+    ``check_review_report`` passes on the review id it carries. A JSON without the flag
+    (written before the gate), or an unreadable one, reads unreported — no evidence of a
+    passing report either way."""
+    try:
+        rec = json.loads(Path(review_json).read_text())
+    except (OSError, ValueError):
+        return "unreported"
+    return "reported" if isinstance(rec, dict) and rec.get("reported") else "unreported"
 
 
 def main(argv=None) -> int:
