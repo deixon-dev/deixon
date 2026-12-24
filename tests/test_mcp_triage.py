@@ -92,6 +92,7 @@ def _gate_files(tmp_path: Path):
 def test_gate_change_passes_and_refuses(tmp_path):
     fn = _tools()["gate_change"].fn
     args = _gate_files(tmp_path)
+    _tools()["refine_intent"].fn(root=args["root"], intent_path=args["intent_path"])
     out = fn(**args)
     assert out["verdict"] == "PASS"
     assert [b["id"] for b in out["guardrails"]["bundles"]] == ["new-thread"]

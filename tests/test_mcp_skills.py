@@ -130,7 +130,7 @@ def test_read_skill_stays_when_checkers_are_missing():
 SKILL_PINS = {
     "alloy-authoring": "a489e1d35059d889cf60e4a72985f05f9a44645039b4f4bc39c4f74c8aca17a5",
     "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
-    "change-guard": "d65cf16d46b630bee7f2b5f1198361a6a33a9bd89a408e738aed86c1ac823cd6",
+    "change-guard": "dfcf6ed377203b59b2a2fc2a06369732d7bfff5e971f11219982d2e81e989cc4",
     "first-look": "1989a354690b518fc807b9af6cbb174c5fbed907d409a895f0be1c4fbc5458ab",
     "issue-triage": "0822f8be0b8c762c934478755ad53e7212e628ccf75b53527251d55ed1f58760",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
@@ -140,7 +140,7 @@ SKILL_PINS = {
     "review-diff": "e95bf043a3db400ee6f4272acd639193fc5e2b524618e95cc84a92f3da202e1f",
     "start": "e52dc9423e169e1bc6266891784fc509ca346e558ee6361fa9fd8fb28acd44da",
     "verify-fix": "56a6f49354655ce43bf33c1949915eab37aeaf442734ce7a0e06cec235158379",
-    "workflow": "616a20075f6fff2bb892f483e009326d87744b203778c101b520aa18c0ad75f0",
+    "workflow": "183bfe30e57dd0c77fb7196bf388d6b6c7a08340030d824f8bfa921b92a07efa",
 }
 
 

@@ -171,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"deixon gate: {e}", file=sys.stderr)
             return 2
         if "refused" in report:
+            if args.mode == "warn" and report.get("refused") == "IntentUnrefined":
+                print(f"deixon gate: WARN: {report.get('reason', report)}", file=sys.stderr)
+                return 0
             print(f"deixon gate: refused: {report.get('reason', report)}", file=sys.stderr)
             return 2
         print(json.dumps(report, indent=2, sort_keys=True, default=str))

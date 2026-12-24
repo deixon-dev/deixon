@@ -128,7 +128,8 @@ The stop rule has the same shape as the greenfield done-gate: an unanswered `gap
 completion and is not turned into an assumed spec; an `unformalizable` item stays labelled, contributes no
 checkable property, and counts only with the person's recorded yes (`accept_intent_item`). A vague answer
 ("it should just work") is recorded but is not falsifiable: the item becomes `unformalizable` rather than an
-assumed property.
+assumed property. Only refined intent reaches the gate: `gate_change` refuses an intent with no `refine_intent`
+run on record for its current content, so refine first and re-refine after any wording edit.
 
 Each intent item then binds to at least one falsifiable property before the gate: the record's item carries a
 `requirements` link (the refined delta document) and a `property` binding. A bug-fix item's property is violated

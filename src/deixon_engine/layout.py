@@ -78,6 +78,7 @@ STATE_KINDS = (
     (("skeleton", "*"), "repo", "tree", "text", "skeleton/regen.py"),
     (("regen-waivers.jsonl",), "repo", "tree", "jsonl", "skeleton/regen.py"),
     (("blocks.jsonl",), "repo", "tree", "jsonl", "workflow/blocks.py"),
+    (("intent-refined.jsonl",), "repo", "tree", "jsonl", "refine/intent.py"),
     (("reviews.jsonl",), "repo", "tree", "jsonl", "review/report.py"),
     (("drafts.jsonl",), "repo", "tree", "jsonl", "review/prose.py"),
     (("slices",), "repo", "tree", "dir", "survey/slices.py"),

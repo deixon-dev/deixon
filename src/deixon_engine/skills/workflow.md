@@ -41,8 +41,8 @@ lists blocking drifts (**checked**: `workflow_done`).
   but the marking itself is agent action).
 - S1 at E2 with stated intent but no requirements document: you MUST declare
   each intent item through `accept_intent_item` before implementing
-  (**No check**: declaring first is agent discipline; a standing BLOCK refuses
-  completion only once `gate_change` has run).
+  (**checked**: `gate_change` refuses an intent `refine_intent` has not run
+  on since its last wording edit).
 - You MUST run `gate_change` on the change before completing an E2 flow
   (**checked**: completion refuses an E2 run with no gate verdict on record,
   unless the person waived the gate).

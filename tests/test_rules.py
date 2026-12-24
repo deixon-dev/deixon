@@ -239,7 +239,7 @@ MUST_PAIRINGS = {
     ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'detected in confirm refusals as guidance; marking is agent action'),
     ('workflow', 'Every run MUST go through `begin_run`'): ("checked_by", "deixon_engine.refine.begin.require_run"),
     ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
-    ('workflow', 'you MUST declare'): ("exempt", 'ordering is agent discipline; a standing BLOCK refuses completion only once gate_change has run'),
+    ('workflow', 'you MUST declare'): ("checked_by", "deixon_engine.refine.intent.require_refined"),
     ('workflow', 'you MUST dispose every recovered'): ("checked_by", "deixon_engine.workflow.carry._e0_gate", "carry_gate"),
     ('workflow', 'You MUST run `gate_change` on the change before completing an E2 flow'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
 }
