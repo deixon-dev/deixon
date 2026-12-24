@@ -36,6 +36,9 @@ class Extracted:
     params: list[tuple[str, str]]   # (name, Alloy type)
     lines: list[str]               # effect / test lines (frame added by the caller for ops)
     touched: set[str] = field(default_factory=set)
+    # statements an op leaves out of its predicate, each named with its line and why (a return's value, a
+    # ``pass``, a print or logging call): the skeleton's header lists them, so nothing is dropped unsaid
+    dropped: list[str] = field(default_factory=list)
 
 
 _INT, _ELEM, _SET, _MAP, _BOOL = "Int", "Elem", "set", "map", "bool"
@@ -261,13 +264,17 @@ def extract_method(fn: ast.FunctionDef, fields: dict[str, str]) -> Extracted | N
         params = t.params()
         return Extracted("guard", params, [g[0]]) if params is not None else None
     t = _T(fields, set(args))
-    pres, effs, touched = [], [], set()
+    pres, effs, touched, dropped = [], [], set(), []
     leading = True
     for s in body:
         if isinstance(s, ast.Pass):
+            dropped.append(f"line {s.lineno}: pass, no effect to model")
             continue
         if isinstance(s, ast.Return):
-            continue                              # returns are ignored: ops model transitions
+            # returns are left out: ops model transitions, so the value is named, never modelled
+            what = "return" if s.value is None else f"return {_src(s.value)}"
+            dropped.append(f"line {s.lineno}: {what} not modelled (an op models the state transition only)")
+            continue
         if isinstance(s, ast.Assert):
             g = _guard(t, s.test)
             if g is None:
@@ -317,7 +324,10 @@ def extract_method(fn: ast.FunctionDef, fields: dict[str, str]) -> Extracted | N
             continue
         if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) \
                 and _is_ignored_call(s.value):
-            continue                              # logging/printing touches no modeled state
+            # logging/printing touches no modeled state: named, not modelled
+            dropped.append(f"line {s.lineno}: {_src(s.value.func)}(...) call not modelled (touches no modelled "
+                           f"state)")
+            continue
         if isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) \
                 and isinstance(s.value.func, ast.Attribute):
             f = _self_attr(s.value.func.value)
@@ -333,7 +343,16 @@ def extract_method(fn: ast.FunctionDef, fields: dict[str, str]) -> Extracted | N
     params = t.params()
     if params is None:
         return None
-    return Extracted("op", params, [f"({p})" for p in pres] + effs, touched)
+    return Extracted("op", params, [f"({p})" for p in pres] + effs, touched, dropped)
+
+
+def _src(node: ast.AST, cap: int = 60) -> str:
+    """``node`` as one short line of source, for a dropped statement's note."""
+    try:
+        t = " ".join(ast.unparse(node).split())
+    except Exception:                    # noqa: BLE001 - a node ast cannot print is named by its kind
+        t = type(node).__name__
+    return t if len(t) <= cap else t[:cap - 3] + "..."
 
 
 def extract_class(tree: ast.Module, class_name: str, fields: dict[str, str]) -> dict[str, Extracted | None]:

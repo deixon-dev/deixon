@@ -206,7 +206,7 @@ def _guarded_transitions(index: CodeIndex, bundle: tuple[str, ...]) -> list[tupl
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            for node in ast.walk(fn):
+            for node in _own_nodes(fn):        # a nested function's transitions are its own, not fn's too
                 if not isinstance(node, ast.If):
                     continue
                 t = node.test
@@ -220,6 +220,16 @@ def _guarded_transitions(index: CodeIndex, bundle: tuple[str, ...]) -> list[tupl
                             and isinstance(stmt.value, ast.Constant):
                         out.append((attr, fn.name, str(t.comparators[0].value), str(stmt.value.value), rel))
     return sorted(set(out))
+
+
+def _own_nodes(fn: ast.AST):
+    """The nodes of ``fn``'s body, not descending into the functions (and classes) defined in it."""
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        n = todo.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(n))
 
 
 def _lock_attributes(index: CodeIndex, bundle: tuple[str, ...]) -> dict[str, list[str]]:
@@ -1902,14 +1912,29 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     pctx = _ProgressContext(index, _Source(index),
                             [*(chosen or exported), *(state or []), *(sl.declared if sl is not None else [])]) \
         if temporal and any(k.startswith("progress:") for k in temporal) else None
+    # a guarded transition is the one action body the generator writes in full: one it cannot write is named in
+    # the header (and the slice info), never dropped unsaid. Another slice's function is not this one's to name.
+    chosen_files = {index.symbols[f].file for f in chosen if f in index.symbols} if chosen is not None else None
+    dropped_transitions: list[str] = []
     for attr, fn, before, after, rel in _guarded_transitions(index, tuple(sorted(scope))):
         sym = next((n for n in index.symbols if n.endswith("." + fn) and index.symbols[n].file == rel), None)
+        what = f"{attr}: {before} -> {after}"
+        if sym is None:
+            if chosen_files is None or rel in chosen_files:
+                dropped_transitions.append(f"{fn} in {rel} ({what}): the code index names no function {fn} there")
+            continue
+        if chosen is not None and sym not in chosen:
+            continue
         # the field is the one this very function's status write names, not any field of that name
         key = next((s.target for s in index.of("status-write") if s.function == sym and s.note == after
                     and s.target.endswith("." + attr)), None)
-        if key is None or sym is None or (chosen is not None and sym not in chosen):
+        if key is None:
+            dropped_transitions.append(f"{sym} ({what}): the code index records no status write of {after!r} to "
+                                       f".{attr} in it")
             continue
         if key not in status_fields:     # a field this skeleton does not declare: no transition cites it
+            dropped_transitions.append(f"{sym} ({key}: {before} -> {after}): {key} is not declared in this "
+                                       f"skeleton")
             continue
         var = status_var[key]
         aname = free_name(camel(fn) + camel(after), taken | {d.name for d in defs})
@@ -2044,6 +2069,7 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     else:
         lines.append("\\* Bundle skeleton: one placeholder per exported operation. For a slice, prefer a per-slice")
         lines.append("\\* skeleton (generate_skeleton with slice or functions, and module): one spec per slice.")
+    lines += [f"\\* guarded transition not generated: {d}" for d in dropped_transitions]
     lines += [f"\\* SKIPPED {rel}: Python cannot parse it ({msg}); none of its code is in this skeleton."
               for rel, msg in sorted(skipped.items())]
     lines += ["EXTENDS Integers, FiniteSets", ""]
@@ -2072,6 +2098,8 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                                     "handed_off": sl.handed_off, "unlisted_writers": show(sl.unlisted_writers),
                                     "examples": examples, "deployment": dep_notes,
                                     "untyped": show(sl.untyped), "class_level": dict(sorted(shared.items()))}
+    if info is not None and dropped_transitions:
+        info["dropped_transitions"] = dropped_transitions
     if info is not None and facts_error is not None:
         info["facts_error"] = facts_error
     return Skeleton(name, "\n".join(lines) + "\n", elements, sorted(skipped), info)
