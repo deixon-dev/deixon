@@ -16,7 +16,7 @@ What is missing, and what this file adds:
    ``build_server(prerequisite_problems=[])._tool_manager._tools`` is counted and inspected:
    its name, non-empty description, input schema type, property names, required list and
    schema-versus-signature match.  The counts are measured from the live registry here rather
-   than copied from prose: **122 tools, 503 parameter slots (287 required), 53 distinct
+   than copied from prose: **123 tools, 504 parameter slots (288 required), 53 distinct
    structured parameter names over 60 tool x parameter slots** (27 array / 14 object / 12
    integer, taking a parameter's JSON type, or the first non-null branch of its ``anyOf``).
    ``slice`` (``str | dict``) resolves to its first branch (string) and is not structured by
@@ -24,7 +24,7 @@ What is missing, and what this file adds:
    (``int | str``) resolves to integer.  The shortest shipped tool description is 63 characters;
    the check requires at least 40, so an emptied description is red.
 2. **A per-tool minimal valid call through the protocol.**  One real stdio server session lists
-   the tools and calls each of the 119 registered tools with a schema-valid argument set built
+   the tools and calls each of the 123 registered tools with a schema-valid argument set built
    from a constructed fixture tree.  Each reply must be a JSON object in the tool's own shape:
    either a result object or the documented ``{"refused": <class>, "reason": <text>}`` body —
    never a schema/transport error and never a raw traceback.  The tools are parametrised by
@@ -76,9 +76,9 @@ SERVER = SERVER_MODULE.build_server(prerequisite_problems=[])
 TOOLS = SERVER._tool_manager._tools
 
 #: Measured from the live registry (asserted below, not copied blindly): see the module docstring.
-TOOL_COUNT = 122
-PARAM_SLOTS = 503
-REQUIRED_SLOTS = 287
+TOOL_COUNT = 123
+PARAM_SLOTS = 504
+REQUIRED_SLOTS = 288
 STRUCTURED_SLOTS = 60
 STRUCTURED_NAMES = 53
 STRUCTURED_BY_TYPE = {"array": 27, "object": 14, "integer": 12}
@@ -501,6 +501,7 @@ def _malformed_tree(root: Path) -> None:
     d = root / ".deixon"
     d.mkdir(parents=True, exist_ok=True)
     (d / "golden.json").write_text("{not json at all\n")
+    (d / "sim-log.jsonl").write_text("{not json}\n")
     (d / "Spec.tla").write_text("---- MODULE Spec ----\nthis is not tla {{{ broken\n")
     (d / "Spec.cfg").write_text("INIT !!! broken cfg\n")
     (d / "Model.als").write_text("module Model { this is not alloy\n")
@@ -589,7 +590,7 @@ async def _call_matrix(fx: dict, arguments_for, *, person: bool) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_contract(tmp_path_factory) -> dict:
-    """One session lists all tools and makes one minimal valid call to each of the 119."""
+    """One session lists all tools and makes one minimal valid call to each of the 123."""
     base = tmp_path_factory.mktemp("mcp-tool-contract")
     fx = _contract_fixture(base)
     return asyncio.run(_call_matrix(fx, _minimal_arguments, person=True))
@@ -597,7 +598,7 @@ def protocol_contract(tmp_path_factory) -> dict:
 
 @pytest.fixture(scope="module")
 def protocol_refusals(tmp_path_factory) -> dict:
-    """One session calls all 122 tools against one malformed fixture."""
+    """One session calls all 123 tools against one malformed fixture."""
     base = tmp_path_factory.mktemp("mcp-tool-refusal")
     fx = _refusal_fixture(base)
     return asyncio.run(_call_matrix(fx, _refusal_arguments, person=True))

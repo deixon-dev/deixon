@@ -117,8 +117,10 @@ STATE_KINDS = (
     (("confirmations.jsonl",), "repo", "tree", "jsonl", "confirm_java.py"),
     (("verify-fix.jsonl",), "repo", "tree", "jsonl", "verify_fix.py"),
     # the product-SIM single-project log: append-only, written from existing artefacts
-    # (disposition rulings and golden intake), read at the proposer and selector points.
+    # (disposition rulings and golden intake), read at the proposer and selector points;
+    # the archive holds lines compaction folded, verbatim, with the digest in the live file.
     (("sim-log.jsonl",), "repo", "tree", "jsonl", "guard/jit.py"),
+    (("sim-log.archive.jsonl",), "repo", "tree", "jsonl", "guard/jit.py"),
     (("security",), "repo", "tree", "dir", "security/manifest.py"),
     (("security", "*.json"), "repo", "tree", "json", "security/manifest.py"),
     # the tree's stable identity for registry entries. Generated, not decided; never
