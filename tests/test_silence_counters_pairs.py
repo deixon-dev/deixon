@@ -91,7 +91,8 @@ def test_erased_record_keeps_the_triple_and_loses_the_shown_note(tmp_path):
     assert c.caller_pairs == [] and c.caller_gil == "unreachable"   # the pinned erased shape
     assert c.caller_pairs_total == 64 > 0                            # the pre-erase count survives
     assert not any(n.startswith("caller-vs-caller") for n in c.notes)   # the strip took the note
-    assert "6 of 8 conflicting pairs shown (ranked sample); 2 unlisted" in c.notes   # main note stays
+    assert [n for n in c.notes if "shown" in n] == \
+        ["6 of 8 conflicting pairs shown (ranked sample); 2 unlisted"]   # only the main note stays
 
 
 def test_erased_caller_caller_kind_vanishes_whole_with_its_totals(tmp_path):
