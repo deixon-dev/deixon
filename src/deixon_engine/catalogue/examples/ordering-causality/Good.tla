@@ -40,5 +40,6 @@ CausedBy(e2, e1) == e2 = e1 + 1
 Applied(e) == e \in applied
 
 \* Template: CausalOrder == \A e1, e2 \in <Events> : <CausedBy>(e2, e1) /\ <Applied>(e2) => <Applied>(e1)
+\* An effect is never applied before its cause.
 CausalOrder == \A e1, e2 \in Events : CausedBy(e2, e1) /\ Applied(e2) => Applied(e1)
 ====

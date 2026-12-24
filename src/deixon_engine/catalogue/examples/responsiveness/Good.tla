@@ -51,7 +51,9 @@ Answered(r) == status[r] = "answered"
 StepsSince(r) == age[r]
 
 \* Template: Responsive == \A r \in <Requests> : <Requested>(r) ~> <Answered>(r)
+\* Every request is eventually answered.
 Responsive == \A r \in Requests : Requested(r) ~> Answered(r)
 \* Template: Bounded    == \A r \in <Requests> : <Requested>(r) => <StepsSince>(r) <= <Bound>
+\* No request waits past its bound.
 Bounded == \A r \in Requests : Requested(r) => StepsSince(r) <= Bound
 ====

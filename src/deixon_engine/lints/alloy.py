@@ -228,11 +228,36 @@ def lint_duplicate_names(model: AlloyModel) -> list[Finding]:
     return found
 
 
+def lint_claims(model: AlloyModel) -> list[Finding]:
+    """A checked assert's English claim must clear the quality floor (``claim_quality``):
+    one plain sentence stating what must hold, in the reader's terms, not boilerplate and
+    not a restatement of the formula. Only asserts a check runs are judged, and only when
+    a claim is written: a missing claim is the review's refusal, never this lint's."""
+    from .claim_quality import claim_above, vague_reasons
+    checked = {p.target for p in model.of("check") if p.target}
+    lines = model.text.splitlines()
+    found = []
+    for target in sorted(checked):
+        a = model.named("assert", target)
+        if a is None:
+            continue
+        claim = claim_above(lines, a.line - 1, "--")
+        if not claim:
+            continue
+        reasons = vague_reasons(claim, a.body, target)
+        if reasons:
+            found.append(Finding("CLAIM-VAGUE", f"assert {target}'s English claim "
+                                 f"{'; '.join(reasons)}: {claim[:100]!r}; state what must hold in "
+                                 "the reader's terms, not the formula", f"line {a.line}"))
+    return found
+
+
 def lint_static(model: AlloyModel, *, mode: str = "requirements", requirement_ids=None,
                 code_symbols=None) -> list[Finding]:
     return (lint_witness_present(model) + lint_int_operators(model) + lint_fact_sources(model, mode=mode)
             + lint_restated_facts(model) + lint_duplicate_names(model)
             + lint_tags(model, requirement_ids=requirement_ids, code_symbols=code_symbols)
+            + lint_claims(model)
             + lint_seeded_arrangement(model))
 
 

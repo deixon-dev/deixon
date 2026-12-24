@@ -48,5 +48,6 @@ Waiting(x) == pc[x] # "served"
 Served(x) == pc[x] = "served"
 
 \* Template: Progress == \A x \in <Waiters> : <Waiting>(x) ~> <Served>(x)
+\* Nobody waits forever for service.
 Progress == \A x \in Waiters : Waiting(x) ~> Served(x)
 ====

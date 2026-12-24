@@ -47,5 +47,6 @@ TypeOK == /\ status \in {"cart", "paid", "shipped", "cancelled"}
           /\ paid \in BOOLEAN
 
 \* Template: <Inv>   == <InvariantAfterEveryOperation>
+\* Nothing ships unless it is paid for.
 ShippedOnlyIfPaid == status = "shipped" => paid /\ items > 0
 ====

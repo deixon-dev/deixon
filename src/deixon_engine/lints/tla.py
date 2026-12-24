@@ -476,6 +476,31 @@ def lint_copied_sentences(mod: TlaModule, cfg: TlcConfig, *, sentences: dict[str
     return found
 
 
+def lint_claims(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
+    """A checked property's English claim must clear the quality floor (``claim_quality``):
+    one plain sentence stating what must hold, in the reader's terms, not boilerplate and
+    not a restatement of the formula. A missing claim is the claim gate's refusal
+    (``skeleton/tla.py``), never this lint's: blank reads clean here."""
+    from .claim_quality import claim_above, vague_reasons
+    found = []
+    lines = mod.text.splitlines()
+    for name in cfg.declared():
+        if name == "TypeOK":
+            continue
+        d = mod.definition(name)
+        if d is None:
+            continue
+        claim = claim_above(lines, d.line - 1, "\\*")
+        if not claim:
+            continue
+        reasons = vague_reasons(claim, d.body, name)
+        if reasons:
+            found.append(Finding("CLAIM-VAGUE", f"property {name}'s English claim "
+                                 f"{'; '.join(reasons)}: {claim[:100]!r}; state what must hold in "
+                                 "the reader's terms, not the formula", f"line {d.line}"))
+    return found
+
+
 _ASSUME_CALLEE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 
 
@@ -1137,7 +1162,7 @@ def lint_duplicate_definitions(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
 
 STATIC_LINTS = (lint_constraints, lint_deadlock_check, lint_declares_obligation, lint_unguarded_stutter,
                 lint_orphan_definitions, lint_frozen_variables, lint_bounds, lint_init_only_liveness,
-                lint_duplicate_definitions, lint_input_tags)
+                lint_duplicate_definitions, lint_input_tags, lint_claims)
 
 
 def lint_static(mod: TlaModule, cfg: TlcConfig, *, requirement_ids=None, code_symbols=None,
