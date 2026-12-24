@@ -1281,8 +1281,9 @@ def drift_line(repo: str, res: dict, ref: str | None = None) -> str | None:
 def handoffs_line(repo: str, res: dict, ref: str | None = None) -> str | None:
     """The report's handoff line for a review result. Headless follow-up is mechanical
     only: collect the review's handed-off re-checks and queue them for the outcome to
-    come back (an agent in the client's clone re-checks; the outcome is filed here).
-    Never raises; None when no re-check was handed off."""
+    come back (an agent in the client's clone re-checks; the outcome would be filed here
+    by ``review.handoffs.record_recheck``, which no agent can call yet — the item stays
+    pending). Never raises; None when no re-check was handed off."""
     try:
         from ..review.handoffs import collect, record
         found = collect(res)

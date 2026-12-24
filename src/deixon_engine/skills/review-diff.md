@@ -82,7 +82,9 @@ and skill say so in the result's `golden` block.
      pins (**No check**: submit the report to `check_review_report`; E3 submission is agent
      discipline). Each handed-off re-check is a tracked item (`handoffs` in this review;
      `pending_handoffs` lists the ones still open): it stays open until that client's
-     re-check outcome is filed back. A client named in `stale_pins` pins a superseded
+     re-check outcome is filed back. No agent can file that outcome yet (no tool takes
+     it), so an item handed off here stays in `pending_handoffs`.
+     A client named in `stale_pins` pins a superseded
      version — report it as WARN in the person's words, with the current version.
      The version-less unknown flag (`<bundle>: base pin registry unavailable; out-of-clone clients unknown`)
      names no client: report it as its whole sentence instead.

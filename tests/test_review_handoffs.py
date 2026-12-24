@@ -293,6 +293,25 @@ def test_an_unpublished_edit_warns_and_a_second_edit_reopens(trees):
     assert [d["id"] for d in pending(head)] == [second]
 
 
+# ---------------------------------------------------------------- the carry-back has no entry point yet
+
+
+def test_the_text_says_no_agent_can_file_the_outcome_while_nothing_calls_it():
+    """The skill and module say an agent cannot yet file a re-check outcome; that stays
+    true only while no engine module calls ``record_recheck``. A new entry point reddens
+    this test, so the sentence is rewritten with it."""
+    import re
+    callers = sorted(str(p.relative_to(SRC)) for p in SRC.rglob("*.py")
+                     if p.name != "handoffs.py" and re.search(r"\brecord_recheck\s*\(|import[^\n]*\brecord_recheck\b(?!_)",
+                                                              p.read_text(encoding="utf-8")))
+    assert callers == [], f"record_recheck has an entry point now: {callers}; update the text"
+    skill = (SRC / "deixon_engine/skills/review-diff.md").read_text(encoding="utf-8")
+    assert "No agent can file that outcome yet" in skill
+    module = (SRC / "deixon_engine/review/handoffs.py").read_text(encoding="utf-8")
+    assert "The outcome cannot yet be filed by an agent" in module
+    assert "No entry point calls this yet" in module
+
+
 # ---------------------------------------------------------------- the hook queues the handoff
 
 

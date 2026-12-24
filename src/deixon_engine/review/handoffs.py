@@ -4,7 +4,9 @@ When a review finds a changed or deleted interface, the re-checks it cannot run 
 (clients outside this clone) are handed off as open items: ``record`` files them in
 ``slices/handoffs.jsonl`` (the post-commit hook files each review's), ``pending`` lists
 the ones still open, and a re-check outcome carried back into this tree
-(``record_recheck``) resolves one out. WARN + bookkeeping only: nothing here refuses,
+(``record_recheck``) resolves one out. The outcome cannot yet be filed by an agent:
+no tool, hook or CLI calls ``record_recheck``, so an item an agent hands off stays in
+``pending`` until that entry point exists. WARN + bookkeeping only: nothing here refuses,
 and a lagging pin never blocks the review — it escalates to a ``stale_pins`` WARN line
 in the review result instead.
 
@@ -180,6 +182,9 @@ def record_recheck(root: str | Path, handoff: str, outcome: dict,
     ``outcome`` is the carried-back summary (opaque here); ``client``/``provider``/
     ``version`` name who re-checked what. Appends always — resolution is set
     membership, so a second outcome for one handoff changes nothing. Never refuses.
+
+    No entry point calls this yet (no tool, hook or CLI): the outcome cannot yet be
+    filed by an agent. Only a direct Python call files one.
     """
     root = Path(root)
     f = state_path(root, *RECHECKS)
