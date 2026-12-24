@@ -52,6 +52,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          # The lockstep-trailer step resolves the pushed before..HEAD range, which a shallow
+          # clone cannot see; fetch the full history so the range always resolves.
+          fetch-depth: 0
       - name: Free disk space before the fast tier
         # Every tool call opens a run first, and the admission reserves what the pool may still write:
         # this run's charge 3,524 MiB + kept headroom 4,096 + host reserve 10,240 = 17,860 MiB at the
