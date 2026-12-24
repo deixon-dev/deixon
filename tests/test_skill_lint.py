@@ -114,8 +114,30 @@ RATCHET_BASELINE = {
     "first-look.md": (2, 53),
     "issue-triage.md": (0, 0),
     "judge-setup.md": (0, 8),
-    "model-slice.md": (1, 99),
+    "model-slice.md": (1, 63),
+    "model-slice-go.md": (0, 7),
+    "model-slice-java.md": (0, 6),
+    "model-slice-node.md": (0, 4),
+    "model-slice-python.md": (0, 19),
     "refine-requirements.md": (0, 0),
+    "refine-step-0.md": (0, 0),
+    "refine-step-1.md": (0, 0),
+    "refine-step-10.md": (0, 0),
+    "refine-step-11.md": (0, 0),
+    "refine-step-1b.md": (0, 0),
+    "refine-step-2.md": (0, 0),
+    "refine-step-3.md": (0, 0),
+    "refine-step-3b.md": (0, 0),
+    "refine-step-4.md": (0, 0),
+    "refine-step-5.md": (0, 0),
+    "refine-step-5b.md": (0, 0),
+    "refine-step-6.md": (0, 0),
+    "refine-step-6b.md": (0, 0),
+    "refine-step-7.md": (0, 0),
+    "refine-step-7b.md": (0, 0),
+    "refine-step-8.md": (0, 0),
+    "refine-step-8b.md": (0, 0),
+    "refine-step-9.md": (0, 0),
     "report-issue.md": (0, 6),
     "review-diff.md": (1, 18),
     "start.md": (1, 14),
@@ -137,6 +159,80 @@ def test_unmarked_counts_never_grow():
         got = current.get(name, (0, 0))
         assert got[0] <= allowed[0] and got[1] <= allowed[1], \
             f"{name}: unmarked {tuple(got)} exceeds baseline {allowed} — mark it or fix the lint"
+
+
+#: Stickiness S1: marked-`no check` counts per skill file. The unmarked ratchet above cannot see
+#: prose that marks itself unchecked, so this one never grows either: convert a `no check` to a
+#: `checked` one, never add. A new file needs its own row.
+NOCHECK_BASELINE = {
+    "alloy-authoring.md": 0,
+    "bot-team.md": 0,
+    "change-guard.md": 0,
+    "first-look.md": 6,
+    "issue-triage.md": 1,
+    "judge-setup.md": 1,
+    "model-slice.md": 6,
+    "model-slice-go.md": 0,
+    "model-slice-java.md": 0,
+    "model-slice-node.md": 0,
+    "model-slice-python.md": 0,
+    "refine-requirements.md": 13,
+    "refine-step-0.md": 2,
+    "refine-step-1.md": 11,
+    "refine-step-10.md": 2,
+    "refine-step-11.md": 1,
+    "refine-step-1b.md": 3,
+    "refine-step-2.md": 1,
+    "refine-step-3.md": 0,
+    "refine-step-3b.md": 1,
+    "refine-step-4.md": 0,
+    "refine-step-5.md": 2,
+    "refine-step-5b.md": 1,
+    "refine-step-6.md": 1,
+    "refine-step-6b.md": 7,
+    "refine-step-7.md": 4,
+    "refine-step-7b.md": 7,
+    "refine-step-8.md": 1,
+    "refine-step-8b.md": 1,
+    "refine-step-9.md": 1,
+    "report-issue.md": 0,
+    "review-diff.md": 2,
+    "start.md": 3,
+    "verify-fix.md": 0,
+    "workflow.md": 2,
+}
+
+
+def _nocheck_problems(skills_dir, baseline) -> list[str]:
+    problems = []
+    if sorted(p.name for p in Path(skills_dir).glob("*.md")) != sorted(baseline):
+        return [f"shipped skills != baseline rows: {sorted(baseline)}"]
+    current: dict[str, int] = {}
+    for h in L.lint_paths([Path(skills_dir)]):
+        if h.category == "no-check":
+            current[Path(h.path).name] = current.get(Path(h.path).name, 0) + 1
+    for name, allowed in baseline.items():
+        if current.get(name, 0) > allowed:
+            problems.append(f"{name}: no-check {current.get(name, 0)} exceeds baseline {allowed}")
+    return problems
+
+
+def test_marked_no_check_counts_never_grow():
+    assert _nocheck_problems(SKILLS, NOCHECK_BASELINE) == []
+
+
+def test_the_no_check_ratchet_bites(tmp_path):
+    """Rule 12's replay for the S1 ratchet: one added marked-unchecked sentence fails the probe."""
+    import shutil
+    copied = tmp_path / "skills"
+    shutil.copytree(SKILLS, copied)
+    target = copied / "workflow.md"
+    target.write_text(target.read_text(encoding="utf-8")
+                      + "\nYou MUST file the report by hand (**No check**: agent action).\n",
+                      encoding="utf-8")
+    assert _nocheck_problems(SKILLS, NOCHECK_BASELINE) == []
+    problems = _nocheck_problems(copied, NOCHECK_BASELINE)
+    assert problems == ["workflow.md: no-check 3 exceeds baseline 2"]
 
 
 #: One home per piece of input knowledge (the policy's Q5): each diagnostic shape's name, each
@@ -324,8 +420,8 @@ def test_refine_requirements_carries_the_standard_header():
         assert field in text, field
 
 
-def test_refine_requirements_carries_the_sdd_branch():
-    text = " ".join(REFINE.read_text().split())
+def test_refine_step_1_carries_the_sdd_branch():
+    text = " ".join((SKILLS / "refine-step-1.md").read_text().split())
     assert "**From SDD (upstream, only when the person chose it).**" in text
     assert "Call `read_sdd_source`" in text
     assert "never number proposals or constraints" in text
@@ -334,8 +430,8 @@ def test_refine_requirements_carries_the_sdd_branch():
     assert "The SDD files stay theirs: MUST NOT edit them" in text
 
 
-def test_refine_requirements_routes_sdd_signals():
-    text = " ".join(REFINE.read_text().split())
+def test_refine_step_1_routes_sdd_signals():
+    text = " ".join((SKILLS / "refine-step-1.md").read_text().split())
     assert "Route the returned signals instead of numbering them" in text
     assert "model each scenario as a `@req`-tagged action for scenario acceptance" in text
     assert "carry each `nfr` line into the NFR pass" in text

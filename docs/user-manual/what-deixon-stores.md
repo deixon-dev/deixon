@@ -68,7 +68,7 @@ are none, so a later proposal can be read against what you ruled before.
 ## Scratch: the run pool (not in your tree)
 
 The calls that take a run work in a run directory of their own under `~/.cache/deixon/tmp/run-<id>/` —
-108 of the 121 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
+109 of the 122 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
 `TMP`, `TEMP` and `GOTMPDIR` point there, so TLC metadata, JVM scratch, Apalache out-dirs and a Go
 build's work directory all land inside it instead of in the shared system temp. **Thirteen tools take no
 run**: `read_skill`, `note_stateless`, `prerequisites`, `driver_envelope_info`, `redact_issue_bundle`,

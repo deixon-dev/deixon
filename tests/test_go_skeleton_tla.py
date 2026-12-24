@@ -64,12 +64,12 @@ INVARIANT NoOverflow
 """
 
 
-def test_the_go_memory_model_lives_in_model_slice_only():
+def test_the_go_memory_model_lives_in_the_go_card_only():
     skills = Path(__file__).resolve().parent.parent / "src" / "deixon_engine" / "skills"
     texts = {p.name: p.read_text() for p in skills.glob("*.md")}
     homes = [n for n, t in texts.items() if "## The Go memory model" in t]
-    assert homes == ["model-slice.md"]
-    section = texts["model-slice.md"].split("## The Go memory model", 1)[1].split("## Classifying", 1)[0]
+    assert homes == ["model-slice-go.md"]
+    section = texts["model-slice-go.md"].split("## The Go memory model", 1)[1]
     for must in ("Rendezvous(t1, t2)", "double-close", "send-on-closed", "once-reentrant",
                  "defer mu.Unlock()", "WaitGroup", "goroutine counts as parked"):
         assert must in section

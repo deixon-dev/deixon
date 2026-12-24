@@ -37,7 +37,7 @@ is never rebuilt — it is retagged with the exact published bytes). `pip instal
 carries 0.7.0. Either way you can
 install from a checkout with `pip install /path/to/deixon`.
 
-(The thirteen agent skills ship inside the package, under
+(The thirty-five agent skills ship inside the package, under
 `deixon_engine/skills/`, and the server hands them to your agent itself —
 nothing to copy or configure. The user guides stay in the repo; clone it
 too if you want them locally.)
@@ -68,7 +68,7 @@ print('prereq problems:', check_prerequisites())
 print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
 ```
 
-Expect `prereq problems: []` and 121 tools. (The first checker run downloads
+Expect `prereq problems: []` and 122 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
 jars and set `DX_TOOLS_DIR`. The TLC mirror is a release asset on this
