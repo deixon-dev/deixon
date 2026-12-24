@@ -244,7 +244,7 @@ def test_a_socket_blocked_run_refuses_a_missing_solver_jar_and_serves_offline_to
         assert tool in out["tools"]
     assert "start" in out["skills"]
     assert out["recorded"] == "model-level finding"
-    assert out["open"] == {"open": []}
+    assert out["open"] == {"open": [], "next": "none open; re-run refine_done"}
     leftovers = [p for p in empty_tools.rglob("*") if p.is_file()] if empty_tools.exists() else []
     assert leftovers == []
 

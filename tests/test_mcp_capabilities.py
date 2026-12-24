@@ -49,7 +49,7 @@ def test_tools_list_and_call(tmp_path):
                 out = await s.call_tool("open_questions", {"root": str(tmp_path)})
                 assert not out.is_error
                 return json.loads(out.content[0].text)
-    assert _run(go()) == {"open": []}
+    assert _run(go()) == {"open": [], "next": "none open; re-run refine_done"}
 
 
 def test_async_tool_completes(tmp_path):
