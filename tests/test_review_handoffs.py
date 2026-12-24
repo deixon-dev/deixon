@@ -332,6 +332,33 @@ def test_hook_line_is_silent_without_handoffs(tmp_path):
     assert not (tmp_path / ".deixon").exists()
 
 
+def _review_section(tmp_path, monkeypatch, handoffs):
+    """The hook's change-review section over a canned review result (no subprocess)."""
+    from deixon_engine.guard import hook
+    from deixon_engine.mcp import headless
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    canned = {"implications": [], "breaks": [], "restores": [], "out_of_clone_clients": [],
+              "modules": [], "touched_proposals": {"proposals": []}, "handoffs": handoffs}
+    monkeypatch.setattr(headless, "call_tool", lambda *a, **k: dict(canned))
+    out = tmp_path / "out"
+    out.mkdir()
+    return repo, hook.review_section(str(repo), "p" * 40, "c" * 40, out)
+
+
+def test_the_report_section_carries_the_handoffs_line(tmp_path, monkeypatch):
+    """Pins the wiring in ``review_section``: dropping the ``handoffs:`` line reddens this."""
+    repo, section = _review_section(tmp_path, monkeypatch, [_row(client="shop.a")])
+    assert "  handoffs: 1 flagged (1 queued, 0 already queued)" in section.splitlines()
+    assert [d["client"] for d in pending(repo)] == ["shop.a"]
+
+
+def test_the_report_section_is_silent_without_handoffs(tmp_path, monkeypatch):
+    repo, section = _review_section(tmp_path, monkeypatch, [])
+    assert "handoff" not in section and pending(repo) == []
+
+
 # ---------------------------------------------------------------- Rule 12's replay: the stale comparison bites
 
 
@@ -348,6 +375,13 @@ MUTATIONS = {
         "test": "test_superseded_means_anything_but_the_current_version",
         "probe": "stale",
     },
+    "report-handoffs-line-dropped": {
+        "file": "deixon_engine/guard/hook.py",
+        "old": "        hl = handoffs_line(root, res, commit)\n",
+        "new": "        hl = None   # mutation: the report drops the handoffs line\n",
+        "test": "test_the_report_section_carries_the_handoffs_line",
+        "probe": "report",
+    },
     "head-digest-dropped": {
         "file": "deixon_engine/review/diff.py",
         "old": '                current = _iface_digest(hi.read_text(errors="replace"))\n',
@@ -360,6 +394,23 @@ MUTATIONS = {
 _PROBES = {
     "stale": ("from deixon_engine.review.handoffs import is_stale; "
               "assert is_stale('v1', 'v2') is True and is_stale('v2', 'v2') is False"),
+    # the hook's report section over a canned review: the handoffs line must be there
+    "report": "\n".join([
+        "import subprocess, tempfile",
+        "from pathlib import Path",
+        "from deixon_engine.guard import hook",
+        "from deixon_engine.mcp import headless",
+        "t = Path(tempfile.mkdtemp())",
+        "repo, out = t / 'repo', t / 'out'",
+        "repo.mkdir(); out.mkdir()",
+        "subprocess.run(['git', 'init', '-q', str(repo)], check=True)",
+        "row = {'id': 'p|c|v1|v2', 'provider': 'p', 'client': 'c', 'pin': 'v1', 'new_version': 'v2'}",
+        "canned = {'implications': [], 'breaks': [], 'restores': [], 'out_of_clone_clients': [],",
+        "          'modules': [], 'touched_proposals': {'proposals': []}, 'handoffs': [row]}",
+        "headless.call_tool = lambda *a, **k: dict(canned)",
+        "s = hook.review_section(str(repo), 'p' * 40, 'c' * 40, out)",
+        "assert '  handoffs: 1 flagged (1 queued, 0 already queued)' in s.splitlines(), s",
+    ]),
     # an edit without a republish: the review's handoff must follow the head text
     "unpublished": "\n".join([
         "import json, shutil, sys, tempfile",
@@ -414,7 +465,8 @@ def _probe(src_root: Path, probe: str) -> None:
 
 def test_every_mutation_row_bites(tmp_path):
     """The probe passes on the shipped src and fails on the patched overlay."""
-    assert set(MUTATIONS) == {"stale-comparison-inverted", "head-digest-dropped"}
+    assert set(MUTATIONS) == {"stale-comparison-inverted", "head-digest-dropped",
+                              "report-handoffs-line-dropped"}
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
         _probe(SRC, row["probe"])

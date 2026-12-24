@@ -1368,6 +1368,7 @@ def review_section(repo: str, parent: str | None, commit: str, out: Path,
         dl = drift_line(root, res, commit)
         if dl is not None:
             lines.append(dl)
+        # pinned: tests/test_review_handoffs.py::test_the_report_section_carries_the_handoffs_line
         hl = handoffs_line(root, res, commit)
         if hl is not None:
             lines.append(hl)
