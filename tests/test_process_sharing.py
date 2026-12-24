@@ -11,7 +11,11 @@ on one that over-shares, drops or refutes. The tests read only public fields (``
 Every fixture is a small package written to a temporary directory; nothing is imported or run.
 """
 
+import os
+import subprocess
+import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -132,6 +136,92 @@ def fork_global():
     p.start()
     G_FORK.value += 1                               # FORK-GLOBAL-PARENT
     p.join()
+
+
+def child_idle(v):
+    return 0                                        # PP-CHILD-IDLE
+
+
+def pp_helper(v):
+    v.value = 2                                     # PP-WRITE-HELPER
+
+
+def pp_unlocked():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=child_idle, args=(v,))
+    p.start()
+    v.value = 1                                     # PP-WRITE-STARTER
+    pp_helper(v)                                    # PP-HELPER-CALL
+    p.join()
+
+
+def pp_locked_helper(v):
+    with LOCK:
+        v.value = 3                                 # PP-LOCKED-HELPER
+
+
+def pp_locked():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=child_idle, args=(v,))
+    p.start()
+    with LOCK:
+        v.value = 1                                 # PP-LOCKED-STARTER
+    pp_locked_helper(v)
+    p.join()
+
+
+def pp_touch(v):
+    v.value += 1                                    # PP-TOUCH-CHILD
+
+
+def pp_mixed():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=pp_touch, args=(v,))
+    p.start()
+    v.value = 1                                     # PP-MIXED-STARTER
+    pp_helper(v)                                    # PP-MIXED-HELPER-CALL
+    p.join()
+
+
+def pp_nested():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=child_idle, args=(v,))
+
+    def writer():
+        v.value = 9                                 # PP-NESTED-WRITER
+
+    p.start()
+    v.value = 1                                     # PP-NESTED-STARTER
+    writer()
+    p.join()
+
+
+def life_two_readers():
+    p = SPAWN.Process(target=child_idle, args=(multiprocessing.Value("i", 0),))
+    p.start()
+    a = p.exitcode                                  # PP-LIFE-READ-1
+    b = p.exitcode                                  # PP-LIFE-READ-2
+    p.join()
+
+
+def pp_child_a(v):
+    return 0                                        # PP-CHILD-A
+
+
+def pp_child_b(v):
+    return 0                                        # PP-CHILD-B
+
+
+def pp_disjoint():
+    v = multiprocessing.Value("i", 0)
+    p1 = SPAWN.Process(target=pp_child_a, args=(v,))
+    p1.start()
+    pp_helper(v)                                    # PP-DISJOINT-HELPER
+    p1.join()
+    p2 = SPAWN.Process(target=pp_child_b, args=(v,))
+    p2.start()
+    v.value = 1                                     # PP-DISJOINT-STARTER
+    p2.join()
 '''
 
 
@@ -214,6 +304,15 @@ def pair_lines(c) -> set[tuple]:
     return {(a.function.rsplit(".", 1)[-1], a.line, a.rw) for p in c.pairs for a in p}
 
 
+def pp_cands(facts, starter: str, suffix: str = ""):
+    """The plain (thread-rule) parent-parent candidates on items of ``starter``: no process context and
+    not a ProcessCandidate (which is how a second same-state candidate stays separable)."""
+    pre = f"procshareapp.cases.{starter}."
+    return [c for c in facts.candidates if c.state.startswith(pre) and c.state.endswith(suffix)
+            and not isinstance(c, conc.ProcessCandidate)
+            and not any(x.startswith(("process:", "fork:")) for x in c.contexts)]
+
+
 def pctx(facts, target: str):
     return next((c for c in getattr(facts, "process_contexts", []) if c.id == f"process:procshareapp.cases.{target}"),
                 None)
@@ -276,6 +375,10 @@ def test_process_pair_never_refuted(root, facts, monkeypatch):
     monkeypatch.setattr(conc, "PROCESS_SHARING", False)
     off = concurrency_facts(build_index(root))
     mine = {x.state for x in facts.candidates if any(k.startswith(("process:", "fork:")) for k in x.contexts)}
+    # parent-parent candidates are plain thread candidates on a process-shared state (no process context);
+    # they are process-sharing findings too, so the on/off equality compares everything process sharing does
+    # not touch, i.e. every state outside raw_process_shared.
+    mine |= set(getattr(facts._engine, "raw_process_shared", {}))
     assert mine and not any(x.state in mine for x in off.candidates)
     on = [x for x in facts.candidates if x.state not in mine]
     key = lambda x: (x.state, x.kind, x.gil, x.score, tuple(x.contexts), len(x.pairs), tuple(x.notes))  # noqa: E731
@@ -346,3 +449,178 @@ def test_process_start_under_fork_is_an_r63_fork_site_and_after_in_child_runs_in
     assert c.gil == NA and getattr(c, "fork_threads", [])
     assert {("child_main", fline("FORKED-CHILD-WRITE"), "write"),
             ("fork_with_thread", fline("FORKED-PARENT-READ"), "read")} <= pair_lines(c)
+
+
+# ---------------------------------------------------------------- B6 parent-parent pairs
+
+
+def test_parent_parent_unlocked_writers_are_thread_candidate(facts):
+    cs = [c for c in pp_cands(facts, "pp_unlocked") if ".v@" in c.state]
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.kind == "caller-caller" and c.contexts == ["caller", "caller"]
+    assert c.gil != NA and not isinstance(c, conc.ProcessCandidate)
+    assert not any("process:" in x for x in c.contexts)
+    lines = pair_lines(c)
+    assert ("pp_unlocked", line("PP-WRITE-STARTER"), "write") in lines
+    assert ("pp_helper", line("PP-WRITE-HELPER"), "write") in lines
+
+
+def test_parent_parent_locked_twin_named_drop(facts):
+    assert pp_cands(facts, "pp_locked") == []
+    drops = getattr(facts, "process_facts", {}).get("parent_parent_dropped", [])
+    ds = [d for d in drops if d["state"].startswith("procshareapp.cases.pp_locked.")]
+    assert len(ds) == 1
+    d = ds[0]
+    assert "lock in common" in d["reason"] and "LOCK" in d["reason"]
+    assert [f.rsplit(".", 1)[-1] for f in d["functions"]] == ["pp_locked", "pp_locked_helper"]
+    assert d["locks"] == ["procshareapp.cases.LOCK"]
+
+
+def test_parent_parent_pairs_not_folded_into_process_candidate(facts):
+    pcs = [c for c in pcands(facts, "pp_mixed") if ".v@" in c.state]
+    assert len(pcs) == 1
+    pc = pcs[0]
+    assert isinstance(pc, conc.ProcessCandidate)
+    # parent-child only, byte-identical to today: no parent-parent pair moved in
+    assert pair_lines(pc) == {("pp_helper", line("PP-WRITE-HELPER"), "write"),
+                              ("pp_mixed", line("PP-MIXED-STARTER"), "write"),
+                              ("pp_touch", line("PP-TOUCH-CHILD"), "read")}
+    assert getattr(pc, "locked_pairs", 0) == 0
+    pps = [c for c in pp_cands(facts, "pp_mixed") if ".v@" in c.state]
+    assert len(pps) == 1 and pps[0].kind == "caller-caller"
+    assert {("pp_helper", line("PP-WRITE-HELPER"), "write"),
+            ("pp_mixed", line("PP-MIXED-STARTER"), "write")} == pair_lines(pps[0])
+
+
+def test_parent_parent_nested_writer_pairs(facts):
+    cs = [c for c in pp_cands(facts, "pp_nested") if ".v@" in c.state]
+    assert len(cs) == 1
+    c = cs[0]
+    assert c.kind == "caller-caller"
+    lines = pair_lines(c)
+    assert ("writer", line("PP-NESTED-WRITER"), "write") in lines
+    assert ("pp_nested", line("PP-NESTED-STARTER"), "write") in lines
+
+
+def test_lifecycle_two_parent_readers_not_paired(facts):
+    assert pp_cands(facts, "life_two_readers") == []
+    drops = getattr(facts, "process_facts", {}).get("parent_parent_dropped", [])
+    ds = [d for d in drops if d["state"].startswith("procshareapp.cases.life_two_readers.")]
+    assert ds and all(d["reason"] == "lifecycle parent–parent" for d in ds)
+    pcs = pcands(facts, "life_two_readers", ":lifecycle")
+    assert len(pcs) == 1
+    assert any("parent–parent lifecycle" in n for n in pcs[0].notes)
+
+
+def test_parent_parent_disjoint_stretches_do_not_pair(facts):
+    assert pp_cands(facts, "pp_disjoint") == []
+    assert [c for c in pcands(facts, "pp_disjoint") if ".v@" in c.state] == []
+    # disjoint child stretches are silent, not a named drop
+    drops = getattr(facts, "process_facts", {}).get("parent_parent_dropped", [])
+    assert not any(d["state"].startswith("procshareapp.cases.pp_disjoint.") for d in drops)
+
+
+def test_single_parent_rmw_is_not_a_parent_parent_pair(facts):
+    # plain_and_value's one parent read-modify-write is the parent side of its ProcessCandidate, not a
+    # same-process parent-parent pair (C1 exclusion): no caller-* candidate, no drop record.
+    assert not any(c.kind in ("caller-read-then-write", "caller-caller")
+                   for c in facts.candidates if c.state.startswith("procshareapp.cases.plain_and_value."))
+    drops = getattr(facts, "process_facts", {}).get("parent_parent_dropped", [])
+    assert not any(d["state"].startswith("procshareapp.cases.plain_and_value.") for d in drops)
+
+
+# ------------------------------------------------ mutation rows (C2 bite proofs, A3 covered rows)
+
+REPO = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
+CONC = "index/concurrency.py"        # relative to src/deixon_engine, the root _mutant links from
+
+MUTATIONS = {
+    "revert-parent-parent-collection": (
+        CONC,
+        '                    if rx[0] == ry[0] == "parent":\n'
+        '                        pp.append((x, y))         # the parent\'s own uses: judged by the thread rules below\n'
+        '                        continue\n',
+        '                    if rx[0] == ry[0] == "parent":\n'
+        '                        continue                  # mutation: revert to bare skip\n',
+        "test_parent_parent_unlocked_writers_are_thread_candidate",
+    ),
+    "delete-parent-parent-lock-gate": (
+        CONC,
+        '            if x[3] & y[3]:\n'
+        '                drop(x, y, "lock in common", x[3] & y[3])\n'
+        '                continue\n',
+        '            # mutation: lock gate removed\n',
+        "test_parent_parent_locked_twin_named_drop",
+    ),
+    "remove-parent-parent-cids-gate": (
+        CONC,
+        '            if not (rx[1] & ry[1]):\n'
+        '                continue                              # disjoint child stretches: two runs, not a conflict (silent)\n',
+        '            # mutation: cids gate removed\n',
+        "test_parent_parent_disjoint_stretches_do_not_pair",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"revert-parent-parent-collection", "delete-parent-parent-lock-gate",
+                              "remove-parent-parent-cids-gate"}
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (REPO / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file(s), which are real patched copies."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    """A whole engine under ``dest``, symlinked to the worktree's with only ``patches`` differing."""
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(REPO / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path) -> subprocess.CompletedProcess:
+    """One test of this file, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = os.pathsep.join([str(mutant), str(REPO / "shims" / "python")])
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(HERE), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=REPO, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control first."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    control = _pytest(" or ".join(row[3] for row in MUTATIONS.values()), _mutant(tmp_path / "control", {}))
+    assert control.returncode == 0, (f"the harness fails the control without any mutation: "
+                                     f"{_summary(control.stdout)}\n{control.stdout[-3000:]}")
+    assert survived == [], survived
