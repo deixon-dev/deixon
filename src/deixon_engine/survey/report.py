@@ -68,7 +68,7 @@ from ..errors import Refusal
 from ..index.python import CodeIndex, build_index
 from ..repro import DETERMINISTIC, DETERMINISTIC_STATUS, GIL_UNREACHABLE, STRUCTURAL_LABEL, STRUCTURAL_STATUS, FindingLog
 from .census import census, load_shared
-from ..lints.claim_quality import MAX_TREND_SESSIONS, session_aggregate, spec_indicators, trend_line
+from ..lints.claim_quality import MAX_TREND_SESSIONS, session_aggregate, spec_indicators, trend_inputs, trend_line
 from ..lints.tla import run_warnings
 from ..tla.cfg import cfg_owner, load_cfg
 from ..tla.text import load_module
@@ -451,6 +451,7 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
     spent, checked, model_level, owed, not_reached, controls, unpaired = 0.0, [], [], [], [], [], []
     seen_pairs: dict[str, dict] = {}   # spec/cfg pair -> its checked entry (a shared spec folds bundles in)
     rechecked, reused = 0, 0
+    quality_inputs: list[str | None] = []   # the check key of each pair the claim trend reads
     slices: list[tuple[str, ...]] = []
     ranked = [r["module"] for r in c.risk if r["structural_score"] > 0]
     slots = _slots_chosen(root)
@@ -551,6 +552,7 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
             unrefuted = result.get("unrefuted")
             entry["claim_quality"] = {**spec_indicators(spec, cfg),
                                       "unrefuted": len(unrefuted) if isinstance(unrefuted, list) else None}
+            quality_inputs.append(key)
             try:
                 control = load_cfg(cfg).control
             except (OSError, UnicodeDecodeError):
@@ -608,8 +610,13 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
     pairs = [e["claim_quality"] for e in checked if isinstance(e.get("claim_quality"), dict)]
     aggregate = session_aggregate(pairs)
     history = [s for s in cache.get("claim_quality_sessions", []) if isinstance(s, dict)]
+    inputs = trend_inputs(quality_inputs)
+    rerun = bool(pairs) and inputs is not None and bool(history) and history[-1].get("inputs") == inputs
     if pairs:
-        history = [*history, {"at": time.time(), **aggregate}][-MAX_TREND_SESSIONS:]
+        # a session is a change of inputs: a rerun over the same check keys refreshes the last
+        # session's figures instead of counting as another one
+        record = {"at": time.time(), "inputs": inputs, **aggregate}
+        history = [*(history[:-1] if rerun else history), record][-MAX_TREND_SESSIONS:]
         cache["claim_quality_sessions"] = history
     if rechecked or pairs:
         _save_cache(root, cache)
@@ -622,7 +629,7 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
         "service": service,
         "scope": c.boundary.denominator,
         "claim_quality_trend": {"sessions": len(history), "line": trend_line(history),
-                                "this_session": aggregate},
+                                "this_session": aggregate, "rerun": rerun},
         "budget": {"policy": asdict(policy),
                    "checker_seconds_spent": round(data_model_spent + spent, 1),
                    "checker_seconds_by_layer": {"2_data_model": round(data_model_spent, 1), "3_depth": round(spent, 1)},
