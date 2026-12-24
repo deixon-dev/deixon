@@ -451,6 +451,8 @@ def _elicitation_blocked(ctx, legacy: str, tail: str) -> str | None:
     Missing client support keeps the legacy sentence; a negotiated protocol version that forbids
     server-to-client requests names its version, so a 2026-07-28 downgrade reads as one. Callers
     check pinned driver mode first."""
+    if ctx is None:                     # a headless caller passes no context: nobody can be asked
+        return legacy
     caps = ctx.session.client_capabilities
     if caps is None or getattr(caps, "elicitation", None) is None:
         return legacy
@@ -1082,6 +1084,84 @@ def _record_driver_free_answer(root: str, log, q):
                              elicitation=driver_provenance(root))
 
 
+def _freeze_flag(root: str, *provs: dict | None) -> dict:
+    """``{"freeze_changed": True}`` when any answers-file provenance's bytes are no longer the frozen
+    file's: its bytes differ from the record's (``late()``: read from other bytes, or recorded before a
+    re-freeze moved the record), or from the file as it stands now (changed since the answer). Absent
+    otherwise: an unedited file adds no key. Driver-envelope provenance never flags (the freeze is the
+    file's only), and a provenance without its hash cannot be compared, so it stays quiet."""
+    from ..refine.frozen import file_sha, late
+    now = file_sha(root)
+    for prov in provs:
+        sha = (prov or {}).get("sha256")
+        if (prov or {}).get("via") == "answers-file" and sha is not None \
+                and (late(root, prov) is True or sha != now):
+            return {"freeze_changed": True}
+    return {}
+
+
+def _answers_file_warn(root: str) -> dict:
+    """``begin_run``'s loud-freeze note: ``{"answers_file": {"why_not", "recover"}}`` when a present
+    answers file does not count, else ``{}``: a warning on the reply, never a refusal — a refusal here
+    would brick every run with a stray file. Silent in pinned driver mode (the file is never read there,
+    so there is nothing to recover)."""
+    from ..driver.backing import pinned
+    if pinned() is not None:
+        return {}
+    from ..refine.frozen import recovery, why_not
+    why = why_not(root)
+    if why is None:
+        return {}
+    out: dict = {"why_not": why}
+    if (recover := recovery(root)) is not None:
+        out["recover"] = recover
+    return {"answers_file": out}
+
+
+async def _refreeze_note(root: str, ctx) -> tuple[dict | None, dict]:
+    """``begin_run(fresh=true)``'s re-freeze question, asked only when the recorded freeze no longer matches
+    the file (changed or written since, or read before any freeze): ``(None, {"refreeze": ...})`` when the
+    run may proceed, else the reply to return now. A yes replaces the record with source ``person`` and the
+    elicitation evidence; anything else keeps it. Interactive: no or a decline refuses the re-freeze
+    (``RefreezeNeedsThePerson``); headless: the run proceeds with the loud flag, so CI is not bricked."""
+    from ..driver.backing import pinned
+    from ..refine.frozen import FIRST_READ, file_sha, record, refreeze, why_not
+    if pinned() is not None:
+        return None, {}
+    rec = record(root)
+    now = file_sha(root)
+    if now is None or rec is None or (rec.get("sha256") == now and rec.get("source") != FIRST_READ):
+        return None, {}
+    why = why_not(root) or "the frozen file changed"
+    about = {"sha_frozen": rec.get("sha256"), "sha_now": now, "why_not": why}
+    question = f"Re-freeze the answers file as it is now? {why}."
+    unaskable = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+    if unaskable:
+        _ask_record(root, "refreeze", about, question, "refused", unaskable)
+        return None, {"refreeze": {
+            "status": "declined",
+            "reason": f"the person cannot be asked ({unaskable}): the freeze is unchanged and the file still "
+                      "does not count"}}
+    _ask_record(root, "refreeze", about, question)
+    result = await elicit_text(ctx, question, YesNoAnswer)
+    if result.action == "discuss":
+        return ({"status": "refused", "reason": result.reason,
+                 **_paused_for_discussion(root, "refreeze", about, question, result, "begin_run")}, {})
+    if result.action != "accept":
+        _ask_record(root, "refreeze", about, question, "declined", result.reason)
+        return ({"refused": "RefreezeNeedsThePerson",
+                 "reason": f"{result.reason}: the freeze is unchanged and the file still does not count"}, {})
+    if not result.data.yes:
+        _ask_record(root, "refreeze", about, question, "declined", "the person said no")
+        return ({"refused": "RefreezeNeedsThePerson",
+                 "reason": "the person said no: the freeze is unchanged and the file still does not count"}, {})
+    ev = {**_evidence(ctx, "accept"), "typed": result.typed}
+    refreeze(root, evidence=ev)
+    _ask_record(root, "refreeze", about, question, "answered", f"re-frozen by {ev.get('client')}")
+    return None, {"refreeze": {"status": "re-frozen", "by": ev.get("client"),
+                               "previous_sha256": rec.get("sha256")}}
+
+
 def headless_answer(tool: str, args: dict, *, elicitable: bool) -> dict | None:
     """The result of an elicitation tool without asking: the answer the person's answers file gives (recorded in
     the store it belongs to, labelled with the file's client), or, when the person cannot be asked (``elicitable``
@@ -1123,7 +1203,8 @@ def _headless_policy(root: str) -> dict | None:
         return {"status": "chosen", "evidence": asdict(ev), "already_chosen": True,
                 "note": "the person already chose (policy.yaml records decided_by); not asked again"
                         + (f"; answered by {by['client']}" if by.get("via") in ("answers-file", "driver-envelope")
-                           else "")}
+                           else ""),
+                **_freeze_flag(root, by)}
     merged, sources, fprov = _union(root)
     dprov = sources.get("evidence")
     mev = merged.get("evidence")
@@ -1134,7 +1215,8 @@ def _headless_policy(root: str) -> dict | None:
     items.setdefault("modes", ["static"])
     ev = write_evidence(root, {**items, "decided_by": prov})
     _ask_record(root, "evidence-policy", {}, EVIDENCE_QUESTION, "answered", f"answered by {prov['client']}")
-    return {"status": "chosen", "evidence": asdict(ev), "answered_by": prov["client"]}
+    return {"status": "chosen", "evidence": asdict(ev), "answered_by": prov["client"],
+            **_freeze_flag(root, prov)}
 
 
 def _headless_judge(root: str) -> dict | None:
@@ -1145,7 +1227,8 @@ def _headless_judge(root: str) -> dict | None:
                 "note": "the person already chose (policy.yaml records decided_by); not asked again"
                         + ("; they declined: direct calls stay off" if by.get("action") != "accept" else "")
                         + (f"; answered by {by['client']}" if by.get("via") in ("answers-file", "driver-envelope")
-                           else "")}
+                           else ""),
+                **_freeze_flag(root, by)}
     merged, sources, fprov = _union(root)
     dprov = sources.get("judge")
     mjudge = merged.get("judge")
@@ -1160,7 +1243,8 @@ def _headless_judge(root: str) -> dict | None:
     # chooser names full config or accepts everything; api fails closed without key+model. E1 ruling.)
     j = write_judge(root, {**items, "decided_by": prov})
     _ask_record(root, "judge-mode", {}, JUDGE_QUESTION, "answered", f"answered by {prov['client']}")
-    return {"status": "chosen", "judge": asdict(j), "answered_by": prov["client"]}
+    return {"status": "chosen", "judge": asdict(j), "answered_by": prov["client"],
+            **_freeze_flag(root, prov)}
 
 
 def _judge_setup_status(root: str) -> dict:
@@ -1231,7 +1315,7 @@ def _headless_dimension(root, service, profile, dimension, elicitable) -> dict |
         if raw is None or raw.values[dimension].status != "answered":
             m = store.record_answer(service, profile, dimension, v.value, via=via, elicitation=prov)
         return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(),
-                "answered_by": prov["client"]}
+                "answered_by": prov["client"], **_freeze_flag(root, prov)}
     if not elicitable and v.status == "answered":
         return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(), "already_answered": True}
     return None
@@ -1276,7 +1360,8 @@ def _headless_confirm(root, service, profile, elicitable) -> dict | None:
                 store.record_answer(service, profile, d, m.values[d].value, via=dp["via"], elicitation=dp)
         shown = store.load_stored(service, profile).text_for_confirmation()
         m = store.confirm(service, profile, shown=shown, via=via, elicitation=prov)
-        return {"status": "confirmed", "label": m.label(), "answered_by": prov["client"]}
+        return {"status": "confirmed", "label": m.label(), "answered_by": prov["client"],
+                **_freeze_flag(root, prov)}
     return None
 
 
@@ -1293,7 +1378,8 @@ def _headless_questions(root, kind, question, requirement_ids, scenario, details
     if rec is None:
         return None
     dq = log.record_answer(q.id, rec["answer"], via="answers-file", elicitation=rec["elicitation"])
-    out = {"id": dq.id, "status": "answered", "answer": dq.answer, "via": "answers-file"}
+    out = {"id": dq.id, "status": "answered", "answer": dq.answer, "via": "answers-file",
+           **_freeze_flag(root, rec["elicitation"])}
     if dq.choices and dq.answer not in dq.choices:
         out["needs_follow_up"] = ("the answer does not name exactly one of the offered choices: confirm "
                                   "what it means with a follow-up question that shows the exact edit, "
@@ -1339,7 +1425,8 @@ def _headless_sharing(root, question_id, elicitable) -> dict | None:
         if rec is not None:
             return {"status": "answered", "about": owner, "question": text, "shared": rec["shared"],
                     "answered_by": rec["elicitation"]["client"],
-                    **({"comment": rec["comment"]} if rec.get("comment") else {})}
+                    **({"comment": rec["comment"]} if rec.get("comment") else {}),
+                    **_freeze_flag(root, rec["elicitation"])}
     if have is not None and not elicitable:
         return {"status": "answered", "about": owner, "question": text, "shared": have["shared"],
                 "already_answered": True}
@@ -1360,7 +1447,7 @@ def _headless_typed(root, question_id, elicitable) -> dict | None:
         via = rec["elicitation"]["via"]
         stored = qa.record(subject, text, rec["answer"], "", via=via, elicitation=rec["elicitation"])
         return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": stored["answer"],
-                "answered_by": rec["elicitation"]["client"]}
+                "answered_by": rec["elicitation"]["client"], **_freeze_flag(root, rec["elicitation"])}
     if stored is not None and not elicitable:
         return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": stored["answer"],
                 "already_answered": True, "by": answered_by(stored)}
@@ -1373,6 +1460,7 @@ def _headless_typed(root, question_id, elicitable) -> dict | None:
             voice = "the driver envelope" if un["elicitation"].get("via") == "driver-envelope" else "the answers file"
             return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": "default",
                     "answered_by": un["elicitation"]["client"], "by": unlisted_by(un), "unlisted": True,
+                    **_freeze_flag(root, un["elicitation"]),
                     "note": f"{voice} says options it does not list are at their code defaults "
                             "(options._unlisted: default): read this option as 'default (answered)', not "
                             "'not stated'; option_checklist gives its code default"}
@@ -3218,7 +3306,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         offers a new capability, specifying a new feature, a bug fix, a first use on existing code,
         or reviewing a change; only an empty folder offers a new system. The answer
         routes to the skill and flow that carry it; specs stay behind the scenes throughout, with the
-        English acceptance scenarios as the contract the person reads."""
+        English acceptance scenarios as the contract the person reads. Every reply carries
+        ``answers_file`` (why a present file does not count, with the recovery action) when one does
+        not count. With ``fresh=true`` and a recorded freeze the file no longer matches, the person is
+        asked to re-freeze it as it is now: their yes replaces the record, anything else keeps it."""
         from ..refine.frozen import freeze
         # the answers file the run begins with (recorded once). Before the returning check: a person's file
         # placed before the run makes run_state non-empty, which would skip the freeze
@@ -3227,14 +3318,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             state = run_state(root)
             if state is not None:
                 return {"status": "returning", **state,
-                        "hint": "a run is already active here; call begin_run with fresh=true to start over"}
+                        "hint": "a run is already active here; call begin_run with fresh=true to start over",
+                        **_answers_file_warn(root)}
+        extra: dict = {}
+        if fresh:
+            halt, extra = await _refreeze_note(root, ctx)
+            if halt is not None:
+                return {**halt, **_answers_file_warn(root)}
+        loud = _answers_file_warn(root)
         clear_stateless(root)   # a real run supersedes one-shot use
         code = has_code(root)
         question, details, choices, goals = entry_prompt(code)
         try:
             check_question_text(question, details, None, list(choices))
         except QuestionRefused as exc:
-            return {"refused": "QuestionRefused", "reason": str(exc)}
+            return {"refused": "QuestionRefused", "reason": str(exc), **extra, **loud}
         log = QuestionLog(root)
         q = log.ask("begin", question, [], None, details, list(choices))
         if q.status == "open":
@@ -3242,7 +3340,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             try:
                 dq = _record_driver_free_answer(root, log, q)
             except DriverRefused as exc:
-                return {"refused": "DriverRefused", "reason": str(exc)}
+                return {"refused": "DriverRefused", "reason": str(exc), **extra, **loud}
             if dq is not None:
                 q = dq
         if q.status == "answered":
@@ -3250,28 +3348,30 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             if picked is None:
                 return {"id": q.id, "status": "answered", "answer": q.answer,
                         "needs_follow_up": "the recorded answer names no offered choice: confirm what it means "
-                                           "before routing anywhere"}
+                                           "before routing anywhere", **extra, **loud}
             route = route_for(goals[list(choices).index(picked)])
             record_entry(root, route["goal"], route["entry"], route["skill"])
-            return {"id": q.id, "status": "started", **route}
+            return {"id": q.id, "status": "started", **route, **extra, **loud}
         from ..driver.backing import pinned
         if pinned() is not None:                # the driver answers; the agent must not pick for it
             return {"id": q.id, "status": "open", "question": question, "details": details,
-                    "choices": list(choices), "reason": _elicitation_ready(ctx) + "; do not pick a goal yourself"}
+                    "choices": list(choices), "reason": _elicitation_ready(ctx) + "; do not pick a goal yourself",
+                    **extra, **loud}
         why = _elicitation_blocked(ctx, "this client does not support MCP elicitation: ask the question yourself, "
                                             "in these words, and carry on down the goal the person picks (it stays open)",
                                    "ask the question yourself, in these words, and carry on down the goal the person "
                                    "picks (it stays open)")
         if why is not None:
             return {"id": q.id, "status": "open", "question": question, "details": details,
-                    "choices": list(choices), "reason": why}
+                    "choices": list(choices), "reason": why, **extra, **loud}
         message = question_form(q.text, q.details, q.scenario, q.choices)
         try:
             result = await send_form(ctx, message, Answer)
         except QuestionRefused as exc:
-            return {"refused": "QuestionRefused", "reason": str(exc)}
+            return {"refused": "QuestionRefused", "reason": str(exc), **extra, **loud}
         if result.action != "accept":
-            return {"id": q.id, "status": "open", "reason": f"the person chose to {result.action}"}
+            return {"id": q.id, "status": "open", "reason": f"the person chose to {result.action}",
+                    **extra, **loud}
         info = getattr(ctx.session.client_params, "client_info", None)
         typed = result.data.answer
         picked = match_choice(typed, q.choices) if q.choices else None
@@ -3282,10 +3382,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if picked is None:
             return {"id": q.id, "status": "answered", "answer": q.answer,
                     "needs_follow_up": "the answer names no offered choice: confirm what it means with a "
-                                       "follow-up, before routing anywhere"}
+                                       "follow-up, before routing anywhere", **extra, **loud}
         route = route_for(goals[q.choices.index(picked)])
         record_entry(root, route["goal"], route["entry"], route["skill"])
-        return {"id": q.id, "status": "started", **route}
+        return {"id": q.id, "status": "started", **route, **extra, **loud}
 
     @server.tool()
     @_needs_run()

@@ -664,10 +664,10 @@ def _approvals_open(root: Path, models, policy: Policy) -> list[str]:
         out.append(f"scan setting first_look.{k} = {v} is not in force: a setting that reads less than the default "
                    f"needs the person's yes (set_scan_policy asks); the default {getattr(default, k)} is used")
     # a present answers file the run did not begin with is not read: say so, beside the questions it leaves open
-    from ..refine.frozen import why_not
+    from ..refine.frozen import recovery, why_not
     why = why_not(root)
     if why:
-        out.append(f"answers file not read: {why}")
+        out.append(f"answers file not read: {why}; recover: {recovery(root)}")
     # no evidence-policy line: static-only has no choice to ask for, and the line would point at a retired tool
     for q in open_questions(root):
         line = f"open question ({q['kind']}, {q['tool']}): {q['question']}"
@@ -682,16 +682,18 @@ def answers_file_summary(root: Path) -> dict:
     """Whether the answers file was read and, when it was, every answer it gave with its client, so the person
     sees which answers they were never asked for."""
     from ..deploy.answers import AnswersFileError, load_answers_file
-    from ..refine.frozen import file_sha, why_not
+    from ..refine.frozen import file_sha, recovery, why_not
     if file_sha(root) is None:
         return {"present": False}
     why = why_not(root)
     if why:
-        return {"present": True, "read": False, "why_not": why}
+        return {"present": True, "read": False, "why_not": why, "recover": recovery(root)}
     try:
         af = load_answers_file(root)
     except AnswersFileError as exc:
-        return {"present": True, "read": False, "why_not": f"malformed, so none of it is read: {exc}"}
+        return {"present": True, "read": False, "why_not": f"malformed, so none of it is read: {exc}",
+                "recover": "fix the file so it parses and validates; if its bytes then differ from the frozen "
+                           "ones, begin_run fresh=true asks the person to re-freeze it"}
     if af is None:                                     # pinned driver mode: answers come from the envelope only
         return {"present": True, "read": False, "why_not": "pinned driver mode: answers come from the envelope"}
     answers = []

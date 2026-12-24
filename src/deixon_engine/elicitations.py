@@ -32,6 +32,8 @@ asked; whether it is answered is read from where the answer lives, never from th
     override-block        no asked BLOCK stands (overridden, or PASSed since); a gate waiver
                           is answered once waived or gated
     override-regen        no unmarked deltas remain, or this exact state is waived
+    refreeze              the answers file counts again (re-frozen by the person's yes, or restored to
+                          the frozen bytes)
 
 No answer is ever taken from this log: answers still arrive only by elicitation, through the
 stores above.
@@ -47,7 +49,7 @@ from .layout import state_path
 KINDS = ("deployment", "library", "confirm-deployment", "sharing", "evidence-policy", "question", "withdraw-finding",
          "scan-policy", "golden-drop", "golden-moved-set", "golden-accept", "issue-file", "intent-accept", "judge-mode",
          "accept-stub", "drop-stub", "waive-property", "promote-waive", "override-block",
-         "override-regen")
+         "override-regen", "refreeze")
 
 # the tool that asks each kind, for the person's agent to call once elicitation is possible
 TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_question",
@@ -59,7 +61,7 @@ TOOL = {"deployment": "ask_deployment_question", "library": "ask_deployment_ques
         "judge-mode": "choose_judge", "accept-stub": "accept_recovered",
         "drop-stub": "drop_recovered", "waive-property": "waive_property",
         "promote-waive": "promote_interface", "override-block": "override_block",
-        "override-regen": "override_regen"}
+        "override-regen": "override_regen", "refreeze": "begin_run"}
 
 
 def _path(root: str | Path) -> Path:
@@ -221,6 +223,9 @@ def is_answered(root: str | Path, kind: str, about: dict) -> bool:
             held = {h.get("diff_sha", "") for h in standing(root)}
             asked = set((about or {}).get("shas") or [])
             return bool(asked) and not (held & asked)
+        if kind == "refreeze":          # the file counts again: re-frozen, or restored
+            from .refine.frozen import file_counts
+            return file_counts(root)
         if kind == "override-regen":      # no unmarked deltas remain, or this state is waived
             import hashlib
             from .skeleton.regen import deltas, waived

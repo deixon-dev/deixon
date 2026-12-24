@@ -464,9 +464,13 @@ edit this file: it is the person's, like their answers by elicitation. Quote the
 label with every verdict that uses it. The file counts only when the run began with it: frozen by
 `begin_run` (call it before any other tool when the file is present). A file written or changed
 after that, or read
-before any freeze, is not read at all (**No check**: the freeze ignores a late file instead of
-refusing the write); `first_look_report` says why under
-`answers_file` and in `approvals_open`, and its questions stay open. When it is read, show the
+before any freeze, is not read at all (**No check**: the write itself is never refused; the
+freeze says why instead — every `begin_run` reply and `first_look_report` carry `why_not` with
+the recovery action — and answers recorded from bytes that have since changed carry
+`freeze_changed: true`); `first_look_report` says why under
+`answers_file` and in `approvals_open`, and its questions stay open. Only the person can bless
+other bytes: `begin_run` with `fresh=true` asks them to re-freeze the file as it is now, and
+without their yes the file still does not count. When it is read, show the
 person `answers_file.answers`: every answer they gave through the file, none asked in this run. Schema (every section optional except `decided_by`):
 
 ```yaml
