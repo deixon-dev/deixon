@@ -2,8 +2,9 @@
 
 *Level L1 · Audience: first-time users · Time: 15 min · Prereqs: none · Next: [use-cases.md](use-cases.md)*
 
-deixon is a lightweight neurosymbolic verification and regression-guarding layer for coding agents, delivered as an
-MCP server. It works at three moments — **shift-left** before code ships (requirements refined into TLA+ and Alloy
+**deixon is a lightweight neurosymbolic verification and regression-guarding layer for coding agents.**
+
+Delivered as an MCP server, it works at three moments — **shift-left** before code ships (requirements refined into TLA+ and Alloy
 specs, with gaps and contradictions resolved with you), as a **baseline audit** of existing code (whole-tree risk
 triage, then checked slices), and as a **change review / regression guard** as changes land (accepted properties
 pinned as goldens and re-checked). It looks for **temporal defects** (data races, lost updates, deadlocks, ordering

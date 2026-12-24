@@ -2,7 +2,7 @@
 
 **Model what you have, or what you plan to build.**
 
-*Lightweight neurosymbolic verification and regression guarding for coding agents.*
+**deixon is a lightweight neurosymbolic verification and regression-guarding layer for coding agents.**
 
 **deixon** (Ancient Greek **δεῖξον**, *"show!"*) turns your existing code — or the requirements for a new
 system — into small formal models and checks them with real model checkers. The agent writes the code and the

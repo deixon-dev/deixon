@@ -2,6 +2,8 @@
 
 *Level L2 · Audience: regular users and agents · Time: 20 min · Prereqs: [use-cases.md](use-cases.md) · Next: [greenfield-run.md](greenfield-run.md), [glossary.md](glossary.md) for one-liners*
 
+**deixon is a lightweight neurosymbolic verification and regression-guarding layer for coding agents.**
+
 The ideas users and agents meet everywhere in deixon, each with a
 short example. Tool names are in backticks; the user manual's run guides
 show them in action.
