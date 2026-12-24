@@ -896,6 +896,60 @@ def _discard_when_the_set_changed(entry: Path | None) -> bool:
     return _forget_entry(entry)
 
 
+class ClearedItemsRefused(ValueError):
+    """Approving would newly confirm a curated property's verdict: the guard reports BLOCKING for it today, and the
+    review refuses on it, so writing the failure into the baseline would silence both without the person being
+    asked. ``golden_approve`` asks the person to accept each newly failing verdict over the engine's objection
+    (``cleared_decided_by``, bound to ``fp``), and only that yes writes it. Carries ``flips`` and ``fp`` so the
+    question can quote every cleared claim without parsing its own message."""
+
+    def __init__(self, message: str, flips: list[dict], fp: str):
+        super().__init__(message)
+        self.flips = flips
+        self.fp = fp
+
+
+def cleared_fp(flips: list[dict]) -> str:
+    """The person's yes is bound to each newly failing verdict it was shown for -- spec, cfg, language, the verdict
+    the store holds and the confirmed one approval would write, and the cleared claim -- so a yes given for one
+    approve-diff cannot be spent on another. ``approve`` re-checks and writes only if this comes back equal."""
+    return hashlib.sha256(json.dumps(flips, sort_keys=True).encode()).hexdigest()
+
+
+def approve_diff(old_properties, new_properties) -> list[dict]:
+    """Per-property verdicts the approval would change versus the store: ``{spec, cfg, lang, was, now, claim}`` in
+    store order. The claim is the one approval would record (the spec's now), falling back to the store's. The gate
+    fires only on the clearing ones (a verdict that newly confirms: see ``approve``); the rest are reported by the
+    guard and the review, never refused here."""
+    before = {(p.get("spec"), p.get("cfg"), p.get("lang", "tla")): p for p in old_properties or []}
+    out = []
+    for p in new_properties or []:
+        key = (p.get("spec"), p.get("cfg"), p.get("lang", "tla"))
+        prev = before.get(key)
+        if prev is None or prev.get("verdict_at_approve") == p.get("verdict_at_approve"):
+            continue
+        out.append({"spec": p.get("spec"), "cfg": p.get("cfg"), "lang": p.get("lang", "tla"),
+                    "was": prev.get("verdict_at_approve"), "now": p.get("verdict_at_approve"),
+                    "claim": p.get("claim") or prev.get("claim") or ""})
+    return out
+
+
+def _cleared_message(pkg: str, ref: str, flips: list[dict]) -> str:
+    """The refusal's words: a dilemma rather than a verdict, and only what is true. It names the count and the first
+    five newly failing verdicts with each cleared claim; it says what was **not** written; and it says the way
+    out -- the person's yes -- and what that yes binds."""
+    n = len(flips)
+    shown = "; ".join(f"{f['spec']}:{f['cfg']} ({f['was']} -> {f['now']}): "
+                      f"{f['claim'] or '(no claim recorded)'}" for f in flips[:5])
+    return (f"refusing to approve: {n} curated propert{'y' if n == 1 else 'ies'} "
+            f"{'newly fails' if n == 1 else 'newly fail'} at {ref} versus this store "
+            f"({shown}{' ...' if n > 5 else ''}). The guard reports BLOCKING for each today, and the review refuses "
+            "on it; approving would write the failure into the baseline and silence both, without the person being "
+            "asked. Nothing was written to the store, its history, the registry, the verdict cache or the approval "
+            "receipt. To approve over these verdicts, run golden_approve again and answer its question; "
+            f"your answer binds these {n} verdict{'s' if n != 1 else ''}.")
+
+
 def _person_accepted(decided_by: dict | None) -> bool:
     """The person's accepting elicitation record: the shape ``golden_approve`` asks with. An agent's dict --
     a client name, an action with no request behind it -- is not a yes."""
@@ -1215,11 +1269,11 @@ def noted_lines(data: dict) -> list[str]:
     return out
 
 
-#: the store keys ``approve`` carries from the store it replaces. ``dropped``, ``accepted_moved`` and
-#: ``moved_noted`` accumulate (old entries kept, new ones appended); ``kept_by_person`` replaces. One home,
+#: the store keys ``approve`` carries from the store it replaces. ``dropped``, ``cleared``, ``accepted_moved``
+#: and ``moved_noted`` accumulate (old entries kept, new ones appended); ``kept_by_person`` replaces. One home,
 #: so a key added later cannot be forgotten by the rebuild (v1 carried two and erased the acceptance log).
-_CARRIED = ("dropped", "kept_by_person", "accepted_moved", "moved_noted")
-_ACCUMULATING = ("dropped", "accepted_moved", "moved_noted")
+_CARRIED = ("dropped", "cleared", "kept_by_person", "accepted_moved", "moved_noted")
+_ACCUMULATING = ("dropped", "cleared", "accepted_moved", "moved_noted")
 
 
 DOMAINS = ("temporal", "structural")
@@ -1309,9 +1363,13 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
             drop_properties: list[tuple[str, str]] | None = None,
             drop_alloy_properties: list[tuple[str, str]] | None = None, cache: bool = True,
             drop_decided_by: dict | None = None, signer: dict | None = None,
-            moved_set_decided_by: dict | None = None) -> dict:
+            moved_set_decided_by: dict | None = None, cleared_decided_by: dict | None = None) -> dict:
     """A drop needs ``drop_decided_by``, the person's
     accepting elicitation record (``golden_approve`` asks them); each drop is logged in the store's ``dropped``.
+    An approval over a property that newly fails versus the store needs ``cleared_decided_by`` the same way
+    (``ClearedItemsRefused``, bound to the clearing flips' ``cleared_fp``): the guard reports BLOCKING for it
+    today, so writing the failure into the baseline would silence the guard without the person being asked.
+    Each cleared verdict is logged in the store's ``cleared``.
 
     Every read that can refuse happens before the first write: the registry (``registry_for``), its pointer
     (``read_registry_store``: a LATEST that names no snapshot), the store's own bytes (``read_store``) and the
@@ -1406,6 +1464,13 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
                   "claim": claim_at(root, pkg, s, c, lang),
                   "inputs": property_inputs(blobs, pkg, lang)}
                  for s, c, lang in kept]
+    flips = approve_diff(old.get("properties"), props)
+    # only a newly confirming verdict clears a guard item: the guard reports BLOCKING exactly when the approval
+    # did not confirm and the run does (``parent``/``fix`` in ``run``), so any other flip silences nothing
+    clearing = [f for f in flips if f["was"] != "confirmed" and f["now"] == "confirmed"]
+    if clearing and not (_person_accepted(cleared_decided_by)
+                         and (cleared_decided_by or {}).get("cleared_fp") == cleared_fp(clearing)):
+        raise ClearedItemsRefused(_cleared_message(pkg, ref, clearing), clearing, cleared_fp(clearing))
     if cache:                                     # what approval checked, later runs need not
         for p in props:
             _store_verdict(_verdict_path(repo, p["spec"], p["cfg"], p["lang"], p["inputs"]),
@@ -1435,6 +1500,10 @@ def approve(repo: str, ref: str, pkg: str, store: Path,
     accrued = {"dropped": list(old.get("dropped") or []) + [
                    {"spec": s, "cfg": c, "lang": lang, "at_ref": ref, "decided_by": drop_decided_by}
                    for s, c, lang in drop],
+               "cleared": list(old.get("cleared") or []) + [
+                   {"spec": f["spec"], "cfg": f["cfg"], "lang": f["lang"], "was": f["was"],
+                    "now": f["now"], "claim": f["claim"], "at_ref": ref, "decided_by": cleared_decided_by}
+                   for f in clearing],
                "accepted_moved": accepted_moved, "moved_noted": noted}
     for key in _CARRIED:                          # one home: a carried key cannot be forgotten by the rebuild
         value = accrued.get(key, old.get(key))

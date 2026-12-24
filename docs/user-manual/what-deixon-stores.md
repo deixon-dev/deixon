@@ -163,6 +163,7 @@ otherwise the default is used and the report says so; never narrow the scan by h
 | `first_look.structural_depth_slices` / `structural_screen_slices` | 2 / `all` | structural track's own depth budget; `all` screens at most 25 |
 | `first_look.depth_fraction` / `depth_max` / `reserved_severity_slot` | absent (0.15 / 30 / true in a full read) | full read only: depth budget `max(depth_slices, ceil(f × survivors))`, its cap, and one slot for the most severe survivor; absent = off / no cap / off |
 | `sweep.every_days` / `sweep.modules_per_sweep` | 14 / 2 | a module unexamined this long is due; this many modules per sweep |
+| `golden.max_behind_commits` / `golden.max_behind_days` | absent (no horizon) | past either, a review's golden block claims nothing about the approved golden; re-approve at the landed tip |
 | `judge.enabled` / `backends` / `provider`+`model` / `budget_tokens` | false / `[hand-back]` / absent / absent | direct-model choice, written from your answer; provider and model come as a pair or neither; absent cap = engine default |
 | `judge.allow_uncalibrated` / `uncalibrated_requires_consensus` | false / true | a tabled judgment + untested model may answer only flagged, and only with corroborating runs when consensus is on |
 | `registry` / `evidence.*` | none / static-only | shared-contracts folder (see sharing guide); evidence is retired — static-only, a policy recording another choice is ignored |

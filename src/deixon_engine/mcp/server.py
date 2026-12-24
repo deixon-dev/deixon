@@ -824,6 +824,61 @@ async def _moved_set_yes(repo: str, store: str, pkg: str, refusal, ctx) -> tuple
     return {**_evidence(ctx, "accept"), "typed": result.typed}, None
 
 
+async def _cleared_yes(repo: str, store: str, pkg: str, refusal, ctx) -> tuple[dict | None, dict | None]:
+    """The person's yes for an approval over newly failing curated verdicts: ``(their record,
+    None)`` when they accept it, ``(None, the answer to return)`` when they do not, cannot be asked, or
+    ask to discuss it. Reached only after ``approve`` refused, so nothing is written until a person says
+    yes. The question quotes every cleared claim with its old and new verdict; the answer returns the full
+    flips so they are in the transcript. The store records the acceptance, bound to that fingerprint, so a
+    yes given for other verdicts cannot be spent on this set."""
+    flips = getattr(refusal, "flips", None) or []
+    fp = getattr(refusal, "fp", None) or ""
+    about = {"store": str(store), "pkg": pkg, "flips": flips, "cleared_fp": fp or None}
+    shown = "; ".join(f"{f.get('spec')}:{f.get('cfg')} ({f.get('was')} -> {f.get('now')}): "
+                      f"{f.get('claim') or '(no claim recorded)'}" for f in flips)
+    question = (f"Approve {pkg} over {len(flips)} newly failing propert{'y' if len(flips) == 1 else 'ies'}? "
+                f"{shown} Yes covers all {len(flips)}, fingerprint {fp[:12]}.")
+    why_not = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
+    if why_not:
+        _ask_record(repo, "golden-cleared", about, question, "refused", why_not)
+        return None, {"refused": "ClearedNeedsThePerson",
+                      "reason": f"approving over newly failing properties needs the person's yes, and they cannot "
+                                f"be asked: {why_not}", "recorded_as_open": True,
+                      "flips": flips, "cleared_fp": fp}
+    _ask_record(repo, "golden-cleared", about, question)
+    result = await elicit_text(ctx, question, YesNoAnswer)
+    if result.action == "discuss":
+        return None, {"status": "refused", "reason": result.reason, "flips": flips, "cleared_fp": fp,
+                      **_paused_for_discussion(repo, "golden-cleared", about, question, result, "golden_approve")}
+    if result.action != "accept":
+        _ask_record(repo, "golden-cleared", about, question, "declined", result.reason)
+        return None, {"refused": "ClearedNeedsThePerson", "reason": result.reason, "flips": flips, "cleared_fp": fp}
+    if not result.data.yes:
+        return None, {"refused": "ClearedNeedsThePerson", "reason": "the person said no",
+                      "flips": flips, "cleared_fp": fp}
+    return {**_evidence(ctx, "accept"), "typed": result.typed}, None
+
+
+def _moved_set_changed(asked: str, again) -> dict:
+    """The moved set came back different from the one the person was asked about: their yes covers exactly the ids
+    it listed, so this set is refused without asking again. One question per call."""
+    return {"refused": "MovedSetChanged", "was": asked, "now": again.fp,
+            "reason": "the moved set came back different from the one you were asked about: your "
+                      "yes covers exactly the ids it listed, so this set is refused without asking "
+                      "again",
+            "moved": [m.get("id") if isinstance(m, dict) else m for m in again.moved]}
+
+
+def _cleared_set_changed(asked: str, again) -> dict:
+    """The approve-diff came back different from the one the person was asked about: their yes covers exactly the
+    verdicts it listed, so this set is refused without asking again. One question per call."""
+    return {"refused": "ClearedSetChanged", "was": asked, "now": again.fp,
+            "reason": "the changed verdicts came back different from the ones you were asked about: your "
+                      "yes covers exactly the verdicts it listed, so this set is refused without asking "
+                      "again",
+            "flips": getattr(again, "flips", None) or []}
+
+
 def record_refused_elicitation(tool: str, args: dict, reason: str) -> list[dict]:
     """Record the questions a tool that cannot reach the person would have asked, as open questions.
     ``confirm_deployment_model`` also calls this for the dimensions owed while unconfirmed.
@@ -2793,14 +2848,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         written. A property leaves only when named in ``drop_properties`` / ``drop_alloy_properties``
         (files gone at ``ref`` are refused until dropped); drops need the person's yes by elicitation
         (no elicitation: refused, question open; their no: kept). Drops are logged; per-domain limits
-        cap holdings. With a registry the approval names who decided; ``sign`` signs it
+        cap holdings. An approval over a property that newly fails versus the store needs the person's
+        yes the same way, quoting each cleared claim (no elicitation: refused, question open; their no:
+        refused); cleared verdicts are logged. With a registry the approval names who decided; ``sign`` signs it
         (DEIXON_DRIVER_KEY names the key file). It records and returns the derivation input it read
         (``derivation``: the digest of the exported archive's members, the engine digest, the interpreter
         and the language); a set that came back different under that same input is refused for a language
         whose record is complete for that derivation's inputs (Python), unless the person accepts exactly
         the ids it listed, asked here and bound to their fingerprint; for a language whose record is not
         (Java, Go, Node) it is written and noted, in ``moved_noted`` and on every later run."""
-        from ..guard.jit import MovedSetRefused, alloy_claims, approve as _approve, property_claims
+        from ..guard.jit import (ClearedItemsRefused, MovedSetRefused, alloy_claims, approve as _approve,
+                                    property_claims)
 
         def pairs(xs):
             return [tuple(x.split(":", 1)) for x in (xs or [])]
@@ -2867,11 +2925,38 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                              pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer,
                              moved_set_decided_by={**yes, "moved_fp": asked})
             except MovedSetRefused as again:      # the ids moved since the question: one question per call
-                return {"refused": "MovedSetChanged", "was": asked, "now": again.fp,
-                        "reason": "the moved set came back different from the one you were asked about: your "
-                                  "yes covers exactly the ids it listed, so this set is refused without asking "
-                                  "again",
-                        "moved": [m.get("id") if isinstance(m, dict) else m for m in again.moved]}
+                return _moved_set_changed(asked, again)
+            except ClearedItemsRefused as ce:     # the moved set stood, but a verdict newly failed: ask that too
+                casked = ce.fp
+                cyes, cstopped = await _cleared_yes(repo, store, pkg, ce, ctx)
+                if cstopped is not None:
+                    return cstopped
+                try:                  # both yeses, each bound to what its question showed
+                    d = _approve(repo, ref, pkg, Path(store), pairs(properties), pairs(alloy_properties),
+                                 temporal_limit, structural_limit, pairs(drop_properties),
+                                 pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer,
+                                 moved_set_decided_by={**yes, "moved_fp": asked},
+                                 cleared_decided_by={**cyes, "cleared_fp": casked})
+                except MovedSetRefused as once_more:
+                    return _moved_set_changed(asked, once_more)
+                except ClearedItemsRefused as once_more:
+                    return _cleared_set_changed(casked, once_more)
+                except ValueError as once_more:
+                    return {"refused": "ApproveRefused", "reason": str(once_more)}
+            except ValueError as again:
+                return {"refused": "ApproveRefused", "reason": str(again)}
+        except ClearedItemsRefused as e:
+            asked = e.fp
+            yes, stopped = await _cleared_yes(repo, store, pkg, e, ctx)
+            if stopped is not None:
+                return stopped
+            try:                          # the person's yes, bound to the verdicts they were shown
+                d = _approve(repo, ref, pkg, Path(store), pairs(properties), pairs(alloy_properties),
+                             temporal_limit, structural_limit, pairs(drop_properties),
+                             pairs(drop_alloy_properties), drop_decided_by=decided, signer=signer,
+                             cleared_decided_by={**yes, "cleared_fp": asked})
+            except ClearedItemsRefused as again:  # the verdicts moved since the question: one question per call
+                return _cleared_set_changed(asked, again)
             except ValueError as again:
                 return {"refused": "ApproveRefused", "reason": str(again)}
         except ValueError as e:
@@ -5747,7 +5832,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         golden item is named with a sentence quoting the approved claim where there is one.
         A passing report is recorded against the review. ``store`` names the golden store the recorded review was
         made with: the re-run judges with the same bytes, or the record and the re-run disagree.
-        Refused when the review itself is refused."""
+        Refused when the review itself is refused, or when the golden store changed under the recorded review."""
         from ..review.report import check_review_report
         try:
             return check_review_report(base_root, head_root, service, report, profile=profile, store=store)

@@ -51,7 +51,10 @@ def test_a_kept_property_is_rechecked_at_the_approved_revision(tmp_path):
     assert [p["verdict_at_approve"] for p in first["properties"]] == ["holds", "holds"]
     (repo / "pkg" / ".deixon" / "Pool.als").write_text(textwrap.dedent(ALS_VIOLATED))
     _commit(repo, "structural change")
-    again = jit.approve(str(repo), "HEAD", "pkg", store)  # Pool not passed: kept and re-checked
+    with pytest.raises(jit.ClearedItemsRefused) as exc:   # the holds -> confirmed flip needs the person's yes
+        jit.approve(str(repo), "HEAD", "pkg", store)
+    again = jit.approve(str(repo), "HEAD", "pkg", store,  # Pool not passed: kept and re-checked
+                        cleared_decided_by={**PERSON, "cleared_fp": exc.value.fp})
     assert [p["verdict_at_approve"] for p in again["properties"]] == ["confirmed", "holds"]
 
 
