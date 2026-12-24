@@ -80,8 +80,11 @@ and skill say so in the result's `golden` block.
    interface. If it did not, list every client re-check and its outcome.
    - Every client listed under `out_of_clone_clients` MUST be named, with the version it
      pins (**No check**: submit the report to `check_review_report`; E3 submission is agent
-     discipline). Those re-checks are handed to whoever has those modules. The version-less
-     unknown flag (`<bundle>: base pin registry unavailable; out-of-clone clients unknown`)
+     discipline). Each handed-off re-check is a tracked item (`handoffs` in this review;
+     `pending_handoffs` lists the ones still open): it stays open until that client's
+     re-check outcome is filed back. A client named in `stale_pins` pins a superseded
+     version — report it as WARN in the person's words, with the current version.
+     The version-less unknown flag (`<bundle>: base pin registry unavailable; out-of-clone clients unknown`)
      names no client: report it as its whole sentence instead.
 4. **Deployment changes**: what changed per profile and what re-checks found.
    - The new deployment model is UNCONFIRMED until a person confirms it through

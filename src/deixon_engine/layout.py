@@ -83,6 +83,8 @@ STATE_KINDS = (
     (("slices",), "repo", "tree", "dir", "survey/slices.py"),
     (("slices", "lazy.jsonl"), "repo", "tree", "jsonl", "review/lazy.py"),
     (("slices", "drift.jsonl"), "repo", "tree", "jsonl", "review/drift_queue.py"),
+    (("slices", "handoffs.jsonl"), "repo", "tree", "jsonl", "review/handoffs.py"),
+    (("slices", "client_rechecks.jsonl"), "repo", "tree", "jsonl", "review/handoffs.py"),
     (("slices", "proposals.json"), "repo", "tree", "json", "survey/slices.py"),
     (("lazy",), "repo", "tree", "dir", "mcp/server.py"),
     (("lazy", "*"), "repo", "tree", "dir", "mcp/server.py"),
