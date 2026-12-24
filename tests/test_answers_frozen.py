@@ -89,8 +89,12 @@ def test_a_file_written_after_the_run_began_is_not_read(shop):
     r = _look(shop)
     assert "deployment model dev is unconfirmed" in _dev_open(r)
     assert r["answers_file"] == {"present": True, "read": False,
-                                 "why_not": "written after the run began with no answers file"}
-    assert "answers file not read: written after the run began with no answers file" in r["approvals_open"]
+                                 "why_not": "written after the run began with no answers file",
+                                 "recover": "ask the person to confirm the file as it is now: begin_run "
+                                            "fresh=true asks them to re-freeze it"}
+    assert any(a.startswith("answers file not read: written after the run began with no answers file; "
+                              "recover: ask the person to confirm the file as it is now")
+               for a in r["approvals_open"])
 
 
 @needs_java

@@ -9,8 +9,9 @@ So the design is to:
   file that changed after the run began, and the skill must show that list to the person.
 
 ``begin_run`` records the file's sha256 (or that there was none) in ``.deixon/answers-frozen.json`` once, at the
-first start of a run. A later ``begin_run``, ``fresh`` included, does not record it again, so the agent cannot
-re-freeze a file it has written.
+first start of a run. A later ``begin_run`` does not record it again — except ``fresh=true`` with the person's
+elicited yes (``refreeze``), the one path that replaces a record, so the agent cannot re-freeze a file it has
+written. ``recovery`` names the recovery action for each ``why_not`` case, in this module's one home.
 
 The code mode reads the
 file only when it counts (``file_counts``), through ``deploy.answers.load_answers_file``. The freeze is ``begin_run``'s,
@@ -49,13 +50,32 @@ FIRST_READ = "first-read"
 
 
 def freeze(root: str | Path, source: str = "begin_run") -> dict:
-    """Record the answers file's hash at the run's first start; an existing record is kept, never replaced.
+    """Record the answers file's hash at the run's first start; an existing record is kept, never replaced
+    here (only ``refreeze``, with the person's elicitation record, replaces one).
     ``source``: ``begin_run``, or ``person`` for a harness-placed file."""
     require_state_dir(root)
     rec = record(root)
     if rec is not None:
         return rec
     rec = {"sha256": file_sha(root), "at": time.time(), "source": source}
+    p = _store(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(rec, indent=1, sort_keys=True) + "\n")
+    return rec
+
+
+def refreeze(root: str | Path, *, evidence: dict | None) -> dict:
+    """Replace the freeze record with the file as it is now, blessed by the person: the only path that
+    replaces a record. ``evidence`` is the elicitation record of their yes (``begin_run`` asks); without
+    it the bytes stay unblessed and the call is refused — an agent that wrote the file cannot bless it."""
+    from ..errors import Refusal
+    if not evidence:
+        raise Refusal("re-freezing the answers file needs the person's elicitation record: never re-freeze "
+                      "on an agent's say-so")
+    require_state_dir(root)
+    old = record(root)
+    rec = {"sha256": file_sha(root), "previous_sha256": (old or {}).get("sha256"),
+           "at": time.time(), "source": "person", "evidence": dict(evidence)}
     p = _store(root)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(rec, indent=1, sort_keys=True) + "\n")
@@ -90,6 +110,18 @@ def why_not(root: str | Path) -> str | None:
     if rec.get("sha256") is None:
         return "written after the run began with no answers file"
     return "changed since the run began (its bytes differ from those frozen)"
+
+
+def recovery(root: str | Path) -> str | None:
+    """The recovery action for ``why_not``'s case, or None when the file counts (or there is none): the one
+    home ``begin_run`` and the first-look report read. Only the person can bless other bytes than the frozen
+    ones, through ``begin_run`` with ``fresh=true``."""
+    if why_not(root) is None:
+        return None
+    if record(root) is None:
+        return "call begin_run before any other tool: it freezes the answers file as it is now"
+    return ("ask the person to confirm the file as it is now: begin_run fresh=true asks them to re-freeze "
+            "it")
 
 
 def late(root: str | Path, provenance: dict | None) -> bool | None:

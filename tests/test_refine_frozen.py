@@ -1,7 +1,8 @@
 """The answers file as it stood when the run began. NFR is frozen; scenarios are audited.
 
 Mechanism:
-1. begin_run records the file's hash once; a later begin_run, fresh included, keeps the first record;
+1. begin_run records the file's hash once; a later begin_run keeps the first record (fresh re-freezes only with
+   the person's elicited yes, and freeze itself never replaces);
 2. NFR: the file the run began with answers; a file written or changed later answers nothing, and an answer the
    store recorded from such a file is owed again; with no run start, the file answers nothing;
 3. scenarios: acceptance through the file still works, and refine_done lists it, flagged when the file changed;
