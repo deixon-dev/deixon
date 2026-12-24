@@ -50,7 +50,7 @@ def test_withdraw_and_open_questions_run_without_java(tmp_path):
     tools = srv.build_server(prerequisite_problems=list(NO_JAVA))._tool_manager._tools
     tools["report_finding"].fn(root=str(tmp_path), title="stale entry", status="model-level finding",
                                subject="S", property="P", catalogue="data-consistency")
-    assert tools["open_questions"].fn(root=str(tmp_path)) == {"open": []}
+    assert tools["open_questions"].fn(root=str(tmp_path)) == {"open": [], "next": "none open; re-run refine_done"}
     out = asyncio.run(tools["withdraw_finding"].fn(root=str(tmp_path), finding="stale entry",
                                                    reason="retracted"))          # async: it may ask the person
     assert out["withdrawn"]["record"] == "withdrawal"

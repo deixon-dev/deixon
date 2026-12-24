@@ -322,7 +322,7 @@ def test_server_with_unmet_prerequisites_exposes_no_checking_tools():
     # the always-available tools stay (findings, questions, hunt, gate, miner, issue reporting,
     # driver envelope state); checking tools (incl. verify_issue_repro) do not
     assert sorted(asyncio.run(go())) == ["accept_intent_item", "check_report_draft", "collect_issue_bundle",
-                                         "driver_envelope_info", "file_issue", "first_look_status", "gate_change",
+                                         "driver_envelope_info", "file_issue", "gate_change",
                                          "gate_hook", "hunt_symptoms", "mine_history", "note_stateless",
                                          "open_questions", "override_block", "override_regen", "prerequisites", "read_skill",
                                          "record_disposition", "redact_issue_bundle", "report_finding", "review_issue_bundle",

@@ -206,7 +206,7 @@ def test_every_flow_skill_reports_outcomes_and_offers_a_way_out_of_forms():
 def test_thin_input_is_drafted_not_demanded():
     root = Path(__file__).resolve().parent.parent
     skills = root / "src" / "deixon_engine" / "skills"
-    refine = (skills / "refine-requirements.md").read_text()
+    refine = (skills / "refine-step-1.md").read_text()
     assert "MUST NOT ask for more prose" in refine
     assert "blank-page demand" in refine and "at most three questions per round" in refine
     assert "one-line goal is a fine start" in (skills / "start.md").read_text()
@@ -224,7 +224,7 @@ def test_greenfield_ends_in_implementation_conformance_not_specs():
     guide = (root / "docs/user-manual/greenfield-run.md").read_text()
     assert "## 5. Implement against the scenarios" in guide
     assert "model_derived_tests" in guide and "never quietly edit a scenario" in guide.lower()
-    skill = (root / "src/deixon_engine/skills/refine-requirements.md").read_text()
+    skill = (root / "src/deixon_engine/skills/refine-step-11.md").read_text()
     assert "11. **Implement against the scenarios" in skill
 
 
