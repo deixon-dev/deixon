@@ -69,6 +69,17 @@ def test_draft_tool_needs_a_run_or_bypass(tmp_path):
     assert out["refused"] == "RunNotBegun"
 
 
+def test_fresh_readers_off_line_is_pinned_by_must_contain(tmp_path):
+    note_stateless(str(tmp_path), "one-shot draft in a test")
+    out = check_draft(tmp_path, "finding", "The vault holds its balance; all checks passed.",
+                      must_contain=["fresh readers: off"])
+    assert out["pass"] is False
+    assert any("fresh readers: off" in r and "in those words" in r for r in out["reasons"])
+    out = check_draft(tmp_path, "finding", "The vault holds its balance; fresh readers: off.",
+                      must_contain=["fresh readers: off"])
+    assert out == {"pass": True, "reasons": []}
+
+
 def _confirm(tmp_path: Path, cid="c1", verdict="confirmed"):
     p = tmp_path / ".deixon" / "confirmations.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)

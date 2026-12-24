@@ -135,7 +135,7 @@ SKILL_PINS = {
     "issue-triage": "0822f8be0b8c762c934478755ad53e7212e628ccf75b53527251d55ed1f58760",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
     "model-slice": "cab32df6a49a329eedc37d139d030655c76063a2db7f2a95cbc27619fcaa0445",
-    "refine-requirements": "114e0202fa3910e63e0a332ddf29258ae8357f55329cecff7f579d491775ffe1",
+    "refine-requirements": "cd906ea6ca5acbfadafbd1afa7dfb31a7eed95119143b182dc6c17086e428f59",
     "report-issue": "90922d2cf42f6e77d8c5d6aee60e31841a38ff99f1e3ef7813a8535afafd0f4f",
     "review-diff": "e95bf043a3db400ee6f4272acd639193fc5e2b524618e95cc84a92f3da202e1f",
     "start": "e52dc9423e169e1bc6266891784fc509ca346e558ee6361fa9fd8fb28acd44da",

@@ -222,6 +222,7 @@ MUST_PAIRINGS = {
     ('refine-requirements', 'You MUST keep the whole form'): ("checked_by", "deixon_engine.refine.questions.check_question_text"),
     ('refine-requirements', 'You MUST translate a finding'): ("exempt", 'check_report_draft scans syntax, not translation; quality is agent-judged'),
     ('refine-requirements', 'so you MUST build one in'): ("exempt", 'form design guidance; nothing validates forms'),
+    ('refine-requirements', 'the final report MUST say `fresh readers: off`'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('refine-requirements', 'you MUST NOT answer for them'): ("unexpressible", {'tool': 'ask_user', 'absent': ['answer']}),
     ('report-issue', 'filings MUST come from the person'): ("checked_by",
                                                              "deixon_engine.diagnostics.github.file_issue"),
@@ -307,7 +308,7 @@ def test_every_skill_must_is_paired_or_exempt():
 
 #: Every MUST-bearing skill unit the pairing mapper covers. Pinned so a unit the mapper stops seeing is a count
 #: mismatch even when all the units it still sees are correctly paired.
-SKILL_MUST_UNIT_COUNT = 63
+SKILL_MUST_UNIT_COUNT = 64
 
 
 def _mapper_covers_every_unit(skills_dir, pairings) -> list[str]:

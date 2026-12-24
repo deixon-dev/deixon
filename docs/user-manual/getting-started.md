@@ -132,5 +132,6 @@ before implementing, and keep the spec as the regression artifact. Flow:
 - On a first run the agent may offer tools it finds alongside: Spec Kit, Kiro or OpenSpec specs,
   [Petra](https://www.petracode.co.uk/)'s solvers, or
   Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (EGM). In requirements work it
-  also offers fresh readers, an idea borrowed from EGM. Each is asked once, and nothing happens without your yes. See
+  also offers fresh readers, an idea borrowed from EGM: asked once on small documents, on by default past 5
+  requirements unless you say no. Each of the others is asked once, and nothing happens without your yes. See
   [egm-and-fresh-readers.md](egm-and-fresh-readers.md).

@@ -3,7 +3,8 @@
 The drafting agent could hand over its own model as a "fresh" reading and clear the gate. Now:
 1. with the person's reader command set, run_fresh_readers runs each reader in an empty folder with only its brief,
    and the gate counts only those readings: agent-supplied readings no longer clear it;
-2. with none set, agent-supplied readings still clear the gate, labelled "recorded, not proven fresh";
+2. with none set, agent-supplied readings are advisory, labelled "recorded, not proven fresh", and the gate
+   clears only on the person's per-round waiver;
 3. refusals: no command, a command that fails, a command that is missing;
 4. the gates report which it is (``fresh_readings``).
 """
@@ -15,6 +16,7 @@ import pytest
 
 from deixon_engine import judge as jd
 from deixon_engine.refine import readings as rd
+from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.integrations.record import set_choice
 
 
@@ -118,12 +120,18 @@ def test_with_a_reader_command_set_agent_readings_do_not_count(proj, reader):
     assert len(owed) == 2 and all("run_fresh_readers" in x for x in owed)
 
 
-def test_without_a_reader_command_agent_readings_count_but_are_labelled(proj, monkeypatch):
+def test_without_a_reader_command_agent_readings_are_advisory_until_waived(proj, monkeypatch):
     monkeypatch.delenv(jd.READER_ENV, raising=False)
     c, r = _agent_readings(proj)
     assert "not proven fresh" in c["origin"] and "not proven fresh" in r["origin"]
-    assert rd.done_reasons(proj, proj / "req.md") == []                               # advisory: still clears
+    (owed,) = rd.done_reasons(proj, proj / "req.md")                 # advisory: the waiver still holds
+    assert owed.startswith("readers-unproven:")
     assert rd.proof(proj, proj / "req.md") == "recorded, not proven fresh"
+    log = QuestionLog(proj)
+    q = log.ask(rd.WAIVER_KIND, rd.waiver_question(rd.doc_hash((proj / "req.md").read_text())),
+                ["R1", "R2"], choices=rd.WAIVER_CHOICES)
+    log.record_answer(q.id, rd.WAIVER_YES, via="elicitation", elicitation={"action": "accept"})
+    assert rd.done_reasons(proj, proj / "req.md") == []
 
 
 def test_refusals(proj, monkeypatch, tmp_path):
@@ -225,9 +233,10 @@ def test_an_explicit_no_keeps_agent_readings_advisory(proj, monkeypatch):
     monkeypatch.setenv(jd.READER_ENV, f"{sys.executable} -c 'print(1)'")
     with pytest.raises(rd.ReadingRefused, match="hand-back only"):
         rd.run_fresh_readers(proj, proj / "m.als", proj / "req.md")
-    c, r = _agent_readings(proj)                       # the choice stands: agent readings count, labelled
+    c, r = _agent_readings(proj)                       # the choice stands: agent readings stay advisory
     assert c["proven_fresh"] is False and r["proven_fresh"] is False
-    assert rd.done_reasons(proj, proj / "req.md") == []
+    (owed,) = rd.done_reasons(proj, proj / "req.md")
+    assert owed.startswith("readers-unproven:")
 
 
 def test_a_key_alone_does_not_run_readers(proj, monkeypatch, tmp_path):

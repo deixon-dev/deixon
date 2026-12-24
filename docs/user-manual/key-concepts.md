@@ -314,7 +314,8 @@ conversation and reads only the document. The idea is the Goldfish of Google's
 [*Elephants, Goldfish and the New Golden Age of Software Engineering*](https://research.google/pubs/elephants-goldfish-and-the-new-golden-age-of-software-engineering/).
 EGM judges with readers. deixon keeps a checker as the referee: two fresh readers each write the requirements as
 Alloy facts, and Alloy compares their readings with the drafting agent's model, one requirement at a time. A third
-reader restates each requirement; that one is advisory. Fresh readers are opt-in, and the person is asked once.
+reader restates each requirement; that one is advisory. Fresh readers are on by default past 5 requirements
+(the person can say no); smaller documents opt in, and the person is asked once.
 
 Every open question carries its *origin*: `checker`, `fresh reader, judged by Alloy`, `fresh reader (advisory)`,
 `requirements ledger` (a requirement that left the document since a check last read it), `drift check (S3)`, or

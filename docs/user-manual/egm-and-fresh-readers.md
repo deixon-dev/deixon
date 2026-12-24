@@ -6,16 +6,17 @@ Age of Software Engineering"). A long "Elephant" conversation drafts a design; f
 that conversation, review the document alone. deixon borrows that idea and works alongside EGM. It does not need
 EGM, and it never installs or calls it.
 
-Nothing here happens without your say-so. deixon asks first, records your answer, and its tools refuse to read or
-write EGM files until you have said yes.
+deixon asks first and records your answer: its tools refuse to read or write EGM files until you have said
+yes, and fresh readers run only with your yes — or, on documents over 5 requirements, until you say no.
 
 ## Fresh readers (with or without EGM)
 
-While your requirements are being refined, deixon asks once:
+Documents over 5 requirements get fresh readers by default; say no and the no is recorded, nothing runs.
+On a smaller document, deixon asks once while your requirements are being refined:
 
 > Have two fresh agents, who never saw our conversation, read the requirements?
 
-If you say yes:
+If readers are on:
 
 1. **Two independent readings.** Two new agents each turn your requirements into a formal model from the text alone.
    A model checker (Alloy), not an agent, compares their readings with the one built from our conversation. Where the
@@ -26,9 +27,10 @@ If you say yes:
 3. **Story checks (optional).** Before a batch of questions or the scenario approval, a fresh agent checks that each
    question says what it means.
 
-The work is not reported done until the current version of your requirements has had these readings and every point
-they raised has been put to you. Questions show where they came from: a checker, a fresh reader judged by the
-checker, or a fresh reader's note.
+The work is not reported done until the current version of your requirements is covered. With a reader command
+that means these readings ran and every point they raised has been put to you; without one, the hand-carried
+readings are advisory and each round needs your waiver ("Accept them for this round?"). Questions show where they
+came from: a checker, a fresh reader judged by the checker, or a fresh reader's note.
 
 What it costs: three extra agent readings per final round, and one more round if an answer changes the wording.
 
@@ -50,7 +52,8 @@ change the command, because it lives in the server's settings, not in a file the
 
 What it cannot promise without a reader command: deixon cannot prove that a reader the agent started was really
 fresh. It refuses the common slip, a reader that inherited our conversation, by a hidden marker. The final report
-then says the readings were "recorded, not proven fresh".
+then says the readings were "recorded, not proven fresh" — and when readers are off it says "fresh readers: off"
+instead, so the report always states what the readings were worth.
 
 ## Starting from an EGM design (upstream)
 

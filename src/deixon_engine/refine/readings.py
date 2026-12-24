@@ -27,9 +27,11 @@ catch the usual failures: each brief carries a ``nonce`` the reading must echo (
 the reader to copy any ``deixon-canary:`` line it can see, so a reader forked from the drafting conversation
 reports it and the reading is refused. A reading without the canary is not proof of a fresh context.
 
-Opt-in: the person chooses fresh readers (``set_integration(name="fresh-readers")``). When chosen, ``done_reasons``
-holds the done-gates until the current document has a comparison and a restatement and every finding they raised was
-put to the person.
+On by default past ``DEFAULT_ON_OVER`` requirements (the person can still say no with
+``set_integration(name="fresh-readers", enabled=false)``); smaller documents opt in the same way, through the
+skill's once-asked question. When on, ``done_reasons`` holds the done-gates until the current document has an
+engine-run comparison and restatement and every finding they raised was put to the person — or, with no
+engine-run backend, until the person waives the round: hand-carried readings are advisory, never proof.
 """
 
 from __future__ import annotations
@@ -81,9 +83,26 @@ def _events(root, name: str) -> list[dict]:
     return [json.loads(l) for l in p.read_text().splitlines() if l.strip()]
 
 
-def enabled(root: str | Path) -> bool:
+#: Documents with more requirements than this default fresh readers on; at or below it they stay opt-in.
+#: A recorded ``set_integration`` choice always wins over the default, either way.
+DEFAULT_ON_OVER = 5
+
+
+def enabled(root: str | Path, requirements: str | Path | None = None) -> bool:
+    """Whether fresh readers are on: the recorded choice when there is one, else on for documents over
+    ``DEFAULT_ON_OVER`` requirements. A document that cannot be read cannot be counted, so it defaults off
+    (the gates read it next and report the real error)."""
     from ..integrations.record import load_record
-    return bool(load_record(root)["choices"].get("fresh-readers"))
+    choice = load_record(root)["choices"].get("fresh-readers")
+    if choice is not None:
+        return bool(choice)
+    if requirements is None:
+        return False
+    try:
+        ids = load_requirements(requirements).ids
+    except OSError:
+        return False
+    return len(ids) > DEFAULT_ON_OVER
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -670,12 +689,26 @@ def record_reading(root: str | Path, requirements: str | Path, reading: dict | s
 # The gate
 # ---------------------------------------------------------------------------------------------------------------
 
+WAIVER_KIND = "readers-unproven"
+WAIVER_YES, WAIVER_NO = "Yes, accept them for this round", "No, wait for engine-run readings"
+WAIVER_CHOICES = [WAIVER_YES, WAIVER_NO]
+
+
+def waiver_question(doc: str) -> str:
+    """The one question for a round without an engine-run backend: its id is fixed by the document hash it
+    quotes, so a waiver answers this round only and an edited document asks again (the ledger's pattern)."""
+    return (f"No engine-run backend is set, so this round's readings (document {doc}) are advisory, "
+            "not proven fresh. Accept them for this round?")
+
+
 def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
-    """When the person chose fresh readers: the current document needs a comparison and a restatement, and every
-    finding they raised needs a question asked of the person. Nothing owed when fresh readers are off."""
-    if not enabled(root):
+    """When fresh readers are on: with an engine-run backend the current document needs an engine-run comparison
+    and restatement, and every finding they raised needs a question asked of the person; without one,
+    hand-carried readings are advisory and done needs the person's per-round waiver. Nothing owed when fresh
+    readers are off."""
+    if not enabled(root, requirements):
         return []
-    from .questions import QuestionLog
+    from .questions import QuestionLog, question_id
     h = doc_hash(Path(requirements).read_text())
     res = [e for e in _events(root, "results.jsonl") if e.get("doc") == h]
     from ..judge import backend_status, effective_order
@@ -685,32 +718,42 @@ def done_reasons(root: str | Path, requirements: str | Path) -> list[str]:
     st = backend_status()
     # an engine-run backend is configured and allowed: only the engine's readings count
     engine = any(b in ("api", "command") and st[b]["configured"] for b in order)
+    reasons = []
     if engine:
         res = [e for e in res if e.get("engine_run")]
-    asked = list(QuestionLog(root).questions().values())
-    reasons = []
-    comp = [e for e in res if e["event"] == "compared"]
-    if not comp and engine:
-        reasons.append("fresh reading owed: run_fresh_readers on the current requirements document (an engine-run "
-                       "backend is configured, so only readings the engine runs itself count)")
-    elif not comp:
-        reasons.append("fresh reading owed: compare_readings on the current requirements document (fresh readers "
-                       "are on; the document changed since the last comparison, or none ran)")
-    else:
-        for f in comp[-1]["findings"]:
-            if not any(q.kind == "reading-differs" and set(f["requirement_ids"]) <= set(q.requirement_ids)
-                       for q in asked):
-                reasons.append(f"reading-differs not asked: {f['element']} (ask_user, kind reading-differs)")
-    rest = [e for e in res if e["event"] == "restate"]
-    if not rest and engine:
-        reasons.append("fresh restatement owed: run_fresh_readers on the current requirements document")
-    elif not rest:
-        reasons.append("fresh restatement owed: a restate brief read by a fresh subagent, recorded with "
-                       "record_reading, on the current requirements document")
-    else:
-        for u in rest[-1]["unclear"]:
-            if not any(q.kind == "unclear" and u["id"] in q.requirement_ids for q in asked):
-                reasons.append(f"unclear not asked: {u['id']} (ask_user, kind unclear)")
+        asked = list(QuestionLog(root).questions().values())
+        comp = [e for e in res if e["event"] == "compared"]
+        if not comp:
+            reasons.append("fresh reading owed: run_fresh_readers on the current requirements document (an "
+                           "engine-run backend is configured, so only readings the engine runs itself count)")
+        else:
+            for f in comp[-1]["findings"]:
+                if not any(q.kind == "reading-differs" and set(f["requirement_ids"]) <= set(q.requirement_ids)
+                           for q in asked):
+                    reasons.append(f"reading-differs not asked: {f['element']} (ask_user, kind reading-differs)")
+        rest = [e for e in res if e["event"] == "restate"]
+        if not rest:
+            reasons.append("fresh restatement owed: run_fresh_readers on the current requirements document")
+        else:
+            for u in rest[-1]["unclear"]:
+                if not any(q.kind == "unclear" and u["id"] in q.requirement_ids for q in asked):
+                    reasons.append(f"unclear not asked: {u['id']} (ask_user, kind unclear)")
+        return reasons
+    qs = QuestionLog(root).questions()
+    text = waiver_question(h)
+    q = qs.get(question_id(WAIVER_KIND, text))
+    if q is None or q.status != "answered":
+        comp = sum(1 for e in res if e["event"] == "compared")
+        rest = sum(1 for e in res if e["event"] == "restate")
+        rids = sorted(load_requirements(requirements).ids)
+        reasons.append(f"{WAIVER_KIND}: no engine-run backend is configured, so this round's fresh readings are "
+                       f"advisory ({comp} comparison(s), {rest} restatement(s) recorded for the current document, "
+                       f"none engine-run); ask the person with ask_user, kind {WAIVER_KIND!r}, question {text!r}, "
+                       f"choices {WAIVER_CHOICES!r}, requirement_ids {rids!r}")
+    elif q.answer != WAIVER_YES:
+        reasons.append(f"{WAIVER_KIND}: the person answered {q.answer!r} ({q.id}): set an engine-run backend "
+                       "(DEIXON_JUDGE_COMMAND, or the API choice) and run run_fresh_readers; a new document "
+                       "version asks again")
     return reasons
 
 
@@ -982,7 +1025,7 @@ def run_fresh_readers(root: str | Path, model: str | Path, requirements: str | P
 
 def proof(root: str | Path, requirements: str | Path) -> str | None:
     """What the gates say about the current document's readings: None when fresh readers are off or none ran."""
-    if not enabled(root):
+    if not enabled(root, requirements):
         return None
     h = doc_hash(Path(requirements).read_text())
     res = [e for e in _events(root, "results.jsonl") if e.get("doc") == h and e["event"] in ("compared", "restate")]

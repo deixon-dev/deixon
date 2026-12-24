@@ -144,7 +144,7 @@ def test_nfr_owed_no_longer_clears_from_an_answers_file_the_agent_writes(tmp_pat
     assert len(nfr_owed(tmp_path)) == len(dims)                        # CLOSED: written after the run began
 
 
-# --- fresh readings owed: hatch (the drafting agent can write the readings) ---------------------------------------
+# --- fresh readings owed: closed (the drafting agent can write readings, but they never clear the gate) -----------
 
 READ_REQ = "R1. Every expense has one owner.\nR2. The approver of an expense is not its owner.\n"
 READ_MODEL = """sig Employee {}
@@ -157,13 +157,14 @@ run {} for 3
 """
 
 
-def test_fresh_readings_clear_with_readings_the_drafting_agent_writes(tmp_path, monkeypatch):
+def test_fresh_readings_no_longer_clear_with_readings_the_drafting_agent_writes(tmp_path, monkeypatch):
     monkeypatch.delenv(jd.READER_ENV, raising=False)
     monkeypatch.delenv(jd.JUDGE_ENV, raising=False)      # the advisory case, with no reader command set
     (tmp_path / "req.md").write_text(READ_REQ)
     (tmp_path / "m.als").write_text(READ_MODEL)
     set_choice(tmp_path, "fresh-readers", True)
-    assert len(rd.done_reasons(tmp_path, tmp_path / "req.md")) == 2
+    (owed,) = rd.done_reasons(tmp_path, tmp_path / "req.md")
+    assert owed.startswith("readers-unproven:")
     b = rd.brief(tmp_path, "formalize", tmp_path / "req.md", tmp_path / "m.als")
     mine = tmp_path / "r.als"        # the drafting agent restates its own model's facts as "a reading"
     mine.write_text(f"-- @reading {b['nonce']}\n-- @req R1\nfact O {{ all e: Expense | one e.owner }}\n"
@@ -173,9 +174,14 @@ def test_fresh_readings_clear_with_readings_the_drafting_agent_writes(tmp_path, 
     rd.record_reading(tmp_path, tmp_path / "req.md", {"nonce": s["nonce"], "canary": "", "items": [
         {"id": "R1", "restatement": "One owner each.", "unclear": False, "why": ""},
         {"id": "R2", "restatement": "Approvers are not the owner.", "unclear": False, "why": ""}]})
-    assert rd.done_reasons(tmp_path, tmp_path / "req.md") == []         # HATCH without a reader command; since
-    assert rd.proof(tmp_path, tmp_path / "req.md") == "recorded, not proven fresh"   # labelled, and closed
-    # when the person sets one (tests/test_readings_engine.py)
+    (still,) = rd.done_reasons(tmp_path, tmp_path / "req.md")
+    assert still.startswith("readers-unproven:")                        # CLOSED: agent readings never clear
+    assert rd.proof(tmp_path, tmp_path / "req.md") == "recorded, not proven fresh"
+    log = QuestionLog(tmp_path)                                          # the person's waiver clears the round
+    q = log.ask(rd.WAIVER_KIND, rd.waiver_question(rd.doc_hash((tmp_path / "req.md").read_text())),
+                ["R1", "R2"], choices=rd.WAIVER_CHOICES)
+    log.record_answer(q.id, rd.WAIVER_YES, via="elicitation", elicitation={"action": "accept"})
+    assert rd.done_reasons(tmp_path, tmp_path / "req.md") == []
 
 
 def test_a_reading_that_copies_the_canary_is_refused(tmp_path):
@@ -402,7 +408,7 @@ TABLE = {
                            "appends": 5},  # +analysis-over-budget (skipped checks hold done with a shrink hint)
     "refine/analysis.py": {"kinds": ("lint", "contradiction", "consequence", "uncovered", "vacuous",
                                     "choices-unconfirmed"), "appends": 2},  # +unfalsified asserts
-    "refine/readings.py": {"appends": 6},        # the two engine-run owed reasons
+    "refine/readings.py": {"appends": 6},        # engine owed x2 + finding follow-ups x2 + waiver x2
     "refine/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
     "refine/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes
 }

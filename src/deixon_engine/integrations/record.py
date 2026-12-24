@@ -6,8 +6,11 @@ re-asked). Choices live in ``<root>/.deixon/integrations.yaml``.
 
 ``egm`` is the Elephant-Goldfish Model plugin, offered when its files or skills are seen; its choice carries
 ``options`` (``upstream``: start requirements from its design docs; ``downstream``: write deixon's constraints
-for its reviewers). ``fresh-readers`` (after EGM's Goldfish) is never detected: the requirements skill asks it
-once, and when it is on the done-gates hold until fresh readings of the current document ran. ``thread`` is
+for its reviewers). ``fresh-readers`` (after EGM's Goldfish) is never detected: it defaults on for longer documents (past
+``DEFAULT_ON_OVER`` requirements in ``refine/readings.py``; record a no with ``set_integration``), smaller
+documents opt in through the skill's once-asked
+question, and when it is on the done-gates hold until the current document's readings are engine-run or waived
+for the round. ``thread`` is
 never detected either — no marker file says "this repo has a thread" — so its offer is made where the yes is
 needed (``THREAD_OFFER``, and ``read_thread_source`` refuses until the choice is recorded).
 

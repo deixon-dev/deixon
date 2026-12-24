@@ -80,6 +80,34 @@ def test_handoff_refusal_reasons_are_refine_dones_reasons(run):
         assert r in str(exc.value)
 
 
+def test_handoff_and_refine_done_agree_on_readers_unproven(run, monkeypatch):
+    from deixon_engine import judge as jd
+    from deixon_engine.integrations.record import set_choice
+    from deixon_engine.refine import readings as rd
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)
+    monkeypatch.delenv(jd.KEY_ENV, raising=False)
+    _settle(run)
+    set_choice(run, "fresh-readers", True)
+    tools = _tools()
+    done = tools["refine_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
+                                  requirements=str(run / "requirements.md"))
+    (owed,) = [r for r in done["reasons"] if r.startswith("readers-unproven:")]
+    with pytest.raises(HandoffRefused) as exc:
+        export_handoff(run, run / "requirements.md", run / "Vault.tla", run / "Vault.cfg",
+                       out_dir=run / "out")
+    assert owed in str(exc.value)          # tla_reasons pins the same reason the tool reports
+    log = QuestionLog(run)                 # ...and the waiver clears both
+    q = log.ask(rd.WAIVER_KIND, rd.waiver_question(rd.doc_hash((run / "requirements.md").read_text())),
+                ["R1", "R2", "R3", "R4"], choices=rd.WAIVER_CHOICES)
+    log.record_answer(q.id, rd.WAIVER_YES, via="elicitation", elicitation={"action": "accept"})
+    done = tools["refine_done"].fn(root=str(run), module="Vault.tla", cfg="Vault.cfg",
+                                  requirements=str(run / "requirements.md"))
+    assert done["reasons"] == [] and done["done"]
+    export_handoff(run, run / "requirements.md", run / "Vault.tla", run / "Vault.cfg",
+                   out_dir=run / "pkg")
+
+
 def test_handoff_package_contents(run):
     _settle(run)
     out = export_handoff(run, run / "requirements.md", run / "Vault.tla", run / "Vault.cfg",

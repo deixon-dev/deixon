@@ -1,5 +1,6 @@
 """Fresh readers (after the Elephant-Goldfish Model's Goldfish): briefs, the Alloy-judged comparison of
-independent readings, advisory restatements and story reads, and the opt-in done-gate."""
+independent readings, advisory restatements and story reads, and the default-on done-gate with its per-round
+waiver (hand-carried readings never count without an engine-run backend)."""
 
 import json
 import os
@@ -9,10 +10,12 @@ from pathlib import Path
 
 import pytest
 
+from deixon_engine import judge as jd
 from deixon_engine.alloy.text import read_model
 from deixon_engine.refine import readings as rd
 from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.refine.readings import ReadingRefused
+from deixon_engine.refine.requirements import load_requirements
 from deixon_engine.integrations.record import set_choice
 
 REQ = "R1. Every expense has one owner.\nR2. The approver of an expense is not its owner.\n"
@@ -311,23 +314,84 @@ def test_gate_is_off_unless_the_person_chose_fresh_readers(proj):
     assert rd.done_reasons(proj, proj / "req.md") == []
 
 
-def test_gate_holds_until_readings_ran_and_their_findings_were_asked(proj):
+def _no_backend(monkeypatch):
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)
+    monkeypatch.delenv(jd.KEY_ENV, raising=False)
+
+
+def _waive(root, answer):
+    """Answer the round's waiver question the way the person would (mirrors the ledger tests' ``_answer``)."""
+    req = root / "req.md"
+    log = QuestionLog(root)
+    q = log.ask(rd.WAIVER_KIND, rd.waiver_question(rd.doc_hash(req.read_text())),
+                sorted(load_requirements(req).ids), choices=rd.WAIVER_CHOICES)
+    log.record_answer(q.id, answer, via="elicitation", elicitation={"action": "accept"})
+
+
+def test_gate_holds_until_the_person_waives_the_round_without_a_backend(proj, monkeypatch):
+    _no_backend(monkeypatch)
     set_choice(proj, "fresh-readers", True)
-    owed = rd.done_reasons(proj, proj / "req.md")
-    assert len(owed) == 2 and "compare_readings" in owed[0] and "restatement" in owed[1]
+    (owed,) = rd.done_reasons(proj, proj / "req.md")
+    assert owed.startswith("readers-unproven:") and "ask_user" in owed and "kind 'readers-unproven'" in owed
     b = _formalize(proj)
     rd.compare_readings(proj, proj / "m.als", proj / "req.md", [_reading(proj, "r.als", b["nonce"])])
     s = rd.brief(proj, "restate", proj / "req.md")
     rd.record_reading(proj, proj / "req.md", _restatement(s["nonce"]))
-    owed = rd.done_reasons(proj, proj / "req.md")
-    assert owed == ["reading-differs not asked: R2: your model vs reader 1 (ask_user, kind reading-differs)",
-                    "unclear not asked: R2 (ask_user, kind unclear)"]
     log = QuestionLog(proj)
     log.ask("reading-differs", "May someone approve an expense they own, if others approve it too?", ["R2"])
     log.ask("unclear", "Does 'the approver' mean one person or every approver?", ["R2"])
+    (still,) = rd.done_reasons(proj, proj / "req.md")     # readings ran and findings asked: advisory, still owed
+    assert still.startswith("readers-unproven:") and "1 comparison(s), 1 restatement(s)" in still
+    _waive(proj, rd.WAIVER_YES)
     assert rd.done_reasons(proj, proj / "req.md") == []
     (proj / "req.md").write_text(REQ.replace("is not its owner", "is never one of its owners"))
-    assert len(rd.done_reasons(proj, proj / "req.md")) == 2       # an edited document is read again
+    (again,) = rd.done_reasons(proj, proj / "req.md")     # an edited document asks again
+    assert again.startswith("readers-unproven:")
+
+
+def test_waiver_no_holds_with_engine_backend_guidance(proj, monkeypatch):
+    _no_backend(monkeypatch)
+    set_choice(proj, "fresh-readers", True)
+    _waive(proj, rd.WAIVER_NO)
+    (held,) = rd.done_reasons(proj, proj / "req.md")
+    assert held.startswith("readers-unproven:") and repr(rd.WAIVER_NO) in held
+    assert "run_fresh_readers" in held and "a new document version asks again" in held
+
+
+def test_the_waiver_kind_is_a_question_kind_with_a_form_that_fits():
+    from deixon_engine.refine.analysis import QUESTION_KINDS, origin_of
+    from deixon_engine.refine.questions import check_question_text
+    assert rd.WAIVER_KIND in QUESTION_KINDS and origin_of(rd.WAIVER_KIND) == "agent"
+    check_question_text(rd.waiver_question("a1b2c3d4e5f60718"), choices=rd.WAIVER_CHOICES)
+
+
+def test_gate_defaults_on_past_five_requirements_and_a_recorded_choice_wins(proj, monkeypatch):
+    _no_backend(monkeypatch)
+    (proj / "req.md").write_text("".join(f"R{i}. Requirement {i} holds.\n" for i in range(1, 8)))
+    (owed,) = rd.done_reasons(proj, proj / "req.md")         # no choice recorded: on by default
+    assert owed.startswith("readers-unproven:")
+    set_choice(proj, "fresh-readers", False)
+    assert rd.done_reasons(proj, proj / "req.md") == []      # the recorded no wins
+    set_choice(proj, "fresh-readers", True)
+    (owed,) = rd.done_reasons(proj, proj / "req.md")
+    assert owed.startswith("readers-unproven:")
+
+
+def test_five_requirements_stay_opt_in_six_default_on(proj):
+    five = "".join(f"R{i}. Requirement {i} holds.\n" for i in range(1, 6))
+    (proj / "req.md").write_text(five)
+    assert rd.enabled(proj, proj / "req.md") is False
+    assert rd.done_reasons(proj, proj / "req.md") == []
+    (proj / "req.md").write_text(five + "R6. Requirement 6 holds.\n")
+    assert rd.enabled(proj, proj / "req.md") is True
+
+
+def test_skill_and_guide_name_the_coded_default_threshold():
+    skill = (ROOT / "src" / "deixon_engine" / "skills" / "refine-requirements.md").read_text()
+    guide = (ROOT / "docs" / "user-manual" / "egm-and-fresh-readers.md").read_text()
+    assert f"past {rd.DEFAULT_ON_OVER} requirements" in skill
+    assert f"over {rd.DEFAULT_ON_OVER} requirements" in guide
 
 
 def test_only_the_requirement_that_differs_in_context_is_reported(tmp_path):
@@ -370,12 +434,25 @@ MUTATIONS = {
         '    if model.of("sigfact") and False:   # mutation: an appended sig fact is no longer refused',
         "test_vocabulary_refuses_an_appended_sig_fact",
     ),
+    "waiver-answer-never-matches": (
+        "refine/readings.py",
+        "    q = qs.get(question_id(WAIVER_KIND, text))",
+        '    q = qs.get(question_id(WAIVER_KIND, text + " "))   # mutation: the waiver never matches',
+        "test_gate_holds_until_the_person_waives_the_round_without_a_backend",
+    ),
+    "default-on-threshold-off-by-one": (
+        "refine/readings.py",
+        "    return len(ids) > DEFAULT_ON_OVER",
+        "    return len(ids) >= DEFAULT_ON_OVER   # mutation: the default bites one requirement early",
+        "test_five_requirements_stay_opt_in_six_default_on",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"brief-canary-inserted-into-the-brief", "appended-sig-fact-refusal-neutered"}
-    assert len(MUTATIONS) == 2
+    assert set(MUTATIONS) == {"brief-canary-inserted-into-the-brief", "appended-sig-fact-refusal-neutered",
+                              "waiver-answer-never-matches", "default-on-threshold-off-by-one"}
+    assert len(MUTATIONS) == 4
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"

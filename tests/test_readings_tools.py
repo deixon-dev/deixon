@@ -1,6 +1,7 @@
 """Fresh readers through the MCP server: the new tools are registered, questions carry their origin, open questions from
 different origins about one requirement are listed together, and done_check holds on owed fresh readings."""
 
+from deixon_engine import judge as jd
 from deixon_engine.refine.questions import QuestionLog
 from deixon_engine.mcp.server import build_server
 
@@ -39,8 +40,11 @@ def test_set_integration_takes_egm_options_and_refuses_unknown_ones(tmp_path):
     assert "refused" in _tool("read_egm_source")(str(tmp_path))          # chosen, but no EGM docs here
 
 
-def test_done_check_holds_on_owed_fresh_readings_only_when_chosen(tmp_path):
+def test_done_check_holds_on_owed_fresh_readings_only_when_chosen(tmp_path, monkeypatch):
     from deixon_engine.refine.begin import note_stateless
+    monkeypatch.delenv(jd.READER_ENV, raising=False)
+    monkeypatch.delenv(jd.JUDGE_ENV, raising=False)
+    monkeypatch.delenv(jd.KEY_ENV, raising=False)
     note_stateless(str(tmp_path), "readings tests run outside a run")
     (tmp_path / "req.md").write_text(REQ)
     (tmp_path / "m.als").write_text(MODEL)
@@ -49,4 +53,5 @@ def test_done_check_holds_on_owed_fresh_readings_only_when_chosen(tmp_path):
     assert not any("fresh" in r for r in first["reasons"])
     _tool("set_integration")(str(tmp_path), "fresh-readers", True)
     held = done(str(tmp_path / "m.als"), str(tmp_path / "req.md"), str(tmp_path))
-    assert not held["done"] and sum("fresh" in r for r in held["reasons"]) == 2
+    assert not held["done"] and sum("fresh" in r for r in held["reasons"]) == 1
+    assert any(r.startswith("readers-unproven:") for r in held["reasons"])

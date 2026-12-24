@@ -83,11 +83,14 @@ Every report line ends in an action. The common ones:
   to match buggy code.
 - Review `restores: [NoOverLimit]` — the fix confirmed. Pin it as
   a golden if it isn't one.
-- `fresh reading owed: ...` — you chose fresh readers, and the current requirements
-  document has not been read yet (an answer that edits it needs one more reading).
-  Action: let the agent run them; it hands each brief to a new agent. If you set a judge
-  command or chose the API, the reason names `run_fresh_readers`: deixon runs the readers
-  itself, and readings the agent hands over no longer count.
+- `fresh reading owed: ...` — fresh readers are on (your yes, or a document over 5 requirements you did
+  not decline), you set a judge command or chose the API, and the current requirements document has not been
+  read yet by deixon itself (an answer that edits it needs one more reading). Action: let the agent run
+  `run_fresh_readers`; readings the agent hands over do not count.
+- `readers-unproven: ...` — fresh readers are on but no judge command or API choice is set, so the readings
+  the agent handed over are advisory. Action: answer the waiver question it gives — "Yes, accept them for
+  this round" covers the round, "No, wait for engine-run readings" holds until deixon runs the readers itself.
+  A new document version asks again.
 - `fresh_readings: recorded, not proven fresh` — the readings came from agents the drafting
   agent started, so deixon cannot prove they never saw your conversation. `proven fresh:
   run by the engine` means deixon started them itself. To get the second, set
@@ -103,9 +106,10 @@ Every report line ends in an action. The common ones:
 - `accepted_via_answers_file` in the done report — scenarios accepted through the answers
   file rather than a form. Check the list: each one should be a scenario you approved.
   `after_run_began: true` means the file changed during the run.
-- `reading-differs not asked: R2 ...` / `unclear not asked: R2` — a fresh reader
+- `reading-differs not asked: R2 ...` / `unclear not asked: R2` — an engine-run fresh reader
   found a second way to read R2, and you have not been asked about it yet.
-  Answer the question; your answer edits R2. The idea of a fresh reader is borrowed
+  Answer the question; your answer edits R2. Without a reader command these findings are advisory
+  (see `readers-unproven` above). The idea of a fresh reader is borrowed
   from Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model).
 - `gap: fact Trace, R4: nothing in the requirements says when a refund is requested` — a rule fires on a
   trigger, and nothing else in the requirements causes that trigger. Action: answer when it happens (the question's
