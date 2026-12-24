@@ -242,12 +242,14 @@ def test_e3_entry_with_unpassed_review_refuses_naming_the_review(tmp_path):
 
 
 def test_e3_entry_with_nothing_owed_completes(tmp_path):
+    from deixon_engine.driver.channels import decision_channels
     from deixon_engine.refine.begin import record_entry
     from deixon_engine.workflow.resolution import workflow_done
     record_entry(tmp_path, "check in a change", "E3", "review-diff")
     assert workflow_done(tmp_path) == {"blocking": [], "uncertain": [], "recorded": [],
                                        "disposed_harmless": [], "unanswered": [], "resolved": [],
-                                       "removed": [], "done": True}
+                                       "removed": [], "done": True,
+                                       "decisions": decision_channels(tmp_path)}
     rid = record_review(tmp_path, _review_with_client())["id"]
     record_pass(tmp_path, rid)
     assert workflow_done(tmp_path)["done"] is True
@@ -328,7 +330,8 @@ E3_BRANCH = (
     "    if active is None:\n"
     "        if (read_entry(root) or {}).get(\"entry\") == \"E3\":\n"
     "            return {\"blocking\": [], \"uncertain\": [], \"recorded\": [], \"disposed_harmless\": [],\n"
-    "                    \"unanswered\": [], \"resolved\": [], \"removed\": [], \"done\": True}\n"
+    "                    \"unanswered\": [], \"resolved\": [], \"removed\": [], \"done\": True,\n"
+    "                    \"decisions\": decision_channels(root)}\n"
     "        raise WorkflowRefused(\"no active specs-R: hand off (S2) before completing (S4)\")\n"
 )
 

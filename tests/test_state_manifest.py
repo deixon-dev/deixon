@@ -54,7 +54,7 @@ def test_decision_state_derived():
     assert DECISION_STATE == (
         ("answers.yaml",), ("answers.json",), ("policy.yaml",), ("scenarios.jsonl",),
         ("questions.jsonl",), ("deployment",), ("driver.json",), ("driver.pub",),
-        ("driver-envelopes",), ("slices", "choices.jsonl"),
+        ("driver-envelopes",), ("driver-rounds.jsonl",), ("slices", "choices.jsonl"),
         ("blanket.json",), ("workflow", "recovered.json"), ("workflow", "waivers.jsonl"),
     )
     assert is_decision(("workflow", "waivers.jsonl"))

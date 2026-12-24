@@ -41,6 +41,12 @@ verifies, never as a tool parameter from the agent.*
    refused while the envelope covers it. You MUST NOT decide for the driver.
    **No check.**
 5. Re-sign every round: the envelope carries only what the driver has said
-   so far, and a stale envelope answers stale questions. When the driver
-   and the answers file disagree on one answer, both refuse until one
-   changes — neither voice silently wins. **No check.**
+   so far, and a stale envelope answers stale questions. Raise
+   `payload.driver.round` (an integer from 1) each round you sign; once a
+   round has been read, an older round, the same round over a different
+   payload, or an envelope without a round is refused as a replay, while
+   the same envelope re-read is fine. `driver_envelope_info` shows the
+   round and, under `decisions`, how this run's decisions arrived by
+   channel. When the driver and the answers file disagree on one answer,
+   both refuse until one changes — neither voice silently wins.
+   **Checked** (the round; the rest has no check).

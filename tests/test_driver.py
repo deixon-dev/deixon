@@ -113,7 +113,8 @@ def test_no_envelope_means_no_driver(tmp_path, monkeypatch):
     _keys(monkeypatch, root=root)
     assert load_envelope(root) is None
     assert driver_provenance(root) is None
-    assert envelope_info(root) == {"present": False, "pinned": False, "unbacked": []}
+    assert envelope_info(root) == {"present": False, "pinned": False, "unbacked": [],
+                                   "decisions": {"since": None, "by_channel": {}, "by_store": {}, "total": 0}}
 
 
 def test_valid_envelope_verifies_and_reports_coverage(tmp_path, monkeypatch):
@@ -541,7 +542,8 @@ def test_begin_run_routes_on_the_driver_answer_without_elicitation(tmp_path, mon
 def test_driver_envelope_info_tool_never_refuses(tmp_path, monkeypatch):
     root = _root(tmp_path)
     _keys(monkeypatch, root=root)
-    assert _tool("driver_envelope_info")(str(root)) == {"present": False, "pinned": False, "unbacked": []}
+    assert _tool("driver_envelope_info")(str(root)) == {"present": False, "pinned": False, "unbacked": [],
+                                                        "decisions": {"since": None, "by_channel": {}, "by_store": {}, "total": 0}}
     assert "driver_envelope_info" in build_server(prerequisite_problems=["x"])._tool_manager._tools
 
 

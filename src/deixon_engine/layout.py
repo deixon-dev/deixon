@@ -50,6 +50,7 @@ STATE_KINDS = (
     (("driver.json",), "decision", "tree", "json", "driver/envelope.py"),
     (("driver.pub",), "decision", "tree", "text", "driver/__main__.py"),
     (("driver-envelopes",), "decision", "tree", "dir", "driver/backing.py"),
+    (("driver-rounds.jsonl",), "decision", "tree", "jsonl", "driver/envelope.py"),
     (("slices", "choices.jsonl"), "decision", "tree", "jsonl", "survey/slices.py"),
     (("blanket.json",), "decision", "tree", "json", "deploy/blanket.py"),
     (("workflow", "recovered.json"), "decision", "tree", "json", "workflow/recover.py"),

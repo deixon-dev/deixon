@@ -60,6 +60,7 @@ def workflow_done(root: str | Path, service: str | None = None,
     """The S4 done-gate over the active specs-R. Refuses with no active specs-R (E0's
     property confirmation is a different gate) — except an E3 run, which ends here: its
     reviews already refused above while unreported, so nothing owed is done."""
+    from ..driver.channels import decision_channels
     from ..refine.begin import stateless
     from ..refine.ledger import check as removals
     from ..refine.questions import QuestionLog
@@ -91,7 +92,8 @@ def workflow_done(root: str | Path, service: str | None = None,
     if active is None:
         if (read_entry(root) or {}).get("entry") == "E3":
             return {"blocking": [], "uncertain": [], "recorded": [], "disposed_harmless": [],
-                    "unanswered": [], "resolved": [], "removed": [], "done": True}
+                    "unanswered": [], "resolved": [], "removed": [], "done": True,
+                    "decisions": decision_channels(root)}
         raise WorkflowRefused("no active specs-R: hand off (S2) before completing (S4)")
     req_path = Path(active["requirements"])
     if not req_path.is_file():
@@ -119,4 +121,5 @@ def workflow_done(root: str | Path, service: str | None = None,
     done = not blocking and not uncertain and not unanswered and not removed
     return {"blocking": blocking, "uncertain": uncertain, "recorded": recorded,
             "disposed_harmless": [{"action": c["action"], "kind": c["kind"]} for c in disposed],
-            "unanswered": unanswered, "resolved": resolved, "removed": removed, "done": done}
+            "unanswered": unanswered, "resolved": resolved, "removed": removed, "done": done,
+            "decisions": decision_channels(root)}

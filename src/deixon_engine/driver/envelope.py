@@ -2,7 +2,7 @@
 
 Envelope shape (all sections optional except ``driver``)::
 
-    {"payload": {"driver": {"id": "requirements-bot"},
+    {"payload": {"driver": {"id": "requirements-bot", "round": 3},
                  "answers": {<answers.yaml sections>},
                  "free": {"<question-id>": "<text>"},
                  "scenarios": {"accepted": ["<digest>", ...]},
@@ -15,6 +15,12 @@ Signed bytes are the canonical JSON of ``payload``. The public key comes
 from ``DEIXON_DRIVER_PUBKEY`` (``hex`` or ``key_id:hex``) or
 ``.deixon/driver.pub``; env wins. A present-but-bad envelope refuses
 everything that would consult it — never silently ignored.
+
+Rounds: ``payload.driver.round`` (an integer >= 1, signed with the rest) numbers the driver's rounds. Each
+round first read is recorded as ``{round, digest, driver}`` in ``driver-rounds.jsonl``; from then on an envelope
+with an older round, the same round over a different payload, no round, or another driver id is refused (a
+replay, or a second payload claiming one round). The same round with the same payload is a re-read and passes:
+one run reads ``driver.json`` many times. Before any round is recorded an envelope without one is accepted.
 
 Union rule: envelope answers and answers.yaml answers merge; the same
 subject answered differently in both refuses (neither source silently
@@ -84,6 +90,9 @@ def validate_payload(payload: object) -> dict:
     driver = payload.get("driver")
     if not isinstance(driver, dict) or not driver.get("id"):
         raise DriverRefused("envelope needs payload.driver.id naming the driver")
+    rnd = driver.get("round")
+    if "round" in driver and (not isinstance(rnd, int) or isinstance(rnd, bool) or rnd < 1):
+        raise DriverRefused(f"envelope payload.driver.round must be an integer >= 1, got {rnd!r}")
     answers = payload.get("answers", {})
     if not isinstance(answers, dict) or set(answers) - SECTIONS:
         raise DriverRefused(f"envelope answers holds unknown sections: "
@@ -141,10 +150,79 @@ def load_envelope(root: str | Path) -> dict | None:
     payload = validate_payload(payload)
     if not verify_bytes(pub, canonical(payload), sig):
         raise DriverRefused("envelope signature does not verify: not from the driver")
+    check_round(root, payload)
     from .backing import archive, pinned
     if pinned() is not None:
         archive(root, {"payload": payload, "signature": sig, "key_id": kid})   # records cite it by digest
     return {"payload": payload, "key_id": kid}
+
+
+def rounds_path(root: str | Path) -> Path:
+    return state_path(root, "driver-rounds.jsonl")      # decision class: a review reads the base's, beside its envelope
+
+
+def consumed_rounds(root: str | Path) -> list[dict]:
+    """The rounds read so far, ``[{round, digest, driver, at}]`` in file order. A malformed file refuses: losing
+    it would reopen every older round."""
+    p = rounds_path(root)
+    if not p.is_file():
+        return []
+    out = []
+    for n, line in enumerate(p.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+            ok = isinstance(rec, dict) and isinstance(rec.get("round"), int) and \
+                isinstance(rec.get("digest"), str) and isinstance(rec.get("driver"), str)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise DriverRefused(f"{p} line {n} is not a {{round, digest, driver}} record: repair or restore it")
+        out.append(rec)
+    return out
+
+
+def check_round(root: str | Path, payload: dict) -> None:
+    """Refuse a verified payload that replays or forks the driver's rounds; record a new round on its first read.
+
+    Refused once any round is recorded here: no round; another driver id; a round older than the newest
+    recorded; the same round as a recorded one over a different payload. Accepted: the newest round re-read
+    unchanged (one run reads ``driver.json`` many times), or a newer round, which is recorded. Nothing is
+    written during a review's read of the base's decisions."""
+    from ..layout import decisions_redirected
+    from .backing import payload_digest
+    driver = payload["driver"]
+    did, rnd = str(driver["id"]), driver.get("round")
+    rows = consumed_rounds(root)
+    if not rows and rnd is None:
+        return
+    digest = payload_digest(payload)
+    if rows:
+        if rnd is None:
+            raise DriverRefused("the envelope has no payload.driver.round, but rounds of this driver are recorded "
+                                "here: sign each round with driver.round raised by one")
+        drivers = sorted({r["driver"] for r in rows})
+        if did not in drivers:
+            raise DriverRefused(f"the envelope is from driver {did!r}, but this root's rounds are "
+                                f"{', '.join(map(repr, drivers))}'s")
+        top = max(r["round"] for r in rows)
+        if rnd < top:
+            raise DriverRefused(f"the envelope is round {rnd}, older than round {top} already read here: "
+                                f"a replayed envelope; sign the current round")
+        same = [r for r in rows if r["round"] == rnd]
+        if same:
+            if same[0]["digest"] != digest:
+                raise DriverRefused(f"round {rnd} was already read here with another payload: two signed "
+                                    f"payloads claim one round; sign the change as round {top + 1}")
+            return
+    if decisions_redirected(root):
+        return
+    p = rounds_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as f:
+        f.write(json.dumps({"round": rnd, "digest": digest, "driver": did, "at": time.time()},
+                           sort_keys=True) + "\n")
 
 
 def envelope_info(root: str | Path) -> dict:
@@ -154,6 +232,8 @@ def envelope_info(root: str | Path) -> dict:
         mode = {"pinned": pinned() is not None, "unbacked": audit(root)}
     except (DriverRefused, OSError, ValueError, KeyError, TypeError) as exc:
         mode = {"pinned": None, "unbacked": None, "audit_error": str(exc)}
+    from .channels import decision_channels
+    mode["decisions"] = decision_channels(root)
     p = envelope_path(root)
     if not p.is_file():
         return {"present": False, **mode}
@@ -163,6 +243,7 @@ def envelope_info(root: str | Path) -> dict:
         return {"present": True, "valid": False, "error": str(exc), **mode}
     payload = env["payload"]
     out = {"present": True, "valid": True, "key_id": env["key_id"], **mode,
+           "round": payload["driver"].get("round"),
            "covers": {k: (len(v) if isinstance(v, (dict, list)) else 1)
                       for k, v in payload.items() if k != "driver" and v}}
     dep = deployment_reach(root, (payload.get("answers") or {}).get("deployment"))
