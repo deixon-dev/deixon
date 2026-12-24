@@ -602,6 +602,8 @@ class SliceProposal:
     signals: list[Signal]
     hints: list[dict] = field(default_factory=list)
     related: list[dict] = field(default_factory=list)   # proposals linked by a check-then-act window
+    related_dropped: list[dict] = field(default_factory=list)  # check-then-act links with no proposal on
+    # the other side: {state, how}. Informational only: unlike related, no entry resolves to a proposal id
     score_breakdown: str = ""
     meta_patterns: list[str] = field(default_factory=list)   # catalogue ids the signals point to
     actions: list[dict] = field(default_factory=list)   # confirm / fix (gated) / dismiss (docstring, "Actions")
@@ -674,6 +676,8 @@ class SliceProposal:
         d = asdict(self)
         if not d["settled"]:
             del d["settled"]
+        if not d["related_dropped"]:
+            del d["related_dropped"]
         return d
 
 
@@ -1791,6 +1795,8 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             f not in live and any(a.function == f for p in dead_p for a in p)))
         return out if len(out) < len(fs) else []
 
+    node_init_dropped = 0      # whole race candidates dropped as $init-only (node only)
+    node_init_signals = 0      # caller-vs-caller signals dropped as $init-only (node only)
     for c in facts.candidates:
         if dep and dep_skip(c, "candidates"):
             continue
@@ -1813,6 +1819,9 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         if getattr(index, "language", "python") == "node":
             funcs = {f for f in funcs if not f.endswith(".$init")}  # module top-levels never propose
             if not funcs:
+                notes.append(f"node lifecycle: dropped the race candidate on {c.state}: every function its "
+                             f"conflicting pairs and windows reach is a module top-level ($init), which never proposes")
+                node_init_dropped += 1
                 continue                                # an $init-only candidate is unactionable
         caller_only = c.kind != "cross-context"
         why_intent = intent.of(c.state, funcs) if caller_only else ""
@@ -1931,6 +1940,10 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             if getattr(index, "language", "python") == "node":
                 cfuncs = {f for f in cfuncs if not f.endswith(".$init")}
                 if not cfuncs:
+                    notes.append(f"node lifecycle: dropped the caller-vs-caller signal on {c.state}: its caller pairs "
+                                 f"reach only module top-level ($init) functions, which never propose; the candidate's "
+                                 f"other signals stand")
+                    node_init_signals += 1
                     continue                            # $init-only, unactionable (as above)
             # POST-HOC (after measuring): the caller pairs of a cross-context candidate are not demoted; the code itself
             # shows the item shared between two threads (module docstring, "History of the intent demotion")
@@ -1967,6 +1980,8 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
     for c in getattr(facts, "loop_candidates", None) or []:
         if dep and dep_skip(c, "loop_candidates"):
             continue
+        # no $init strip on this loop (the race loop only, as today): a loop candidate proposes, and its only drop
+        # is the loud dep_skip above — so no silent drop exists here either way
         st = struct.of(c.state, c)
         same = "every conflicting pair is the same code reached from two contexts" in c.notes
         # BORROWED_HALF stays: a counterfactual showed dropping it gained 2-3 places inside loop
@@ -2048,6 +2063,9 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         for row in dep.get("loop_threads") or ():
             if row.get("library_contexts"):       # the contexts already follow it; say so once
                 notes.append(f"deployment answers: {row['why']}")
+    if node_init_dropped or node_init_signals:
+        sources["node_init"] = (f"node lifecycle: {node_init_dropped} race candidate(s) dropped as $init-only, "
+                                f"{node_init_signals} caller-vs-caller signal(s) dropped as $init-only")
 
     # ---- grouping
     uf = _UF()
@@ -2244,7 +2262,18 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
     owner = {s: p for p in out for s in p.state}
     for s1, s2 in sorted(links):
         a, b = owner.get(s1), owner.get(s2)
-        if a is None or b is None or a is b:
+        if a is None and b is None:
+            notes.append(f"dropped the check-then-act link between {s1} and {s2}: neither state has a proposal "
+                         f"(reads {s1}, then writes {s2})")
+            continue
+        if a is b:
+            continue                  # both states sit on the one proposal: nothing dropped, nothing owed
+        if a is None:
+            b.related_dropped.append({"state": s1,
+                                      "how": f"{s1} is read before {s2} is written; no proposal covers {s1}"})
+            continue
+        if b is None:
+            a.related_dropped.append({"state": s2, "how": f"reads {s1}, then writes {s2}; no proposal covers {s2}"})
             continue
         for x, y, how in ((a, b, f"reads {s1}, then writes {s2}"), (b, a, f"{s1} is read before {s2} is written")):
             if not any(r["id"] == y.id and r["how"] == how for r in x.related):
@@ -2353,7 +2382,7 @@ def _structural_track(index: CodeIndex, facts, *, hist=None, risk=None, r_max: i
     seen: set[tuple] = set()
     dd = []
     for x in cands:
-        k = (x["class"].rsplit(".", 1)[-1], tuple(x["rules"]), x.get("evidence", ""))
+        k = (x["class"], x.get("file", ""), x.get("line", 0), tuple(x["rules"]), x.get("evidence", ""))
         if k in seen:
             continue                  # identical twin claims collapse to one
         seen.add(k)

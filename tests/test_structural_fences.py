@@ -88,12 +88,15 @@ def test_twins_collapse_to_one():
     from types import SimpleNamespace
 
     from deixon_engine.survey import slices
+    # twins are (class, file, line, rules, evidence): the A.X pair is one analyzed
+    # definition with one claim, so it collapses; B.Y stays. Distinct classes that
+    # share only a short name no longer collapse (test_proposal_drop_notes item 11).
     cands = [
         {"class": "A.X", "rules": ["co-write"], "evidence": "same claim",
          "functions": [], "file": "a.py", "partial": [], "pattern": "consistency-coherence",
          "state": [], "writers": {}, "invariant": ""},
-        {"class": "B.X", "rules": ["co-write"], "evidence": "same claim",
-         "functions": [], "file": "b.py", "partial": [], "pattern": "consistency-coherence",
+        {"class": "A.X", "rules": ["co-write"], "evidence": "same claim",
+         "functions": [], "file": "a.py", "partial": [], "pattern": "consistency-coherence",
          "state": [], "writers": {}, "invariant": ""},
         {"class": "B.Y", "rules": ["co-write"], "evidence": "same claim",
          "functions": [], "file": "b.py", "partial": [], "pattern": "consistency-coherence",
