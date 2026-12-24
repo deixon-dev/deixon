@@ -970,6 +970,9 @@ class SliceState:
     # (construction aside), so the skeleton can name the writers its placeholders miss; plain items only (an
     # untyped receiver's item keeps its own note)
     unlisted_writers: dict[str, list[str]] = field(default_factory=dict)
+    # declared state item -> functions outside the slice's function list that read it (construction aside,
+    # the same prestart rule as the writer scan), so the skeleton can name the readers its placeholders miss
+    unlisted_readers: dict[str, list[str]] = field(default_factory=dict)
     # a listed method of a project container (``_derived["containers"]``, Java) with listed callers outside the container's family -> those callers. It has
     # no step of its own: the callers' actions model it and name it in prose, never by @code, since the step's locks
     # are the caller's (a container method's own entry locks, over every caller, drop the caller's monitor)
@@ -1155,6 +1158,7 @@ def slice_state(index: CodeIndex, chosen: list[str], state: list[str] | None = N
     writers: dict[str, set[str]] = {}
     readers: dict[str, set[str]] = {}
     unlisted: dict[str, set[str]] = {}
+    unlisted_readers: dict[str, set[str]] = {}
     built: dict[str, set[str]] = {}
     locks: dict[str, set[str]] = {}
     inlined: dict[str, list[str]] = {}
@@ -1227,6 +1231,18 @@ def slice_state(index: CodeIndex, chosen: list[str], state: list[str] | None = N
                     continue
                 unlisted.setdefault(canon(a["state"]), set()).add(q)
         unlisted = verified_writers(index, unlisted)
+        # readers outside the listed functions, mirroring the "unlisted writer" note: an unlisted read of declared
+        # state is equally a placeholder the slice's functions miss; the same construction/prestart rule, matched to
+        # declared items at the return below, and passed through ``verified_readers`` like every other reader claim
+        for q, d in fns.items():
+            if q in keys:
+                continue
+            pre = prestart(q)
+            for a in d.get("accesses", []):
+                if a.get("rw") != "read" or a.get("via") == "construction" or pre:
+                    continue
+                unlisted_readers.setdefault(canon(a["state"]), set()).add(q)
+        unlisted_readers = verified_readers(index, unlisted_readers)
         # what each listed function touches through the bundle functions it calls (two levels): call_later reads
         # the heap in its helper _check; unregister writes DescriptorSet._descriptors through remove()
         mods = {index.symbols[f].module for f in chosen if f in index.symbols}
@@ -1386,6 +1402,7 @@ def slice_state(index: CodeIndex, chosen: list[str], state: list[str] | None = N
                       locks={k: sorted(v) for k, v in sorted(locks.items())}, not_declared=not_declared,
                       inlined=inlined, source=source,
                       unlisted_writers={s: sorted(fs) for s, fs in sorted(unlisted.items()) if s in declared},
+                      unlisted_readers={s: sorted(fs) for s, fs in sorted(unlisted_readers.items()) if s in declared},
                       untyped={k: v for k, v in sorted(untyped.items()) if k in declared or k in not_declared},
                       ranked_out={k: v for k, v in sorted(ranked_out.items()) if k in not_declared},
                       rank={k: v for k, v in sorted(rank.items()) if k in declared or k in locks},
@@ -2012,6 +2029,12 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                 lines.append(f"\\* unlisted writer: {_display_item(ref, sl.untyped)} is also written by "
                              f"{', '.join(_short(w) for w in fns)}, outside the slice's functions: add a "
                              f"placeholder if the property needs it")
+        for ref, fns in sorted(sl.unlisted_readers.items()):
+            fns = [r for r in fns if r not in examples]
+            if fns:
+                lines.append(f"\\* unlisted reader: {_display_item(ref, sl.untyped)} is also read by "
+                             f"{', '.join(_short(r) for r in fns)}, outside the slice's functions: add a "
+                             f"placeholder if the property needs it")
         # the person's option and scope answers (deploy/effects.py): listed functions in unused scope, and code in
         # them that an answered option value makes inactive; nothing without such an answer
         from ..deploy.effects import skeleton_notes
@@ -2046,6 +2069,7 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                                     "locks": sl.locks, "source": sl.source,
                                     "ranked_out": show(sl.ranked_out), "rank": show(sl.rank),
                                     "handed_off": sl.handed_off, "unlisted_writers": show(sl.unlisted_writers),
+                                    "unlisted_readers": show(sl.unlisted_readers),
                                     "examples": examples, "deployment": dep_notes,
                                     "untyped": show(sl.untyped), "class_level": dict(sorted(shared.items()))}
     return Skeleton(name, "\n".join(lines) + "\n", elements, sorted(skipped), info)
@@ -2387,7 +2411,7 @@ _GENERATED_HEADER = re.compile(r"^\\\*\s*(GENERATED by deixon_engine|Elements ta
                                r"origin agent once you refine|Per-slice skeleton|SKIPPED |Declared: the slice|"
                                r"locks they acquire\. Delete any generated|merged onto your spec does not add|"
                                r"not declared: |inlined helper: |container method: |not inlined: |not modelled: |candidate variable: |"
-                               r"unlisted writer: |deployment answer: |"
+                               r"unlisted writer: |unlisted reader: |deployment answer: |"
                                r"Bundle skeleton: one placeholder|"
                                r"skeleton \(generate_skeleton with slice|regenerate with: )")
 _HEADER_END = re.compile(r"^(EXTENDS\b|CONSTANTS?\b|VARIABLES?\b|LOCAL\b|INSTANCE\b|ASSUME\b|====|[A-Za-z_]\w*\s*"

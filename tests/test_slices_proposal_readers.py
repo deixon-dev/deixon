@@ -1,16 +1,18 @@
-"""Post-rank proposer reader-linking: race proposals name their conflict's read side.
+"""Pre-snapshot reader union (Form H): proposals name their conflict's read side before the
+snapshots are built.
 
-A scored or pattern proposal with a race member gains, per state, the verified read-side
-functions of its member race candidates' recorded accesses — in the ``readers`` map and in
-``functions`` — while scores, ranks, ids, ``why``, eligibility and dispositions stay put.
-Fixture: ``tests/fixtures/java/readers`` (constructed ``fx.*`` classes, one shape per item);
-item 4's exclusion half is pinned in an inline Python package, the mirror of the writers
-check. Each item fails if its own clause is removed.
+A group with a race or loop member gains, per state, the verified read-side functions of its
+member race candidates' recorded accesses plus the surviving loop candidates' readers — in the
+``readers`` map and in ``functions`` — before modules, score, history, ``why``, ``relations``,
+diversity and eligibility are computed, so those snapshots are honest by construction.
+``id`` does not move: anchors are member signal anchors and readers are not anchors.
+Fixtures: ``tests/fixtures/java/readers`` (constructed ``fx.*`` classes, one shape per item);
+the cross-module unpaired-reader (item 11), start-shared (item 12) and process-shared (item 13)
+shapes are pinned inline in Python packages. Each item fails if its own clause is removed.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import shutil
 import textwrap
@@ -24,10 +26,9 @@ from deixon_engine.index.java import JAR, java_inputs
 from deixon_engine.survey.slices import (
     SliceChoiceRefused,
     SliceProposal,
-    _add_proposal_readers,
+    _reader_union,
     choose_slices,
     propose_slices,
-    slices_dir,
     write_proposals,
 )
 
@@ -45,9 +46,9 @@ def _run(inp, root=None):
 
 
 def _off(monkeypatch):
-    """The linking pass disabled: the run the golden compares against."""
+    """The reader union disabled: the run the golden and controls compare against."""
     import deixon_engine.survey.slices as s
-    monkeypatch.setattr(s, "_add_proposal_readers", lambda *a: None)
+    monkeypatch.setattr(s, "_reader_union", lambda *a, **k: {})
 
 
 def _one(prefix, names):
@@ -93,30 +94,51 @@ def test_item2_cross_context_unpaired_reader_is_linked(inp, by_state, monkeypatc
     assert "fx.Cross.level" not in off["readers"]
 
 
-# ------------------------------------------------------------------ item 3: rank neutrality
+# ------------------------------------------------------------------ item 3: Form H golden
 
 
-def _canon(d):
-    """The proposal output minus the three fields linking is allowed to move."""
-    d = copy.deepcopy(d)
-    for p in d["scored_proposals"] + d["pattern_proposals"] + d["sequential_proposals"] + \
-            d["structural_proposals"]:
-        del p["functions"]
-        del p["readers"]
-        del p["code_hash"]
-    return d
+def _all(d):
+    return d["scored_proposals"] + d["pattern_proposals"] + d["sequential_proposals"] + \
+        d["structural_proposals"]
+
+
+# Form H (honest snapshots): the union runs before the snapshots, so exactly these fields may
+# move; anything else must not. ``id`` is deliberately excluded — anchors are member signal
+# anchors and readers are not anchors, so id must not move.
+_MOVABLE = {
+    "functions", "readers", "code_hash", "modules", "needs_composition", "subsystems",
+    "relations", "why", "hints", "signals", "score", "rank", "track_rank",
+    "diversity", "discounted_kin", "eligible", "eligible_why",
+}
+
+
+def _diffs(a, b):
+    return [k for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
 
 
 @needs_java
-def test_item3_rank_neutrality_golden(inp, monkeypatch):
+def test_item3_form_h_enumerated_movement_golden(inp, monkeypatch):
     _off(monkeypatch)
     before = _run(inp)
     monkeypatch.undo()
     after = _run(inp)
-    assert _canon(before) == _canon(after)
-    moved = [p["state"] for a, b in zip(before["scored_proposals"], after["scored_proposals"])
-             for p in (a,) if a["functions"] != b["functions"] or a["readers"] != b["readers"]]
-    assert ["fx.Ledger.total"] in moved      # the golden compares a run that actually linked
+    before_all = _all(before)
+    after_all = _all(after)
+    after_by_id = {p["id"]: p for p in after_all}
+    assert sorted(p["id"] for p in before_all) == sorted(after_by_id)
+    for p in before_all:
+        q = after_by_id[p["id"]]
+        assert p["id"] == q["id"]                       # id stability, named (readers are not anchors)
+        assert set(_diffs(p, q)) <= _MOVABLE, (p["state"], _diffs(p, q))
+    # the golden compares a run that actually linked
+    led = [p for p in after_all if p["state"] == ["fx.Ledger.total"] and p["readers"]][0]
+    assert led["readers"]["fx.Ledger.total"] == ["fx.Ledger.append", "fx.Ledger.tally"]
+    # named movement: exactly one score moves (fx.Pair.alpha, via its diversity discount) and no rank moves
+    alpha_id = [p["id"] for p in before_all if p["state"] == ["fx.Pair.alpha"]][0]
+    score_moved = [p["id"] for p in before_all if p["score"] != after_by_id[p["id"]]["score"]]
+    rank_moved = [p["id"] for p in before_all if p["rank"] != after_by_id[p["id"]]["rank"]]
+    assert score_moved == [alpha_id]
+    assert rank_moved == []
 
 
 @needs_java
@@ -281,48 +303,232 @@ def _blank_index():
 
 
 def test_item5_preset_loop_readers_stay_exact_when_nothing_is_recorded():
-    p = _prop(state=["fx.Loop.x"], functions=["fx.Loop.tick"],
-              readers={"fx.Loop.x": ["fx.Loop.tick"]}, structure={"fx.Loop.x": {}})
     c = _cand("fx.Other.y", [_acc("fx.Other.y", "read", "fx.Other.get")])   # raced elsewhere
-    _add_proposal_readers([p], _facts(c), _blank_index())
-    assert p.readers == {"fx.Loop.x": ["fx.Loop.tick"]}
-    assert p.functions == ["fx.Loop.tick"]
+    checked = _reader_union(_facts(c), _blank_index(), {}, {"fx.Loop.x": {"fx.Loop.tick"}})
+    assert checked["fx.Loop.x"] == {"fx.Loop.tick"}
+    assert checked["fx.Other.y"] == {"fx.Other.get"}
 
 
 def test_item5_preset_loop_readers_union_never_overwrite():
-    p = _prop(state=["fx.Loop.x"], functions=["fx.Loop.tick"],
-              readers={"fx.Loop.x": ["fx.Loop.tick"]}, structure={"fx.Loop.x": {}})
     c = _cand("fx.Loop.x", [_acc("fx.Loop.x", "read", "fx.Loop.serve"),
                             _acc("fx.Loop.x", "write", "fx.Loop.tick")])
-    _add_proposal_readers([p], _facts(c), _blank_index())
-    assert p.readers == {"fx.Loop.x": ["fx.Loop.serve", "fx.Loop.tick"]}
-    assert p.functions == ["fx.Loop.serve", "fx.Loop.tick"]
+    checked = _reader_union(_facts(c), _blank_index(), {}, {"fx.Loop.x": {"fx.Loop.tick"}})
+    assert checked["fx.Loop.x"] == {"fx.Loop.serve", "fx.Loop.tick"}
 
 
-def test_item6_guard_skips_a_pure_pattern_proposal_on_a_raced_state():
-    p = _prop(state=["fx.Cross.level"], functions=["fx.Cross.drive"], track="pattern", structure={})
-    c = _cand("fx.Cross.level", [_acc("fx.Cross.level", "read", "fx.Cross.check"),
-                                 _acc("fx.Cross.level", "write", "fx.Cross.drive")])
-    _add_proposal_readers([p], _facts(c), _blank_index())
-    assert p.readers == {}
-    assert p.functions == ["fx.Cross.drive"]
+def test_reader_union_ignores_a_state_with_no_read_access():
+    c = _cand("fx.Cross.level", [_acc("fx.Cross.level", "write", "fx.Cross.drive")])
+    assert _reader_union(_facts(c), _blank_index(), {}, {}) == {}
 
 
 def test_node_init_readers_never_link():
     # uncovered by fixture (no $init exists outside node trees): pinned at the unit level
-    p = _prop(state=["nd.App.cache"], functions=["nd.App.serve"], structure={"nd.App.cache": {}})
     c = _cand("nd.App.cache", [_acc("nd.App.cache", "read", "nd.App.$init"),
                                _acc("nd.App.cache", "read", "nd.App.serve")])
-    _add_proposal_readers([p], _facts(c), _blank_index())
-    assert p.readers == {"nd.App.cache": ["nd.App.serve"]}
-    assert p.functions == ["nd.App.serve"]
+    assert _reader_union(_facts(c), _blank_index(), {}, {}) == {"nd.App.cache": {"nd.App.serve"}}
+
+
+# ------------------------------------------------------------------ item 11: cross-module unpaired reader (F1/C2)
+
+MOD_A = """\
+import threading
+
+
+class Latch:
+    def __init__(self):
+        self.armed = False
+
+    def arm(self):
+        self.armed = True
+        from fxb.mod_b import _poll
+        _poll(self)
+
+    def sense(self):
+        return self.armed
+
+    def launch(self):
+        t1 = threading.Thread(target=self.arm)
+        t2 = threading.Thread(target=self.sense)
+        t1.start()
+        t2.start()
+"""
+
+MOD_B = """\
+def _poll(latch):
+    return latch.armed
+"""
+
+
+def _unpaired_pkg(tmp_path: Path):
+    root = tmp_path / "unpaired"
+    (root / "fxa").mkdir(parents=True, exist_ok=True)
+    (root / "fxa" / "__init__.py").write_text("")
+    (root / "fxa" / "mod_a.py").write_text(textwrap.dedent(MOD_A))
+    (root / "fxb").mkdir(parents=True, exist_ok=True)
+    (root / "fxb" / "__init__.py").write_text("")
+    (root / "fxb" / "mod_b.py").write_text(textwrap.dedent(MOD_B))
+    return root
+
+
+def test_item11_cross_module_unpaired_reader_flips_needs_composition(tmp_path, monkeypatch):
+    from deixon_engine.index.concurrency import concurrency_facts
+    from deixon_engine.index.python import build_index
+    root = _unpaired_pkg(tmp_path)
+    index = build_index(root)
+    facts = concurrency_facts(index)
+    armed = [c for c in facts.candidates if c.state == "fxa.mod_a.Latch.armed"]
+    assert len(armed) == 1, f"expected one latch candidate, got {[c.state for c in facts.candidates]}"
+    c = armed[0]
+    reads = {a.function for a in c.accesses if a.rw == "read"}
+    paired = {a.function for p in c.pairs for a in p}
+    # F1/C2 pre-assertions: the reader is an unpaired read at HEAD, so the flip is not vacuous
+    assert "fxb.mod_b._poll" in reads
+    assert "fxb.mod_b._poll" not in paired
+    assert set(index.bundles) >= {("fxa",), ("fxb",)}     # the reader lives in a second bundle
+
+    on = propose_slices(index, root=root, patterns=None, history_root=None, facts=facts)
+    by = {p.state[0]: p for p in on}
+    p = by["fxa.mod_a.Latch.armed"]
+    assert p.needs_composition is True
+    assert "fxb.mod_b._poll" in p.functions
+    assert p.readers["fxa.mod_a.Latch.armed"] == ["fxa.mod_a.Latch.sense", "fxb.mod_b._poll"]
+    assert "linked readers" in p.why and "mod_b._poll" in p.why
+    assert p.relations["accesses"] == ["fxa.mod_a.Latch.armed"]
+
+    _off(monkeypatch)
+    off = propose_slices(index, root=root, patterns=None, history_root=None, facts=facts)
+    q = {p.state[0]: p for p in off}["fxa.mod_a.Latch.armed"]
+    assert q.needs_composition is False
+    assert "fxb.mod_b._poll" not in q.functions
+    assert q.readers == {}
+
+
+# ------------------------------------------------------------------ item 12: start-shared reader reaches the union (D6)
+
+START_SHARED = """\
+import threading
+
+
+def worker(buf):
+    return len(buf)
+
+
+def main():
+    buf = [1, 2, 3]
+    t = threading.Thread(target=worker, args=(buf,))
+    t.start()
+    buf.append(4)
+    t.join()
+"""
+
+
+def test_item12_start_shared_reader_reaches_the_union(tmp_path):
+    from deixon_engine.index.concurrency import concurrency_facts
+    from deixon_engine.index.python import build_index
+    root = tmp_path / "start"
+    (root / "spkg").mkdir(parents=True, exist_ok=True)
+    (root / "spkg" / "__init__.py").write_text("")
+    (root / "spkg" / "mod.py").write_text(textwrap.dedent(START_SHARED))
+    index = build_index(root)
+    facts = concurrency_facts(index)
+    # D6 loud gate: the fixture must produce the start-shared candidate, not silently pass
+    cands = [c for c in facts.candidates if c.state == "spkg.mod.main.buf@9"]
+    assert cands, "start-shared fixture produced no candidate (D6: fail loudly, not skip)"
+    # the reader union reads candidate accesses, which already carry start-/process-shared rows
+    checked = _reader_union(facts, index, {}, {})
+    assert checked.get("spkg.mod.main.buf@9") == {"spkg.mod.worker"}
+    # end to end: the start-shared reader joins functions and relations.accesses (the three-list fix)
+    res = propose_slices(index, root=root, patterns=None, history_root=None, facts=facts)
+    by = {p.state[0]: p for p in res}
+    p = by["spkg.mod.main.buf@9"]
+    assert "spkg.mod.worker" in p.functions
+    assert p.readers["spkg.mod.main.buf@9"] == ["spkg.mod.worker"]
+    assert "spkg.mod.main.buf@9" in p.relations["accesses"]
+
+
+# ------------------------------------------------------------------ item 13: process-shared candidate (F4)
+
+PROCESS_SHARED = """\
+import multiprocessing
+
+
+def worker(v):
+    v.value = 2
+
+
+def main():
+    v = multiprocessing.Value("i", 1)
+    p = multiprocessing.Process(target=worker, args=(v,))
+    p.start()
+    v.value = 3
+    p.join()
+"""
+
+
+def test_item13_process_shared_fixture_produces_a_candidate(tmp_path):
+    # F4: the process-shared variant must fail loudly (assert) if the fixture yields no candidate,
+    # not skip or pass silently
+    from deixon_engine.index.concurrency import concurrency_facts
+    from deixon_engine.index.python import build_index
+    root = tmp_path / "proc"
+    (root / "ppkg").mkdir(parents=True, exist_ok=True)
+    (root / "ppkg" / "__init__.py").write_text("")
+    (root / "ppkg" / "mod.py").write_text(textwrap.dedent(PROCESS_SHARED))
+    index = build_index(root)
+    facts = concurrency_facts(index)
+    process = [c for c in facts.candidates if c.gil == "n/a (separate processes)"]
+    assert process, "process-shared fixture produced no candidate (F4: fail loudly, not skip)"
+
+
+# ------------------------------------------------------------------ _relations: three-list accesses + linked-reader calls
+
+def test_relations_accesses_include_start_and_process_shared():
+    from deixon_engine.survey.slices import _relations
+    facts = SimpleNamespace(functions={
+        "m.A.f": {
+            "accesses": [{"state": "m.A.plain", "via": "attribute"}],
+            "start_shared": [{"state": "m.Buf.items", "via": "attribute"}],
+            "process_shared": [{"state": "m.Shm.cell", "via": "attribute"}],
+            "calls": [],
+        },
+    })
+    rel = _relations(facts, SimpleNamespace(ctx_of={}), ["m.A.f"])
+    assert rel["accesses"] == ["m.A.plain", "m.Buf.items", "m.Shm.cell"]
+
+
+def test_relations_accesses_exclude_construction():
+    from deixon_engine.survey.slices import _relations
+    facts = SimpleNamespace(functions={
+        "m.A.f": {
+            "accesses": [{"state": "m.A.ctor", "via": "construction"}],
+            "start_shared": [{"state": "m.Buf.items", "via": "construction"}],
+            "process_shared": [{"state": "m.Shm.cell", "via": "construction"}],
+            "calls": [],
+        },
+    })
+    rel = _relations(facts, SimpleNamespace(ctx_of={}), ["m.A.f"])
+    assert rel["accesses"] == []
+
+
+def test_relations_names_a_call_from_a_linked_reader():
+    from deixon_engine.survey.slices import _relations
+    facts = SimpleNamespace(functions={
+        "fxb.mod_b._poll": {
+            "accesses": [],
+            "start_shared": [],
+            "process_shared": [],
+            "calls": [{"status": "proj", "targets": ["fxb.mod_b.emit"], "line": 7}],
+        },
+    })
+    rel = _relations(facts, SimpleNamespace(ctx_of={}), ["fxb.mod_b._poll"])
+    assert ["fxb.mod_b._poll", "fxb.mod_b.emit", 7] in rel["calls"]
 
 
 # ------------------------------------------------------------------ items 8, 9, 10
 
 
 @needs_java
-def test_item8_a_shared_linked_reader_links_companions(inp, tmp_path):
+def test_item8_a_shared_linked_reader_links_companions(inp, tmp_path, monkeypatch):
     res = propose_slices(inp.index, facts=inp.facts, patterns=lambda ix: inp.patterns,
                          census_risk=inp.census_risk, root=ROOT, history_root=None, limit=None)
     write_proposals(tmp_path, res)
@@ -336,12 +542,12 @@ def test_item8_a_shared_linked_reader_links_companions(inp, tmp_path):
     out = choose_slices(tmp_path, [], tail, companions=[[a.id, b.id]], screened=screen)
     [link] = out["record"]["companion_links"]
     assert link["how"] == "share function or writer fx.Pair.total"
-    # control: without the linked reader the pair is refused
-    p = slices_dir(tmp_path) / "proposals.json"
-    data = json.loads(p.read_text())
-    for x in data["scored_proposals"]:
-        x["functions"] = [f for f in x["functions"] if f != "fx.Pair.total"]
-    p.write_text(json.dumps(data))
+    # control: without the linked reader (the union disabled) the pair is refused; under Form H
+    # the reader also reaches relations.accesses, so stripping only ``functions`` would not unlink it
+    _off(monkeypatch)
+    write_proposals(tmp_path, propose_slices(inp.index, facts=inp.facts, patterns=lambda ix: inp.patterns,
+                                             census_risk=inp.census_risk, root=ROOT, history_root=None,
+                                             limit=None))
     with pytest.raises(SliceChoiceRefused, match="not linked"):
         choose_slices(tmp_path, [], tail, companions=[[a.id, b.id]], screened=screen)
 

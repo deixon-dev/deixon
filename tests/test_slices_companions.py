@@ -113,6 +113,36 @@ def test_shared_state_links_companions(tmp_path):
         choose_slices(root, ["sl-1"], [], companions=[["sl-1", "sl-2"]], screened=screen)
 
 
+def test_a_start_shared_item_links_companions(tmp_path):
+    # relations.accesses now reads start-/process-shared rows (the three-list fix), so a pair
+    # sharing only a start-shared item links as "share state" instead of being refused
+    from types import SimpleNamespace
+
+    from deixon_engine.survey.slices import _relations
+    facts = SimpleNamespace(functions={
+        "m.A.f": {"accesses": [], "start_shared": [{"state": "m.Buf.items", "via": "attribute"}],
+                  "process_shared": [], "calls": []},
+        "m.B.g": {"accesses": [], "start_shared": [{"state": "m.Buf.items", "via": "attribute"}],
+                  "process_shared": [], "calls": []},
+    })
+    rel = _relations(facts, SimpleNamespace(ctx_of={}), ["m.A.f", "m.B.g"])
+    assert "m.Buf.items" in rel["accesses"]
+    root = _write(tmp_path, [
+        _prop(1, functions=["m.A.f"], state=["m.A.x"], accesses=rel["accesses"]),
+        _prop(2, functions=["m.B.g"], state=["m.B.y"], accesses=rel["accesses"])])
+    out = choose_slices(root, ["sl-1"], [], companions=[["sl-1", "sl-2"]], screened=_screen(["sl-1", "sl-2"]))
+    assert out["record"]["companion_links"][0]["how"].startswith("share state m.Buf.items")
+
+
+def test_the_refusal_names_the_four_checked_limbs(tmp_path):
+    root = _write(tmp_path, [
+        _prop(1, functions=["m.A.f"], state=["m.A.x"]),
+        _prop(2, functions=["m.B.g"], state=["m.B.y"])])
+    with pytest.raises(SliceChoiceRefused, match=r"functions or writers, accesses \(including "
+                                                r"start-/process-shared\), waits, or calls overlap"):
+        choose_slices(root, [], [], companions=[["sl-1", "sl-2"]], screened=_screen(["sl-1", "sl-2"]))
+
+
 def test_companions_chain_into_one_group_and_one_slot(tmp_path):
     root = _write(tmp_path, [
         _prop(1, functions=["m.A.stop"], waits=[{"function": "m.A.stop", "line": 9, "call": "self._t.join",

@@ -1,8 +1,10 @@
 """A linked reader reaches the skeleton: generate_skeleton(slice=...) emits its action.
 
-Fixture: ``tests/fixtures/java/readers`` (the Ledger proposal links ``tally``). The control
-strips the reader from the proposal's functions and the action is gone: the reachability
-runs through ``functions``, as specified.
+Fixture: ``tests/fixtures/java/readers`` (the Ledger proposal links ``tally``). The control is
+reversed by the reader-union change: stripping the reader from the proposal's ``functions``
+alone no longer drops the action (the server merges ``readers`` values); stripping it from
+``readers`` too drops the action, and the skeleton names the dropped reader in an
+``\\* unlisted reader:`` note.
 """
 
 from __future__ import annotations
@@ -54,7 +56,8 @@ def test_item7_the_linked_reader_gets_a_skeleton_action(work, tools):
     assert "Tally" in _actions(r["text"])
 
 
-def test_item7_control_without_the_reader_in_functions_there_is_no_action(work, tools):
+def test_item7_control_stripping_functions_only_keeps_the_action(work, tools):
+    # the server merge unions ``readers`` values, so the reader's action survives a functions strip
     w, led = work
     p = slices_dir(w) / "proposals.json"
     saved = p.read_text()
@@ -65,6 +68,26 @@ def test_item7_control_without_the_reader_in_functions_there_is_no_action(work, 
     p.write_text(json.dumps(data))
     try:
         r = tools["generate_skeleton"].fn(root=str(w), bundle="fx", slice=led.id)
+        assert "Tally" in _actions(r["text"])
+    finally:
+        p.write_text(saved)
+
+
+def test_item7_control_stripping_readers_too_drops_the_action_and_names_it(work, tools):
+    w, led = work
+    p = slices_dir(w) / "proposals.json"
+    saved = p.read_text()
+    data = json.loads(saved)
+    for x in data["scored_proposals"]:
+        if x["id"] == led.id:
+            x["functions"] = [f for f in x["functions"] if f != "fx.Ledger.tally"]
+            for st in list(x.get("readers") or {}):
+                x["readers"][st] = [r for r in x["readers"][st] if r != "fx.Ledger.tally"]
+    p.write_text(json.dumps(data))
+    try:
+        r = tools["generate_skeleton"].fn(root=str(w), bundle="fx", slice=led.id)
         assert "Tally" not in _actions(r["text"])
+        assert ("\\* unlisted reader: fx.Ledger.total is also read by Ledger.tally, outside the "
+                "slice's functions: add a placeholder if the property needs it") in r["text"]
     finally:
         p.write_text(saved)
