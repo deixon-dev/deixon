@@ -53,5 +53,6 @@ TypeOK == /\ flag \in [Actors -> BOOLEAN]
 SomeoneCompletes == \E a \in Actors : pc[a] = "done"
 
 \* Template: NoLivelock == []<>(<SomeoneCompletes>)
+\* Some participant eventually completes its work.
 NoLivelock == []<>(SomeoneCompletes)
 ====

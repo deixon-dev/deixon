@@ -68,6 +68,7 @@ from ..errors import Refusal
 from ..index.python import CodeIndex, build_index
 from ..repro import DETERMINISTIC, DETERMINISTIC_STATUS, GIL_UNREACHABLE, STRUCTURAL_LABEL, STRUCTURAL_STATUS, FindingLog
 from .census import census, load_shared
+from ..lints.claim_quality import MAX_TREND_SESSIONS, session_aggregate, spec_indicators, trend_line
 from ..lints.tla import run_warnings
 from ..tla.cfg import cfg_owner, load_cfg
 from ..tla.text import load_module
@@ -524,7 +525,8 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
                                                       timeout=min(timeout, max(1, remaining)))
                     result = {"outcome": v.outcome, "strength": v.strength(), "violated": v.violated,
                               "notes": notes, "subject": v.subject,
-                              "shown_able_to_fail": sorted(v.falsified)}
+                              "shown_able_to_fail": sorted(v.falsified),
+                              "unrefuted": sorted(v.unrefuted)}
                     warnings = run_warnings(run, load_module(spec), load_cfg(cfg))
                     if warnings:
                         result["warnings"] = [str(w) for w in warnings]
@@ -546,6 +548,9 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
                 reused += 1
                 entry = {**where, **{k: v for k, v in result.items() if k != "subject"}, "cached": True,
                          "checked_at": dt.datetime.fromtimestamp(hit["at"]).isoformat(timespec="seconds")}
+            unrefuted = result.get("unrefuted")
+            entry["claim_quality"] = {**spec_indicators(spec, cfg),
+                                      "unrefuted": len(unrefuted) if isinstance(unrefuted, list) else None}
             try:
                 control = load_cfg(cfg).control
             except (OSError, UnicodeDecodeError):
@@ -600,7 +605,13 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
                          "reason": "a spec exists, but no check of it gave a real verdict (a property shown able "
                                    "to fail, or a violation): " + "; ".join(why for _, why in verdicts)})
     record_examined(root, sorted({m for e in checked for m in e["bundle"]}))
-    if rechecked:
+    pairs = [e["claim_quality"] for e in checked if isinstance(e.get("claim_quality"), dict)]
+    aggregate = session_aggregate(pairs)
+    history = [s for s in cache.get("claim_quality_sessions", []) if isinstance(s, dict)]
+    if pairs:
+        history = [*history, {"at": time.time(), **aggregate}][-MAX_TREND_SESSIONS:]
+        cache["claim_quality_sessions"] = history
+    if rechecked or pairs:
         _save_cache(root, cache)
     overrun = max(0.0, spent - policy.checker_seconds)
     parsed = parse_summary(index)
@@ -610,6 +621,8 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
     return {
         "service": service,
         "scope": c.boundary.denominator,
+        "claim_quality_trend": {"sessions": len(history), "line": trend_line(history),
+                                "this_session": aggregate},
         "budget": {"policy": asdict(policy),
                    "checker_seconds_spent": round(data_model_spent + spent, 1),
                    "checker_seconds_by_layer": {"2_data_model": round(data_model_spent, 1), "3_depth": round(spent, 1)},

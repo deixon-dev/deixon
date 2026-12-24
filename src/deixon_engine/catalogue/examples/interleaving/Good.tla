@@ -35,5 +35,6 @@ TypeOK == /\ stock \in (-N)..Stock
           /\ pc \in [Buyers -> {"start", "done"}]
 
 \* Template: <Invariant> == <StatePredicateThatMustAlwaysHold>
+\* The stock never drops below zero.
 StockNonNegative == stock >= 0
 ====
