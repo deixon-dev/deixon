@@ -8,13 +8,15 @@ which was the only home of the master F1–F19 dilution-fix design every F-batch
 implements from. Authored by the fix-design researcher, 2026-12-23; placed here
 2026-12-24. Everything below the rule is the design, byte-identical.
 
+Redaction 2026-12-24: line 17 absolute home path replaced with "the tool checkout" (home-path hygiene).
+
 ---
 # Dilution fix designs + stickiness
 
 Design researcher, read-only. I read both reflections in full
 (`/tmp/fleet-research-dilution-a.md`, researcher A: V1–V14, P1–P8;
 `/tmp/fleet-research-dilution-cl-r2.md`, researcher B rev 2) and verified
-cites against the deixon tool repo at `/Users/ashitpatel/projects/deixon`
+cites against the deixon tool repo at the tool checkout
 (listing and reading only; nothing run). All `path:line` cites below are
 relative to that root, with full `src/deixon_engine/...` paths (both
 researchers cite engine paths short, e.g. `mcp/server.py`).
