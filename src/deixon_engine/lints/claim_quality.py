@@ -23,7 +23,8 @@ MIN_CLAIM_WORDS = 4
 #: claim restates the formula instead of stating what must hold in the reader's terms.
 RESTATEMENT_THRESHOLD = 0.7
 
-#: per-session aggregates kept for the trend line (``survey/report.py`` cache).
+#: per-session aggregates kept for the trend line (``survey/report.py`` cache). A session is a
+#: change of inputs: a rerun over unchanged check keys replaces the last session (``trend_inputs``).
 MAX_TREND_SESSIONS = 20
 
 _STOPWORDS = frozenset("""
@@ -167,6 +168,17 @@ def session_aggregate(pairs: list[dict]) -> dict:
         "unrefuted_known": len(unrefuted),
         "narrow_scope": sum(p.get("narrow_scope", 0) for p in pairs),
     }
+
+
+def trend_inputs(keys: list[str | None]) -> str | None:
+    """The input fingerprint a trend session is recorded under: a digest of the check keys
+    (``survey/report.py check_key``) of the pairs it read. A run whose fingerprint equals the
+    last session's changed no input, so it is a rerun, not a new session. None when any pair
+    has no key (unreadable inputs): an unkeyed run is never taken for a rerun."""
+    if not keys or any(k is None for k in keys):
+        return None
+    import hashlib
+    return hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
 
 
 def _unrefuted_of(session: dict):

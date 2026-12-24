@@ -21,9 +21,12 @@ from deixon_engine.alloy.text import read_model
 from deixon_engine.guard import jit
 from deixon_engine.lints.alloy import lint_claims as alloy_lint_claims
 from deixon_engine.lints.claim_quality import (
+    MIN_CLAIM_WORDS,
     session_aggregate,
     spec_indicators,
+    trend_inputs,
     trend_line,
+    vague_reasons,
 )
 from deixon_engine.lints.tla import lint_claims as tla_lint_claims
 from deixon_engine.mcp.server import build_server
@@ -68,6 +71,25 @@ def test_claim_corpus(claim, body, vague):
     mod, cfg = _tla(claim, body)
     found = tla_lint_claims(mod, cfg)
     assert ("CLAIM-VAGUE" in _codes(found)) == vague, (claim, found)
+
+
+def test_the_length_floor_alone_refuses_a_short_observable_claim():
+    # three words, an observable, no boilerplate, no overlap with the body: only the floor refuses
+    claim = "counter never decreases"
+    assert vague_reasons(claim, "x >= 0") == [f"only 3 words (fewer than {MIN_CLAIM_WORDS})"]
+    mod, cfg = _tla(claim)
+    [finding] = tla_lint_claims(mod, cfg)
+    assert finding.code == "CLAIM-VAGUE" and "only 3 words" in finding.message, finding
+
+
+def test_all_boilerplate_words_alone_refuse_a_claim_past_the_floor():
+    # five words, every content word boilerplate, no boilerplate phrase, no overlap with the
+    # body: only the all-boilerplate-words branch refuses
+    claim = "fine, valid, okay and good"
+    assert vague_reasons(claim, "x >= 0") == ["states no observable (boilerplate)"]
+    mod, cfg = _tla(claim)
+    [finding] = tla_lint_claims(mod, cfg)
+    assert finding.code == "CLAIM-VAGUE" and "boilerplate" in finding.message, finding
 
 
 def test_vague_finding_names_the_property_and_the_line():
@@ -249,6 +271,23 @@ def test_first_look_records_indicators_and_a_trend_line(shop):
     trend = first["claim_quality_trend"]
     assert trend["sessions"] == 1 and trend["line"].endswith("- baseline"), trend
     assert trend["this_session"]["specs"] == len(entries), trend
+    assert trend["rerun"] is False, trend
+    # a rerun over unchanged inputs is not another session: it refreshes the one recorded
+    again = first_look(shop, "shop", policy=Policy(depth_slices=1, checker_seconds=600))
+    assert again["claim_quality_trend"]["sessions"] == 1, again["claim_quality_trend"]
+    assert again["claim_quality_trend"]["rerun"] is True, again["claim_quality_trend"]
+    assert again["claim_quality_trend"]["line"].endswith("- baseline"), again["claim_quality_trend"]
+    # a changed input (a spec's text) is a new session
+    spec = shop / "shop" / "inventory" / ".deixon" / "Inventory.tla"
+    spec.write_text(spec.read_text() + "\n")
     second = first_look(shop, "shop", policy=Policy(depth_slices=1, checker_seconds=600))
     assert second["claim_quality_trend"]["sessions"] == 2, second["claim_quality_trend"]
+    assert second["claim_quality_trend"]["rerun"] is False, second["claim_quality_trend"]
     assert "over 2 sessions" in second["claim_quality_trend"]["line"]
+
+
+def test_trend_inputs_fingerprint_the_check_keys_and_never_match_an_unkeyed_run():
+    assert trend_inputs(["k1", "k2"]) == trend_inputs(["k2", "k1"])     # order is not an input
+    assert trend_inputs(["k1", "k2"]) != trend_inputs(["k1", "k3"])     # a changed key is
+    assert trend_inputs(["k1", None]) is None                          # unreadable: never a rerun
+    assert trend_inputs([]) is None
