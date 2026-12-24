@@ -1016,19 +1016,13 @@ def property_claims(spec: Path, cfg: Path) -> list[dict]:
     cfg_text = cfg.read_text(errors="replace") if cfg.exists() else ""
     names = list(dict.fromkeys(_claim_names(cfg_text)))
     lines = spec.read_text(errors="replace").splitlines() if spec.exists() else []
+    from ..lints.claim_quality import claim_above
     claims = []
     for name in names:
         claim = ""
         for i, line in enumerate(lines):
             if re.match(rf"{re.escape(name)}\s*==", line.strip()):
-                block = []
-                j = i - 1
-                while j >= 0 and lines[j].strip().startswith("\\*"):
-                    text = lines[j].strip()[2:].strip()
-                    if text and not text.startswith("@"):
-                        block.append(text)
-                    j -= 1
-                claim = " ".join(reversed(block))
+                claim = claim_above(lines, i, "\\*")
                 break
         claims.append({"name": name, "claim": claim})
     return claims
@@ -1038,17 +1032,11 @@ def alloy_claims(model: Path, check_name: str) -> list[dict]:
     """The English claim in the ``--`` comment block above ``assert <check_name>``
     in an Alloy model (empty when the author wrote none)."""
     import re
+    from ..lints.claim_quality import claim_above
     lines = model.read_text(errors="replace").splitlines() if model.exists() else []
     for i, line in enumerate(lines):
         if re.match(rf"assert\s+{re.escape(check_name)}\b", line.strip()):
-            block = []
-            j = i - 1
-            while j >= 0 and lines[j].strip().startswith("--"):
-                text = lines[j].strip()[2:].strip()
-                if text and not text.startswith("@"):
-                    block.append(text)
-                j -= 1
-            return [{"name": check_name, "claim": " ".join(reversed(block))}]
+            return [{"name": check_name, "claim": claim_above(lines, i, "--")}]
     return [{"name": check_name, "claim": ""}]
 
 

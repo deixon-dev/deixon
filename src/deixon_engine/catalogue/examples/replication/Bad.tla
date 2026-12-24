@@ -61,7 +61,9 @@ LastWrite(c) == lastw[c]
 Sees(c, v) == readv[c] >= v
 
 \* Template: Converges        == <>[](\A r1, r2 \in <Replicas> : <State>[r1] = <State>[r2])
+\* All copies eventually hold the same content.
 Converges == <>[](\A r1, r2 \in Replicas : State[r1] = State[r2])
 \* Template: ReadYourWrites   == \A c \in <Clients> : <Read>(c) => <Sees>(c, <LastWrite>(c))
+\* A client always sees its own last write.
 ReadYourWrites == \A c \in Clients : Read(c) => Sees(c, LastWrite(c))
 ====

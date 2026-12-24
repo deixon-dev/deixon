@@ -70,5 +70,6 @@ PoolCardinality == Cardinality(live) <= N
 \* Template: NoDuplicateDelivery == \A i \in <Items> : <TimesDelivered>(i) <= 1
 NoDuplicateDelivery == \A i \in Items : delivered[i] <= 1
 \* Template: NoLostItem == \A i \in <Items> : <Assigned>(i) => <Delivered>(i) \/ <Cancelled>(i)
+\* No assignment disappears silently.
 NoLostItem == \A i \in Items : (assigned[i] = 1 /\ inflight # i) => delivered[i] = 1 \/ cancelled[i] = 1
 ====
