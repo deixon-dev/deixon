@@ -1670,6 +1670,8 @@ def run(repo: str, base: str, head: str, pkg: str, store: Path | None = None,
 # accept) -- and read at two points: the proposer side (the first-look and change-guard skills surface it)
 # and the selector side (``review`` shows the same-problem entries beside the candidate). The log records;
 # it never decides and never approves. Corrections supersede: changing one's mind is a new line, not an edit.
+# Compaction (``sim_compact``) is the one rewrite, run deliberately: folded lines move verbatim to
+# ``sim-log.archive.jsonl`` and a digest line records the move, so nothing is lost.
 
 #: the closed problem-class start set (the Q2 table classes). A new class is a deliberate choice.
 SIM_PROBLEMS = frozenset({
@@ -1686,9 +1688,24 @@ class SimLogRefused(Refusal):
     """A read or write of the SIM log the log's own discipline refuses."""
 
 
+#: the surfaced same-problem ids cap: the most recent ``SIM_SURFACE_K`` by entry date, plus a spillover count.
+SIM_SURFACE_K = 10
+
+#: a compaction digest line's keys (``sim_compact`` writes them all; a digest without one is a record
+#: that cannot be read, and refuses like any other).
+_DIGEST_KEYS = frozenset({"kind", "folded", "folded_sha256", "archive", "live", "at"})
+
+
 def sim_path(root):
     """The tree's SIM log: ``.deixon/sim-log.jsonl`` (declared in layout.STATE_KINDS)."""
     return state_path(root, "sim-log.jsonl")
+
+
+def sim_archive_path(root):
+    """The tree's SIM archive: ``.deixon/sim-log.archive.jsonl`` (declared in layout.STATE_KINDS).
+
+    Folded lines rest here verbatim, oldest compaction first; the live file's digest lines say what moved when."""
+    return state_path(root, "sim-log.archive.jsonl")
 
 
 def _sim_unobserved() -> dict:
@@ -1758,8 +1775,15 @@ def sim_entry_from_intake(prop, *, ref=None, store_name="golden.json", edit=None
     }
 
 
+def _sim_digest_refused(n: int, missing) -> SimLogRefused:
+    """A compaction digest line that cannot be read: refused, never dropped."""
+    return SimLogRefused(f"sim-log.jsonl line {n} is a compaction digest without {sorted(missing)}: a record "
+                         "that cannot be read is refused, never dropped")
+
+
 def _sim_lines(root) -> list[dict]:
-    """Every line in the SIM log, in write order; a non-JSON line refuses rather than dropping."""
+    """Every entry line in the SIM log, in write order. Compaction digests are validated and skipped
+    (they are not entries); a non-JSON line refuses rather than dropping."""
     p = sim_path(root)
     if not p.exists():
         return []
@@ -1768,10 +1792,15 @@ def _sim_lines(root) -> list[dict]:
         if not ln.strip():
             continue
         try:
-            out.append(json.loads(ln))
+            obj = json.loads(ln)
         except ValueError as exc:
             raise SimLogRefused(f"sim-log.jsonl line {n} is not JSON ({exc}): a record that cannot "
                                 "be read is refused, never dropped") from exc
+        if isinstance(obj, dict) and obj.get("kind") == "compaction":
+            if not _DIGEST_KEYS <= set(obj):
+                raise _sim_digest_refused(n, _DIGEST_KEYS - set(obj))
+            continue
+        out.append(obj)
     return out
 
 
@@ -1834,12 +1863,98 @@ def append_sim_entry(root, entry) -> dict:
     return entry
 
 
+def _sim_archive_ids(root) -> set[str]:
+    """The ids already folded into the archive: re-materialising one would resurrect a superseded line."""
+    p = sim_archive_path(root)
+    if not p.exists():
+        return set()
+    ids = set()
+    for n, ln in enumerate(p.read_text().splitlines(), 1):
+        if not ln.strip():
+            continue
+        try:
+            obj = json.loads(ln)
+        except ValueError as exc:
+            raise SimLogRefused(f"sim-log.archive.jsonl line {n} is not JSON ({exc}): a record that cannot "
+                                "be read is refused, never dropped") from exc
+        if isinstance(obj, dict) and obj.get("id"):
+            ids.add(obj["id"])
+    return ids
+
+
 def _sim_append_if_absent(root, entry) -> bool:
-    """Append ``entry`` only when its id is not already present; the idempotent form the readers use."""
+    """Append ``entry`` only when its id is neither live nor folded-away; the idempotent form the readers use."""
     if any(e["id"] == entry["id"] for e in _sim_lines(root)):
+        return False
+    if entry["id"] in _sim_archive_ids(root):
         return False
     append_sim_entry(root, entry)
     return True
+
+
+def sim_compact(root) -> dict:
+    """Fold the log's superseded lines into the archive, keeping the live set plus a digest line.
+
+    Folded lines move verbatim to ``sim-log.archive.jsonl`` (oldest compaction first) and the live file is
+    rewritten, atomically (a temp file plus rename), as the live lines in their original order plus one digest
+    line ``{"kind": "compaction", "folded", "folded_sha256", "archive", "live", "at"}`` beside the older ones.
+    ``folded_sha256`` is the sha256 of the exact bytes appended to the archive, so an audit proves what moved
+    by hashing the archive's last ``folded`` lines. The archive is appended before the live file is replaced:
+    a crash between the two duplicates lines, never loses them. Idempotent: a second run folds nothing and
+    leaves the bytes untouched. Returns ``{before_bytes, after_bytes, folded, live}``.
+    """
+    p = sim_path(root)
+    if not p.exists():
+        return {"before_bytes": 0, "after_bytes": 0, "folded": 0, "live": 0}
+    before = p.stat().st_size
+    parsed: list[tuple[str, dict | None]] = []      # (line bytes, the entry, or None for a digest line)
+    for n, ch in enumerate(p.read_text().splitlines(keepends=True), 1):
+        if not ch.strip():
+            continue
+        try:
+            obj = json.loads(ch)
+        except ValueError as exc:
+            raise SimLogRefused(f"sim-log.jsonl line {n} is not JSON ({exc}): a record that cannot "
+                                "be read is refused, never dropped") from exc
+        if isinstance(obj, dict) and obj.get("kind") == "compaction":
+            if not _DIGEST_KEYS <= set(obj):
+                raise _sim_digest_refused(n, _DIGEST_KEYS - set(obj))
+            parsed.append((ch, None))
+        elif not isinstance(obj, dict) or not obj.get("id"):
+            raise SimLogRefused(f"sim-log.jsonl line {n} is not a sim entry (a JSON object with an id): a "
+                                "record that cannot be read is refused, never dropped")
+        else:
+            parsed.append((ch, obj))
+    live_ids = {e["id"] for e in _sim_live([o for _, o in parsed if o is not None])}
+    live = [ch for ch, o in parsed if o is not None and o["id"] in live_ids]
+    folded = [ch for ch, o in parsed if o is not None and o["id"] not in live_ids]
+    digests = [ch for ch, o in parsed if o is None]
+    if not folded:
+        return {"before_bytes": before, "after_bytes": before, "folded": 0, "live": len(live)}
+    folded_bytes = "".join(ch if ch.endswith("\n") else ch + "\n" for ch in folded)
+    digest = {"kind": "compaction", "folded": len(folded),
+              "folded_sha256": hashlib.sha256(folded_bytes.encode("utf-8")).hexdigest(),
+              "archive": "sim-log.archive.jsonl", "live": len(live),
+              "at": datetime.now(timezone.utc).isoformat()}
+    ap = sim_archive_path(root)
+    ap.parent.mkdir(parents=True, exist_ok=True)
+    with ap.open("a", encoding="utf-8") as fh:
+        fh.write(folded_bytes)
+    new_text = ("".join(ch if ch.endswith("\n") else ch + "\n" for ch in live + digests)
+                + json.dumps(digest, sort_keys=True) + "\n")
+    fd, tmppath = tempfile.mkstemp(dir=str(p.parent), prefix="sim-log.", suffix=".compacting")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(new_text)
+        os.replace(tmppath, p)
+    except BaseException:
+        try:
+            os.unlink(tmppath)
+        except OSError:
+            pass
+        raise
+    return {"before_bytes": before, "after_bytes": p.stat().st_size,
+            "folded": len(folded), "live": len(live)}
 
 
 def sync_sim(root) -> int:
@@ -1865,21 +1980,49 @@ def sim_entries(root, problem) -> list[dict]:
     return [e for e in _sim_live(_sim_lines(root)) if e.get("problem") == problem]
 
 
-def sim_surface(root, problem) -> str:
-    """The shared read point: live same-problem entry ids, or the literal ``none`` when silent."""
+def _sim_date_key(entry: dict):
+    """The entry's recency key: its parsed ``date``, naive read as UTC, unparseable oldest of all."""
+    try:
+        moment = datetime.fromisoformat(str(entry.get("date") or ""))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+
+
+def _sim_shown(entries: list[dict], k: int | None) -> tuple[list[dict], int]:
+    """(The entries to surface, in write order, the spillover count). The most recent ``k`` by entry date
+    (ties: the later line), defaulting to ``SIM_SURFACE_K``."""
+    if k is None:
+        k = SIM_SURFACE_K
+    if k < 1:
+        raise SimLogRefused("the surfaced top-k keeps at least one entry")
+    if len(entries) <= k:
+        return list(entries), 0
+    ranked = sorted(range(len(entries)), key=lambda i: (_sim_date_key(entries[i]), i))
+    keep = set(ranked[-k:])
+    shown = [e for i, e in enumerate(entries) if i in keep]
+    return shown, len(entries) - len(shown)
+
+
+def sim_surface(root, problem, k=None) -> str:
+    """The shared read point: the most recent ``k`` live same-problem entry ids (default
+    ``SIM_SURFACE_K``), plus ``, and N more`` when entries spill, or the literal ``none`` when silent."""
     entries = sim_entries(root, problem)
+    shown, spill = _sim_shown(entries, k)
     if not entries:
         return "none"
-    return "same-problem tuning memory: " + ", ".join(e["id"] for e in entries)
+    line = "same-problem tuning memory: " + ", ".join(e["id"] for e in shown)
+    return line if not spill else f"{line}, and {spill} more"
 
 
-def sim_selector_lines(root, problem) -> list[str]:
-    """The selector's review-sheet block: the surface line plus one line per same-problem entry."""
-    surface = sim_surface(root, problem)
+def sim_selector_lines(root, problem, k=None) -> list[str]:
+    """The selector's review-sheet block: the surface line plus one line per surfaced same-problem entry."""
+    surface = sim_surface(root, problem, k)
     if surface == "none":
         return [surface]
+    shown, _ = _sim_shown(sim_entries(root, problem), k)
     lines = [surface]
-    for e in sim_entries(root, problem):
+    for e in shown:
         observed = e.get("observed") or {}
         note = observed.get("verdict") if isinstance(observed, dict) else str(observed)
         lines.append(f"  {e['id']} — predicted {e.get('predicted')}, observed {note}")

@@ -46,10 +46,15 @@ One map; the `STATE_KINDS` table above is the complete inventory it summarises.
 written only from artefacts you already produced: your disposition rulings
 (`findings/dispositions.jsonl`) and golden intake (your `golden_review` accept).
 Changing your mind is a new line that supersedes the old one, not an edit.
+Compaction is the file's one rewrite: `sim_compact` moves superseded lines to
+`<root>/.deixon/sim-log.archive.jsonl` verbatim and leaves a digest line recording
+how many moved and their checksum, so an audit can prove what moved; the live
+entries stay, and nothing is lost. Run it when superseded lines pile up.
 The log records; **it never decides and never approves** — an entry beside a
-proposal is tuning memory, not a yes. Reports surface the live entries for the
-problem at hand as `same-problem tuning memory: <ids>`, or `none` when there
-are none, so a later proposal can be read against what you ruled before.
+proposal is tuning memory, not a yes. Reports surface the 10 most recent live
+entries for the problem at hand as `same-problem tuning memory: <ids>`, with
+`, and N more` when entries spill, or `none` when there are none, so a later
+proposal can be read against what you ruled before.
 
 ## What you can delete, move, or commit
 
@@ -68,7 +73,7 @@ are none, so a later proposal can be read against what you ruled before.
 ## Scratch: the run pool (not in your tree)
 
 The calls that take a run work in a run directory of their own under `~/.cache/deixon/tmp/run-<id>/` —
-108 of the 121 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
+109 of the 122 tools, the ones that take a tree and run something against it. The call's `TMPDIR`,
 `TMP`, `TEMP` and `GOTMPDIR` point there, so TLC metadata, JVM scratch, Apalache out-dirs and a Go
 build's work directory all land inside it instead of in the shared system temp. **Thirteen tools take no
 run**: `read_skill`, `note_stateless`, `prerequisites`, `driver_envelope_info`, `redact_issue_bundle`,

@@ -69,7 +69,7 @@ print('prereq problems:', check_prerequisites())
 print('tools:', len(build_server(prerequisite_problems=[])._tool_manager._tools))"
 ```
 
-Expect `prereq problems: []` and 121 tools. (The first checker run downloads
+Expect `prereq problems: []` and 122 tools. (The first checker run downloads
 ~25MB of solver jars from pinned upstream releases into
 `~/.cache/deixon` — hash-verified; for offline machines, pre-place the
 jars and set `DX_TOOLS_DIR`. The TLC mirror is a release asset on this

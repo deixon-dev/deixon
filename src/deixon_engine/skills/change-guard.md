@@ -46,7 +46,11 @@ a stated contract such as `@GuardedBy` -- should guard the change:
 
 - Read `.deixon/sim-log.jsonl` first and surface the live `golden intake`
   entries as `same-problem tuning memory: <ids>`, or say `none`. The log is a
-  record, not an approval.
+  record, not an approval. The surfaced list holds the 10 most recent entries;
+  `, and N more` says how many it omits. Lines with `"kind": "compaction"` are
+  digests, not entries: skip them. When superseded lines pile up, run
+  `sim_compact`: it folds them into `sim-log.archive.jsonl` and leaves a digest,
+  and the archive keeps every folded line, so the move loses nothing.
 
 1. Author the candidate property in `<pkg>/.deixon/` with its claim in plain English in a comment
    directly above the definition, and name it in the cfg.
