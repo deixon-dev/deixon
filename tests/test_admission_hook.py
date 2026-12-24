@@ -373,7 +373,25 @@ def _probe_the_non_java_arm_is_refused(server_module, context) -> None:
     assert out.get("refused") == "SecurityProfileJavaOnly", sorted(out)
 
 
+def _probe_refuse_non_java_raises(admission_module, context) -> None:
+    """``test_refuse_non_java_is_the_raising_function``'s assertion, against the real module or a mutant."""
+    root = _other_tree(context.root, "go", GO_TREE)
+    try:
+        admission_module.refuse_non_java(root, root / ".deixon" / "Slice.tla", "go")
+    except admission_module.SecurityProfileJavaOnly:
+        return
+    raise AssertionError("refuse_non_java returned for a spec a manifest names")
+
+
 MUTATIONS = {
+    # in-process: removes the raise itself, so it bites without a run-pool slot
+    "the-java-only-refusal-removed-from-refuse_non_java": Mutation(
+        name="the Java-only refusal removed from refuse_non_java",
+        target="admission",
+        old="        raise SecurityProfileJavaOnly(\n",
+        new="        return None and SecurityProfileJavaOnly(\n",
+        test="test_refuse_non_java_is_the_raising_function",
+        probe=_probe_refuse_non_java_raises),
     "the-java-only-refusal-removed-from-the-go-arm": Mutation(
         name="the Java-only refusal removed from the Go arm",
         target="server",
