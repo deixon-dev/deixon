@@ -1119,6 +1119,39 @@ def lint_input_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     return found
 
 
+def lint_choice_tags(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
+    """``@choice name: words`` goes on a definition carrying ``@req``, with a one-word name unique in the module
+    and the choice it settles in the person's words (no spec syntax, at most ``DESCRIPTION_LIMIT`` characters, so
+    the question's form fits). One choice named on several definitions carries the same words on each."""
+    from ..refine.inputs import DESCRIPTION_LIMIT
+    from ..refine.questions import spec_syntax
+    found, seen = [], {}
+    for name, d in mod.definitions.items():
+        where = f"line {d.line}"
+        for n, words in d.tags.choice:
+            if not _INPUT_NAME.fullmatch(n):
+                found.append(Finding("TAG-CHOICE-NAME", f"{name}'s @choice names {n!r}: write '@choice <one-word "
+                                     "name>: <what the model settles that no requirement states, in the person's "
+                                     "words>'", where))
+                continue
+            if n in seen and seen[n][1] != words:
+                found.append(Finding("TAG-CHOICE-DUPLICATE", f"@choice {n} on {seen[n][0]} and {name} says different "
+                                     "things; one choice has one description (the same words on every element it "
+                                     "is named on), or give each choice its own name", where))
+            seen.setdefault(n, (name, words))
+            if not d.tags.req:
+                found.append(Finding("TAG-CHOICE-NO-REQ", f"{name} carries @choice {n} but no @req: tag the "
+                                     "requirement the choice sits beside", where))
+            if not words:
+                found.append(Finding("TAG-CHOICE-WORDS", f"@choice {n} on {name} says nothing: write what the model "
+                                     "settles after the colon, e.g. '@choice retries: the desk retries twice'",
+                                     where))
+            elif len(words) > DESCRIPTION_LIMIT or spec_syntax(words):
+                found.append(Finding("TAG-CHOICE-WORDS", f"@choice {n}'s words must be the person's words in at most "
+                                     f"{DESCRIPTION_LIMIT} characters, with no spec syntax: {words!r}", where))
+    return found
+
+
 def lint_duplicate_definitions(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     """A definition written twice is refused, never last-wins.
 
@@ -1137,7 +1170,7 @@ def lint_duplicate_definitions(mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
 
 STATIC_LINTS = (lint_constraints, lint_deadlock_check, lint_declares_obligation, lint_unguarded_stutter,
                 lint_orphan_definitions, lint_frozen_variables, lint_bounds, lint_init_only_liveness,
-                lint_duplicate_definitions, lint_input_tags)
+                lint_duplicate_definitions, lint_input_tags, lint_choice_tags)
 
 
 def lint_static(mod: TlaModule, cfg: TlcConfig, *, requirement_ids=None, code_symbols=None,

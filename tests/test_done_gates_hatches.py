@@ -398,9 +398,10 @@ def test_since_rl1_the_gate_asks_the_person_about_a_deleted_requirement(tmp_path
 #: (file, producer) for every reason the two done-gates can give; the results record holds the verdict of each.
 TABLE = {
     "refine/behaviour.py": {"kinds": ("lint", "can-get-stuck", "never-served", "interaction", "unstated-guard",
-                                     "unknown-input", "inputs-undeclared", "inputs-confirm"),
+                                     "unknown-input", "inputs-undeclared", "inputs-confirm", "choices-unconfirmed"),
                            "appends": 5},  # +analysis-over-budget (skipped checks hold done with a shrink hint)
-    "refine/analysis.py": {"kinds": ("lint", "contradiction", "consequence", "uncovered", "vacuous"), "appends": 2},  # +unfalsified asserts
+    "refine/analysis.py": {"kinds": ("lint", "contradiction", "consequence", "uncovered", "vacuous",
+                                    "choices-unconfirmed"), "appends": 2},  # +unfalsified asserts
     "refine/readings.py": {"appends": 6},        # the two engine-run owed reasons
     "refine/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
     "refine/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes

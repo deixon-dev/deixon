@@ -242,7 +242,9 @@ def _fact_is_vacuous(model: AlloyModel, f: Paragraph, timeout: float) -> bool:
 
 
 def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, timeout: float = 120,
-                  falsify: bool = True) -> RefineReport:
+                  falsify: bool = True, root: str | Path | None = None) -> RefineReport:
+    """``root``: the run's root, whose question log answers the ``@choice`` questions; without it every
+    ``@choice`` is asked."""
     model = load_model(model_path)
     # A keyword used as a name is a parse error Alloy reports as a brace, so name it here, with the
     # author's file and line, before anything runs: the name is theirs to change.
@@ -253,6 +255,8 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
 
     for lint in alloy_lints.lint_static(model, mode="deixon", requirement_ids=reqs.ids):
         findings.append(RefineFinding("lint", [], {}, str(lint)))
+    from .choices import alloy_choices, confirm_findings as choice_confirm_findings
+    findings += choice_confirm_findings(alloy_choices(model), reqs, root)
     # what alloy_check also refuses, so done_check never passes a model the checker rejects
     for lint in alloy_lints.lint_asserts_can_fail(model, timeout=timeout):
         findings.append(RefineFinding("lint", [], {}, str(lint)))
@@ -349,8 +353,9 @@ def analyse_alloy(model_path: str | Path, requirements_path: str | Path, *, time
 
 QUESTION_KINDS = ("contradiction", "allowed", "never-applies", "consequence", "uncovered", "vacuous",
                   "can-get-stuck", "never-served", "interaction", "unstated-guard", "begin", "unknown-input",
-                  "inputs-confirm", "reading-differs", "unclear", "story-unclear", "requirement-removed",
-                  "drift", "not-implemented", "unbound-behaviour", "gap", "already-true", "unformalizable")
+                  "inputs-confirm", "choices-unconfirmed", "reading-differs", "unclear", "story-unclear",
+                  "requirement-removed", "drift", "not-implemented", "unbound-behaviour", "gap", "already-true",
+                  "unformalizable")
 
 #: Where each question's finding came from (like the review's origin labels): a checker's verdict, a fresh reader's
 #: (EGM's Goldfish), or the agent's own. Derived from the kind, so a question cannot be mislabelled.
@@ -372,7 +377,8 @@ def origin_of(kind: str) -> str:
 def done(report: RefineReport, open_questions: int, assumed: set[str] | None = None) -> tuple[bool, list[str]]:
     """deixon's done condition, with the reasons it is not met."""
     reasons = [f.key_text() for f in report.findings
-               if f.kind in ("lint", "contradiction", "consequence", "uncovered", "vacuous")]
+               if f.kind in ("lint", "contradiction", "consequence", "uncovered", "vacuous",
+                             "choices-unconfirmed")]
     covered = getattr(report, "assert_covered", set()) or set()
     shown = getattr(report, "alloy_falsified", set()) or set()
     for rid in sorted(covered - (assumed or set())):

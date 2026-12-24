@@ -193,6 +193,8 @@ def analyse_tla(module: str | Path, cfg: str | Path, reqs: Requirements, *, libr
     findings += local_confirm_findings(mod, conf, reqs, root)
     if (a := actor_confirm_finding(mod, conf, reqs, root)) is not None:
         findings.append(a)
+    from .choices import confirm_findings as choice_confirm_findings, tla_choices
+    findings += choice_confirm_findings(tla_choices(mod), reqs, root)
     findings += _undefined_triggers(mod, conf, reqs)
     coverage: dict[str, list[str]] = {}
     for n, d in mod.definitions.items():
@@ -357,7 +359,7 @@ def requirements_done(reqs: Requirements, behaviour: BehaviourReport, *, open_qu
     """deixon's done condition across the TLA+ side."""
     reasons = [f.key_text() for f in behaviour.findings
                if f.kind in ("lint", "can-get-stuck", "never-served", "interaction", "unstated-guard",
-                             "unknown-input", "inputs-undeclared", "inputs-confirm")]
+                             "unknown-input", "inputs-undeclared", "inputs-confirm", "choices-unconfirmed")]
     for rid in sorted(reqs.ids):
         if reqs.items[rid].context:
             continue  # FX-a: context is assumed, listed in the report, never a reason to block

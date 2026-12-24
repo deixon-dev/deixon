@@ -143,9 +143,11 @@ MUTATIONS = {
     "consequence-findings-do-not-block-done": (
         "refine/analysis.py",
         '    reasons = [f.key_text() for f in report.findings\n'
-        '               if f.kind in ("lint", "contradiction", "consequence", "uncovered", "vacuous")]\n',
+        '               if f.kind in ("lint", "contradiction", "consequence", "uncovered", "vacuous",\n'
+        '                             "choices-unconfirmed")]\n',
         '    reasons = [f.key_text() for f in report.findings\n'
-        '               if f.kind in ("lint", "contradiction", "uncovered", "vacuous")]\n',
+        '               if f.kind in ("lint", "contradiction", "uncovered", "vacuous",\n'
+        '                             "choices-unconfirmed")]\n',
         "test_a_semantically_weakened_fact_is_broken_not_merely_moved",
     ),
 }
