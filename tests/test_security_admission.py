@@ -120,6 +120,17 @@ them, and a record that passes while quoting nothing is refused with the fact it
 and both halves are replayed in ``MUTATIONS`` at the foot of the file. The pass's pairing is pinned there as well: each
 fact is asserted *next to its own clause*, not merely somewhere in the reason, so a reason that printed one record's
 evidence under another record's clause fails — a permutation of the four facts left every earlier assertion green.
+
+**A body handed to a project carrier that provably runs it inline is placed.** The refusal's "no hand-off, so
+unplaced" class had a proven exception all along — a project method whose own body invokes the parameter — and the
+INLINE rule places it: single argument, a pinned JDK functional type for the site's true binding, the SAM invoked on
+the receiving parameter in the carrier's own body, every dispatch target. Placement is recursive (a body placed inside
+a placed body), each placed body its own depth-2 unit, and the sentence names every placement it counts — carrier,
+line and body, one clause per placed body on the path. Under it sits the fallback repair that makes the rows sound or
+absent: the extractor's solver-failure path proved nothing (first overload walked, no arity check), so a ``typed_args``
+row is emitted only for a provable binding now. Nineteen fixtures pin the rule's clauses in both polarities on trees
+that share no text with the pilot, each multi-segment tree carrying an ambiguous canary whose absent row proves the
+fallback fired; every earlier fixture keeps its verdict and its sentence byte-identically.
 """
 from __future__ import annotations
 
@@ -2869,6 +2880,635 @@ def test_a_registration_the_tree_defines_is_not_a_publication_before_itself(tmp_
     assert "nothing is published before the registration" in got.missing, got.missing
     assert "in addListener" not in got.missing, got.missing
     assert "writes kexState" not in got.missing, got.missing
+
+
+# -- handed bodies a project carrier provably runs inline (0.8.0, gap 2) --------------------------------
+# Fixtures §5.1-5.13 of the handed-body design: every placing clause pinned in both polarities on ``fx`` trees
+# that share no text with sshd. Single-segment trees (``fx``) bind through the solver; multi-segment trees
+# (``fx.sub``) force the fallback the way the pilot forces it — the extractor's source-root computation leaves
+# project types unresolvable cross-file there — and every one of those carries an ambiguous canary site whose row
+# must be absent. The canary proves the fallback fired, so a future source-roots fix fails these tests loudly
+# instead of passing them vacuously.
+def ftree(tmp_path: Path, files: dict[str, str], package: str = "fx") -> Path:
+    """A maven-layout tree with the ``name -> source`` files under the package's dirs. ``{pkg}`` in a source is
+    the package, so the ``fx`` and ``fx.sub`` variants of one fixture differ only in the package line (and the
+    canary the multi-segment variant carries)."""
+    root = tmp_path / "v0"
+    pkgdir = root / "src" / "main" / "java" / Path(*package.split("."))
+    pkgdir.mkdir(parents=True, exist_ok=True)
+    (root / "pom.xml").write_text("<project/>")
+    for name, source in files.items():
+        assert "{pkg}" in source, f"{name} names no package"
+        (pkgdir / name).write_text(source.replace("{pkg}", package))
+    return root
+
+
+def _fsink_line(root: Path, package: str, fragment: str = SINK_FRAGMENT) -> int:
+    rel = Path("src/main/java") / Path(*package.split(".")) / "KexSession.java"
+    for i, line in enumerate((root / rel).read_text().splitlines(), 1):
+        if fragment in line:
+            return i
+    raise AssertionError(f"{fragment!r} is not in the fixture")
+
+
+def _fobligations(root: Path, package: str):
+    actors = {k: f"{package}.KexSession.{v}" for k, v in
+              (("entry", "messageReceived"), ("publisher", "doKexNegotiation"),
+               ("writer", "performKexNegotiation"), ("sink", "handleKexMessage"))}
+    return {o.id: o for o in facts_mod.read(root, actors, sink_line=_fsink_line(root, package))}
+
+
+def _typed_at(root: Path, package: str, line: int) -> list:
+    """The raw ``typed_args`` rows for one publisher call site: the canary's must be absent, the feature's present
+    with the site's true binding. Read off the extractor's own output, not the verdict."""
+    from deixon_engine.index.java import extract
+    fn = f"{package}.KexSession.doKexNegotiation"
+    return [t for t in extract(root)["typed_args"] if t["function"] == fn and t["line"] == line]
+
+
+def _handed_session(body: str) -> str:
+    """The ``KexSession`` every handed-body fixture shares: the ``SESSION`` shape with four carrier receivers and
+    the publisher's body as ``body`` — whose first line is line 35, which the sentence pins below depend on."""
+    return """package {pkg};
+
+import java.util.concurrent.atomic.AtomicReference;
+
+public class KexSession {
+    private final AtomicReference<String> kexState = new AtomicReference<>("DONE");
+    private Object kex;
+    private Object kexFuture = new Object();
+    private Svc svc = new Svc();
+    private Canary canary = new Canary();
+    private Holder holder = new Holder();
+    private Mid mid = new Mid();
+
+    public void messageReceived(Object buffer) throws Exception {
+        decode();
+    }
+
+    private void decode() throws Exception {
+        handleKexMessage();
+    }
+
+    protected void handleKexMessage() throws Exception {
+        validateKexState();
+        kex.hashCode();
+    }
+
+    protected void validateKexState() {
+        String actual = kexState.get();
+        if (!"RUN".equals(actual)) {
+            throw new IllegalStateException("not in RUN");
+        }
+    }
+
+    public void doKexNegotiation() throws Exception {
+""" + body + """    }
+
+    protected void performKexNegotiation() {
+        kex = new Object();
+        kex.toString();
+    }
+
+    public void exceptionCaught(Throwable cause) {
+        close();
+    }
+
+    public void close() {
+    }
+}
+"""
+
+
+assert _handed_session("X\n").splitlines()[34] == "X", "the publisher body starts at line 35"
+assert "kex.hashCode();" in _handed_session("")
+
+#: the registration every publisher body ends with (three lines, the listener on its first)
+REGISTER = """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+"""
+
+#: a Supplier-shaped project carrier invoked inline: the feature's carrier (§5.1)
+SUPPLY_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object supply(Supplier<Object> update) {
+        return update.get();
+    }
+}
+"""
+
+#: the ``updateState`` shape: merged two-overload carrier, the ``Runnable`` overload forwarding to the ``Supplier``
+#: one (the line-140 shape), the ``Supplier`` one invoking (§5.2, §5.10)
+UPDATESTATE_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public void updateState(Runnable update) {
+        updateState(() -> { update.run(); return null; });
+    }
+    public <V> V updateState(Supplier<V> update) {
+        return update.get();
+    }
+}
+"""
+
+#: the fail-open mirror: ``Runnable`` invoking declared first, ``Supplier`` storing (§5.9)
+SERVE_MIRROR_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public void serve(Runnable update) {
+        update.run();
+    }
+    public void serve(Supplier<Object> update) {
+        held = update;
+    }
+}
+"""
+
+#: the per-site SAM match: ``Runnable`` storing, ``Supplier`` invoking (§5.3)
+SERVE_STORE_RUN_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public void serve(Runnable update) {
+        held = update;
+    }
+    public Object serve(Supplier<Object> update) {
+        return update.get();
+    }
+}
+"""
+
+#: a single-overload carrier that never invokes: it forwards its parameter to a ``run`` on a plain ``Object`` —
+#: conditions (1)+(2) hold and the invocation exists but nested, so the own-body boundary is what refuses it (§5.4)
+HANDLE_FWD_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object runner = new Object();
+    public void handle(Supplier<Object> update) {
+        runner.run(() -> update.get());
+    }
+}
+"""
+
+#: a two-argument carrier invoking one parameter (§5.6)
+HANDLE2_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object handle2(Supplier<Object> first, Object second) {
+        return first.get();
+    }
+}
+"""
+
+#: a subclass override of the carrier that defers: the dispatch veto (§5.5)
+SUB_DEFERS = """package {pkg};
+import java.util.function.Supplier;
+public class Sub extends Svc {
+    private Object held;
+    @Override
+    public Object supply(Supplier<Object> update) {
+        held = update;
+        return null;
+    }
+}
+"""
+
+#: the ``long`` shape: first-walked overload at a different arity invoking, same-arity second overload storing (§5.11)
+ARITY_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public Object handle(Supplier<Object> first, Object second, Object third) {
+        return first.get();
+    }
+    public void handle(Supplier<Object> update) {
+        held = update;
+    }
+}
+"""
+
+#: a project base declaring another same-name overload: the fallback omits (§5.12)
+INHERIT_BASE = """package {pkg};
+public class Base {
+    private Object held;
+    public void handle(Runnable update) {
+        held = update;
+    }
+}
+"""
+INHERIT_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc extends Base {
+    public Object handle(Supplier<Object> update) {
+        return update.get();
+    }
+}
+"""
+
+#: one placed inline carrier per pinned SAM but ``Supplier`` (whose placing fixture is §5.1): ``Runnable``,
+#: ``Callable``, ``Consumer``, ``Function``, ``Predicate`` (§5.13, plus the ``Runnable`` placing polarity §5.2's
+#: companion refuses)
+PINNED_SAM_SVC = """package {pkg};
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+public class Svc {
+    public void runIt(Runnable task) {
+        task.run();
+    }
+    public Object callIt(Callable<Object> task) throws Exception {
+        return task.call();
+    }
+    public void take(Consumer<Object> task) {
+        task.accept("x");
+    }
+    public Object mapit(Function<Object, Object> task) {
+        return task.apply("x");
+    }
+    public boolean check(Predicate<Object> task) {
+        return task.test("x");
+    }
+}
+"""
+
+#: the ambiguous canary every multi-segment tree carries: an overloaded carrier whose ``Runnable`` overload invokes
+#: and whose ``Supplier`` one ignores its parameter. A void lambda there omits under the fallback and binds (and
+#: places) under the solver — so the row's absence proves the fallback fired. The ignored parameter keeps the
+#: canary out of every refusal but its own unplaced clause: it writes nothing the region counts
+CANARY = """package {pkg};
+import java.util.function.Supplier;
+public class Canary {
+    public void run2(Runnable update) {
+        update.run();
+    }
+    public void run2(Supplier<Object> update) {
+    }
+}
+"""
+#: JavaParser 3.28.2 fails overload resolution for a void-*expression* lambda against non-generic SAM
+#: overloads (it binds void blocks and value lambdas there, and everything against a generic overload) — so the
+#: canary is a void block: it binds ``run2(Runnable)`` iff the solver runs, which is exactly the path proof
+CANARY_SITE = "        canary.run2(() -> { kexState.set(\"RUN\"); });\n"
+
+#: a carrier that never invokes, for the body nested inside a placed body (§5.7)
+HOLDER = """package {pkg};
+public class Holder {
+    public void hold(Runnable update) {
+    }
+}
+"""
+
+#: a second inline carrier, for the body placed inside a placed body (§5.8)
+MID = """package {pkg};
+import java.util.function.Supplier;
+public class Mid {
+    public Object process(Supplier<Object> update) {
+        return update.get();
+    }
+}
+"""
+
+for _svc in (SUPPLY_SVC, UPDATESTATE_SVC, SERVE_MIRROR_SVC, SERVE_STORE_RUN_SVC, HANDLE_FWD_SVC, HANDLE2_SVC,
+             SUB_DEFERS, ARITY_SVC, INHERIT_BASE, INHERIT_SVC, PINNED_SAM_SVC, CANARY, HOLDER, MID):
+    assert "{pkg}" in _svc and "class " in _svc
+assert UPDATESTATE_SVC.index("Runnable update") < UPDATESTATE_SVC.index("Supplier<V> update"), \
+    "the Runnable overload is declared first, the pilot's order"
+assert SERVE_MIRROR_SVC.index("serve(Runnable") < SERVE_MIRROR_SVC.index("serve(Supplier"), \
+    "the invoking Runnable overload is declared first"
+assert ARITY_SVC.index("first, Object second") < ARITY_SVC.index("handle(Supplier<Object> update)"), \
+    "the different-arity overload is walked first"
+assert "update.get()" in SUPPLY_SVC and "update.get()" in UPDATESTATE_SVC
+
+
+def test_a_body_handed_to_an_inline_project_carrier_is_published(tmp_path):
+    """§5.1, the test that fails if the feature is removed: a ``Supplier``-shaped project carrier invoked inline.
+
+    The value-lambda site binds ``Supplier``, the lambda writes ``kexState``, the carrier call precedes the
+    registration — ``publish-before-assign`` PASSES with the placement sentence. Delete the rule and it FAILs with
+    the unplaced clause."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": SUPPLY_SVC})
+    obs = _fobligations(root, "fx")
+    got = obs["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@35:20, "
+            "which doKexNegotiation reaches through supply at line 35, "
+            "with the body at line 35 placed at Svc.supply line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+    assert obs["async-transport"].passed is True, obs["async-transport"].evidence
+
+
+def test_a_body_handed_to_an_inline_project_carrier_is_published_under_the_fallback(tmp_path):
+    """§5.1 under the fallback: the same tree in ``fx.sub``, where the row is the fallback's agreed type rather
+    than the solver's. §5.10 pins the fallback's other branch (shape elimination); this pins agreement placing."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
+        + CANARY_SITE + REGISTER),
+        "Svc.java": SUPPLY_SVC, "Canary.java": CANARY}, package="fx.sub")
+    obs = _fobligations(root, "fx.sub")
+    got = obs["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@35:20, "
+            "which doKexNegotiation reaches through supply at line 35, "
+            "with the body at line 35 placed at Svc.supply line 35, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+    assert obs["async-transport"].passed is True, obs["async-transport"].evidence
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+
+
+def test_a_supplier_site_into_merged_overloads_is_placed(tmp_path):
+    """§5.2: the ``updateState`` shape — merged two-overload carrier, the ``Runnable`` overload forwarding to the
+    ``Supplier`` one — called with a value lambda. The ``Supplier``-typed site places; only it does."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.updateState(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": UPDATESTATE_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@35:25, "
+            "which doKexNegotiation reaches through updateState at line 35, "
+            "with the body at line 35 placed at Svc.updateState line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_runnable_site_into_merged_overloads_is_not_placed(tmp_path):
+    """§5.2's companion: the same carrier called with a void lambda — a ``Runnable``-typed site — is refused, since
+    ``run()`` lives in the nested forwarding table, not the carrier's own. The transitivity boundary, correctly out
+    of scope; a rule that read through the forward would pass here."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.updateState(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": UPDATESTATE_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "updateState" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.lang.Runnable"], rows
+
+
+def test_merged_overloads_are_distinguished_per_site(tmp_path):
+    """§5.3: a merged carrier where only the *other* overload invokes. The ``Runnable``-typed site must not place
+    through the merged table's ``get()`` — delete the type check and it passes, fail-open."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.serve(() -> { kexState.set(\"RUN\"); });\n" + REGISTER),
+        "Svc.java": SERVE_STORE_RUN_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.lang.Runnable"], rows
+
+
+def test_a_carrier_that_never_invokes_places_nothing(tmp_path):
+    """§5.4: a single-overload carrier that forwards its parameter to a ``run`` on a plain ``Object`` — conditions
+    (1)+(2) hold and the invocation exists but nested. A broken own-body boundary places it, and trips falsifier #1."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": HANDLE_FWD_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "handle" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+
+
+def test_a_subclass_override_that_defers_vetoes_placement(tmp_path):
+    """§5.5: a subclass override of the carrier defers, so the all-targets rule vetoes placement — delete it and the
+    test passes. The positive control beside this pure boundary is §5.1, the same carrier with no override."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": SUPPLY_SVC, "Sub.java": SUB_DEFERS})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "supply" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+
+
+def test_a_multi_argument_carrier_places_nothing(tmp_path):
+    """§5.6: a two-argument carrier invoking one parameter is unplaced — the v0 single-argument boundary, with §5.1
+    as the positive control beside it. Delete condition (1) and it passes."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle2(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; }, null);\n" + REGISTER),
+        "Svc.java": HANDLE2_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "handle2" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+
+
+def test_a_body_nested_inside_a_placed_body_is_named_and_not_counted(tmp_path):
+    """§5.7: a body handed over *inside* a placed body to a carrier that never invokes it, whose writes are uniquely
+    needed for the verdict. Verdict-pinning, not sentence-pinning: a folding implementation counts the nested writes
+    and passes (fail-open); delete the extended walk and the sentence loses it in silence."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> {\n"
+        "            holder.hold(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); });\n"
+        "            return null;\n"
+        "        });\n" + REGISTER),
+        "Svc.java": SUPPLY_SVC, "Holder.java": HOLDER})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "holder.hold" in got.missing and "it writes kexState" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_body_placed_inside_a_placed_body_is_transitively_placed(tmp_path):
+    """§5.8, the 176-in-887 shape: a body satisfying INLINE itself, handed over inside a placed body, is
+    transitively placed — with one placement clause per body on the path. A no-recursion implementation fails it."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> {\n"
+        "            mid.process(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
+        "            return null;\n"
+        "        });\n" + REGISTER),
+        "Svc.java": SUPPLY_SVC, "Mid.java": MID})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through process at line 35, "
+            "with the body at line 35 placed at Svc.supply line 35, "
+            "with the body at line 36 placed at Mid.process line 36, "
+            "before the listener registration at line 39") in got.evidence, got.evidence
+
+
+def test_the_fallback_mirror_refuses_on_both_paths(tmp_path):
+    """§5.9, the fail-open mirror: overloads ``serve(Runnable)`` invoking declared first plus ``serve(Supplier)``
+    storing, called with a value lambda. Both package variants refuse — the site binds the storer and the merged
+    table holds no ``get()``. Delete the §3A.0 guard and the fallback variant passes (fail-open: a ``Runnable`` row
+    plus the merged ``run()``)."""
+    body = ("        svc.serve(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER)
+    root = ftree(tmp_path / "solver", {"KexSession.java": _handed_session(body), "Svc.java": SERVE_MIRROR_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+    body = ("        svc.serve(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
+            + CANARY_SITE + REGISTER)
+    root = ftree(tmp_path / "fallback",
+                 {"KexSession.java": _handed_session(body),
+                  "Svc.java": SERVE_MIRROR_SVC, "Canary.java": CANARY}, package="fx.sub")
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+
+
+def test_the_887_shape_places_under_the_fallback(tmp_path):
+    """§5.10: the ``updateState`` shape under the fallback — the value-lambda site's row resolves to ``Supplier``
+    by shape elimination and the obligation PASSES. Delete shape elimination and the row omits and it FAILs. (The
+    single-segment variant passes identically through the solver: the rule is path-agnostic.)"""
+    body = ("        svc.updateState(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
+            + CANARY_SITE + REGISTER)
+    root = ftree(tmp_path / "fallback",
+                 {"KexSession.java": _handed_session(body),
+                  "Svc.java": UPDATESTATE_SVC, "Canary.java": CANARY}, package="fx.sub")
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through updateState at line 35, "
+            "with the body at line 35 placed at Svc.updateState line 35, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    body = "        svc.updateState(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER
+    root = ftree(tmp_path / "solver",
+                 {"KexSession.java": _handed_session(body), "Svc.java": UPDATESTATE_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through updateState at line 35, "
+            "with the body at line 35 placed at Svc.updateState line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_the_arity_split_omits_under_the_fallback(tmp_path):
+    """§5.11, the ``long`` shape: the first-walked overload at a different arity invoking, the same-arity second
+    overload storing. The row omits and the tree is refused. Delete the arity rule and it passes — fail-open through
+    the merged invocation. No single-segment variant: there the solver binds the storer and the merged invocation
+    places, the named residual no fixture blesses."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
+        + CANARY_SITE + REGISTER),
+        "Svc.java": ARITY_SVC, "Canary.java": CANARY}, package="fx.sub")
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "handle" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    assert _typed_at(root, "fx.sub", 35) == [], "the arity split omits the row"
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+
+
+def test_an_inherited_carrier_omits_on_both_paths(tmp_path):
+    """§5.12: a project base declares another same-name overload, and the void-lambda site truly binds it (it
+    stores). The fallback omits — delete the hierarchy guard and the fallback variant passes, fail-open on the
+    target class's type alone — and the solver variant refuses through the storing binding."""
+    body = ("        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); });\n" + CANARY_SITE + REGISTER)
+    root = ftree(tmp_path / "fallback",
+                 {"KexSession.java": _handed_session(body),
+                  "Svc.java": INHERIT_SVC, "Base.java": INHERIT_BASE, "Canary.java": CANARY}, package="fx.sub")
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "handle" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    assert _typed_at(root, "fx.sub", 35) == [], "the hierarchy guard omits the row"
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    body = "        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); });\n" + REGISTER
+    root = ftree(tmp_path / "solver",
+                 {"KexSession.java": _handed_session(body),
+                  "Svc.java": INHERIT_SVC, "Base.java": INHERIT_BASE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "handle" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+    rows = _typed_at(root, "fx", 35)
+    assert [t["type"] for t in rows] == ["java.lang.Runnable"], rows
+
+
+def test_a_runnable_carrier_invoked_inline_is_published(tmp_path):
+    """The ``Runnable`` placing polarity: a single-overload carrier invoking ``run`` places its void-lambda site.
+    §5.2's companion pins this SAM's refusal; this pins its placing, so the table's ``Runnable`` row has both."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.runIt(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); });\n" + REGISTER),
+        "Svc.java": PINNED_SAM_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through runIt at line 35, "
+            "with the body at line 35 placed at Svc.runIt line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_callable_carrier_invoked_inline_is_published(tmp_path):
+    """§5.13 (``Callable``): one placed inline carrier per remaining pinned SAM, each PASS with its SAM sentence."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.callIt(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": PINNED_SAM_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through callIt at line 35, "
+            "with the body at line 35 placed at Svc.callIt line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_consumer_carrier_invoked_inline_is_published(tmp_path):
+    """§5.13 (``Consumer``): one placed inline carrier per remaining pinned SAM, each PASS with its SAM sentence."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.take(x -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": PINNED_SAM_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through take at line 35, "
+            "with the body at line 35 placed at Svc.take line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_function_carrier_invoked_inline_is_published(tmp_path):
+    """§5.13 (``Function``): one placed inline carrier per remaining pinned SAM, each PASS with its SAM sentence."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.mapit(x -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": PINNED_SAM_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through mapit at line 35, "
+            "with the body at line 35 placed at Svc.mapit line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_predicate_carrier_invoked_inline_is_published(tmp_path):
+    """§5.13 (``Predicate``): one placed inline carrier per remaining pinned SAM, each PASS with its SAM sentence."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.check(x -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return true; });\n" + REGISTER),
+        "Svc.java": PINNED_SAM_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through check at line 35, "
+            "with the body at line 35 placed at Svc.check line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
 
 
 def test_async_transport_reads_a_call_into_a_callee_that_blocks():
@@ -5797,25 +6437,38 @@ THE_CONSTRUCTION_FILTER_DROPPED = Mutation(
 THE_CALLBACK_PATH_COUNTED = Mutation(
     name="the registration's own call row counted in the publisher's region",
     target="facts",
-    old="    reached = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener)\n",
-    new="    reached = _region_calls(publisher or \"\", functions, depth=2)\n",
+    old=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener,\n"
+         "                                         placed=placed, registration_bodies=through)\n"),
+    new=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2,\n"
+         "                                         placed=placed, registration_bodies=through)\n"),
     test="test_a_registration_the_tree_defines_is_not_a_publication_before_itself",
     probe=_probe_a_registration_the_tree_defines,
     note="re-aimed at the tree's own registrar, the only shape where the row changes the answer: with the row in the "
          "region the registrar's write is counted and the refusal names it. The verdict is the same either way — a "
-         "write on the registration's own line is not before it — so this row reads the sentence.",
+         "write on the registration's own line is not before it — so this row reads the sentence. Re-aimed again for "
+         "the placed-bodies signature: the mutant drops the registration row and keeps the placement wiring.",
 )
 
 THE_ARGUMENT_BODY_COUNTED = Mutation(
     name="a body handed to another call counted as a call the publisher makes (the argument rows read again)",
     target="facts",
-    old="            if c is through_registration or c.get(\"status\") == \"arg\":\n",
-    new=("            if c is through_registration or (\n"
-         "                    through_registration is not None and c.get(\"status\") == \"arg\"\n"
-         "                    and c.get(\"line\") == through_registration.get(\"line\")):\n"),
+    old=("                    hit = (placed or {}).get((name, c.get(\"line\"), t))\n"
+         "                    if hit is None:\n"
+         "                        continue\n"
+         "                    reached = (hit[\"carrier_line\"] or 0) if name == fn else top\n"
+         "                    hop2, path2 = hit[\"carrier\"], path + ((t, hit[\"carrier\"], hit[\"carrier_line\"]),)\n"
+         "                    if t not in at or reached < at[t][0]:\n"
+         "                        at[t] = (reached, hop2)\n"
+         "                        paths[t] = path2\n"
+         "                        queue.append((t, reached, hop2, 0, path2))\n"),
+    new=("                    reached = (c.get(\"line\") or 0) if name == fn else top\n"
+         "                    if t not in at or reached < at[t][0]:\n"
+         "                        at[t] = (reached, t if name == fn else hop)\n"
+         "                        paths[t] = path\n"
+         "                        queue.append((t, reached, t if name == fn else hop, d + 1, path))\n"),
     test="test_a_body_handed_to_another_call_is_not_a_publication",
     probe=_probe_a_body_handed_over_is_not_a_publication,
-    note="the clause this pass added, reverted to what it was: the executor body, the method reference and the second "
+    note="the placed-only guard dropped: the executor body, the method reference and the second "
          "listener then publish again, which is the fail-open the review measured on the parent",
 )
 
@@ -6142,10 +6795,13 @@ THE_CALLEES_OWN_LINE_INSTEAD_OF_THE_CALL = Mutation(
 THE_SECOND_CALL_ON_THE_WAY_DROPPED = Mutation(
     name="a write two calls deep not reached at all (the region's depth cut to one call)",
     target="facts",
-    old="    reached = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener)\n",
-    new="    reached = _region_calls(publisher or \"\", functions, depth=1, through_registration=listener)\n",
+    old=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener,\n"
+         "                                         placed=placed, registration_bodies=through)\n"),
+    new=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=1, through_registration=listener,\n"
+         "                                         placed=placed, registration_bodies=through)\n"),
     test="test_a_write_two_calls_deep_says_which_call_its_line_is",
     probe=_probe_a_write_two_calls_deep_is_placed_at_the_first_call,
+    note="re-aimed for the placed-bodies signature: the mutant cuts the depth and keeps the placement wiring.",
 )
 
 THE_CALLER_READ_LINE_TEST_DROPPED = Mutation(

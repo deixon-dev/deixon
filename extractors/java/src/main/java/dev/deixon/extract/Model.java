@@ -33,7 +33,14 @@ final class Model {
     final Map<String, Fn> functions = new TreeMap<>();
     final List<Map<String, Object>> starts = new ArrayList<>();
     final List<Map<String, Object>> typedArgs = new ArrayList<>();
-    final Map<String, List<String>> paramTypes = new TreeMap<>();     // method q -> its parameter types as written
+    /** One overload of a method: its parameter types as written, and whether it is varargs. */
+    static final class Overload {
+        final List<String> params = new ArrayList<>();
+        boolean varargs;
+    }
+    /** Method q -> its overloads in walk order (the fallback proves the binding from all of them, never from the
+     *  first walked alone). */
+    final Map<String, List<Overload>> overloads = new TreeMap<>();
     final Map<String, Object> imports = new TreeMap<>();
     final Map<String, String[]> sources = new TreeMap<>();      // rel -> lines
     final Map<String, List<String>> fileImports = new TreeMap<>(); // rel -> import names (no static, no ".*")
@@ -115,9 +122,12 @@ final class Model {
             }
             for (BodyDeclaration<?> m : t.getMembers()) {
                 if (m instanceof com.github.javaparser.ast.body.MethodDeclaration md) {
-                    List<String> ps = new ArrayList<>();
-                    md.getParameters().forEach(p -> ps.add(p.getType().asString().replaceAll("<.*", "")));
-                    paramTypes.putIfAbsent(c.name + "." + md.getNameAsString(), ps);
+                    Overload o = new Overload();
+                    for (com.github.javaparser.ast.body.Parameter p : md.getParameters()) {
+                        o.params.add(p.getType().asString().replaceAll("<.*", ""));
+                        if (p.isVarArgs()) o.varargs = true;
+                    }
+                    overloads.computeIfAbsent(c.name + "." + md.getNameAsString(), k -> new ArrayList<>()).add(o);
                     c.methods.add(md.getNameAsString());
                     String rt = md.getType().isClassOrInterfaceType()
                             ? md.getType().asClassOrInterfaceType().getNameWithScope().replaceAll("<.*", "") : "";

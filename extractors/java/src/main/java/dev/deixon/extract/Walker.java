@@ -675,18 +675,24 @@ final class Walker {
     }
 
     /** For each lambda or method reference passed to a project method, the declared type of the parameter it is
-     *  passed as (``usingWatcher(Watcher w)`` given ``e -> ...``), from the solver, recorded in ``typed_args``. */
+     *  passed as (``usingWatcher(Watcher w)`` given ``e -> ...``), from the solver, recorded in ``typed_args``.
+     *  When the solver fails, pass-1 data proves the binding (§3A.0) or the row is omitted: no type is guessed. */
     private void typedArgs(MethodCallExpr mc, Ctx c, int fnBefore) {
         List<Expression> args = mc.getArguments();
         if (args.stream().noneMatch(a -> a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) return;
         ResolvedMethodDeclaration rm = safe(mc::resolve);
-        List<String> declared = null;      // the target's parameter types as written (pass 1), when the solver fails
+        List<Model.Overload> candidates = null;   // the fallback's provable overloads, when the solver fails
+        String targetCls = null, targetFile = null;   // the class and file their types are written in
         if (rm == null) {
             List<String> ts = new ArrayList<>();
             if ("proj".equals(resolveCall(mc, c, mc.getScope().orElse(null), ts, new String[1])) && ts.size() == 1) {
-                declared = m.paramTypes.get(ts.get(0));
+                candidates = provableOverloads(mc, c, ts.get(0));
+                if (candidates != null) {
+                    targetCls = ts.get(0).substring(0, ts.get(0).lastIndexOf('.'));
+                    targetFile = m.classes.get(targetCls).file;
+                }
             }
-            if (declared == null) return;
+            if (candidates == null) return;
         } else {
             String decl = safe(() -> qname(rm.declaringType()));
             if (decl == null || !m.classes.containsKey(decl)) return;
@@ -695,6 +701,7 @@ final class Walker {
             Expression a = args.get(i);
             if (!(a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) continue;
             String t;
+            boolean prequalified;
             if (rm != null) {
                 final int k = Math.min(i, rm.getNumberOfParams() - 1);
                 t = safe(() -> rm.getParam(k).getType().describe());
@@ -702,11 +709,13 @@ final class Walker {
                     t = safe(() -> rm.toAst().map(n -> ((com.github.javaparser.ast.body.CallableDeclaration<?>) n)
                             .getParameter(k).getType().asString()).orElse(null));
                 }
+                prequalified = false;
             } else {
-                t = declared.isEmpty() ? null : declared.get(Math.min(i, declared.size() - 1));
+                t = fallbackType(candidates, targetCls, targetFile, a, i);
+                prequalified = true;
             }
             if (t == null) continue;
-            String type = m.qualifyName(t.replaceAll("<.*", ""), file, c.cls);
+            String type = prequalified ? t : m.qualifyName(t.replaceAll("<.*", ""), file, c.cls);
             List<String> targets = a instanceof LambdaExpr le ? List.of(lambda(le, c)) : methodRef((MethodReferenceExpr) a, c);
             if (targets.isEmpty()) continue;
             Map<String, Object> r = new LinkedHashMap<>();
@@ -716,6 +725,173 @@ final class Walker {
             r.put("line", line(a));
             m.typedArgs.add(r);
         }
+    }
+
+    /** Clauses 1-4 of the fallback's soundness rule: the target's overloads, or null when the binding is
+     *  not provable from pass-1 data. (1) is the caller's single project target; (2) the receiver's static type is
+     *  the target class itself, since an inherited method's overload set lives up the hierarchy, where the fallback
+     *  does not go; (3) the hierarchy contributes no same-name method the candidates would miss; (4) every candidate
+     *  overload has fixed arity n. */
+    private List<Model.Overload> provableOverloads(MethodCallExpr mc, Ctx c, String target) {
+        int dot = target.lastIndexOf('.');
+        String cls = target.substring(0, dot), name = target.substring(dot + 1);
+        Expression scope = mc.getScope().orElse(null);
+        String recv = (scope == null || scope instanceof ThisExpr || scope instanceof SuperExpr) ? c.cls
+                : typeOf(scope, c);
+        if (recv == null || !recv.equals(cls)) return null;
+        if (!hierarchyClean(cls, name)) return null;
+        List<Model.Overload> ovs = m.overloads.get(target);
+        if (ovs == null || ovs.isEmpty()) return null;
+        int n = mc.getArguments().size();
+        for (Model.Overload o : ovs) {
+            if (o.varargs || o.params.size() != n) return null;
+        }
+        return ovs;
+    }
+
+    /** Clause 3: no same-name method anywhere the candidates would miss — no project base of the target declares
+     *  the name (pass-1 {@code methods} sets, bases and superinterfaces transitively), and no library base does
+     *  either (reflection over the JDK, the {@link #jdkReturnType} pattern, the implicit {@code java.lang.Object}
+     *  included). An unknown base — another module, an unresolvable spelling — is unprovable and omits (M1). */
+    private boolean hierarchyClean(String cls, String name) {
+        Model.ClassInfo ci = m.classes.get(cls);
+        if (ci == null) return false;
+        Set<String> seen = new HashSet<>();
+        List<String> work = new ArrayList<>(ci.bases);
+        while (!work.isEmpty()) {
+            String b = work.remove(0);
+            if (!seen.add(b)) continue;
+            Model.ClassInfo bc = m.classes.get(b);
+            if (bc != null) {
+                if (bc.methods.contains(name)) return false;
+                work.addAll(bc.bases);
+            } else if (b.startsWith("java.")) {
+                if (!jdkClean(b, name)) return false;
+            } else {
+                return false;
+            }
+        }
+        return jdkClean("java.lang.Object", name);
+    }
+
+    /** No method named {@code name} anywhere up the JDK type's hierarchy — its superclasses and, transitively, its
+     *  superinterfaces. False on any declaration or any reflection failure. Only {@code java.*} classes are looked
+     *  up, never initialised: no project or third-party code is loaded. */
+    private static boolean jdkClean(String type, String name) {
+        Class<?> k = loadJdk(type);
+        if (k == null) return false;
+        Set<Class<?>> seen = new HashSet<>();
+        List<Class<?>> work = new ArrayList<>(List.of(k));
+        while (!work.isEmpty()) {
+            Class<?> c = work.remove(0);
+            if (!seen.add(c)) continue;
+            java.lang.reflect.Method[] ms;
+            try {
+                ms = c.getDeclaredMethods();
+            } catch (Exception | LinkageError e) {
+                return false;
+            }
+            for (java.lang.reflect.Method mm : ms) {
+                if (mm.getName().equals(name)) return false;
+            }
+            try {
+                if (c.getSuperclass() != null) work.add(c.getSuperclass());
+                work.addAll(List.of(c.getInterfaces()));
+            } catch (Exception | LinkageError e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A {@code java.*} class, loaded but never initialised; null when it cannot be loaded. */
+    private static Class<?> loadJdk(String type) {
+        if (!type.startsWith("java.")) return null;
+        String n = type;
+        for (int tries = 0; tries < 3; tries++) {
+            try {
+                return Class.forName(n, false, ClassLoader.getPlatformClassLoader());
+            } catch (ClassNotFoundException | LinkageError ex) {
+                int i = n.lastIndexOf('.');                  // a nested class: java.util.Map.Entry -> Map$Entry
+                if (i < 0 || !Character.isUpperCase(n.charAt(n.lastIndexOf('.', i - 1) + 1))) return null;
+                n = n.substring(0, i) + "$" + n.substring(i + 1);
+            }
+        }
+        return null;
+    }
+
+    /** A JDK SAM shape elimination knows (the facts layer pins the same six with its fixtures): the SAM's method,
+     *  its arity, and whether it returns void. */
+    private record Sam(String method, int arity, boolean isVoid) {
+    }
+
+    private static final Map<String, Sam> SAMS = Map.of(
+            "java.lang.Runnable", new Sam("run", 0, true),
+            "java.util.function.Supplier", new Sam("get", 0, false),
+            "java.util.concurrent.Callable", new Sam("call", 0, false),
+            "java.util.function.Consumer", new Sam("accept", 1, true),
+            "java.util.function.Function", new Sam("apply", 1, false),
+            "java.util.function.Predicate", new Sam("test", 1, false));
+
+    /** Clause 5: the type at index {@code i} the site provably binds — the agreed type, or, for a lambda, the
+     *  unique survivor of shape elimination; null (omit) otherwise. A method reference gets no shape elimination
+     *  (its arity hides behind the unresolved reference), and a type outside the SAM table cannot be evaluated,
+     *  so it stays a candidate and blocks uniqueness. Types are qualified against the target's own file, where
+     *  their spellings are written. */
+    private String fallbackType(List<Model.Overload> ovs, String targetCls, String targetFile, Expression a, int i) {
+        List<String> types = new ArrayList<>();
+        for (Model.Overload o : ovs) types.add(m.qualifyName(o.params.get(i), targetFile, targetCls));
+        List<String> distinct = types.stream().distinct().toList();
+        if (distinct.size() == 1) return distinct.get(0);
+        if (!(a instanceof LambdaExpr le)) return null;
+        List<String> survivors = new ArrayList<>();
+        for (String t : distinct) {
+            if (!eliminated(t, le)) survivors.add(t);
+        }
+        return survivors.size() == 1 ? survivors.get(0) : null;
+    }
+
+    /** The candidate is provably incompatible with the lambda's shape, under JLS 15.12.2.1 congruence: a lambda
+     *  whose arity differs from the SAM's cannot bind it, and a lambda that provably returns a value cannot bind
+     *  a void SAM. A void-bodied lambda eliminates nothing — void-compatible lambdas can bind value SAMs. */
+    private static boolean eliminated(String type, LambdaExpr le) {
+        Sam sam = SAMS.get(type);
+        if (sam == null) return false;
+        if (le.getParameters().size() != sam.arity()) return true;
+        return sam.isVoid() && returnsValue(le);
+    }
+
+    /** The lambda provably returns a value: a block body containing a {@code return <expr>;} of its own — not a
+     *  nested lambda's or class's — or an expression body that is not a possible statement expression. */
+    private static boolean returnsValue(LambdaExpr le) {
+        Statement body = le.getBody();
+        if (body instanceof ExpressionStmt es) return !maybeStatementExpression(es.getExpression());
+        if (!(body instanceof BlockStmt)) return false;
+        for (com.github.javaparser.ast.stmt.ReturnStmt r
+                : body.findAll(com.github.javaparser.ast.stmt.ReturnStmt.class)) {
+            if (r.getExpression().isEmpty()) continue;
+            Node p = r.getParentNode().orElse(null);
+            while (p != null && p != le && !(p instanceof LambdaExpr)
+                    && !(p instanceof com.github.javaparser.ast.body.CallableDeclaration<?>)) {
+                p = p.getParentNode().orElse(null);
+            }
+            if (p == le) return true;
+        }
+        return false;
+    }
+
+    /** The conservative syntactic test (M2): an invocation, an assignment, an increment or decrement, or a
+     *  {@code new} — parentheses unwrapped — counts as a possible statement expression, since resolution is
+     *  unavailable on this path. Only other expression shapes prove a value. */
+    private static boolean maybeStatementExpression(Expression e) {
+        while (e instanceof com.github.javaparser.ast.expr.EnclosedExpr en) e = en.getInner();
+        if (e instanceof MethodCallExpr || e instanceof AssignExpr || e instanceof ObjectCreationExpr) return true;
+        if (e instanceof UnaryExpr u) {
+            UnaryExpr.Operator op = u.getOperator();
+            return op == UnaryExpr.Operator.PREFIX_INCREMENT || op == UnaryExpr.Operator.PREFIX_DECREMENT
+                    || op == UnaryExpr.Operator.POSTFIX_INCREMENT || op == UnaryExpr.Operator.POSTFIX_DECREMENT;
+        }
+        return false;
     }
 
     /** A type's qualified name, with an anonymous class named by its place in the source
@@ -1076,18 +1252,7 @@ final class Walker {
      *  by reflection when every such overload agrees on one {@code java.*} reference type; null otherwise. Only
      *  {@code java.*} classes are looked up, never initialised: no project or third-party code is loaded. */
     static String jdkReturnType(String type, String name, int arity) {
-        if (!type.startsWith("java.")) return null;
-        Class<?> k = null;
-        String n = type;
-        for (int tries = 0; k == null && tries < 3; tries++) {
-            try {
-                k = Class.forName(n, false, ClassLoader.getPlatformClassLoader());
-            } catch (ClassNotFoundException | LinkageError ex) {
-                int i = n.lastIndexOf('.');                  // a nested class: java.util.Map.Entry -> Map$Entry
-                if (i < 0 || !Character.isUpperCase(n.charAt(n.lastIndexOf('.', i - 1) + 1))) return null;
-                n = n.substring(0, i) + "$" + n.substring(i + 1);
-            }
-        }
+        Class<?> k = loadJdk(type);
         if (k == null) return null;
         String out = null;
         for (java.lang.reflect.Method mm : k.getMethods()) {

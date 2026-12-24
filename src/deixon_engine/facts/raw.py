@@ -131,6 +131,49 @@ _PRIO = {"thread": 0, "caller": 2, "callback": 3}
 CALLBACK_TYPES = {"org.apache.zookeeper.Watcher": ("process",), "org.apache.zookeeper.AsyncCallback.": ("processResult",),
                   "java.util.EventListener": None}
 CALLBACK_SUFFIXES = ("Listener", "Callback", "Watcher")      # by name, confidence "structure+name"
+#: The pinned JDK SAM table (§3 condition 2; each row sourced to the JDK javadoc): a declared parameter type ->
+#: the SAM's method name. The Walker prerequisite (§3A.0) carries the same six for shape elimination; each row
+#: has its placing fixture. A custom functional interface is not here and fails closed.
+PINNED_SAMS = {"java.lang.Runnable": "run", "java.util.function.Supplier": "get",
+               "java.util.concurrent.Callable": "call", "java.util.function.Consumer": "accept",
+               "java.util.function.Function": "apply", "java.util.function.Predicate": "test"}
+
+
+def _resolve_sam_type(t: str, imports: list) -> str | None:
+    """The pinned SAM type ``t`` names, or None. The match is qualified-first; as-written only with import
+    resolution, never bare simple-name equality.
+
+    The spelling is written in the carrier target's declaration, so ``imports`` are the target's file's: a
+    single-type import names it exactly, else the SAM package's on-demand import does — the tree compiles, so no
+    other package the file imports declares the same simple name beside it, and a project type of that name would
+    have been qualified at emission. A bare name with no matching import matches nothing.
+    """
+    if t in PINNED_SAMS:
+        return t
+    if not t or "." in t:
+        return None
+    single = [im.removeprefix("static ") for im in imports if not im.endswith(".*")]
+    for pinned in PINNED_SAMS:
+        if pinned.rsplit(".", 1)[-1] != t:
+            continue
+        if pinned in single:
+            return pinned
+        pkg = pinned.rsplit(".", 1)[0]
+        if f"{pkg}.*" in imports and not any(s.rsplit(".", 1)[-1] == t for s in single):
+            return pinned
+    return None
+
+
+def _recv_is_param(recv, want: str) -> bool:
+    """The receiver is the receiving parameter alone: the extractor records a parameter receiver as the local's
+    values, so ``want`` is the values' only entry — a bare ``param:`` string where one ever occurs, else the
+    ``local`` dict holding exactly it. One entry means never reassigned (a reassigned parameter reads ``"?"``),
+    and whether the parameter escapes is not asked: a carrier that invokes inline *and* hands the parameter on
+    still ran the body at the carrier line.
+    """
+    if recv == want:
+        return True
+    return isinstance(recv, dict) and recv.get("values") == [want]
 
 
 def callback_type(t: str, project: set) -> tuple | None:
@@ -453,6 +496,69 @@ class _Raw:
 
     def is_callback_entry(self, q: str) -> bool:
         return any(q in e for e, _ in self.callbacks().values())
+
+    def placed_bodies(self) -> list[dict]:
+        """Every (handed body, carrier call) pair the INLINE rule places: each ``{"function", "line" (the
+        argument's own), "body", "carrier_line", "carrier", "dispatch", "sam", "type"}``, sorted.
+
+        A handed body B, paired to carrier call C in function F, is placed at C's line iff every resolved target
+        T of C satisfies INLINE: (1) C has exactly one argument; (2) the ``typed_args`` row for (F, the argument's
+        line, B) names a pinned SAM type, targets-led; (3) T's own calls hold a call of the SAM whose receiver is
+        the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)`` satisfy it. A missing
+        ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
+        ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
+        no other language models a lambda target as a function with ``typed_args`` rows.
+
+        The pairing is the consumer's own (``security.facts._pairs_with_their_call``): the call whose span of
+        source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
+        imported where it is used — this module cannot take it at the top, since the security reader sits above
+        the facts layer, not below it.
+        """
+        if self.lang != "java":
+            return []
+        from ..security.facts import _pairs_with_their_call
+        typed = self.raw.get("typed_args", [])
+        imports = self.raw.get("imports", {}) or {}
+        seen: dict[tuple, dict | None] = {}
+        for q, f in sorted(self.fns.items()):
+            calls = f.get("calls", [])
+            if not any(c.get("status") == "arg" for c in calls):
+                continue
+            for arg, owner in _pairs_with_their_call(self.root, f.get("file") or "", calls):
+                if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
+                        or not owner.get("targets")):
+                    continue
+                targets = self.dispatch(owner["targets"])
+                if not targets:
+                    continue
+                carrier = owner["targets"][0]
+                if carrier not in self.fns:
+                    continue      # the resolved target names no function: an override alone proves nothing
+                timps = imports.get((self.fns.get(carrier) or {}).get("file") or "", [])
+                for body in arg.get("targets") or []:
+                    if body not in self.fns:
+                        continue
+                    types = {t.get("type") for t in typed if t.get("function") == q
+                             and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
+                    if len(types) != 1:
+                        continue
+                    sam = _resolve_sam_type(next(iter(types)) or "", timps)
+                    if sam is None:
+                        continue
+                    if not all(any(c.get("method") == PINNED_SAMS[sam]
+                                   and _recv_is_param(c.get("recv"), f"param:{t}#0")
+                                   for c in (self.fns.get(t) or {}).get("calls", [])) for t in targets):
+                        continue
+                    entry = {"function": q, "line": arg.get("line"), "body": body,
+                             "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
+                             "sam": PINNED_SAMS[sam], "type": sam}
+                    key = (q, arg.get("line"), body)
+                    if key in seen and seen[key] != entry:
+                        seen[key] = None      # two carriers claim one row: placed by neither
+                    else:
+                        seen[key] = entry
+        return sorted((e for e in seen.values() if e is not None),
+                      key=lambda e: (e["function"], e["line"], e["body"]))
 
     def closure(self, ctx: Context) -> tuple[dict, dict]:
         entry = {q: frozenset() for q in ctx.entries if q in self.fns}
@@ -1521,6 +1627,7 @@ def inputs_from_raw(raw: dict, root: str | Path) -> Inputs:
             "containers": r.containers(),
             "docstring_claims": {},
             "handoffs": b.handoffs(), "blocking": {}, "blocking_transitive": {},
+            "placed_bodies": r.placed_bodies(),
             "contexts": sorted(b.ctxs, key=lambda c: c.id),
             "structural": structural,                 # the structural track's candidates
             "preconditions": preconditions,           # methods whose doc states a precondition
