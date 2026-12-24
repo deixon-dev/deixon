@@ -940,15 +940,26 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         # the confirmation's ``at``): a line number alone cannot be checked against a tree, and this answer is the
         # one that says where the unguarded read is.
         site = f"{sink_fn.get('file') or '?'}:{end}"
-        text = "\n".join(_lines(root, sink_fn.get("file") or "")[start - 1:end])
-        tests = [t for t in (f"{field} == null", f"{field} != null", f"requireNonNull({field}",
-                             f"Objects.requireNonNull({field}", f"{field} == null ?")
-                 if t in text]
-        add("null-sink", not tests,
-            f"{_short(sink)} reads {field} at {site} with no null test of it between line {start} and the use"
-            if not tests else
-            f"{_short(sink)} tests {field} before the use ({', '.join(tests)}): the use is guarded",
-            "" if not tests else "a null test precedes the use, so the fault is not the unguarded read")
+        # An unreadable sink file refuses, mirroring _no_swallow: joining [] scans as "" and would pass
+        # byte-identical to a verified unguarded read. The test is the whole file, not the slice, so a
+        # readable file takes the path below unchanged; only a missing (or empty) one refuses.
+        lines = _lines(root, sink_fn.get("file") or "")
+        if not lines:
+            sink_file = sink_fn.get("file") or "?"
+            add("null-sink", False,
+                f"{_short(sink)} reads {field} at {site}: the source of {sink_file} cannot be read, "
+                "so no guard scan ran",
+                f"the source of {sink_file} cannot be read, so the unguarded read cannot be established")
+        else:
+            text = "\n".join(lines[start - 1:end])
+            tests = [t for t in (f"{field} == null", f"{field} != null", f"requireNonNull({field}",
+                                 f"Objects.requireNonNull({field}", f"{field} == null ?")
+                     if t in text]
+            add("null-sink", not tests,
+                f"{_short(sink)} reads {field} at {site} with no null test of it between line {start} and the use"
+                if not tests else
+                f"{_short(sink)} tests {field} before the use ({', '.join(tests)}): the use is guarded",
+                "" if not tests else "a null test precedes the use, so the fault is not the unguarded read")
 
     ab = abort_path(inputs, actors, profile=profile, root=root)
     add(ab.id, ab.passed, ab.evidence, ab.missing)

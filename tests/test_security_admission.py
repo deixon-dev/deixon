@@ -6247,3 +6247,108 @@ def test_every_mutation_of_a_fact_obligation_fails_the_named_test(row, tmp_path)
     verdict = measure(row, tmp_path / "mutation", {})
     assert verdict.bit, verdict.detail
 
+
+# -- an unreadable sink source refuses: the null-sink fail-open (0.8.0 P1) --------------------------------
+# ``_lines`` answers [] on OSError, and the null-sink call site joined that into "" and scanned it for guard
+# tests — over an empty string none is found, so a missing sink file passed byte-identical to a verified
+# unguarded read. The fix refuses at the call site when the whole file cannot be read, mirroring _no_swallow;
+# _lines itself is untouched, so the other callers (_pairs_with_their_call, _shadowed_receiver) read as before.
+#
+# Own tree, own names (hv.Latch.* in hv/Latch.java), distinct from the researcher's, the fleet's and the
+# review's probes. Constructed inputs through from_inputs, no extractor and no JDK, so the pins run everywhere.
+NULLSINK_FILE = "hv/Latch.java"
+NULLSINK_PASS_SHAPE = "with no null test of it between"
+#: The refusal both unreadable shapes carry: the file named in both strings, no pass-shaped clause in either.
+NULLSINK_REFUSAL_EVIDENCE = ("drainSlot reads slot at hv/Latch.java:19: the source of hv/Latch.java "
+                             "cannot be read, so no guard scan ran")
+NULLSINK_REFUSAL_MISSING = ("the source of hv/Latch.java cannot be read, so the unguarded read "
+                            "cannot be established")
+
+
+def _nullsink_functions() -> dict:
+    return {
+        "hv.Latch.onIngress": {
+            "file": NULLSINK_FILE, "line": 4,
+            "calls": [{"line": 8, "targets": ["hv.Latch.drainSlot"], "text": "drainSlot(pkt)"}],
+            "accesses": [],
+        },
+        "hv.Latch.drainSlot": {
+            "file": NULLSINK_FILE, "line": 14, "calls": [],
+            "accesses": [{"rw": "read", "state": "hv.Latch.slot", "line": 19}],
+        },
+        "hv.Latch.armRun": {
+            "file": NULLSINK_FILE, "line": 30,
+            "calls": [{"line": 34, "targets": ["hv.Latch.persistSlot"],
+                       "text": "pool.thenAccept(v -> persist(v))"}],
+            "accesses": [],
+        },
+        "hv.Latch.persistSlot": {
+            "file": NULLSINK_FILE, "line": 50, "calls": [],
+            "accesses": [{"rw": "write", "state": "hv.Latch.slot", "line": 51}],
+        },
+    }
+
+
+NULLSINK_ACTORS = {"entry": "hv.Latch.onIngress", "publisher": "hv.Latch.armRun",
+                   "writer": "hv.Latch.persistSlot", "sink": "hv.Latch.drainSlot"}
+
+
+def _nullsink_tree(tmp_path: Path, source: str | None) -> Path:
+    """A tree whose sink file holds ``source`` — or is never created when it is None."""
+    root = tmp_path / "nullsink"
+    (root / "hv").mkdir(parents=True, exist_ok=True)
+    if source is not None:
+        (root / NULLSINK_FILE).write_text(source)
+    return root
+
+
+def _nullsink_source(*, guard: bool = False) -> str:
+    lines = ["public class Latch {\n"] + [f"    // pad line {i}\n" for i in range(2, 31)]
+    if guard:
+        lines[15] = "    if (slot == null) return;\n"  # file line 16: inside the window 14..19
+    return "".join(lines)
+
+
+def _nullsink_answer(root: Path):
+    from types import SimpleNamespace
+    inputs = SimpleNamespace(facts=SimpleNamespace(functions=_nullsink_functions(),
+                                                   handoffs=lambda name: []))
+    got = {o.id: o for o in facts_mod.from_inputs(inputs, NULLSINK_ACTORS, root=root,
+                                                  sink_line=19, profile=PROFILE_PEER_KEX_RACE)}
+    return got["null-sink"]
+
+
+def test_a_sink_whose_source_is_missing_refuses_naming_the_file(tmp_path):
+    """F1: the file is never created, so no guard scan can run — refuse, naming the rel path twice."""
+    got = _nullsink_answer(_nullsink_tree(tmp_path, None))
+    assert got.passed is False, got.evidence
+    assert got.evidence == NULLSINK_REFUSAL_EVIDENCE, got.evidence
+    assert got.missing == NULLSINK_REFUSAL_MISSING, got.missing
+    assert NULLSINK_FILE in got.evidence and NULLSINK_FILE in got.missing
+    assert NULLSINK_PASS_SHAPE not in got.evidence and NULLSINK_PASS_SHAPE not in got.missing
+
+
+def test_an_unguarded_sink_in_a_readable_file_passes_byte_identical(tmp_path):
+    """F2: the polarity the fix must not move — the pass sentence, pinned to the byte."""
+    got = _nullsink_answer(_nullsink_tree(tmp_path, _nullsink_source()))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert got.evidence == ("drainSlot reads slot at hv/Latch.java:19 with no null test of it "
+                            "between line 14 and the use"), got.evidence
+    assert got.missing == "", got.missing
+
+
+def test_a_guarded_sink_in_a_readable_file_fails_byte_identical(tmp_path):
+    """F3: the other polarity — the existing guarded fail, pinned to the byte."""
+    got = _nullsink_answer(_nullsink_tree(tmp_path, _nullsink_source(guard=True)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == "drainSlot tests slot before the use (slot == null): the use is guarded", got.evidence
+    assert got.missing == "a null test precedes the use, so the fault is not the unguarded read", got.missing
+
+
+def test_a_sink_in_an_empty_file_refuses_like_a_missing_one(tmp_path):
+    """F4: present but empty is incoherent facts for a sink with declared lines — fail closed, same strings."""
+    got = _nullsink_answer(_nullsink_tree(tmp_path, ""))
+    assert got.passed is False, got.evidence
+    assert got.evidence == NULLSINK_REFUSAL_EVIDENCE, got.evidence
+    assert got.missing == NULLSINK_REFUSAL_MISSING, got.missing
+
