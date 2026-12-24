@@ -222,6 +222,25 @@ def pp_disjoint():
     p2.start()
     v.value = 1                                     # PP-DISJOINT-STARTER
     p2.join()
+
+
+def pp_ordered_touch(v):
+    v.value += 1                                    # PP-ORDERED-TOUCH-CHILD
+
+
+def pp_ordered():
+    v = multiprocessing.Value("i", 0)
+    p = SPAWN.Process(target=pp_ordered_touch, args=(v,))
+    p.start()
+    v.value = 1                                     # PP-ORDERED-STARTER
+
+    def worker():
+        v.value = 2                                 # PP-ORDERED-THREAD-WRITE
+
+    t = threading.Thread(target=worker)
+    t.start()
+    t.join()
+    p.join()
 '''
 
 
@@ -530,6 +549,29 @@ def test_single_parent_rmw_is_not_a_parent_parent_pair(facts):
     assert not any(d["state"].startswith("procshareapp.cases.plain_and_value.") for d in drops)
 
 
+def test_parent_parent_ordered_writer_dropped_by_start_join(facts):
+    # a starter write before t.start() plus a nested writer run as that thread: rule S orders the two
+    # writes, so no plain parent-parent candidate survives — the pair is named, not silent.
+    assert pp_cands(facts, "pp_ordered") == []
+    drops = getattr(facts, "process_facts", {}).get("parent_parent_dropped", [])
+    ds = [d for d in drops if d["state"].startswith("procshareapp.cases.pp_ordered.")]
+    assert len(ds) == 1
+    d = ds[0]
+    assert d["reason"] == "ordered by start/join"
+    assert d["functions"] == ["procshareapp.cases.pp_ordered", "procshareapp.cases.pp_ordered.worker"]
+    assert d["contexts"] == ["caller", "thread:procshareapp.cases.pp_ordered.worker"]
+    # the sibling ProcessCandidate still forms over the child's touch (parent-child) and names the drop
+    pcs = [c for c in pcands(facts, "pp_ordered") if ".v@" in c.state]
+    assert len(pcs) == 1
+    pc = pcs[0]
+    assert isinstance(pc, conc.ProcessCandidate)
+    assert "process:procshareapp.cases.pp_ordered_touch" in pc.contexts
+    assert pair_lines(pc) == {("pp_ordered_touch", line("PP-ORDERED-TOUCH-CHILD"), "read"),
+                              ("pp_ordered", line("PP-ORDERED-STARTER"), "write"),
+                              ("worker", line("PP-ORDERED-THREAD-WRITE"), "write")}
+    assert any("ordered by start/join" in n for n in pc.notes)
+
+
 # ------------------------------------------------ mutation rows (C2 bite proofs, A3 covered rows)
 
 REPO = Path(__file__).resolve().parents[1]
@@ -561,12 +603,20 @@ MUTATIONS = {
         '            # mutation: cids gate removed\n',
         "test_parent_parent_disjoint_stretches_do_not_pair",
     ),
+    "delete-parent-parent-ordered-gate": (
+        CONC,
+        '            if self._ordered(x, y):\n'
+        '                drop(x, y, "ordered by start/join")\n'
+        '                continue\n',
+        '            # mutation: _ordered gate removed\n',
+        "test_parent_parent_ordered_writer_dropped_by_start_join",
+    ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
     assert set(MUTATIONS) == {"revert-parent-parent-collection", "delete-parent-parent-lock-gate",
-                              "remove-parent-parent-cids-gate"}
+                              "remove-parent-parent-cids-gate", "delete-parent-parent-ordered-gate"}
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (REPO / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
