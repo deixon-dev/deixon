@@ -156,6 +156,13 @@ the next step. The admission is read before the confirmation is recorded, so a r
 admission leaves no confirmation behind; a manifest that cannot be read is refused, never
 skipped.
 
+Every security profile is Java-only: its obligations are read from Java facts. On the Python,
+Go, Node and Lean paths, a manifest naming the spec's module makes `confirm_counterexample`
+refuse with the outcome `SecurityProfileJavaOnly`, whose reason names the profile and the
+Java-only scope; no confirmation is recorded, and there is no bypass flag. Without a manifest
+naming the spec, those paths confirm exactly as before. This is tested in
+`tests/test_admission_hook.py`.
+
 The mechanism is tested in `tests/test_security_admission.py`, which is the public evidence
 cited by the `C-SEC-1` row: the 6/6 fixture slice and the exact sentence with its six limits;
 a control that stops distinguishing failing G4; the same manifest refused when the reviewer is

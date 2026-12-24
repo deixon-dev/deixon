@@ -1921,8 +1921,10 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
     spec's name, so every other confirmation is unchanged. A manifest that cannot be read is **not** reported
     in the block: it refuses the admission of every **Java** spec in the tree -- the one the manifest pins and
     an unrelated one alike -- and so costs the temporal verdict for each of those. It goes no further than
-    Java: this function is reached from the Java arm of ``confirm_counterexample`` only, so a Python, Go, Node
-    or Lean tree confirms as before, and ``generate_skeleton`` never reads a manifest at all. Within Java,
+    Java: this function is reached from the Java arm of ``confirm_counterexample`` only. The Python, Go, Node
+    and Lean arms call ``security.admission.refuse_non_java`` instead, which refuses a spec a manifest names
+    (``SecurityProfileJavaOnly``: every profile is Java-only) and leaves every other spec's confirmation as it
+    was; ``generate_skeleton`` never reads a manifest at all. Within Java,
     that is this class's fail-closed rule -- the module the manifest pins is in bytes nothing can read, so no
     Java spec can be told from the one it was written for, and answering "no admission" for the others would
     be the fail-open the nine refusals closed.
@@ -5188,6 +5190,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``@loop`` threads are judged by the asyncio rules (model-slice skill, "One event loop")."""
         from ..confirm import confirm_counterexample as _confirm
         from ..deploy.model import gil_specialisation, python_runtime
+        from ..security.admission import refuse_non_java
         inputs, lang = _inputs_for(root)
         index = inputs.index if inputs is not None else build_index(root)
         try:
@@ -5216,18 +5219,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 from ..confirm_go import confirm_counterexample as _confirm_go
                 from ..queries import GoQueries
                 conf = _confirm_go(GoQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "go")        # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             if lang == "node":            # Node's checks, through the same interface
                 from ..confirm_node import confirm_counterexample as _confirm_node
                 from ..queries import NodeQueries
                 conf = _confirm_node(NodeQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "node")        # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             if lang == "lean":            # Lean's checks, through the same interface
                 from ..confirm_lean import confirm_counterexample as _confirm_lean
                 from ..queries import LeanQueries
                 conf = _confirm_lean(LeanQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "lean")        # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             # the re-check of whether the failure needs a pause is bound to the same deployment
@@ -5237,6 +5243,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                             subject=v.subject, deployment=model, library=library(index, b),
                             gil_profile=gil_specialisation(model),
                             **({"facts": facts} if facts is not None else {}))
+            refuse_non_java(root, module, "python")            # a manifest naming this spec: Java-only
         except Refusal as exc:
             return _refusal(exc)
         FindingLog(root).record_confirmation(conf)

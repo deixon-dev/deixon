@@ -216,14 +216,54 @@ def for_module(root: str | Path, spec: str | Path, cfg: str | Path,
     ``mcp/server.py:_with_admission`` re-raises that refusal for the tool's floor to answer, and records no
     confirmation: a manifest that cannot be read refuses every **Java** spec's admission in the tree -- the
     one it pins and an unrelated one alike -- so it costs the temporal verdict for every Java spec there.
-    Only the Java arm of ``confirm_counterexample`` calls ``_with_admission``; the Python, Go, Node and Lean
-    arms never read a manifest and answer as before, and ``generate_skeleton`` never reads one at all."""
-    from ..layout import state_dir
+    Only the Java arm of ``confirm_counterexample`` calls ``_with_admission``; the Python, Go and Node arms
+    call ``refuse_non_java`` instead, which refuses a spec a manifest names (``SecurityProfileJavaOnly``) and
+    answers as before for every other spec. ``generate_skeleton`` never reads a manifest at all."""
     root = Path(root)
+    for p, data in _manifests(root):
+        if (data.get("model") or {}).get("module") != Path(spec).stem:
+            continue
+        return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample",
+                   confirmation=confirmation)
+    return None
+
+
+class SecurityProfileJavaOnly(Refusal):
+    """A security manifest names a spec confirmed on a non-Java arm: every security profile is Java-only.
+
+    The outcome id is the class name, ``SecurityProfileJavaOnly``, and it is the ``refused`` field of the
+    tool's answer. The profiles' obligations are read from Java facts only (``security/facts.py``), so no
+    admission can be computed on another language's tree; answering the confirmation without the block would
+    read as "this slice has no security admission", which is the silent fail-open this refusal closes."""
+
+    outcome_id = "SecurityProfileJavaOnly"
+
+
+def refuse_non_java(root: str | Path, spec: str | Path, lang: str) -> None:
+    """Refuse a non-Java confirmation of a spec a security manifest names; return ``None`` otherwise.
+
+    Called by the Python, Go and Node arms of ``confirm_counterexample`` before the confirmation is recorded,
+    so a refusal leaves no confirmation behind. With no manifest naming the spec this does nothing, and the
+    arm answers exactly as it did. A manifest that cannot be read is refused as ``for_module`` refuses it."""
+    root = Path(root)
+    stem = Path(spec).stem
+    for p, data in _manifests(root):
+        if (data.get("model") or {}).get("module") != stem:
+            continue
+        name = data.get("profile")
+        raise SecurityProfileJavaOnly(
+            f"{_named(root, p)} names the spec {stem} under the security profile {name!r}, and this tree "
+            f"was confirmed on the {lang} arm: security profiles are Java-only (their obligations are read "
+            f"from Java facts), so no admission can be computed here and none is reported as absent. "
+            f"There is no bypass flag; a spec no security manifest names confirms on the {lang} arm as before.")
+
+
+def _manifests(root: Path) -> list[tuple[Path, dict]]:
+    """Every security manifest under ``root``, read before any is matched; an unreadable one is refused."""
+    from ..layout import state_dir
     d = state_dir(root) / "security"
     if not d.is_dir():
-        return None
-    stem = Path(spec).stem
+        return []
     manifests: list[tuple[Path, dict]] = []
     for p in sorted(d.glob("*.json")):
         if not p.is_file():
@@ -238,9 +278,4 @@ def for_module(root: str | Path, spec: str | Path, cfg: str | Path,
             raise Refusal(f"{_named(root, p)} is not JSON ({exc}): a security manifest that cannot be "
                           "read is refused, never skipped -- it may pin this module") from exc
         manifests.append((p, data))
-    for p, data in manifests:
-        if (data.get("model") or {}).get("module") != stem:
-            continue
-        return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample",
-                   confirmation=confirmation)
-    return None
+    return manifests

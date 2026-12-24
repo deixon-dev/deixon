@@ -276,6 +276,9 @@ the code alone.
   same field. Anything less comes back `temporal-only` and names no CWE. Never write a CWE, a severity or an
   exploit into a finding because the race looks hostile: the gates decide the category, and G5 needs a reviewer
   who did not implement the change.
+  - Every security profile is Java-only. On a Python, Go, Node or Lean tree a manifest naming the spec makes
+    the call refuse as `SecurityProfileJavaOnly` (it names the profile) and records no confirmation; there is
+    no bypass flag. Report that refusal as it stands; never present such a slice as having no admission.
   - G5's record has no writer in the product: no tool appends a reviewer's reading or verdict, so the manifest's
     review is written by hand, and G5's refusal says so. Never present that record as a tool's output.
   - G6's statement is the same kind of record: the manifest's owner appends the sentence by hand, and G6 refuses

@@ -13,7 +13,8 @@ manifest, and the six gates.
 
 Three things are pinned here. **Where the hook lives**: the profile's obligations are read from Java facts
 only (``security/facts.py``), so the Java arm is the arm every admitted tree takes, and a tree of another
-language is confirmed without the block. **What it adds**: the admission beside the temporal verdict, a
+language whose spec a manifest names is refused as ``SecurityProfileJavaOnly`` (without a manifest it confirms
+as before). **What it adds**: the admission beside the temporal verdict, a
 refusal reported without costing the verdict, and nothing at all when no manifest names the spec. And **that
 it is load-bearing**: ``HOOK_DELETED`` applies the wrapper's deletion to ``mcp/server.py``'s source, imports
 the mutant fresh and runs the first test's own assertion against it, so the claim that deleting the hook goes
@@ -299,18 +300,95 @@ def _other_tree(tmp_path: Path, lang: str, files: dict) -> Path:
     return root
 
 
-@pytest.mark.parametrize("lang,files", [("python", PYTHON_TREE), ("go", GO_TREE), ("node", NODE_TREE)])
-def test_another_language_reaches_its_own_arm_and_gets_no_admission(lang, files, tmp_path):
-    """The hook is the Java arm's: a tree of another language is confirmed without an ``admission`` block,
-    even when a manifest names its spec. This is the test that fails if the block is attached to every arm."""
+OTHER_ARMS = [("python", PYTHON_TREE), ("go", GO_TREE), ("node", NODE_TREE)]
+
+
+def _other_confirm(root: Path, server=None) -> dict:
+    return _confirm(root, module=str(root / ".deixon" / "Slice.tla"), cfg=str(root / ".deixon" / "Slice.cfg"),
+                    server=server)
+
+
+@pytest.mark.parametrize("lang,files", OTHER_ARMS)
+def test_another_language_with_a_manifest_is_refused_as_java_only(lang, files, tmp_path):
+    """The bite (wave-4 item 15): a manifest names the spec, the arm is not Java, so the answer is the named
+    refusal -- never a confirmation that reads as "no security admission". Every profile's obligations are
+    read from Java facts only, so the refusal names the profile and says the scope is Java-only; and it comes
+    before the confirmation is recorded, so the refused call left no confirmation behind."""
     root = _other_tree(tmp_path, lang, files)
+    log = root / ".deixon" / "confirmations.jsonl"
+    before = log.read_text()
 
-    out = _confirm(root, module=str(root / ".deixon" / "Slice.tla"),
-                   cfg=str(root / ".deixon" / "Slice.cfg"))
+    out = _other_confirm(root)
 
-    assert "admission" not in out, out
+    assert out["refused"] == "SecurityProfileJavaOnly", out
+    assert "'peer-kex-race'" in out["reason"] and "Java-only" in out["reason"], out["reason"]
+    assert f"the {lang} arm" in out["reason"] and "There is no bypass flag" in out["reason"], out["reason"]
+    assert "admission" not in out and "confirmation" not in out, out
+    assert log.read_text() == before, "a refused call recorded a confirmation"
+
+
+@pytest.mark.parametrize("lang,files", OTHER_ARMS)
+def test_another_language_without_a_manifest_naming_its_spec_confirms_as_before(lang, files, tmp_path):
+    """The control: with no manifest naming the spec, the non-Java arm answers exactly as it always did."""
+    root = _other_tree(tmp_path, lang, files)
+    for p in (root / ".deixon" / "security").glob("*.json"):
+        p.unlink()
+    _manifest(root, 1, module="AnotherModule", spec=TLA, sink_file=SINK_FILE[lang], symbol="read")
+
+    out = _other_confirm(root)
+
+    assert "refused" not in out and "admission" not in out, out
     assert sorted(out) == ["branch_conditions", "confirmation", "evidence", "verdict"]
     assert out["confirmation"]["verdict"] == "confirmed"
+
+
+def test_refuse_non_java_is_the_raising_function(tmp_path):
+    """Rule 2: the function that refuses is called inside ``pytest.raises``; with no manifest it returns."""
+    from deixon_engine.security.admission import SecurityProfileJavaOnly, refuse_non_java
+    root = _other_tree(tmp_path, "go", GO_TREE)
+    with pytest.raises(SecurityProfileJavaOnly, match="security profile 'peer-kex-race'.*Java-only"):
+        refuse_non_java(root, root / ".deixon" / "Slice.tla", "go")
+    assert SecurityProfileJavaOnly.outcome_id == SecurityProfileJavaOnly.__name__
+    assert refuse_non_java(root, root / ".deixon" / "Unnamed.tla", "go") is None
+
+
+def test_an_unreadable_manifest_is_refused_by_the_reader_both_arms_share(tmp_path):
+    """Rule 2 for ``_manifests``: the one reader ``for_module`` and ``refuse_non_java`` share refuses a manifest
+    that is not JSON, never skipping it -- so a non-Java arm cannot read it as "no manifest" either."""
+    from deixon_engine.errors import Refusal
+    from deixon_engine.security.admission import _manifests, refuse_non_java
+    root = _other_tree(tmp_path, "go", GO_TREE)
+    (root / ".deixon" / "security" / "broken.json").write_text("{not json")
+    with pytest.raises(Refusal, match="broken.json is not JSON"):
+        _manifests(root)
+    with pytest.raises(Refusal, match="broken.json is not JSON"):
+        refuse_non_java(root, root / ".deixon" / "Unnamed.tla", "go")
+
+
+def _probe_the_non_java_arm_is_refused(server_module, context) -> None:
+    """The named test's own assertion, run against ``server_module``: the real module, or a mutant of it."""
+    root = _other_tree(context.root, "go", GO_TREE)
+    server_module.check_module_spec = srv.check_module_spec
+    out = _other_confirm(root, server=server_module)
+    assert out.get("refused") == "SecurityProfileJavaOnly", sorted(out)
+
+
+MUTATIONS = {
+    "the-java-only-refusal-removed-from-the-go-arm": Mutation(
+        name="the Java-only refusal removed from the Go arm",
+        target="server",
+        old='                refuse_non_java(root, module, "go")        # a manifest naming this spec: Java-only\n',
+        new="",
+        test="test_another_language_with_a_manifest_is_refused_as_java_only",
+        probe=_probe_the_non_java_arm_is_refused),
+}
+
+
+@pytest.mark.parametrize("name", list(MUTATIONS))
+def test_each_mutation_reddens_the_test_it_names(name, tmp_path):
+    """Removing the refusal must fail the named test's assertion; measured on every run, not written down."""
+    verdict = measure(MUTATIONS[name], tmp_path / "mutation", {})
+    assert verdict.bit, verdict.detail
 
 
 def test_a_lean_tree_is_refused_before_any_arm_so_no_admission_can_attach(tmp_path):
