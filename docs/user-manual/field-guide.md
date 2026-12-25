@@ -137,7 +137,8 @@ Every report line ends in an action. The common ones:
 - `answers_file: read: false, why_not: ...` and `answers file not read: ...` in the open approvals
   — the answers file was not the one the run began with, so none of it was used. The `recover:`
   beside each names the fix: usually `begin_run` with `fresh=true`, which asks you to re-freeze
-  the file as it is now (your yes replaces the record; anything else keeps it). A headless run
+  the file as it is now, naming its sha256 (your yes replaces the record with exactly those bytes;
+  anything else keeps it, and a no names the way out: restore the frozen bytes or remove the file). A headless run
   cannot ask, so freeze your file before the run (call `begin_run` first),
   or answer the questions directly. When it was read, `answers_file.answers` lists every answer it
   gave: check each is yours.

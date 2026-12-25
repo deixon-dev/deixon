@@ -1216,7 +1216,8 @@ def _record_driver_free_answer(root: str, log, q):
 def _freeze_flag(root: str, *provs: dict | None) -> dict:
     """``{"freeze_changed": True}`` when any answers-file provenance's bytes are no longer the frozen
     file's: its bytes differ from the record's (``late()``: read from other bytes, or recorded before a
-    re-freeze moved the record), or from the file as it stands now (changed since the answer). Absent
+    re-freeze moved the record), or from the file as it stands now (changed since the answer; a deleted file
+    counts as changed, so it flags). Absent
     otherwise: an unedited file adds no key. Driver-envelope provenance never flags (the freeze is the
     file's only), and a provenance without its hash cannot be compared, so it stays quiet."""
     from ..refine.frozen import file_sha, late
@@ -1250,11 +1251,14 @@ def _answers_file_warn(root: str) -> dict:
 async def _refreeze_note(root: str, ctx) -> tuple[dict | None, dict]:
     """``begin_run(fresh=true)``'s re-freeze question, asked only when the recorded freeze no longer matches
     the file (changed or written since, or read before any freeze): ``(None, {"refreeze": ...})`` when the
-    run may proceed, else the reply to return now. A yes replaces the record with source ``person`` and the
-    elicitation evidence; anything else keeps it. Interactive: no or a decline refuses the re-freeze
-    (``RefreezeNeedsThePerson``); headless: the run proceeds with the loud flag, so CI is not bricked."""
+    run may proceed, else the reply to return now. The question names the sha256 of the file now, and a yes
+    replaces the record with exactly those bytes (source ``person``, the elicitation evidence): a file
+    rewritten while the question was open is refused (``RefreezeBytesMoved``), record unchanged, and the next
+    ``fresh=true`` asks again. Anything else keeps it. Interactive: no or a decline refuses the re-freeze
+    (``RefreezeNeedsThePerson``, naming the way out); headless: the run proceeds with the loud flag (status
+    ``refused``, the elicitation log's word for a question that could not be asked), so CI is not bricked."""
     from ..driver.backing import pinned
-    from ..refine.frozen import FIRST_READ, file_sha, record, refreeze, why_not
+    from ..refine.frozen import FIRST_READ, RefreezeBytesMoved, file_sha, no_way_out, record, refreeze, why_not
     if pinned() is not None:
         return None, {}
     rec = record(root)
@@ -1263,12 +1267,14 @@ async def _refreeze_note(root: str, ctx) -> tuple[dict | None, dict]:
         return None, {}
     why = why_not(root) or "the frozen file changed"
     about = {"sha_frozen": rec.get("sha256"), "sha_now": now, "why_not": why}
-    question = f"Re-freeze the answers file as it is now? {why}."
+    frozen = rec.get("sha256")
+    question = (f"Re-freeze the answers file as it is now (sha256 {now[:12]}; frozen: "
+                f"{frozen[:12] if frozen else 'no file'})? {why}. A yes counts only for these bytes.")
     unaskable = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
     if unaskable:
         _ask_record(root, "refreeze", about, question, "refused", unaskable)
         return None, {"refreeze": {
-            "status": "declined",
+            "status": "refused",
             "reason": f"the person cannot be asked ({unaskable}): the freeze is unchanged and the file still "
                       "does not count"}}
     _ask_record(root, "refreeze", about, question)
@@ -1279,15 +1285,21 @@ async def _refreeze_note(root: str, ctx) -> tuple[dict | None, dict]:
     if result.action != "accept":
         _ask_record(root, "refreeze", about, question, "declined", result.reason)
         return ({"refused": "RefreezeNeedsThePerson",
-                 "reason": f"{result.reason}: the freeze is unchanged and the file still does not count"}, {})
+                 "reason": f"{result.reason}: the freeze is unchanged and the file still does not count; "
+                           f"{no_way_out(root)}"}, {})
     if not result.data.yes:
         _ask_record(root, "refreeze", about, question, "declined", "the person said no")
         return ({"refused": "RefreezeNeedsThePerson",
-                 "reason": "the person said no: the freeze is unchanged and the file still does not count"}, {})
+                 "reason": "the person said no: the freeze is unchanged and the file still does not count; "
+                           f"{no_way_out(root)}"}, {})
     ev = {**_evidence(ctx, "accept"), "typed": result.typed}
-    refreeze(root, evidence=ev)
+    try:
+        refreeze(root, evidence=ev, asked_sha=now)     # bound to the bytes the question showed
+    except RefreezeBytesMoved as exc:
+        _ask_record(root, "refreeze", about, question, "refused", str(exc))
+        return ({"refused": type(exc).__name__, "reason": str(exc)}, {})
     _ask_record(root, "refreeze", about, question, "answered", f"re-frozen by {ev.get('client')}")
-    return None, {"refreeze": {"status": "re-frozen", "by": ev.get("client"),
+    return None, {"refreeze": {"status": "re-frozen", "by": ev.get("client"), "sha256": now,
                                "previous_sha256": rec.get("sha256")}}
 
 
@@ -1446,7 +1458,8 @@ def _headless_dimension(root, service, profile, dimension, elicitable) -> dict |
         return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(),
                 "answered_by": prov["client"], **_freeze_flag(root, prov)}
     if not elicitable and v.status == "answered":
-        return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(), "already_answered": True}
+        return {"status": "answered", "label": m.label(), "still_unknown": m.unknown(), "already_answered": True,
+                **_freeze_flag(root, v.elicitation)}
     return None
 
 
@@ -1558,7 +1571,7 @@ def _headless_sharing(root, question_id, elicitable) -> dict | None:
                     **_freeze_flag(root, rec["elicitation"])}
     if have is not None and not elicitable:
         return {"status": "answered", "about": owner, "question": text, "shared": have["shared"],
-                "already_answered": True}
+                "already_answered": True, **_freeze_flag(root, have.get("elicitation"))}
     return None
 
 
@@ -1579,7 +1592,7 @@ def _headless_typed(root, question_id, elicitable) -> dict | None:
                 "answered_by": rec["elicitation"]["client"], **_freeze_flag(root, rec["elicitation"])}
     if stored is not None and not elicitable:
         return {"status": "answered", "subject": subject, "kind": kind, "question": text, "answer": stored["answer"],
-                "already_answered": True, "by": answered_by(stored)}
+                "already_answered": True, "by": answered_by(stored), **_freeze_flag(root, stored.get("elicitation"))}
     if kind == "option" and rec is None and stored is None:
         from ..deploy.answers import unlisted_by, unlisted_default
         un = unlisted_default(root)
