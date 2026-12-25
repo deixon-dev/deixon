@@ -916,7 +916,7 @@
     ],
     "track": "scored",
     "track_rank": 1,
-    "why": "`Gen.count` is written by 2 functions and reached from 2 contexts with no lock in common; CPython with the GIL can switch inside the window (1 more signal merged).",
+    "why": "`Gen.count` is written by 2 functions and reached from 2 contexts with no lock in common; CPython with the GIL can switch inside the window (1 more signal merged).; also read by Gen._net, Gen.bump_a, Gen.bump_b (linked readers)",
     "writers": {
      "pkg.gen.Gen.count": [
       "pkg.gen.Gen.bump_a",

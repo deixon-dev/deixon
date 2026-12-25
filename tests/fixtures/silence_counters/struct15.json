@@ -441,7 +441,7 @@
     ],
     "track": "scored",
     "track_rank": 1,
-    "why": "`Users.by_id` is written by 3 functions and reached from several user threads, if one object is shared with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.",
+    "why": "`Users.by_id` is written by 3 functions and reached from several user threads, if one object is shared with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.; also read by Users.add0, Users.add1, Users.add2 (linked readers)",
     "writers": {
      "pkg.users.Users.by_id": [
       "pkg.users.Users.add0",
@@ -859,7 +859,7 @@
     ],
     "track": "scored",
     "track_rank": 2,
-    "why": "`Users.by_name` is written by 3 functions and reached from several user threads, if one object is shared with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.",
+    "why": "`Users.by_name` is written by 3 functions and reached from several user threads, if one object is shared with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.; also read by Users.add0, Users.add1, Users.add2 (linked readers)",
     "writers": {
      "pkg.users.Users.by_name": [
       "pkg.users.Users.add0",

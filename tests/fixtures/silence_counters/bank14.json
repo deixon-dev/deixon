@@ -294,7 +294,7 @@
     ],
     "track": "scored",
     "track_rank": 1,
-    "why": "`Bank.a13` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a13` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a13": [
       "pkg.bank.Bank.set13"
@@ -466,7 +466,7 @@
     ],
     "track": "scored",
     "track_rank": 2,
-    "why": "`Bank.a11` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a11` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a11": [
       "pkg.bank.Bank.set11"
@@ -638,7 +638,7 @@
     ],
     "track": "scored",
     "track_rank": 3,
-    "why": "`Bank.a08` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a08` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a08": [
       "pkg.bank.Bank.set08"
@@ -810,7 +810,7 @@
     ],
     "track": "scored",
     "track_rank": 4,
-    "why": "`Bank.a10` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a10` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a10": [
       "pkg.bank.Bank.set10"
@@ -982,7 +982,7 @@
     ],
     "track": "scored",
     "track_rank": 5,
-    "why": "`Bank.a05` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a05` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a05": [
       "pkg.bank.Bank.set05"
@@ -1154,7 +1154,7 @@
     ],
     "track": "scored",
     "track_rank": 6,
-    "why": "`Bank.a09` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a09` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a09": [
       "pkg.bank.Bank.set09"
@@ -1326,7 +1326,7 @@
     ],
     "track": "scored",
     "track_rank": 7,
-    "why": "`Bank.a03` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a03` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a03": [
       "pkg.bank.Bank.set03"
@@ -1498,7 +1498,7 @@
     ],
     "track": "scored",
     "track_rank": 8,
-    "why": "`Bank.a00` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a00` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a00": [
       "pkg.bank.Bank.set00"
@@ -1670,7 +1670,7 @@
     ],
     "track": "scored",
     "track_rank": 9,
-    "why": "`Bank.a07` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a07` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a07": [
       "pkg.bank.Bank.set07"
@@ -1842,7 +1842,7 @@
     ],
     "track": "scored",
     "track_rank": 10,
-    "why": "`Bank.a04` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a04` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a04": [
       "pkg.bank.Bank.set04"
@@ -2014,7 +2014,7 @@
     ],
     "track": "scored",
     "track_rank": 11,
-    "why": "`Bank.a01` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a01` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a01": [
       "pkg.bank.Bank.set01"
@@ -2186,7 +2186,7 @@
     ],
     "track": "scored",
     "track_rank": 12,
-    "why": "`Bank.a12` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a12` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a12": [
       "pkg.bank.Bank.set12"
@@ -2358,7 +2358,7 @@
     ],
     "track": "scored",
     "track_rank": 13,
-    "why": "`Bank.a06` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a06` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a06": [
       "pkg.bank.Bank.set06"
@@ -2530,7 +2530,7 @@
     ],
     "track": "scored",
     "track_rank": 14,
-    "why": "`Bank.a02` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.",
+    "why": "`Bank.a02` is written by 1 function and reached from 2 contexts with no lock in common; each access is atomic under the GIL, so only the order between contexts is open. It is configuration state (set only by caller-context plain stores before any visible thread start): a stale read, not a lost update, so it ranks low.; also read by Bank._run (linked readers)",
     "writers": {
      "pkg.bank.Bank.a02": [
       "pkg.bank.Bank.set02"

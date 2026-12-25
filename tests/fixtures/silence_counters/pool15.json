@@ -408,7 +408,7 @@
     ],
     "track": "scored",
     "track_rank": 1,
-    "why": "`Pool.items` is written by 2 functions and reached from 2 contexts with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.",
+    "why": "`Pool.items` is written by 2 functions and reached from 2 contexts with no lock in common; the GIL cannot switch inside any window, so this is real only on free-threaded Python.; also read by Pool._reap, Pool.store, Pool.worker0, Pool.worker1, Pool.worker2 (linked readers)",
     "writers": {
      "pkg.pool.Pool.items": [
       "pkg.pool.Pool._reap",
