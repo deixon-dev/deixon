@@ -3217,6 +3217,21 @@ def _refuse_ungrounded(what: str, reason: str) -> None:
                 "say what was checked (a function, file, or line) or drop the claim")
 
 
+def _run_stamp(root) -> dict:
+    """``{"run_at": <entry.json at>}`` for a choice record made inside a begun run, else ``{}``.
+
+    The owed feed tells runs apart by it, so its page turns once per run rather than once per record. An
+    unreadable entry record does not block the choice: the record goes unstamped and the feed counts it as a
+    run of its own (the feed itself refuses that entry record when it reads the boundary)."""
+    from ..errors import StateTreeRefused
+    from .refutations import run_started_at
+    try:
+        at = run_started_at(root)
+    except StateTreeRefused:
+        return {}
+    return {} if at is None else {"run_at": at}
+
+
 def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own: list[dict] | None = None,
                   companions: list | None = None, over_budget_reason: str | None = None,
                   screened: list[dict] | None = None, below_screen_reason: str | None = None,
@@ -3625,7 +3640,8 @@ def choose_slices(root: str | Path, chosen: list[str], skipped: list[dict], own:
         out = d / f"{oid}.yaml"
         out.write_text(yaml.safe_dump({"id": oid, "origin": "agent", **o}, sort_keys=False, width=110))
         written.append(str(out))
-    record = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "proposals_written": data.get("written"),
+    record = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **_run_stamp(root),
+              "proposals_written": data.get("written"),
               "chosen": [{"id": c, "rank": by_id[c]["rank"], "track": by_id[c]["track"],
                           "track_rank": by_id[c]["track_rank"]} for c in chosen],
               "skipped": [{"id": k, "rank": by_id[k]["rank"], "reason": v,

@@ -120,6 +120,14 @@ def _lean_census(root: str):
     return lean_census(extract(root), root)
 
 
+def _proposal_index(root: str):
+    """``(ext, index)``: the tree's dxfacts inputs (None on the legacy Python path) and the index proposals
+    are hashed on. The one home for that index: ``propose_slices`` records ``code_hash`` on it and
+    ``next_sweep_modules`` recomputes lapses on it, so the two agree on every language."""
+    ext, _ = _inputs_for(root)
+    return ext, (ext.index if ext is not None else build_index(root))
+
+
 def _inputs_for(root: str):
     """The dxfacts inputs of a Java, Go, Node or Lean tree with its language.
     Java first, then Go, Node, Lean. A tree that is none of these is routed through raw v2 rows
@@ -4422,7 +4430,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         settle questions in place (``answered``) and move fully-settled proposals to
         ``closed_by_answers``; the ranking itself is unchanged. ``owed_due`` lists the owed due
         items at this run's start: owed skips from earlier runs plus lapsed settlements, oldest
-        first, five per track, rotating."""
+        first, five per track, the page turning once per run that recorded a choice. A malformed
+        ``entry.json`` refuses before anything is written."""
         try:                          # a view outside the three is a refusal the caller reads, not an error
             _check_view(view)
         except Refusal as exc:
@@ -4431,8 +4440,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..survey.refutations import owed_due
         from ..survey.slices import partition_closed
         from ..survey.slices import propose_slices as _propose, write_proposals
-        ext, _ = _inputs_for(root)
-        index = ext.index if ext is not None else build_index(root)
+        from ..survey.refutations import run_started_at
+        run_start = run_started_at(root)   # a malformed entry.json refuses here, before proposals.json is written
+        ext, index = _proposal_index(root)
         if ext is None:
             progress.complete_stage("index")
         sharing = _sharing_answers(root, index)
@@ -4452,7 +4462,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         for lst in ("scored_proposals", "pattern_proposals"):
             out[lst] = sorted(out.get(lst) or [], key=lambda p: p.get(key, p.get("rank", 0)))
         live = [p.to_dict() for p in list(res) + list(res.init) + list(res.structural)]
-        out["owed_due"] = owed_due(root, live)
+        out["owed_due"] = owed_due(root, live, run_start=run_start)
         return out
 
     @server.tool()
@@ -5619,13 +5629,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def next_sweep_modules(root: str) -> dict:
         """Which modules the periodic budgeted sweep should examine next, and why. ``owed_proposals`` lists
         the owed due items beside them: owed skips from earlier runs plus lapsed settlements, oldest first,
-        five per track, rotating."""
+        five per track, the page turning once per run that recorded a choice. A lapse is computed on the index
+        ``propose_slices`` hashed on (the language's own), so unchanged code never reads as lapsed."""
         from ..survey.refutations import owed_due, saved_lapsed
         from ..survey.report import next_sweep
         try:
-            index = build_index(root)
-            due = next_sweep(root, index=index)
-            return {"due": due, "owed_proposals": owed_due(root, saved_lapsed(root, index))}
+            due = next_sweep(root, index=build_index(root))
+            # a lapse compares against the hash propose_slices recorded, so it reads the same index propose
+            # reads: the language's own (Java/Go/Node/Lean extractor, Python's emitter), never the Python index
+            _, lapse_index = _proposal_index(root)
+            return {"due": due, "owed_proposals": owed_due(root, saved_lapsed(root, lapse_index))}
         except Refusal as exc:
             return _refusal(exc)
 

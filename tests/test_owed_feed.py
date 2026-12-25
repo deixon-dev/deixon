@@ -1,7 +1,7 @@
 """The owed-skip feed: owed skips plus lapsed settlements surface at the next run's start.
 
 ``owed_due`` reads ``choices.jsonl`` (plus ``entry.json`` for the run boundary and ``proposals.json`` for
-tracks) and returns the due items, oldest first, five per track per run, rotating. ``propose_slices`` carries
+tracks) and returns the due items, oldest first, five per track per run, the page turning per run. ``propose_slices`` carries
 them as ``owed_due``; ``next_sweep_modules`` as ``owed_proposals``. The view reads; it writes nothing.
 """
 
@@ -344,3 +344,289 @@ def test_next_sweep_modules_lists_owed_proposals(tmp_path):
     assert by_id["sl-lapsed000"]["why"] == ["lapsed-settlement"]
     assert by_id["sl-owed-001"]["why"] == ["owed-skip"]
     assert "sl-owed-000" not in by_id and "sl-choice000" not in by_id
+
+
+# ------------------------------------------------------------------ the sweep reads the language's own index (F1)
+
+_JAVA = ("package p;\npublic class Counter {\n    private int total;\n"
+         "    public void add(int n) { total += n; }\n"
+         "    public synchronized void addLocked(int n) { total += n; }\n}\n")
+_GO = "package main\n\nvar count int\n\nfunc Bump() {\n\tcount++\n}\n\nfunc main() {\n\tBump()\n}\n"
+_NODE = ("let total = 0;\nasync function add(n) {\n  const v = total;\n  await Promise.resolve();\n"
+         "  total = v + n;\n}\nmodule.exports = { add };\n")
+_LEAN = "def incr (r : IO.Ref Nat) : IO Unit := do\n  let v ← r.get\n  r.set (v + 1)\n"
+
+
+def _lang_tree(root: Path, lang: str) -> tuple[Path, str, Path, str, str]:
+    """A one-function tree per language: (root, the function's symbol, its file, old text, changed text)."""
+    root.mkdir(parents=True, exist_ok=True)
+    if lang == "python":
+        _tiny_tree(root)
+        f = root / "pkg" / "worker.py"
+        return root, "pkg.worker.add", f, "    total += n\n", "    total += n + 0\n"
+    if lang == "java":
+        f = root / "src" / "main" / "java" / "p" / "Counter.java"
+        f.parent.mkdir(parents=True)
+        f.write_text(_JAVA)
+        return root, "p.Counter.add", f, "{ total += n; }\n    public synchronized", \
+            "{ total += n + 0; }\n    public synchronized"
+    if lang == "go":
+        (root / "go.mod").write_text("module example.com/owed\n\ngo 1.22\n")
+        f = root / "main.go"
+        f.write_text(_GO)
+        return root, "Bump", f, "\tcount++\n", "\tcount += 2\n"
+    if lang == "node":
+        (root / "package.json").write_text('{"name": "owed", "version": "1.0.0"}\n')
+        f = root / "counter.js"
+        f.write_text(_NODE)
+        return root, "counter.add", f, "total = v + n;", "total = v + n + 0;"
+    (root / "lakefile.lean").write_text("import Lake\nopen Lake DSL\n\npackage owed where\n\n"
+                                        "@[default_target]\nlean_lib M where\n")
+    (root / "lean-toolchain").write_text("leanprover/lean4:v4.36.0\n")
+    f = root / "M.lean"
+    f.write_text(_LEAN)
+    return root, "incr", f, "r.set (v + 1)", "r.set (v + 2)"
+
+
+_NEEDS = {"go": "go", "node": "node", "lean": "lean", "java": "java"}
+
+
+@pytest.mark.parametrize("lang", ["python", "java", "go", "node", "lean"])
+def test_sweep_lapses_read_the_index_propose_hashes_on(tmp_path, monkeypatch, lang):
+    """A settlement on unchanged code is not lapsed at the sweep, on every language; changed code is.
+
+    ``propose_slices`` records ``code_hash`` on the language's own index. On Java, Go, Node and Lean the Python
+    index does not hold the function, so a sweep that hashed on it would read every settlement as lapsed."""
+    import shutil
+    from types import SimpleNamespace
+
+    from deixon_engine.mcp.server import _inputs_for, _proposal_index
+    from deixon_engine.refine.begin import note_stateless
+
+    if lang in _NEEDS and shutil.which(_NEEDS[lang]) is None:
+        pytest.skip(f"needs {_NEEDS[lang]}")
+    monkeypatch.setenv("DX_NODE_CACHE", "0")
+    root, fn, src, old, new = _lang_tree(tmp_path / lang, lang)
+    note_stateless(str(root), "the owed-feed language test drives sweeps")
+    assert _inputs_for(str(root))[1] == lang
+    shape = SimpleNamespace(functions=[fn], writers={}, container_callers={})
+    _, index = _proposal_index(str(root))
+    assert fn in index.symbols
+    recorded = code_hash(index, shape)
+    if lang != "python":       # the precondition that makes this test bite: the Python index disagrees
+        assert code_hash(build_index(str(root)), shape) != recorded
+    ids = ["sl-fals0000", "sl-choice000", "sl-x1", "sl-x2"]
+    _write(root, ids, hashes={"sl-fals0000": recorded})
+    body = json.loads((root / ".deixon/slices/proposals.json").read_text())
+    for p in body["proposals"]:
+        p["functions"] = [fn]
+    (root / ".deixon/slices/proposals.json").write_text(json.dumps(body))
+    choose_slices(root, ["sl-choice000"], [{"id": "sl-x1", "reason": "r"}, {"id": "sl-x2", "reason": "r"}],
+                  screened=[{"id": "sl-fals0000", "verdict": "falsified", "reason": FALSIFIED_WHY},
+                            *_screen("sl-choice000")])
+    assert _records(root)[-1]["code_hashes"]["sl-fals0000"] == recorded
+    sweep = _tool_fn("next_sweep_modules")
+    out = sweep(root=str(root))
+    assert "refused" not in out, out
+    assert [d["id"] for d in out["owed_proposals"]] == []          # unchanged code: settled, not lapsed
+    src.write_text(src.read_text().replace(old, new, 1))
+    out = sweep(root=str(root))
+    assert "refused" not in out, out
+    assert [(d["id"], d["why"]) for d in out["owed_proposals"]] == [("sl-fals0000", ["lapsed-settlement"])]
+
+
+# ------------------------------------------------------------------ the page turns per run (F2), and F3-F5
+
+
+def _run(root: Path, at: float) -> None:
+    """Begin a run at ``at`` (fixture construction: ``choose_slices`` stamps its record with it)."""
+    _set_entry(root, at)
+
+
+def test_choose_stamps_its_record_with_the_run(tmp_path):
+    ids = [f"sl-{c * 10}" for c in "abcdef"]
+    root = _write(tmp_path / "plain", ids)
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)
+    assert "run_at" not in _records(root)[-1]                 # outside a run: unstamped
+    _run(root, 1700000000.0)
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)
+    assert _records(root)[-1]["run_at"] == 1700000000.0
+    (root / ".deixon" / "entry.json").write_text(
+        json.dumps({"goal": "g", "entry": "E1", "skill": "s", "at": "yesterday"}) + "\n")
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)                    # an unreadable entry does not block the choice
+    assert "run_at" not in _records(root)[-1]
+
+
+def test_the_page_turns_once_per_run_however_many_choices_it_records(tmp_path):
+    scored = [f"sl-owed-{i:02d}" for i in range(12)]          # 3 pages of 5
+    root = _write(tmp_path, ["sl-top-0", "sl-top-1", *scored])
+    screened = _screen("sl-top-0", "sl-top-1")
+    skipped = [{"id": "sl-top-1", "reason": "r"}]
+
+    def choose(stamp):
+        choose_slices(root, ["sl-top-0"], skipped, screened=screened, below_screen_reason=WHY)
+        _retime(root, len(_records(root)) - 1, stamp)
+
+    def page():
+        return [d["id"] for d in owed_due(root) if d["track"] == "scored"]
+
+    _run(root, _epoch(T0) - 60)                               # run A owes all twelve
+    choose(T0)
+    _run(root, _epoch(T0) + 3600)                             # run B: the first page
+    assert page() == scored[:5]
+    choose(T1)
+    choose(T1)                                                # two choose calls in run B
+    assert page() == scored[:5]                               # the same page all run long
+    _run(root, _epoch(T1) + 3600)                             # run C: the next page, not the one after
+    assert page() == scored[5:10]
+    _run(root, _epoch(T2) + 3600)                             # run D: run C recorded no choice
+    assert page() == scored[5:10]
+    choose(T3)
+    _run(root, _epoch(T3) + 3600)                             # run E: run D chose once
+    assert page() == scored[10:]
+
+
+def test_debt_re_owed_this_run_stays_due_and_new_debt_waits(tmp_path):
+    ids = [f"sl-{c * 10}" for c in "abcdef"]
+    root = _write(tmp_path, ids)
+    _run(root, _epoch(T0) - 60)
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)
+    _retime(root, 0, T0)
+    _run(root, _epoch(T0) + 3600)
+    assert [d["id"] for d in owed_due(root)] == ids[2:]
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)                    # this run re-owes them below the screen
+    _retime(root, 1, T1)
+    assert [d["id"] for d in owed_due(root)] == ids[2:]       # still due: first owed in an earlier run
+    fresh = _write(tmp_path / "fresh", ids)
+    _run(fresh, _epoch(T0) - 60)
+    choose_slices(fresh, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)
+    _retime(fresh, 0, T0)
+    assert owed_due(fresh) == []                              # first owed this run: not yet due
+
+
+def test_an_examined_skip_clears_an_earlier_below_screen_debt(tmp_path):
+    ids = [f"sl-{c * 10}" for c in "abcdef"]
+    root = _write(tmp_path, ids)
+    choose_slices(root, [ids[0]], [{"id": ids[1], "reason": "r"}], screened=_screen(*ids[:2]),
+                  below_screen_reason=WHY)
+    _retime(root, 0, T0)
+    p = root / ".deixon/slices/choices.jsonl"                 # run N+1 read ids[2] and skipped it with a reason
+    rec = {"time": T1, "chosen": [], "screen": [],
+           "skipped": [{"id": ids[2], "rank": 3, "reason": "read it: one writer only"}]}
+    with p.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, sort_keys=True) + "\n")
+    _set_entry(root, _epoch(T1) + 3600)
+    assert [d["id"] for d in owed_due(root)] == ids[3:]
+
+
+def test_propose_refuses_a_bad_entry_before_writing_proposals(tmp_path):
+    from deixon_engine.refine.begin import note_stateless
+
+    root = _tiny_tree(tmp_path / "project")
+    note_stateless(str(root), "the owed-feed tool test drives one propose")
+    (root / ".deixon" / "entry.json").write_text(
+        json.dumps({"goal": "g", "entry": "E1", "skill": "s", "at": "yesterday"}) + "\n")
+    out = _tool_fn("propose_slices")(root=str(root))
+    assert out.get("refused") == "StateTreeRefused", out
+    assert not (root / ".deixon" / "slices" / "proposals.json").exists()
+
+
+# ------------------------------------------------------------------ mutation rows: each fix, removed, reddens its test
+
+_SERVER = "src/deixon_engine/mcp/server.py"
+_REFUT = "src/deixon_engine/survey/refutations.py"
+_SLICES = "src/deixon_engine/survey/slices.py"
+
+MUTATIONS = {
+    "sweep-hashes-on-the-python-index": {
+        "rel": _SERVER,
+        "old": "            _, lapse_index = _proposal_index(root)\n",
+        "new": "            lapse_index = build_index(root)\n",
+        "test": "test_sweep_lapses_read_the_index_propose_hashes_on",
+    },
+    "page-turns-per-record": {
+        "rel": _REFUT,
+        "old": "        page = (_runs_since(records, first, run_start) - 1) % pages\n",
+        "new": "        page = (len(records) - 1 - first) % pages\n",
+        "test": "test_the_page_turns_once_per_run_however_many_choices_it_records",
+    },
+    "choice-records-unstamped": {
+        "rel": _SLICES,
+        "old": "**_run_stamp(root),\n",
+        "new": "\n",
+        "test": "test_choose_stamps_its_record_with_the_run",
+    },
+    "re-owed-debt-filtered-on-its-latest-owing": {
+        "rel": _REFUT,
+        "old": "        owed = {i: o for i, o in owed.items() if o[\"first_since\"] < run_start}\n",
+        "new": "        owed = {i: o for i, o in owed.items() if o[\"since\"] < run_start}\n",
+        "test": "test_debt_re_owed_this_run_stays_due_and_new_debt_waits",
+    },
+    "examined-skip-keeps-the-debt": {
+        "rel": _REFUT,
+        "old": "                owed.pop(k[\"id\"], None)       # an explicit or below-budget skip was examined: not debt\n",
+        "new": "                pass\n",
+        "test": "test_an_examined_skip_clears_an_earlier_below_screen_debt",
+    },
+    "entry-read-after-the-save": {
+        "rel": _SERVER,
+        "old": "        run_start = run_started_at(root)   # a malformed entry.json refuses here, before proposals.json is written\n",
+        "new": "        run_start = None\n",
+        "test": "test_propose_refuses_a_bad_entry_before_writing_proposals",
+    },
+}
+
+_REPO = Path(__file__).resolve().parents[1]
+
+
+def test_mutation_rows_have_unique_anchors_and_named_tests():
+    assert len(MUTATIONS) == 6
+    for name, row in MUTATIONS.items():
+        text = (_REPO / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
+        assert row["new"] != row["old"], name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def _run_test_against(src: Path, test: str):
+    """Run one test of this file with ``deixon_engine`` imported from ``src`` (no ini file, so the repository's
+    ``pythonpath = ["src"]`` cannot put the healthy tree back in front of the copy)."""
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ, PYTHONPATH=str(src))
+    probe = "import deixon_engine; print(deixon_engine.__file__)"
+    where = subprocess.run([sys.executable, "-B", "-c", probe], env=env, cwd=str(src.parent),
+                           capture_output=True, text=True, timeout=60).stdout.strip()
+    assert where.startswith(str(src)), (where, src)
+    return subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-c", os.devnull, "-p", "no:cacheprovider",
+                           "--rootdir", str(src.parent), f"{Path(__file__).resolve()}::{test}"],
+                          env=env, cwd=str(src.parent), capture_output=True, text=True, timeout=900)
+
+
+def test_mutation_rows_bite(tmp_path):
+    """Each row, applied to a copy of ``src/``, turns its named test red; the unmutated copy keeps it green."""
+    import shutil
+
+    for name, row in MUTATIONS.items():
+        for mutate in (True, False):
+            src = tmp_path / name / "src"
+            shutil.copytree(_REPO / "src", src, ignore=shutil.ignore_patterns("__pycache__"))
+            if mutate:
+                target = src.parent / row["rel"]
+                text = target.read_text()
+                target.write_text(text.replace(row["old"], row["new"], 1))
+            run = _run_test_against(src, row["test"])
+            if mutate:
+                assert run.returncode != 0 and " failed" in run.stdout, \
+                    f"{name}: {row['test']} stayed green\n{run.stdout[-2000:]}"
+            else:
+                assert run.returncode == 0, (name, run.stdout[-2000:])
+            shutil.rmtree(src.parent)
