@@ -19,7 +19,8 @@ of its functions, its writers and its container callers. A name the index lacks 
 Nothing is written by this module. The ledger is a view over ``choices.jsonl`` (one home per fact).
 
 The owed feed (``owed_due``) is the same kind of view, one home wider: owed below-screen skips from earlier
-runs plus lapsed settlements, oldest first, five per track per run, rotating. ``propose_slices`` surfaces it
+runs plus lapsed settlements, oldest first, five per track per run, the page turning once per run that recorded
+a choice. ``propose_slices`` surfaces it
 at the run's start; ``next_sweep_modules`` lists it beside its modules.
 """
 
@@ -207,18 +208,48 @@ def saved_lapsed(root: str | Path, index) -> list[dict]:
     return out
 
 
+def _run_key(idx: int, rec: dict):
+    """The run a choice record belongs to: its ``run_at`` (the run's ``entry.json`` start, stamped by
+    ``choose_slices``), or the record itself when it carries none (written before the stamp, or outside a run)."""
+    at = rec.get("run_at")
+    if isinstance(at, (int, float)) and not isinstance(at, bool):
+        return ("run", float(at))
+    return ("record", idx)
+
+
+def _runs_since(records: list[dict], first: int, run_start: float | None) -> int:
+    """How many earlier runs recorded a choice from record ``first`` on: the rotation's clock.
+
+    Records of the current run (``run_at`` equal to ``run_start``, or for an unstamped record a time at or after
+    it) do not count, so every call inside one run shows the same page; the next run counts this one."""
+    keys = set()
+    for idx in range(max(first, 0), len(records)):
+        rec = records[idx]
+        key = _run_key(idx, rec)
+        if run_start is not None:
+            current = key[1] >= run_start if key[0] == "run" else _record_epoch(rec) >= run_start
+            if current:
+                continue
+        keys.add(key)
+    return len(keys)
+
+
 def owed_due(root: str | Path, proposals=(), *, run_start: float | None = None) -> list[dict]:
     """The owed feed: owed skips plus lapsed settlements, oldest first, five per track per run, rotating.
 
     An owed skip is a ``skipped`` entry with ``below_screen: true`` whose record predates the run (``entry.json``'s
     ``at``, or ``run_start`` when given; without either, every owed skip is due) and which no later record chose
-    or screened. Below-budget and explicit skips were examined, so they are not debt. A lapsed settlement is a
+    or screened. Below-budget and explicit skips were examined, so they are not debt, and one clears an earlier
+    below-screen debt for the same id. A debt first owed in an earlier run stays due when this run re-owes it
+    below the screen again. A lapsed settlement is a
     proposal the ``proposals`` annotations mark ``settled.lapsed``; ``proposals`` are the current annotated
     proposal dicts (the live ranking at propose time, ``saved_lapsed`` at sweep time).
 
     Each track surfaces its oldest-owed first, at most the floor quota (5) per run; the page advances one per
-    choice record appended since the track's oldest due item, so runs rotate through the debt instead of
-    surfacing the same five forever. Membership is latest-word-wins (a choice or a screen verdict clears the
+    earlier run that recorded a choice since the track's oldest due item (runs are told apart by the ``run_at``
+    stamp ``choose_slices`` writes), so runs rotate through the debt instead of surfacing the same five forever,
+    however many choose calls a run makes. Every call inside one run shows the same page; a run that records
+    no choice does not turn it. Membership is latest-word-wins (a choice or a screen verdict clears the
     debt); age is first-word-wins (a debt re-owed every run still ages from its first owing, so the page keeps
     turning). Returns ``[{id, track, why, since, at, reasons}]``: ``why`` names the applicable halves
     (``owed-skip``, ``lapsed-settlement``), ``since`` orders oldest first, ``reasons`` carries each half's
@@ -239,13 +270,15 @@ def owed_due(root: str | Path, proposals=(), *, run_start: float | None = None) 
             if isinstance(s, dict) and s.get("id"):
                 owed.pop(s["id"], None)
         for k in rec.get("skipped") or []:
-            if isinstance(k, dict) and k.get("id") and k.get("below_screen"):
+            if isinstance(k, dict) and k.get("id") and not k.get("below_screen"):
+                owed.pop(k["id"], None)       # an explicit or below-budget skip was examined: not debt
+            elif isinstance(k, dict) and k.get("id"):
                 prev = owed.get(k["id"])
                 first = (prev["first_idx"], prev["first_since"], prev["first_at"]) if prev else (idx, since, at)
                 owed[k["id"]] = {"first_idx": first[0], "first_since": first[1], "first_at": first[2],
                                  "since": since, "reason": k.get("reason", "")}
-    if run_start is not None:
-        owed = {i: o for i, o in owed.items() if o["since"] < run_start}
+    if run_start is not None:             # debt first owed in an earlier run, even when this run re-owed it
+        owed = {i: o for i, o in owed.items() if o["first_since"] < run_start}
     falsified: dict[str, dict] = {}       # id -> latest screen verdict is falsified, with its first falsifying
     for idx, rec in enumerate(records):
         at, since = rec.get("time"), _record_epoch(rec)
@@ -293,7 +326,7 @@ def owed_due(root: str | Path, proposals=(), *, run_start: float | None = None) 
         items = sorted(groups[track], key=lambda kv: (kv[1]["since"], kv[0]))
         pages = (len(items) + FLOOR_QUOTA - 1) // FLOOR_QUOTA
         first = min(d["idx"] for _, d in items)
-        page = (len(records) - 1 - first) % pages
+        page = (_runs_since(records, first, run_start) - 1) % pages
         for i, d in items[page * FLOOR_QUOTA:(page + 1) * FLOOR_QUOTA]:
             out.append({"id": i, "track": track, "why": d["why"], "since": d["since"],
                         "at": d["at"], "reasons": d["reasons"]})
