@@ -65,6 +65,7 @@ from ..index.python import CodeIndex, bundle_name
 from ..index.tree import tree_index
 from ..skeleton import tagged_forms
 from ..skeleton.tla import generate as generate_skeleton
+from ..skeleton.tla import require_agent_action
 from .implications import alloy_entry, tla_entry
 from .equivalence import check_pair as _check_equivalence
 from .equivalence import three_way_omitted_line as _three_way_omitted
@@ -420,6 +421,7 @@ def _check(index, bundle, spec: Path, model, touched_mods=(), keep: dict | None 
     try:
         v, run, notes = check_module_spec(index, bundle, spec, spec.with_suffix(".cfg"), model, falsify=False,
                                           touched=list(touched_mods))
+        require_agent_action(spec, v.outcome)     # a clean run on an unwritten skeleton is not a side's verdict
         if keep is not None:                      # the run behind the verdict, for its implications
             keep["run"] = run
         return _summary(v)

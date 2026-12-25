@@ -241,13 +241,29 @@ def _try_apalache_escalation(module: Path, mod: TlaModule, conf: TlcConfig,
     return verdict, run
 
 
-def check_tla(module: str | Path, cfg: str | Path, *, profile: str, neighbours: Mapping[str, str],
-              requirement_ids: set[str] | None = None, code_symbols: set[str] | None = None,
-              sentences: dict[str, str] | None = None, timeout: float = 300,
-              falsify: bool = True, library: list | None = None,
-              code_root: str | Path | None = None, code_index=None,
-              backend: str = "auto", apalache_length: int = 10,
-              apalache_timeout: float | None = None) -> tuple[Verdict, TLCRun]:
+def check_tla(module: str | Path, cfg: str | Path, **kw) -> tuple[Verdict, TLCRun]:  # signature: _check_tla
+    """``_check_tla``, with the spec's placeholder census (``survey.coverage.placeholder_census``) on the verdict
+    of every exit. It reports and refuses nothing: the refusal (``skeleton.tla.require_agent_action``) is placed
+    at the surfaces that finalise a clean verdict, never here, because ``tla_check`` and the other callers share
+    this function."""
+    verdict, run = _check_tla(module, cfg, **kw)
+    from dataclasses import replace
+
+    from .survey.coverage import placeholder_census
+    try:
+        census = placeholder_census(Path(module).read_text()).to_dict()
+    except (OSError, UnicodeDecodeError):
+        census = None
+    return replace(verdict, placeholders=census), run
+
+
+def _check_tla(module: str | Path, cfg: str | Path, *, profile: str, neighbours: Mapping[str, str],
+               requirement_ids: set[str] | None = None, code_symbols: set[str] | None = None,
+               sentences: dict[str, str] | None = None, timeout: float = 300,
+               falsify: bool = True, library: list | None = None,
+               code_root: str | Path | None = None, code_index=None,
+               backend: str = "auto", apalache_length: int = 10,
+               apalache_timeout: float | None = None) -> tuple[Verdict, TLCRun]:
     if backend not in ("auto", "tlc", "apalache"):
         raise ValueError(f"backend must be 'auto', 'tlc' or 'apalache', got {backend!r}")
     _refuse_oversized(module, cfg)

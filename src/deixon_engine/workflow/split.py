@@ -315,8 +315,11 @@ def split_skeleton(root: str | Path, module: str | Path, cfg: str | Path,
                                      ("not-checked", tags.not_checked),
                                      ("question", tags.question)]
                       if v} | ({"bound"} if tags.bound else set()))
+    # the source's origin, as plain words (a second @origin tag would replace the step's own): the placeholder
+    # census counts a step as the agent's only when its source was (survey/coverage.py placeholder_census)
+    source_origin = tags.origin or "agent"
     def _step_comment(at_line):
-        lines = [f"\\* Mechanical split of {action} (S3d).", "\\* @origin generated"]
+        lines = [f"\\* Mechanical split of {action} (S3d), source origin {source_origin}.", "\\* @origin generated"]
         if tags.req:
             lines.append(f"\\* @req {' '.join(tags.req)}")
         if code_line:

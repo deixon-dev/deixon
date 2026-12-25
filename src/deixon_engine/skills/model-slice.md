@@ -62,7 +62,10 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   its candidate actions and its state items are declared. `functions` (dotted names,
   private ones included; a `#<line>` suffix is dropped) and `module` (the spec's name) do the
   same by hand. Without either the tool makes one skeleton for the whole bundle, a `FALSE`
-  placeholder per exported operation: fit for a small module only.
+  placeholder per exported operation: fit for a small module only. The header's last line counts
+  them (`placeholders when last generated or merged: 4 of 5 actions are FALSE, ...`), and the result
+  carries the same figure under `placeholders`; the line is as of the last generation or merge, and a
+  check warns (`PLACEHOLDER-LINE-STALE`) when your edits have moved it.
 - The file lands in the bundle's spec directory: `<module>.tla` in the `.deixon/`
   directory beside the bundle's first package (`code/pkg/.deixon/`, or
   `code/pkg/sub/.deixon/` for a bundle `pkg.sub+...`), never the repository root's.
@@ -85,7 +88,15 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - You MAY delete any generated element the property does not need: a variable, a constant,
   a placeholder action. A regeneration merged onto your spec (write=True) does not add back a
   variable or constant your spec does not declare, nor one whose `@code` target your own
-  variable already models; it lists each under `skipped`.
+  variable already models; it lists each under `skipped`. A deleted placeholder action does come
+  back on such a merge, `FALSE` and `@not-checked` again: harmless once one action is yours, since it
+  models nothing and changes no verdict; delete it again or leave it.
+- A clean verdict on a skeleton in which no action is yours (every action still a `FALSE`
+  placeholder or a generated transition, a split of one included) is refused with
+  `PlaceholderRefused` by `module_check`, `review_diff`, interface rechecks, `verify_external_finding`
+  and `verify_fix`; `tla_check` reports the count and refuses nothing. The refusal lifts on an action you
+  write, or on a generated transition retagged `@origin agent` once it models what the property needs. The scope gate counts
+  a slice writer as modelled only by a written action: its placeholder's `@code` models nothing.
 - `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with
   your own definition (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is
   the number of copies of the per-instance state; for a library where one shared object is
@@ -108,7 +119,7 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
     cfg as `PROPERTY`; then show it falsifiable (section 4): without the fairness it must fail;
   - a failure the person says the code must survive (`failure:<kind>` yes) is a `FALSE` placeholder
     (`WorkerCrash(w)`, `ConnDrop`, `PeerSilent`, `PeerRestart`, `Restart`, `HostilePeer`, `SigTerm`)
-    with its effect and the tag to cite. Write it into `Next` when the property is about surviving
+    with its effect and the tag to cite, counted in the header's placeholder line like any other. Write it into `Next` when the property is about surviving
     it; never put it under fairness; cite the code that observes it on a comment line of its own:
     `@code <module.Class.method>` for project code, and `@code <library.Class.method>` for a library call
     (`@code multiprocessing.Process.is_alive`). `@external` classifies a VARIABLE only: on an action the lint

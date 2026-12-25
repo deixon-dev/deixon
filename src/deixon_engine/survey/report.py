@@ -34,8 +34,8 @@ checked: ``<Spec>.cfg``, ``<Spec>_<suffix>.cfg``, a cfg whose ``\\* @spec <Spec>
 (``tla.cfg.cfg_owner``: the longest exact module name, never a bare prefix), and any other cfg
 beside it whose operator names only that spec defines (finding, confirmation and reproduction
 records name no cfg, so this is how a freely named one is found); a cfg none of these pair is
-listed under ``depth.unpaired_cfgs``. A skeleton placeholder (``Init == FALSE``, or every action
-a placeholder) is not a spec yet and is skipped.
+listed under ``depth.unpaired_cfgs``. A skeleton placeholder (``Init == FALSE``, or a spec from a
+skeleton in which no action is the agent's: ``coverage.is_unwritten``) is not a spec yet and is skipped.
 
 **Re-checks are cached.** A spec and cfg are re-checked only when their content, the other specs
 and cfgs beside them, the published interfaces they read, the source of the code their ``@code``
