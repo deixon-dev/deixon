@@ -25,7 +25,10 @@ from deixon_engine.guard.jit import (
     SIM_SURFACE_K,
     SimLogRefused,
     _sim_append_if_absent,
+    _sim_append_unlocked,
     _sim_archive_ids,
+    _sim_check_digest,
+    _sim_compact_unlocked,
     _sim_lines,
     _sim_shown,
     append_sim_entry,
@@ -415,6 +418,30 @@ def test_a_digest_carrying_an_entry_id_refuses_at_both_readers(tmp_path):
         sim_compact(root)
 
 
+def test_the_unlocked_append_refuses_an_id_written_twice(tmp_path):
+    """``_sim_append_unlocked`` (the body ``append_sim_entry`` runs under the lock) is named inside ``pytest.raises``."""
+    root = tmp_path / "project"
+    entry = _entry("fp-twice", "ruling-fp-twice-0", "2026-11-03T10:00:00+00:00")
+    _sim_append_unlocked(root, entry)
+    with pytest.raises(SimLogRefused, match="a sim entry is written once"):
+        _sim_append_unlocked(root, entry)
+    assert len(_live_file(root)) == 1
+
+
+def test_the_digest_check_refuses_a_digest_missing_keys():
+    """``_sim_check_digest``, called alone, refuses a line that only claims to be a digest."""
+    with pytest.raises(SimLogRefused, match="compaction digest without"):
+        _sim_check_digest(1, {"kind": "compaction", "folded": 1})
+
+
+def test_the_unlocked_compaction_refuses_a_line_that_is_not_an_entry(tmp_path):
+    """``_sim_compact_unlocked`` (the body ``sim_compact`` runs under the lock) is named inside ``pytest.raises``."""
+    root = _tree_with(tmp_path, "notentry-unlocked", '{"x": 1}\n')
+    with pytest.raises(SimLogRefused, match="is not a sim entry"):
+        _sim_compact_unlocked(root)
+    assert sim_path(root).read_text() == '{"x": 1}\n'
+
+
 # ------------------------------------------------------------------ mutation rows: each fix, removed, reddens its test
 
 _JIT = "src/deixon_engine/guard/jit.py"
@@ -468,13 +495,31 @@ MUTATIONS = {
         "new": "    if False:\n",
         "test": "test_a_digest_carrying_an_entry_id_refuses_at_both_readers",
     },
+    "unlocked-append-takes-a-duplicate": {
+        "rel": _JIT,
+        "old": "    if entry[\"id\"] in ids:\n",
+        "new": "    if False:\n",
+        "test": "test_the_unlocked_append_refuses_an_id_written_twice",
+    },
+    "digest-check-passes-missing-keys": {
+        "rel": _JIT,
+        "old": "        raise _sim_digest_refused(n, _DIGEST_KEYS - set(obj))\n",
+        "new": "        pass\n",
+        "test": "test_the_digest_check_refuses_a_digest_missing_keys",
+    },
+    "unlocked-compaction-takes-a-non-entry": {
+        "rel": _JIT,
+        "old": "        elif not isinstance(obj, dict) or not obj.get(\"id\"):\n",
+        "new": "        elif False:\n",
+        "test": "test_the_unlocked_compaction_refuses_a_line_that_is_not_an_entry",
+    },
 }
 
 _REPO = Path(__file__).resolve().parents[1]
 
 
 def test_mutation_rows_have_unique_anchors_and_named_tests():
-    assert len(MUTATIONS) == 8
+    assert len(MUTATIONS) == 11
     for name, row in MUTATIONS.items():
         text = (_REPO / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
