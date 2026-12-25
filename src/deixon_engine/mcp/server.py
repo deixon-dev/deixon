@@ -1268,8 +1268,8 @@ async def _refreeze_note(root: str, ctx) -> tuple[dict | None, dict]:
     why = why_not(root) or "the frozen file changed"
     about = {"sha_frozen": rec.get("sha256"), "sha_now": now, "why_not": why}
     frozen = rec.get("sha256")
-    question = (f"Re-freeze the answers file as it is now (sha256 {now[:12]}; frozen: "
-                f"{frozen[:12] if frozen else 'no file'})? {why}. A yes counts only for these bytes.")
+    question = (f"Re-freeze answers file {now[:12]} (frozen {frozen[:12] if frozen else 'none'})? "
+                f"{why}. Yes binds these bytes.")      # fits the 280-character form for every asked why_not
     unaskable = _elicitation_ready(ctx) if ctx is not None else "no MCP client: the person cannot be asked here"
     if unaskable:
         _ask_record(root, "refreeze", about, question, "refused", unaskable)

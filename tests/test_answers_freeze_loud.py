@@ -199,8 +199,8 @@ def test_fresh_with_the_persons_yes_re_freezes(tmp_path, tools):
     old = F.record(tmp_path)["sha256"]
     _write(tmp_path, {"usage": {"shop.inventory.Inventory": "loop"}})
     out = _begin(tools, tmp_path, fresh=True, ctx=_person("yes"))
-    assert f"Re-freeze the answers file as it is now (sha256 {F.file_sha(tmp_path)[:12]}; frozen: {old[:12]})?" \
-        in _person.shown[0] and "A yes counts only for these bytes." in _person.shown[0]
+    assert f"Re-freeze answers file {F.file_sha(tmp_path)[:12]} (frozen {old[:12]})?" \
+        in _person.shown[0] and "Yes binds these bytes." in _person.shown[0]
     rec = F.record(tmp_path)
     assert rec["source"] == "person" and rec["sha256"] == F.file_sha(tmp_path)
     assert rec["previous_sha256"] == old and rec["evidence"]["client"] == "scripted"
@@ -346,7 +346,7 @@ def test_no_after_a_first_read_names_removing_the_file(tmp_path, tools):
     out = _begin(tools, tmp_path, fresh=True, ctx=_person("no"))
     assert out["refused"] == "RefreezeNeedsThePerson"
     assert "remove the file to stop the warning" in out["reason"] and "restore" not in out["reason"]
-    assert "frozen: " in _person.shown[0] and F.record(tmp_path)["source"] == F.FIRST_READ
+    assert "(frozen " in _person.shown[0] and F.record(tmp_path)["source"] == F.FIRST_READ
 
 
 # --- the flag: late() alone, already-answered replies, a deleted file (review A2, A3) ------------------------
@@ -488,7 +488,7 @@ def _probe_typed_already(mod, root):
     root.mkdir(parents=True)
     _answered_then(root, True)
     out = mod.headless_answer("answer_question", _ALREADY["answer_question"](root), elicitable=False)
-    assert out["freeze_changed"] is True
+    assert out.get("freeze_changed") is True
 
 
 def _probe_no_way_out(mod, root):
