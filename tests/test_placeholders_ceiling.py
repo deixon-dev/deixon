@@ -218,7 +218,7 @@ def probe_f5_census(tmp: Path):
         text = write_action(text, op, "UNCHANGED vars")
     c = cov.placeholder_census(text)
     assert (c.count, c.of, c.placeholders) == (1, 6, ("WorkerCrash",)), c
-    assert c.agent_actions == 4
+    assert c.agent_actions == 2           # Finish and Start; Bump and Reset are written but Next never takes them
     path, _ = put_spec(tmp, "Pkg", text)
     assert sk_tla.require_agent_action(path, "clean") is None
 
@@ -329,6 +329,91 @@ def probe_tla_check_out(tmp: Path):
     assert out.get("outcome") == "clean", out
     assert (out["placeholders"]["count"], out["placeholders"]["of"]) == (4, 5)
     assert out["distinct_states"] and out["distinct_states"] > 1
+
+
+TERM_JOBS = '''class Job:
+    def __init__(self):
+        self.status = "new"
+        self.count = 0
+
+    def end(self):
+        self.status = "ended"
+
+    def exit(self):
+        self.status = "exited"
+
+    def bump(self):
+        self.count += 1
+'''
+TERM_FUNCTIONS = ["pkg.jobs.Job.end", "pkg.jobs.Job.exit"]
+
+
+def term_slice(tmp: Path) -> str:
+    """A per-slice skeleton for two methods whose names are terminal program-counter words (End, Exit)."""
+    (tmp / "pkg").mkdir(parents=True, exist_ok=True)
+    (tmp / "pkg" / "__init__.py").write_text("")
+    (tmp / "pkg" / "jobs.py").write_text(TERM_JOBS)
+    ix = build_index(tmp)
+    return sk_tla.generate(ix, ix.bundles[0], functions=TERM_FUNCTIONS, module="JobEnd", slice_id="sl-end").text
+
+
+def probe_terminal_placeholders(tmp: Path):
+    """End and Exit as generated are FALSE placeholders: counted by their content, not skipped by their name."""
+    text = term_slice(tmp)
+    c = cov.placeholder_census(text)
+    assert (c.count, c.of, c.placeholders) == (2, 2, ("End", "Exit")), c
+    assert cov.census_line(text) == (2, 2)
+    path, _ = put_spec(tmp, "JobEnd", text.replace("Init == FALSE", "Init == TRUE"))
+    with pytest.raises(sk_tla.PlaceholderRefused, match="2 of 2"):
+        sk_tla.require_agent_action(path, "clean")
+
+
+def probe_terminal_written(tmp: Path):
+    """End and Exit written by the agent (their @code kept) and in Next: two agent actions, not refused."""
+    text = term_slice(tmp).replace("Init == FALSE", "Init == TRUE")
+    for op in ("End", "Exit"):
+        text = write_action(text, op, "UNCHANGED vars")
+    assert "Next == FALSE" in text
+    text = text.replace("Next == FALSE", "Next == \\E t \\in Threads : End(t) \\/ Exit(t)")
+    c = cov.placeholder_census(text)
+    assert (c.count, c.of, c.agent_actions) == (0, 2, 2), c
+    path, _ = put_spec(tmp, "JobEnd", text)
+    assert sk_tla.require_agent_action(path, "clean") is None
+
+
+def probe_unreached_stub(tmp: Path):
+    """An agent definition Next never takes lifts nothing; the same definition in Next does."""
+    text = checkable(bundle_text(job_tree(tmp)))
+    stub = "Stutter == UNCHANGED vars\n\n\\* @origin generated\nNext =="
+    text = text.replace("\\* @origin generated\nNext ==", stub)
+    assert "Stutter ==" in text
+    assert cov.placeholder_census(text).agent_actions == 0
+    path, _ = put_spec(tmp, "Pkg", text)
+    with pytest.raises(sk_tla.PlaceholderRefused):
+        sk_tla.require_agent_action(path, "clean")
+    taken = text.replace("        \\/ Done", "        \\/ Stutter\n        \\/ Done")
+    assert cov.placeholder_census(taken).agent_actions == 1
+
+
+def probe_string_prime(tmp: Path):
+    """An apostrophe in a string literal or a comment is no prime; a real prime still is."""
+    assert not cov._is_written_action('"job\'s state"')
+    assert not cov._is_written_action('x = "a" \\* x\' later')
+    assert cov._is_written_action("x' = 1 \\* it's")
+    assert cov._is_written_action('x\' = "job\'s"')
+
+
+def probe_split_line(tmp: Path):
+    """A split of a spec whose header carries the census line leaves the line true, so no stale warning."""
+    spec, cfg = _oversell(tmp, None)
+    text = spec.read_text()
+    stale = "\\* placeholders when last generated or merged: 0 of 9 actions are FALSE, not in Next, not checked"
+    spec.write_text(text.replace("EXTENDS Integers", stale + "\nEXTENDS Integers", 1))
+    out = split_mod.split_skeleton(tmp, spec, cfg, "Reserve")
+    after = Path(out["module"]).read_text()
+    c = cov.placeholder_census(after)
+    assert cov.census_line(after) == (c.count, c.of), [ln for ln in after.splitlines() if "placeholders" in ln]
+    assert tla_lints.placeholder_line_stale(read_module(after)) == []
 
 
 def _oversell(tmp: Path, origin: str | None) -> tuple[Path, Path]:
@@ -579,6 +664,26 @@ def test_interface_recheck_client_with_no_agent_action_blocks(tmp_path, monkeypa
     assert out["rechecked"]["pkg"]["verdict"] == "pass"
 
 
+def test_terminal_named_placeholders_are_counted(tmp_path):
+    probe_terminal_placeholders(tmp_path)
+
+
+def test_terminal_named_agent_actions_lift_the_refusal(tmp_path):
+    probe_terminal_written(tmp_path)
+
+
+def test_a_definition_next_never_takes_lifts_nothing(tmp_path):
+    probe_unreached_stub(tmp_path)
+
+
+def test_a_quoted_apostrophe_is_no_prime(tmp_path):
+    probe_string_prime(tmp_path)
+
+
+def test_split_refreshes_the_census_line(tmp_path):
+    probe_split_line(tmp_path)
+
+
 def test_split_of_an_agent_action_counts_as_the_agents(tmp_path):
     probe_split_of_agent_action(tmp_path)
 
@@ -607,6 +712,23 @@ LINTS = "deixon_engine.lints.tla"
 SPLIT = "deixon_engine.workflow.split"
 
 MUTATIONS = {
+    "terminal-name-skips-placeholders": {
+        "edits": [(CENSUS, "        if name in CENSUS_STRUCTURAL:\n            continue\n",
+                   "        if name in CENSUS_STRUCTURAL or name.lower() in TERMINAL_PCS:\n            continue\n")],
+        "probe": probe_terminal_placeholders},
+    "terminal-name-skips-agent-actions": {
+        "edits": [(CENSUS, "        if name.lower() in TERMINAL_PCS and not tags.code:\n",
+                   "        if name.lower() in TERMINAL_PCS:\n")],
+        "probe": probe_terminal_written},
+    "unreached-definitions-count": {
+        "edits": [(CENSUS, "        if reached is not None and name not in reached:\n", "        if False:\n")],
+        "probe": probe_unreached_stub},
+    "string-literals-kept": {
+        "edits": [(CENSUS, "    code = _TAIL_COMMENT.sub(\"\", _STRING.sub('\"\"', body))\n", "    code = body\n")],
+        "probe": probe_string_prime},
+    "split-leaves-the-line-stale": {
+        "edits": [(SPLIT, "    if CENSUS_LINE.search(text):\n", "    if False:\n")],
+        "probe": probe_split_line},
     "census-counts-every-code-definition": {
         "edits": [(CENSUS, "        if not _is_written_action(body):\n            continue\n",
                    "        if not _is_written_action(body) and not tags.code:\n            continue\n")],
@@ -723,7 +845,7 @@ def _run_probe(row, tmp: Path, monkeypatch):
 
 
 def test_every_mutation_row_bites(tmp_path, monkeypatch):
-    assert len(MUTATIONS) == 16
+    assert len(MUTATIONS) == 21
     for name, row in MUTATIONS.items():
         _run_probe(row, tmp_path / name / "healthy", monkeypatch)
         saved = _mutate(row["edits"])

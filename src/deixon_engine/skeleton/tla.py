@@ -2809,8 +2809,8 @@ def require_agent_action(module: str | Path, outcome: str) -> None:
     names = f" ({', '.join(c.placeholders)})" if c.placeholders else ""
     raise PlaceholderRefused(f"cannot claim clean: {Path(module).name} descends from a skeleton and no action in "
                              f"it is the agent's (placeholders: {c.count} of {c.of}{names}; any other action is a "
-                             "generated transition): write an action, or retag a generated one `@origin agent` "
-                             "once it models what the property needs")
+                             "generated transition, or one Next never takes): write an action Next takes, or retag "
+                             "a generated one `@origin agent` once it models what the property needs")
 
 
 def _agent_marked(comments: list[str]) -> bool:

@@ -95,7 +95,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   placeholder or a generated transition, a split of one included) is refused with
   `PlaceholderRefused` by `module_check`, `review_diff`, interface rechecks, `verify_external_finding`
   and `verify_fix`; `tla_check` reports the count and refuses nothing. The refusal lifts on an action you
-  write, or on a generated transition retagged `@origin agent` once it models what the property needs. The scope gate counts
+  write that `Next` takes, or on a generated transition retagged `@origin agent` once it models what the
+  property needs; a definition `Next` never takes, or a prime inside a string, lifts nothing. The scope gate counts
   a slice writer as modelled only by a written action: its placeholder's `@code` models nothing.
 - `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with
   your own definition (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is
