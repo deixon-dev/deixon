@@ -11,6 +11,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -19,6 +24,7 @@ from deixon_engine.findings.store import DispositionLog
 from deixon_engine.guard.jit import (
     SIM_SURFACE_K,
     SimLogRefused,
+    _sim_append_if_absent,
     _sim_archive_ids,
     _sim_lines,
     _sim_shown,
@@ -254,3 +260,229 @@ def test_sim_compact_tool_answers_through_the_protocol(tmp_path):
     assert body == {"before_bytes": body["before_bytes"], "after_bytes": body["after_bytes"],
                     "folded": 1, "live": 1}
     assert body["after_bytes"] < body["before_bytes"]
+
+
+# ------------------------------------------------------------------ concurrency: one lock over every writer
+
+
+@pytest.mark.parametrize("writer", ["append_sim_entry", "_sim_append_if_absent"])
+def test_an_append_inside_the_compaction_window_survives(tmp_path, monkeypatch, writer):
+    """A second session's append that arrives between compaction's read and its replace is not erased.
+
+    The append is started from inside the window (the temp file's creation, after the read and the archive
+    append, before the ``os.replace``) on another thread. Under the shared lock it waits and lands after the
+    replace; without the lock it lands in the window and the rewrite erases it from the live file and the
+    archive alike. ``_sim_append_if_absent`` is golden intake's and ``sync_sim``'s writer."""
+    from deixon_engine.guard import jit
+
+    root = tmp_path / "project"
+    _chain(root, "fp-old", (3, 9))
+    late = _entry("fp-late", "ruling-late", "2026-11-20T10:00:00+00:00")
+    write = {"append_sim_entry": append_sim_entry, "_sim_append_if_absent": _sim_append_if_absent}[writer]
+    real_mkstemp = jit.tempfile.mkstemp
+    seen = {}
+
+    def in_the_window(*a, **kw):
+        t = threading.Thread(target=write, args=(root, late))
+        t.start()
+        t.join(timeout=1.0)
+        seen["waited"] = t.is_alive()
+        seen["thread"] = t
+        return real_mkstemp(*a, **kw)
+
+    monkeypatch.setattr(jit.tempfile, "mkstemp", in_the_window)
+    out = sim_compact(root)
+    seen["thread"].join(timeout=10)
+    assert not seen["thread"].is_alive()
+    assert out["folded"] == 1
+    live_ids = [e.get("id") for e in _live_file(root)]
+    archived = [e["id"] for e in _archive_file(root)]
+    assert late["id"] in live_ids, (live_ids, archived)
+    assert late["id"] not in archived
+    assert seen["waited"], "the append ran inside the compaction window instead of waiting for the lock"
+
+
+def test_two_processes_compacting_and_appending_lose_nothing(tmp_path):
+    """The lock is an OS ``flock`` on ``sim-log.lock``: a writer in another process waits on it too."""
+    from deixon_engine.guard.jit import _sim_locked
+
+    root = tmp_path / "project"
+    _chain(root, "fp-old", (3, 9))
+    late = _entry("fp-proc", "ruling-proc", "2026-11-21T10:00:00+00:00")
+    code = ("import json,sys; from deixon_engine.guard.jit import append_sim_entry; "
+            "append_sim_entry(sys.argv[1], json.loads(sys.argv[2]))")
+    import deixon_engine
+    env = dict(os.environ, PYTHONPATH=str(Path(deixon_engine.__file__).resolve().parents[1]))  # this run's src
+    with _sim_locked(root):
+        proc = subprocess.Popen([sys.executable, "-B", "-c", code, str(root), json.dumps(late)], env=env)
+        with pytest.raises(subprocess.TimeoutExpired):
+            proc.wait(timeout=1.5)      # held out while the lock is held
+        assert late["id"] not in {e.get("id") for e in _live_file(root)}
+    assert proc.wait(timeout=60) == 0
+    assert late["id"] in {e.get("id") for e in _live_file(root)}
+
+
+# ------------------------------------------------------------------ the archive travels with the log
+
+
+def test_a_missing_archive_refuses_by_name_at_every_read_point(tmp_path):
+    root = tmp_path / "project"
+    (root / ".deixon" / "findings").mkdir(parents=True)
+    log = DispositionLog(root / ".deixon" / "findings" / "dispositions.jsonl")
+    r1 = log.append(_ruling("fp-gone", "gone-r1"))
+    log.append(_ruling("fp-gone", "gone-r2", round="r2", supersedes=r1["id"]))
+    sim_surface(root, PROBLEM)
+    assert sim_compact(root)["folded"] == 1
+    sim_archive_path(root).unlink()
+    with pytest.raises(SimLogRefused, match="sim-log.archive.jsonl and that file is missing"):
+        _sim_archive_ids(root)
+    with pytest.raises(SimLogRefused, match="sim-log.archive.jsonl"):
+        sim_surface(root, PROBLEM)
+    with pytest.raises(SimLogRefused, match="sim-log.archive.jsonl"):
+        sim_selector_lines(root, PROBLEM)
+
+
+def test_a_short_archive_refuses_and_a_whole_one_reads(tmp_path):
+    root = tmp_path / "project"
+    _chain(root, "fp-short", (3, 9, 12))
+    assert sim_compact(root)["folded"] == 2
+    assert len(_archive_file(root)) == 2
+    _sim_archive_ids(root)                                   # whole: reads
+    first = sim_archive_path(root).read_text().splitlines(keepends=True)[0]
+    sim_archive_path(root).write_text(first)
+    with pytest.raises(SimLogRefused, match="holds 1"):
+        _sim_archive_ids(root)
+
+
+def test_a_log_without_digests_needs_no_archive(tmp_path):
+    root = tmp_path / "project"
+    _chain(root, "fp-plain", (3,))
+    assert _sim_archive_ids(root) == set()
+
+
+# ------------------------------------------------------------------ digest-line refusals, pinned at each reader
+
+
+def _tree_with(tmp_path, name, text):
+    root = tmp_path / name
+    (root / ".deixon").mkdir(parents=True)
+    (root / ".deixon" / "sim-log.jsonl").write_text(text)
+    return root
+
+
+def test_sim_lines_refuses_a_digest_missing_keys(tmp_path):
+    root = _tree_with(tmp_path, "baddigest", '{"kind": "compaction", "folded": 1}\n')
+    with pytest.raises(SimLogRefused, match="compaction digest without"):
+        _sim_lines(root)
+
+
+def test_sim_compact_refuses_a_line_that_is_not_an_entry(tmp_path):
+    root = _tree_with(tmp_path, "notentry", '{"x": 1}\n')
+    with pytest.raises(SimLogRefused, match="is not a sim entry"):
+        sim_compact(root)
+
+
+def test_a_digest_carrying_an_entry_id_refuses_at_both_readers(tmp_path):
+    root = tmp_path / "project"
+    _chain(root, "fp-forge", (3,))
+    entry = _live_file(root)[0]
+    forged = dict(entry, kind="compaction", folded=0, folded_sha256="0" * 64,
+                  archive="sim-log.archive.jsonl", live=1, at="2026-11-30T00:00:00+00:00")
+    sim_path(root).write_text(json.dumps(forged, sort_keys=True) + "\n")
+    with pytest.raises(SimLogRefused, match="carrying an entry id"):
+        _sim_lines(root)
+    with pytest.raises(SimLogRefused, match="carrying an entry id"):
+        sim_compact(root)
+
+
+# ------------------------------------------------------------------ mutation rows: each fix, removed, reddens its test
+
+_JIT = "src/deixon_engine/guard/jit.py"
+
+MUTATIONS = {
+    "compaction-without-the-lock": {
+        "rel": _JIT,
+        "old": "    with _sim_locked(root):\n        return _sim_compact_unlocked(root)\n",
+        "new": "    return _sim_compact_unlocked(root)\n",
+        "test": "test_an_append_inside_the_compaction_window_survives",
+    },
+    "append-without-the-lock": {
+        "rel": _JIT,
+        "old": "    with _sim_locked(root):\n        return _sim_append_unlocked(root, entry)\n",
+        "new": "    return _sim_append_unlocked(root, entry)\n",
+        "test": "test_two_processes_compacting_and_appending_lose_nothing",
+    },
+    "missing-archive-read-as-empty": {
+        "rel": _JIT,
+        "old": "    if not p.exists():\n        if owed:\n",
+        "new": "    if not p.exists():\n        if False:\n",
+        "test": "test_a_missing_archive_refuses_by_name_at_every_read_point",
+    },
+    "short-archive-accepted": {
+        "rel": _JIT,
+        "old": "    if len(lines) < owed:\n",
+        "new": "    if False:\n",
+        "test": "test_a_short_archive_refuses_and_a_whole_one_reads",
+    },
+    "digest-keys-unchecked": {
+        "rel": _JIT,
+        "old": "    if not _DIGEST_KEYS <= set(obj):\n        raise _sim_digest_refused(n, _DIGEST_KEYS - set(obj))\n",
+        "new": "    if False:\n        raise _sim_digest_refused(n, _DIGEST_KEYS - set(obj))\n",
+        "test": "test_sim_lines_refuses_a_digest_missing_keys",
+    },
+    "non-entry-line-unchecked": {
+        "rel": _JIT,
+        "old": "        elif not isinstance(obj, dict) or not obj.get(\"id\"):\n",
+        "new": "        elif False:\n",
+        "test": "test_sim_compact_refuses_a_line_that_is_not_an_entry",
+    },
+    "digest-may-carry-an-id": {
+        "rel": _JIT,
+        "old": "    if \"id\" in obj:\n",
+        "new": "    if False:\n",
+        "test": "test_a_digest_carrying_an_entry_id_refuses_at_both_readers",
+    },
+}
+
+_REPO = Path(__file__).resolve().parents[1]
+
+
+def test_mutation_rows_have_unique_anchors_and_named_tests():
+    assert len(MUTATIONS) == 7
+    for name, row in MUTATIONS.items():
+        text = (_REPO / row["rel"]).read_text()
+        assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"
+        assert row["new"] != row["old"], name
+        assert callable(globals().get(row["test"])), (name, row["test"])
+
+
+def _run_test_against(src: Path, test: str) -> subprocess.CompletedProcess:
+    """Run one test of this file with ``deixon_engine`` imported from ``src`` (no ini file, so the repository's
+    ``pythonpath = ["src"]`` cannot put the healthy tree back in front of the copy)."""
+    env = dict(os.environ, PYTHONPATH=str(src))
+    probe = "import deixon_engine,sys; print(deixon_engine.__file__)"
+    where = subprocess.run([sys.executable, "-B", "-c", probe], env=env, cwd=str(src.parent),
+                           capture_output=True, text=True, timeout=60).stdout.strip()
+    assert where.startswith(str(src)), (where, src)
+    return subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-c", os.devnull, "-p", "no:cacheprovider",
+                           "--rootdir", str(src.parent), f"{Path(__file__).resolve()}::{test}"],
+                          env=env, cwd=str(src.parent), capture_output=True, text=True, timeout=600)
+
+
+def test_mutation_rows_bite(tmp_path):
+    """Each row, applied to a copy of ``src/``, turns its named test red; the healthy copy keeps it green."""
+    for name, row in MUTATIONS.items():
+        src = tmp_path / name / "src"
+        shutil.copytree(_REPO / "src", src, ignore=shutil.ignore_patterns("__pycache__"))
+        target = src.parent / row["rel"]
+        text = target.read_text()
+        target.write_text(text.replace(row["old"], row["new"], 1))
+        red = _run_test_against(src, row["test"])
+        assert red.returncode != 0, f"{name}: {row['test']} stayed green\n{red.stdout[-2000:]}"
+        assert " failed" in red.stdout, (name, red.stdout[-2000:])
+        shutil.rmtree(src.parent)
+        healthy = tmp_path / name / "src"
+        shutil.copytree(_REPO / "src", healthy, ignore=shutil.ignore_patterns("__pycache__"))
+        green = _run_test_against(healthy, row["test"])
+        assert green.returncode == 0, (name, green.stdout[-2000:])
+        shutil.rmtree(healthy.parent)

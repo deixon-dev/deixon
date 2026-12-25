@@ -117,6 +117,8 @@ STATE_KINDS = (
     # the archive holds lines compaction folded, verbatim, with the digest in the live file.
     (("sim-log.jsonl",), "repo", "tree", "jsonl", "guard/jit.py"),
     (("sim-log.archive.jsonl",), "repo", "tree", "jsonl", "guard/jit.py"),
+    # the one exclusive lock every SIM-log writer holds; left in place, never committed.
+    (("sim-log.lock",), "cache", "tree", "text", "guard/jit.py"),
     (("security",), "repo", "tree", "dir", "security/manifest.py"),
     (("security", "*.json"), "repo", "tree", "json", "security/manifest.py"),
     # the tree's stable identity for registry entries. Generated, not decided; never

@@ -10,7 +10,8 @@ over ``server._tool_manager._tools`` â€” the tools the server actually serves â€
 shared malformed fixture. A tool added later joins the parametrisation without an edit here. The fixture's
 ``.deixon/`` (and ``app/.deixon/``) carry the state a refusal is read from: an unreadable ``golden.json``, an
 unparseable ``Spec.tla``/``Spec.cfg``, a malformed ``Model.als``, a bad line in ``questions.jsonl``, malformed
-``answers.yaml``, a bad line in ``sim-log.jsonl`` (``sim_compact`` is its only reader), and a registry whose
+``answers.yaml``, a bad line in ``sim-log.jsonl`` (read by ``sim_compact``, and by ``golden_review`` and
+``review`` through the SIM read points), and a registry whose
 ``golden/app__golden/LATEST`` is ``notanumber``. ``note_stateless`` is
 recorded on both roots, so the run gate does not turn every call away before the fixture is read.
 

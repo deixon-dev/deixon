@@ -2904,7 +2904,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Fold the SIM log's superseded lines into its archive: the live entries stay, folded lines move
         verbatim to ``sim-log.archive.jsonl``, and a digest line in the live file records the move (how many,
         their checksum, when). Returns ``before_bytes``, ``after_bytes``, ``folded`` and ``live``; a second run
-        folds nothing. Refuses a log line it cannot read."""
+        folds nothing. It holds the lock every SIM-log writer holds, so an append made meanwhile waits and lands
+        after the rewrite rather than being erased by it. Refuses a log line it cannot read, and a log whose
+        digests count folded lines the archive no longer holds."""
         from ..guard.jit import sim_compact as _compact
         try:
             return _compact(root)
