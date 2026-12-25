@@ -2509,13 +2509,20 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         With an intent record the report also carries ``provenance`` (slice d): the requirement <-> property
         map per item (its property binding and verdict, or labelled unformalizable with the person's yes), every
         affected slice mapped to the item that requests it or labelled ``unrequested change``, and the recorded
-        gaps/questions/answers from the refinement loop. Needs no checkers."""
+        gaps/questions/answers from the refinement loop. Refused while the intent has no ``refine_intent`` run
+        on record for its current content. Needs no checkers."""
+        from ..refine.intent import IntentUnrefined, require_refined
         from ..workflow.blocks import record as record_verdict
         if not Path(root).is_dir():
             return {"refused": "InvalidPath", "reason": f"not a directory: {root}"}
         for label, path in (("diff", diff_path), ("intent", intent_path), ("overlay", overlay)):
             if path is not None and not Path(path).is_file():
                 return {"refused": "InvalidPath", "reason": f"{label} is not a file: {path}"}
+        if intent_path is not None:
+            try:
+                require_refined(root, intent_path)
+            except IntentUnrefined as exc:
+                return _refusal(exc)
         try:
             diff_text = Path(diff_path).read_text()
             out = gate(store=SpecStore(store), baseline=baseline, root=root,
@@ -6073,8 +6080,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         classifications (gap, contradiction, vacuous) and the already-true probe; without them only unformalizable
         items are read, and completion is not claimed because the checker classifications never ran. An unanswered
         gap or contradiction blocks completion and is never turned into an assumed spec; an unformalizable item
-        needs the person's yes (``accept_intent_item``). No property is synthesized."""
-        from ..refine.intent import classify_intent, completion_reasons, load_intent
+        needs the person's yes (``accept_intent_item``). No property is synthesized. The run is recorded, keyed on
+        the intent's current content, for ``gate_change`` to read; an edit re-opens the gate until re-refined."""
+        from ..refine.intent import classify_intent, completion_reasons, load_intent, record_refine_run
         if (model is None) != (requirements is None):
             return {"refused": "IntentRefineRefused",
                     "reason": "model and requirements go together: pass both or neither"}
@@ -6088,6 +6096,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         reasons = completion_reasons(root, findings, rec, model_given=model is not None)
+        record_refine_run(root, rec, done=not reasons)
         return {"findings": [asdict(f) for f in findings], "done": not reasons, "reasons": reasons}
 
     @server.tool()
