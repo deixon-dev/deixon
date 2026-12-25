@@ -1501,7 +1501,10 @@ def _refusal(exc: Refusal) -> dict:
     if isinstance(exc, OverconstrainedModel):
         out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
     if _INNER_CALL.get():
-        return out                      # the caller's run stays open: its own close decides it
+        # the caller's run stays open, its close deciding it: told here what this call's own close would have
+        # kept (a launched checker's evidence), and the body says where that scratch will be
+        out.update(rundir.inner_refusal(str(exc)))
+        return out
     closed = rundir.close(failed=True, reason=str(exc))
     answered = _answered(closed)
     if answered is not None:
@@ -1599,7 +1602,9 @@ def _needs_run(param: str = "root"):
 
     A gated tool called from inside another tool's call (``lazy_check`` building its skeletons with
     ``generate_skeleton``) is part of that call: it passes its own gate and runs in the caller's run, taking no
-    second slot and no second admission, and its refusal or raise leaves that run to the caller's close."""
+    second slot and no second admission. The decisions its own close made stay its own: a refusal pins the keep
+    its run would have had on the caller's run (``rundir.inner_refusal``), and a crossing the sampler published
+    while it ran is its answer, not the verdict it computed (``rundir.crossing``). A raise goes to the caller."""
     def deco(func):
         sig = inspect.signature(func)
         kind = func.__name__
@@ -1641,9 +1646,10 @@ def _needs_run(param: str = "root"):
                     token = _INNER_CALL.set(True)
                     try:
                         refused = _gate(_path(args, kwargs))
-                        return refused if refused is not None else await func(*args, **kwargs)
+                        out = refused if refused is not None else await func(*args, **kwargs)
                     finally:
                         _INNER_CALL.reset(token)
+                    return rundir.crossing() or out           # a killed writer's verdict is not the answer
                 refused = _begin(_path(args, kwargs))
                 if refused is not None:
                     return refused
@@ -1661,9 +1667,10 @@ def _needs_run(param: str = "root"):
                 token = _INNER_CALL.set(True)
                 try:
                     refused = _gate(_path(args, kwargs))
-                    return refused if refused is not None else func(*args, **kwargs)
+                    out = refused if refused is not None else func(*args, **kwargs)
                 finally:
                     _INNER_CALL.reset(token)
+                return rundir.crossing() or out               # a killed writer's verdict is not the answer
             refused = _begin(_path(args, kwargs))
             if refused is not None:
                 return refused

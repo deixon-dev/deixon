@@ -40,8 +40,6 @@ def test_lazy_check_flags_a_touched_node_slice(tools, pair):
     p.write_text(p.read_text().replace("total = t + 1;", "total = t + 2;"))
     out = tools["lazy_check"].fn(base_root=str(base), head_root=str(head), budget=1)
     assert "refused" not in out and out["slices"]
-    print("DBG", json.dumps([{k:v for k,v in x.items() if k not in ("text","templates")} for x in out["slices"]], default=str))
-    print("DBG tree", sorted(str(x.relative_to(head)) for x in head.rglob("*")))
     assert list((head / ".deixon" / "lazy").glob("*/")) != []
 
 
@@ -70,7 +68,7 @@ def test_lazy_check_writes_its_slice_on_a_volume_with_room_for_one_run(tools, pa
 
 def test_an_inner_tool_refusal_leaves_the_callers_run_open(tools, pair, admitting_pool, monkeypatch, tmp_path):
     """A gated tool called inside a bound run still passes its own gate, and its refusal is its body: the
-    caller's run stays bound and open, for the caller's own close to decide."""
+    caller's run stays bound and open, for the caller's own close to decide, and the body says where it is."""
     from deixon_engine import rundir
     _one_run_volume(monkeypatch)
     unbegun = tmp_path / "unbegun"
@@ -79,11 +77,133 @@ def test_an_inner_tool_refusal_leaves_the_callers_run_open(tools, pair, admittin
     try:
         out = tools["generate_skeleton"].fn(root=str(unbegun), bundle="x")
         assert out.get("refused") == "RunNotBegun", out
-        assert "run_dir" not in out
+        assert out["run_dir"] == str(outer.path) and out["run_dir_kept"] is False, out   # where, and not kept
         assert rundir.current() is outer and outer.path.is_dir()
     finally:
         closed = rundir.close()
     assert closed and not closed["run_dir_kept"]
+    assert rundir.current() is None
+
+
+def _stateless_root(tmp_path, name):
+    from deixon_engine.refine.begin import note_stateless
+    root = tmp_path / name
+    root.mkdir()
+    note_stateless(str(root), "inner-call tests run outside a run")
+    return root
+
+
+def test_an_inner_refusal_after_a_launch_keeps_the_shared_run(admitting_pool, monkeypatch, tmp_path):
+    """Keep rule 1 survives the shared run: an inner call that launched a checker and then refused tells its
+    caller where the evidence is kept, and the caller's ordinary close keeps it there instead of deleting it."""
+    from deixon_engine import rundir
+    from deixon_engine.errors import Refusal
+    from deixon_engine.mcp.server import _needs_run, _refusal
+    _one_run_volume(monkeypatch)
+    root = _stateless_root(tmp_path, "tree")
+
+    @_needs_run()
+    def inner(root: str) -> dict:
+        child = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+        child.wait(20)
+        rundir.launched(child.pid)
+        return _refusal(Refusal("the constructed checker failed"))
+
+    @_needs_run()
+    def outer(root: str) -> dict:
+        return {"inner": inner(root=root), "run": rundir.current().run}
+
+    out = outer(root=str(root))
+    kept = admitting_pool / "kept" / out["run"]
+    assert out["inner"]["refused"] == "Refusal", out
+    assert out["inner"]["run_dir"] == str(kept) and out["inner"]["run_dir_kept"] is True, out
+    assert kept.is_dir(), f"the launched checker's evidence was deleted: {sorted(admitting_pool.rglob('*'))}"
+    assert rundir.current() is None
+
+
+def test_an_inner_refusal_without_a_launch_names_the_run_and_keeps_nothing(admitting_pool, monkeypatch, tmp_path):
+    """The other polarity: no checker launched, a reason that cites no run -> nothing is pinned, the caller's
+    ordinary close deletes the dir, and the body still says where the scratch was."""
+    from deixon_engine import rundir
+    from deixon_engine.errors import Refusal
+    from deixon_engine.mcp.server import _needs_run, _refusal
+    _one_run_volume(monkeypatch)
+    root = _stateless_root(tmp_path, "tree")
+
+    @_needs_run()
+    def inner(root: str) -> dict:
+        return _refusal(Refusal("a plain refusal"))
+
+    @_needs_run()
+    def outer(root: str) -> dict:
+        run = rundir.current()
+        return {"inner": inner(root=root), "path": str(run.path), "run": run.run}
+
+    out = outer(root=str(root))
+    assert out["inner"]["run_dir"] == out["path"] and out["inner"]["run_dir_kept"] is False, out
+    assert not (admitting_pool / "kept" / out["run"]).exists()
+
+
+def test_an_inner_call_answers_a_crossing_published_while_it_ran(admitting_pool, monkeypatch, tmp_path):
+    """Kill the writer, keep the answer, for an inner call: a crossing the sampler publishes while the inner
+    call runs is what its caller receives, never the verdict the killed checker left behind; the caller's own
+    answer is the crossing too, and the directory the crossing names is kept."""
+    from deixon_engine import rundir
+    from deixon_engine.mcp.server import _needs_run
+    _one_run_volume(monkeypatch)
+    root = _stateless_root(tmp_path, "tree")
+
+    @_needs_run()
+    def inner(root: str) -> dict:
+        run = rundir.current()
+        with rundir._LIVE_LOCK:                          # what a sampler tick publishes on a crossing
+            rundir._LIVE[run.run].refusal = rundir.DiskQuota(f"DiskQuota: run {run.run} over the 1 MiB quota")
+        return {"verdict": "refuted"}
+
+    seen = {}
+
+    @_needs_run()
+    def outer(root: str) -> dict:
+        seen["inner"] = inner(root=root)
+        seen["run"] = rundir.current().run
+        return {"verdict": "classified from the inner verdict"}
+
+    out = outer(root=str(root))
+    assert seen["inner"].get("refused") == "DiskQuota", seen
+    assert "verdict" not in seen["inner"]
+    assert seen["inner"]["run_dir"] == str(admitting_pool / "kept" / seen["run"]) and seen["inner"]["run_dir_kept"]
+    assert out.get("refused") == "DiskQuota" and out["run_dir_kept"] is True, out
+    assert (admitting_pool / "kept" / seen["run"]).is_dir()
+
+
+def test_an_async_inner_call_runs_in_the_callers_run(admitting_pool, monkeypatch, tmp_path):
+    """The coroutine branch of _needs_run: an async gated tool awaited inside a bound run runs in that run (no
+    second admission on a volume with room for one), and its refusal leaves the caller's run open."""
+    from deixon_engine import rundir
+    from deixon_engine.errors import Refusal
+    from deixon_engine.mcp.server import _needs_run, _refusal
+    _one_run_volume(monkeypatch)
+    root = _stateless_root(tmp_path, "tree")
+
+    @_needs_run()
+    async def inner(root: str, refuse: bool = False) -> dict:
+        if refuse:
+            return _refusal(Refusal("an async refusal"))
+        return {"run": rundir.current().run}
+
+    async def caller():
+        outer = rundir.open(kind="outer")
+        try:
+            ran = await inner(root=str(root))
+            refused = await inner(root=str(root), refuse=True)
+            assert rundir.current() is outer and not outer.closed
+            return outer.run, ran, refused
+        finally:
+            rundir.close()
+
+    run, ran, refused = asyncio.run(caller())
+    assert ran == {"run": run}, ran
+    assert refused["refused"] == "Refusal" and refused["run_dir_kept"] is False, refused
     assert rundir.current() is None
 
 
@@ -221,16 +341,42 @@ MUTATIONS = {
     ),
     "an-inner-refusal-closes-the-callers-run": (
         "mcp/server.py",
-        "    if _INNER_CALL.get():\n"
-        "        return out                      # the caller's run stays open: its own close decides it\n",
-        "",
+        "    if _INNER_CALL.get():\n",
+        "    if False:   # mutation: an inner refusal closes the caller's run\n",
         "test_an_inner_tool_refusal_leaves_the_callers_run_open",
+    ),
+    "an-inner-refusal-forgets-its-launch": (
+        "mcp/server.py",
+        "        out.update(rundir.inner_refusal(str(exc)))\n",
+        "        pass   # mutation: the caller's close is not told what the inner close would have kept\n",
+        "test_an_inner_refusal_after_a_launch_keeps_the_shared_run",
+    ),
+    "the-close-ignores-a-pinned-keep": (
+        "rundir.py",
+        "                kept = kept or self.keep_pinned\n",
+        "                pass   # mutation: a keep an inner call pinned is dropped at the caller's close\n",
+        "test_an_inner_refusal_after_a_launch_keeps_the_shared_run",
+    ),
+    "an-inner-call-returns-a-killed-writers-verdict": (
+        "mcp/server.py",
+        "                return rundir.crossing() or out               # a killed writer's verdict is not the answer\n",
+        "                return out   # mutation: the inner call does not read the crossing published on its run\n",
+        "test_an_inner_call_answers_a_crossing_published_while_it_ran",
+    ),
+    "an-async-inner-call-takes-a-second-run": (
+        "mcp/server.py",
+        "                if rundir.current() is not None:             # inside another tool's call: its run\n",
+        "                if False:   # mutation: an awaited gated tool opens and admits a run of its own\n",
+        "test_an_async_inner_call_runs_in_the_callers_run",
     ),
 }
 
 
 def test_mutations_are_rows_with_unique_anchors_and_named_tests():
-    assert set(MUTATIONS) == {"an-inner-call-takes-a-second-run", "an-inner-refusal-closes-the-callers-run"}
+    assert set(MUTATIONS) == {"an-inner-call-takes-a-second-run", "an-inner-refusal-closes-the-callers-run",
+                              "an-inner-refusal-forgets-its-launch", "the-close-ignores-a-pinned-keep",
+                              "an-inner-call-returns-a-killed-writers-verdict",
+                              "an-async-inner-call-takes-a-second-run"}
     for name, (rel, old, new, test_name) in MUTATIONS.items():
         text = (ROOT / "src" / "deixon_engine" / rel).read_text()
         assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
@@ -287,7 +433,7 @@ def test_mutations_replay(tmp_path):
         print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
         if result.returncode == 0 or "1 failed" not in out:
             survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
-    names = " or ".join(row[3] for row in MUTATIONS.values())
+    names = " or ".join(sorted({row[3] for row in MUTATIONS.values()}))
     control = _pytest(names, _mutant(tmp_path / "control", {}))
     print(f"\n[mutation] control -> {names}: {_summary(control.stdout)}")
     assert control.returncode == 0, f"the control fails without any mutation: {control.stdout[-3000:]}"
