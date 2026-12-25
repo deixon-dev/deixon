@@ -314,7 +314,7 @@ rank pass, the callers outside a project container's family into ``functions`` (
 callers" shape), so the snapshots computed before that pass — modules, ``needs_composition``,
 claims/``B``, history ``H``, census ``P``, diversity footprints, eligibility and ``relations`` —
 do not see those callers. This is a *named* known-blind snapshot, deferred by the c7e2
-reader-union adjudication (D4): joining it to the reader union point is out of scope for that
+reader-union design decision (D4): joining it to the reader union point is out of scope for that
 change and sits adjacent to the ``_select_kin`` wound (A2) it must not disturb.
 """
 
