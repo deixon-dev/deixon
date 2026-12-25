@@ -435,6 +435,38 @@ def test_sweep_lapses_read_the_index_propose_hashes_on(tmp_path, monkeypatch, la
     assert [(d["id"], d["why"]) for d in out["owed_proposals"]] == [("sl-fals0000", ["lapsed-settlement"])]
 
 
+@pytest.mark.parametrize("lang", ["python", "java", "go", "node", "lean"])
+def test_propose_hashes_on_the_index_the_sweep_reads(tmp_path, monkeypatch, lang):
+    """``propose_slices`` computes its index inline and ``next_sweep_modules`` reads ``_proposal_index``: every
+    ``code_hash`` the tool writes to ``proposals.json`` is the hash on the sweep's index, on every language.
+
+    The sweep test above builds ``proposals.json`` itself, so it pins only the sweep's half; this pins propose's.
+    On Java, Go, Node and Lean the Python index hashes the same functions differently, so a propose that hashed
+    on it would leave every later settlement reading as lapsed."""
+    import shutil
+    from types import SimpleNamespace
+
+    from deixon_engine.mcp.server import _proposal_index
+    from deixon_engine.refine.begin import note_stateless
+
+    if lang in _NEEDS and shutil.which(_NEEDS[lang]) is None:
+        pytest.skip(f"needs {_NEEDS[lang]}")
+    monkeypatch.setenv("DX_NODE_CACHE", "0")
+    root, fn, _src, _old, _new = _lang_tree(tmp_path / lang, lang)
+    note_stateless(str(root), "the owed-feed language test drives one propose")
+    out = _tool_fn("propose_slices")(root=str(root))
+    assert "refused" not in out, out
+    written = json.loads((root / ".deixon/slices/proposals.json").read_text())["scored_proposals"]
+    assert any(fn in p["functions"] for p in written), written
+    _, sweep_index = _proposal_index(str(root))
+    for p in written:
+        shape = SimpleNamespace(functions=p["functions"], writers=p.get("writers") or {},
+                                container_callers=p.get("container_callers") or {})
+        assert p["code_hash"] == code_hash(sweep_index, shape), p["id"]
+        if lang != "python":   # the precondition that makes this test bite: the Python index disagrees
+            assert code_hash(build_index(str(root)), shape) != p["code_hash"], p["id"]
+
+
 # ------------------------------------------------------------------ the page turns per run (F2), and F3-F5
 
 
@@ -580,13 +612,27 @@ MUTATIONS = {
         "new": "        run_start = None\n",
         "test": "test_propose_refuses_a_bad_entry_before_writing_proposals",
     },
+    "propose-hashes-on-the-python-index": {
+        "rel": _SERVER,
+        "old": "        index = ext.index if ext is not None else build_index(root)\n",
+        "new": "        index = build_index(root)\n",
+        "test": "test_propose_hashes_on_the_index_the_sweep_reads",
+    },
+    "propose-rehashes-before-the-save": {
+        "rel": _SERVER,
+        "old": "        path = write_proposals(root, res)\n",
+        "new": ("        from ..survey.refutations import annotate as _rehash\n"
+                "        _rehash(None, build_index(root), list(res) + list(res.init) + list(res.structural))\n"
+                "        path = write_proposals(root, res)\n"),
+        "test": "test_propose_hashes_on_the_index_the_sweep_reads",
+    },
 }
 
 _REPO = Path(__file__).resolve().parents[1]
 
 
 def test_mutation_rows_have_unique_anchors_and_named_tests():
-    assert len(MUTATIONS) == 6
+    assert len(MUTATIONS) == 8
     for name, row in MUTATIONS.items():
         text = (_REPO / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"

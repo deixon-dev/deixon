@@ -293,7 +293,8 @@ def _tool(name):
 def test_proposals_marked_answered_only_with_an_answer(root, tmp_path):
     out = _tool("propose_slices")(root=str(root), limit=50)
     plain = propose_slices(build_index(str(root)), root=str(root)).to_dict(limit=50)
-    assert _norm({k: v for k, v in out.items() if k not in ("saved", "next")}) == _norm(plain)   # control: no answer, nothing added
+    assert out["owed_due"] == []     # the tool's own key, at its value here: no earlier run recorded a choice
+    assert _norm({k: v for k, v in out.items() if k not in ("saved", "next", "owed_due")}) == _norm(plain)   # control: no answer, nothing added
     from deixon_engine.deploy.answers import QuestionAnswers
     from deixon_engine.mcp.server import _sharing_answers
     QuestionAnswers(root).record("usage:optapp.pool.Pool", "q", "none", via="elicitation", elicitation=dict(EL))
