@@ -545,6 +545,9 @@ def test_mutation_rows_bite(tmp_path):
     for name, row in MUTATIONS.items():
         src = tmp_path / name / "src"
         shutil.copytree(_REPO / "src", src, ignore=shutil.ignore_patterns("__pycache__"))
+        # the engine finds dxshim at <checkout>/shims/python (index/concurrency.SHIMS, repro._shims), so the
+        # copy carries it beside its src/, as a checkout does
+        shutil.copytree(_REPO / "shims", src.parent / "shims", ignore=shutil.ignore_patterns("__pycache__"))
         target = src.parent / row["rel"]
         text = target.read_text()
         target.write_text(text.replace(row["old"], row["new"], 1))
@@ -554,6 +557,9 @@ def test_mutation_rows_bite(tmp_path):
         shutil.rmtree(src.parent)
         healthy = tmp_path / name / "src"
         shutil.copytree(_REPO / "src", healthy, ignore=shutil.ignore_patterns("__pycache__"))
+        # the engine finds dxshim at <checkout>/shims/python (index/concurrency.SHIMS, repro._shims), so the
+        # copy carries it beside its src/, as a checkout does
+        shutil.copytree(_REPO / "shims", healthy.parent / "shims", ignore=shutil.ignore_patterns("__pycache__"))
         green = _run_test_against(healthy, row["test"])
         assert green.returncode == 0, (name, green.stdout[-2000:])
         shutil.rmtree(healthy.parent)
