@@ -3218,6 +3218,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
 
     @server.tool()
+    @_needs_run()
+    def sim_compact(root: str) -> dict:
+        """Fold the SIM log's superseded lines into its archive: the live entries stay, folded lines move
+        verbatim to ``sim-log.archive.jsonl``, and a digest line in the live file records the move (how many,
+        their checksum, when). Returns ``before_bytes``, ``after_bytes``, ``folded`` and ``live``; a second run
+        folds nothing. It holds the lock every SIM-log writer holds, so an append made meanwhile waits and lands
+        after the rewrite rather than being erased by it. Refuses a log line it cannot read, and a log whose
+        digests count folded lines the archive no longer holds."""
+        from ..guard.jit import sim_compact as _compact
+        try:
+            return _compact(root)
+        except Refusal as exc:
+            return _refusal(exc)
+
+    @server.tool()
     def tla_check(module: str, cfg: str, profile: str = "none", neighbours: dict | None = None) -> dict:
         """Lint, model-check and falsify a TLA+ module. Returns a verdict that names its bounds (with TLC's
         counterexample under ``trace`` when a property is violated or the model deadlocks), or a refusal.

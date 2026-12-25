@@ -232,6 +232,8 @@ ordered tool names the following step in `next`.
      disposition rulings and golden intake; for the problem your proposal
      addresses, list the live entries as `same-problem tuning memory: <ids>`,
      or say `none` when there are none. The log is a record, not an approval.
+     The list holds the 10 most recent entries; `, and N more` says how many
+     it omits. Lines with `"kind": "compaction"` are digests, not entries.
    - **A full scan**: before one, whether the person or
      deixon started it, ask in chat (elicitation forms do not show in every client):
      - whether to read every proposal, or keep the screen at its depth;
