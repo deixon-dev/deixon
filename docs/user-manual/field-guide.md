@@ -135,8 +135,11 @@ Every report line ends in an action. The common ones:
   "NOT shown able to fail"). It is still not modelled. Action: have the agent fix the spec; a
   slice clears only with a violation or a property shown able to fail.
 - `answers_file: read: false, why_not: ...` and `answers file not read: ...` in the open approvals
-  — the answers file was not the one the run began with, so none of it was used. Action: freeze
-  your file before the run (call `begin_run` first),
+  — the answers file was not the one the run began with, so none of it was used. The `recover:`
+  beside each names the fix: usually `begin_run` with `fresh=true`, which asks you to re-freeze
+  the file as it is now, naming its sha256 (your yes replaces the record with exactly those bytes;
+  anything else keeps it, and a no names the way out: restore the frozen bytes or remove the file). A headless run
+  cannot ask, so freeze your file before the run (call `begin_run` first),
   or answer the questions directly. When it was read, `answers_file.answers` lists every answer it
   gave: check each is yours.
 - A bug marked `withdrawal_proposed` — the agent asked to withdraw it, and you have not agreed. It

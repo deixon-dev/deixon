@@ -185,7 +185,7 @@ MUST_PAIRINGS = {
     ('first-look', 'Every verdict you quote MUST carry its bounds'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'For every open question you MUST call `ask_deployment_question`'): ("exempt", 'unasked surfaces as unconfirmed; nothing fails'),
     ('first-look', 'You MUST NOT answer it yourself'): ("unexpressible", {'tool': 'ask_deployment_question', 'absent': ['answer']}),
-    ('first-look', 'You MUST NOT write or'): ("exempt", 'freeze ignores late files but nothing fails the write'),
+    ('first-look', 'You MUST NOT write or'): ("exempt", 'the write is never refused; a late file is surfaced loudly and only the person re-freezes it'),
     ('first-look', 'You MUST name that'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'You MUST quote the boundary line'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'depth choices MUST be screened'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
