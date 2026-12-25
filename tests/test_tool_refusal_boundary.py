@@ -10,8 +10,9 @@ over ``server._tool_manager._tools`` â€” the tools the server actually serves â€
 shared malformed fixture. A tool added later joins the parametrisation without an edit here. The fixture's
 ``.deixon/`` (and ``app/.deixon/``) carry the state a refusal is read from: an unreadable ``golden.json``, an
 unparseable ``Spec.tla``/``Spec.cfg``, a malformed ``Model.als``, a bad line in ``questions.jsonl``, malformed
-``answers.yaml``, a bad line in ``sim-log.jsonl`` (read by ``sim_compact``, and by ``golden_review`` and
-``review`` through the SIM read points), and a registry whose
+``answers.yaml``, a bad line in ``sim-log.jsonl`` (no driven tool's refusal comes from it here: ``sim_compact`` and
+``golden_review`` refuse at ``questions.jsonl`` first, and ``sim_compact``'s own read refusals are pinned in
+``test_sim_compact.py``), and a registry whose
 ``golden/app__golden/LATEST`` is ``notanumber``. ``note_stateless`` is
 recorded on both roots, so the run gate does not turn every call away before the fixture is read.
 
@@ -176,7 +177,7 @@ def test_every_registered_tool_answers_a_refusal_with_a_body(name, boundary):
 
     **What the number is, and what it is not.** The parametrisation is 121 of the server's 123 tools; the two it
     leaves out are allow-listed below. This is one boundary property -- no tool turns a refusal into a raise --
-    and not 121 independent refusals: 101 of those 121 stop at the same shared fixture, the malformed line in
+    and not 121 independent refusals: 107 of those 121 stop at the same shared fixture, the malformed line in
     ``.deixon/questions.jsonl``, and answer one ``QuestionRefused`` reason between them. The dedicated tests in
     this module, and the per-tool tests beside it, are what exercise the audited tools against the state they
     really read; read the count as "every tool answers a body", never as "every tool was shown refusing what it
