@@ -429,8 +429,10 @@ is one nothing checks, so it is yours to get right.
    clean result with at least one property shown able to fail. A spec the lint refused, a timeout,
    or a clean check whose every property is "NOT shown able to fail" keeps it owed, with the reason
    (**No check**: owed is tracked status; nothing fails on it). Report an owed slice as not modelled yet, never as done.
-4. **Coverage map.** Call `coverage` and include it **last** in the report, unedited. It
-   is what keeps "no findings" from reading as "clean".
+4. **Coverage map.** Call `coverage` (no `service`) and paste its `report_block` **last** in the
+   report, unedited: the report MUST carry the coverage block last, byte for byte (**checked**: submit
+   the draft to `check_report_draft` with kind `first-look`, which refuses a missing or edited block).
+   It is what keeps "no findings" from reading as "clean".
    - **Refine (after a blanket).** A blanket trades precision for speed: close the loop on what
      matters. For each finding whose confirmation `depends_on`/`assumptions` names an unsure answer,
      ask the person that question for real (the per-question tools), re-run the affected

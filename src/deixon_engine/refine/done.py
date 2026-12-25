@@ -2,9 +2,10 @@
 
 ``tla_reasons`` is the TLA+ side's gate (the same pieces ``refine_done`` reports: behaviour
 findings, falsifiability per requirement id, open questions, unaccepted scenarios, NFR,
-fresh readers, removed requirements). The workflow hand-off refuses while it lists reasons,
-so a hand-off is never made of unsettled requirements. A test pins this equal to what the
-``refine_done`` tool reports on the same inputs, so the two cannot drift apart.
+fresh readers, removed requirements, unquoted transcriptions). The workflow hand-off refuses
+while it lists reasons, so a hand-off is never made of unsettled requirements. A test pins
+this equal to what the ``refine_done`` tool reports on the same inputs, so the two cannot
+drift apart.
 """
 
 from __future__ import annotations
@@ -21,13 +22,15 @@ def tla_reasons(root: str | Path, module: str | Path, cfg: str | Path,
     from .questions import QuestionLog
     from .readings import done_reasons as readers_owed
     from .requirements import load_requirements
-    from .scenarios import ScenarioLog, export_scenarios
+    from .scenarios import ScenarioLog, export_scenarios, transcription_reasons
     reqs = load_requirements(requirements)
     r = analyse_tla(module, cfg, reqs, root=root)
-    pending = ScenarioLog(root).unaccepted(export_scenarios(module, cfg))
+    exported = export_scenarios(module, cfg)
+    pending = ScenarioLog(root).unaccepted(exported)
     alloy = alloy_falsified_reqs(alloy_model) if alloy_model is not None else frozenset()
     _, reasons = requirements_done(reqs, r, open_questions=len(QuestionLog(root).open()),
                                    unaccepted_scenarios=len(pending), alloy_falsifiable=alloy)
     from ..integrations.lean import lean_anchor_reasons
     return reasons + done_reasons(root) + readers_owed(root, requirements) + \
-        removals(root, requirements, reqs) + lean_anchor_reasons(root, reqs)
+        removals(root, requirements, reqs) + lean_anchor_reasons(root, reqs) + \
+        transcription_reasons(root, exported)

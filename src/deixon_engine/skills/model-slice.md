@@ -327,7 +327,8 @@ the code alone.
     every assumption and every open question it lists (`depends_on`), and you MUST say
     "branch conditions checked only in part" with it. Cite each confirmation's id with its verdict
     so the draft check verifies it against the record (**No check**: submitting the draft is
-    agent discipline). A runtime or sharing question it lists goes to
+    agent discipline, and the E0 approve gate refuses while a finding in force has no covering
+    pass). A runtime or sharing question it lists goes to
     the person through `ask_deployment_question` (`python_runtime`) or
     `answer_sharing_question`; never answer it yourself.
   - Only a `confirmed` result reaches "statically confirmed": cite its id as

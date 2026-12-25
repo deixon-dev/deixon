@@ -141,6 +141,27 @@ def _inputs_for(root: str):
         return None, None
     from ..facts.pyemit import inputs as _py_inputs
     return _py_inputs(root), "python"
+
+
+def coverage_report(root: str, service: str | None = None) -> dict:
+    """The ``coverage`` tool's reply as a plain function, so the prose gate checks a draft's pasted
+    block against the same bytes the tool serves. ``report_block`` is the paste-ready tail of the
+    first-look report (``survey.coverage.coverage_block``); it renders ``modules`` and ``parse`` only."""
+    from ..survey.coverage import coverage_block
+    ext, lang = _inputs_for(root)
+    if ext is not None and lang in ("java", "go", "node", "lean"):  # the extractor's index, with its census
+        cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" \
+            else _node_census(root) if lang == "node" else _lean_census(root)
+        out = {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
+               "parse": parse_summary(ext.index)}
+    else:
+        index = ext.index if ext is not None else build_index(root)   # Python-through-raw flows here
+        store = DeploymentStore(root)
+        models = [store.load(service, p) for p in store.profiles(service)] if service else []
+        rows = coverage_map(index, census(index, models, load_shared(root)))
+        out = {"modules": [asdict(r) for r in rows], "parse": parse_summary(index)}
+    out["report_block"] = coverage_block(out)
+    return out
 from ..layout import STATE, module_spec_dir, registry_for, state_dir, state_path, state_rel
 from ..layout import state_inventory as _layout_state_inventory
 from ..prereqs import check_prerequisites
@@ -2532,7 +2553,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Check a report draft before the person reads it: no solver syntax leaks, every
         exact phrase the skill owes (``must_contain``) is present, and every quoted finding
         (``quotes``: {"finding", "status", optional "confirmation" id with "verdict"}) matches
-        a finding in force with a matching verdict. A pass is recorded. Needs no checkers."""
+        a finding in force with a matching verdict. A ``first-look`` draft owes the coverage
+        block (the ``coverage`` reply's ``report_block``) last, unedited. A pass is recorded.
+        Needs no checkers."""
         from ..review.prose import check_draft
         return check_draft(root, kind, text, must_contain, quotes)
 
@@ -3670,9 +3693,10 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     @_needs_run()
     async def accept_scenarios(root: str, module: str, cfg: str, ctx: Context = None) -> dict:
         """Show each scenario not yet accepted to the person and record their answer: by MCP
-        elicitation, from the headless answers file's accepted scenario digests (owner
-        decision 2026-11-09, for sessions whose client has no elicitation channel), or from a
-        verified driver envelope's (bot teams)."""
+        elicitation, from the headless answers file's accepted scenarios (``{digest, quote}`` with
+        the person's quoted words; since 2026-11-09, for sessions whose client has no
+        elicitation channel), or from a verified driver envelope's (bot teams). A re-run files
+        quotes added since onto already-accepted scenarios (``quoted_via_file``)."""
         from ..driver.envelope import driver_provenance, load_envelope
         from ..refine.scenarios import ScenarioLog, export_scenarios
         log = ScenarioLog(root)
@@ -3683,25 +3707,46 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         except Refusal as exc:
             return _refusal(exc)
         pending = log.unaccepted(export_scenarios(module, cfg))
-        via_file, via_driver = [], []
+        via_file, via_driver, quoted = [], [], []
         dfiled = {(d or "").strip() for d in ((env["payload"].get("scenarios") or {}).get("accepted", [])
                                               if env else [])}
         if af is not None or dfiled:
-            filed = {d.strip() for d in (af.get("scenarios") or {}).get("accepted", [])} if af is not None else set()
+            filed = {}           # digest -> the person's quoted words, or None for a bare digest entry
+            if af is not None:
+                for e in (af.get("scenarios") or {}).get("accepted", []):
+                    if isinstance(e, dict):
+                        filed[e["digest"].strip()] = e["quote"]
+                    else:
+                        filed.setdefault(e.strip(), None)
             dprov = driver_provenance(root) if dfiled else None
             for s in pending:
                 if s.digest() in dfiled:
                     log.accept(s, via="driver-envelope", elicitation=dprov)
                     via_driver.append(s.id)
                 elif s.digest() in filed:
-                    log.accept(s, via="answers-file", elicitation=provenance(af))
+                    log.accept(s, via="answers-file", elicitation=provenance(af), quote=filed[s.digest()])
                     via_file.append(s.id)
+            if af is not None:      # a re-run files late quotes onto already-accepted scenarios
+                have = {e["digest"] for e in log._events() if e.get("via") == "answers-file"}
+                unquoted = have - {e["digest"] for e in log._events()
+                                   if e.get("via") == "answers-file" and e.get("quote")}
+                for s in export_scenarios(module, cfg):
+                    if filed.get(s.digest()) and s.digest() in unquoted:
+                        log.accept(s, via="answers-file", elicitation=provenance(af),
+                                   quote=filed[s.digest()])
+                        quoted.append(s.id)
             pending = log.unaccepted(export_scenarios(module, cfg))
         if not pending:
-            return {"unaccepted": [], "accepted_via_file": via_file, "accepted_via_driver": via_driver}
+            out = {"unaccepted": [], "accepted_via_file": via_file, "accepted_via_driver": via_driver}
+            if quoted:
+                out["quoted_via_file"] = quoted
+            return out
         if (why := _elicitation_ready(ctx)):
-            return {"unaccepted": [s.id for s in pending], "accepted_via_file": via_file,
-                    "accepted_via_driver": via_driver, "reason": why}
+            out = {"unaccepted": [s.id for s in pending], "accepted_via_file": via_file,
+                   "accepted_via_driver": via_driver, "reason": why}
+            if quoted:
+                out["quoted_via_file"] = quoted
+            return out
         from ..refine.questions import QuestionRefused
         from ..refine.scenarios import check_scenario_text
         rejected, still, not_shown = [], [], []
@@ -3727,6 +3772,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                "accepted_via_file": via_file, "accepted_via_driver": via_driver, "rejected": rejected}
         if not_shown:
             out["not_shown"] = not_shown
+        if quoted:
+            out["quoted_via_file"] = quoted
         return out
 
     @server.tool()
@@ -3759,7 +3806,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..falsify import alloy_falsified_reqs
         from ..refine.behaviour import analyse_tla, requirements_done
         from ..refine.requirements import load_requirements
-        from ..refine.scenarios import ScenarioLog, export_scenarios
+        from ..refine.scenarios import ScenarioLog, export_scenarios, transcription_reasons
         try:
             module, cfg = _paths(root, None, None, module, cfg)
             am = _paths(root, None, None, alloy_model, None, ".als")[0] if alloy_model else None
@@ -3767,7 +3814,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return _refusal(exc)
         reqs = load_requirements(requirements)
         r = analyse_tla(module, cfg, reqs, root=root)
-        pending = ScenarioLog(root).unaccepted(export_scenarios(module, cfg))
+        exported = export_scenarios(module, cfg)
+        pending = ScenarioLog(root).unaccepted(exported)
         alloy = alloy_falsified_reqs(am) if am else frozenset()
         ok, reasons = requirements_done(reqs, r, open_questions=len(QuestionLog(root).open()),
                                         unaccepted_scenarios=len(pending), alloy_falsifiable=alloy)
@@ -3776,11 +3824,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.readings import done_reasons as readers_owed
         from ..integrations.lean import lean_anchor_reasons, lean_anchors_summary
         reasons = reasons + done_reasons(root) + readers_owed(root, requirements) + removals(root, requirements, reqs) + \
-            lean_anchor_reasons(root, reqs)
+            lean_anchor_reasons(root, reqs) + transcription_reasons(root, exported)
         from ..refine.frozen import late
+        seen = {}        # one row per digest: a late quote files a second event, the quoted one lists
+        for e in ScenarioLog(root)._events():
+            if e.get("via") == "answers-file":
+                prev = seen.get(e["digest"])
+                if prev is None or (not prev.get("quote") and e.get("quote")):
+                    seen[e["digest"]] = e
         via_file = [{"scenario": e["id"], "client": e.get("client"), "file": e.get("file"),
-                     "after_run_began": late(root, e)}
-                    for e in ScenarioLog(root)._events() if e.get("via") == "answers-file"]
+                     "quote": e.get("quote"), "after_run_began": late(root, e)}
+                    for e in seen.values()]
         out = {"done": ok and not reasons, "reasons": reasons, "inputs": r.inputs}
         if (lean_summary := lean_anchors_summary(root, reqs)):
             out["lean_anchors"] = lean_summary
@@ -4397,18 +4451,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         and not indexed (unparsed): each file the index could not parse, even through its Python 2 rewrite, in a
         row of its own with ``file`` and ``parse_error`` (its functions are in neither ``modelled`` nor
         ``unmodelled``). ``parse`` counts the files, the unparsed ones and those parsed only through the Python 2
-        rewrite."""
-        ext, lang = _inputs_for(root)
-        if ext is not None and lang in ("java", "go", "node", "lean"):  # the extractor's index, with its census
-            cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" \
-                else _node_census(root) if lang == "node" else _lean_census(root)
-            return {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
-                    "parse": parse_summary(ext.index)}
-        index = ext.index if ext is not None else build_index(root)   # Python-through-raw flows here
-        store = DeploymentStore(root)
-        models = [store.load(service, p) for p in store.profiles(service)] if service else []
-        rows = coverage_map(index, census(index, models, load_shared(root)))
-        return {"modules": [asdict(r) for r in rows], "parse": parse_summary(index)}
+        rewrite. ``report_block`` is the map as one paste-ready text block: the first-look report carries it
+        last, unedited, and the prose gate checks it byte for byte."""
+        return coverage_report(root, service)
 
     @server.tool()
     @progress.tracked("propose_slices", progress.propose_slices_stages)

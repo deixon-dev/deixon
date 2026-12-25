@@ -411,6 +411,7 @@ TABLE = {
     "refine/readings.py": {"appends": 6},        # engine owed x2 + finding follow-ups x2 + waiver x2
     "refine/nfr.py": {"returns": 2},             # owed, and answered from a file the run did not begin with
     "refine/ledger.py": {"appends": 2},          # requirement-removed, unasked and answered other than yes
+    "refine/scenarios.py": {"appends": 1},       # transcription-unquoted, per unquoted answers-file acceptance
 }
 
 
@@ -435,6 +436,8 @@ def test_every_reason_producer_is_audited():
     assert n.count("NFR assumption owed") == TABLE["refine/nfr.py"]["returns"]
     lg = (SRC / "refine/ledger.py").read_text().split("def done_reasons(")[1].split("\ndef ")[0]
     assert lg.count("out.append") == TABLE["refine/ledger.py"]["appends"]
+    sc = (SRC / "refine/scenarios.py").read_text().split("def transcription_reasons(")[1].split("\ndef ")[0]
+    assert sc.count("reasons.append") == TABLE["refine/scenarios.py"]["appends"]
     srv = (SRC / "mcp/server.py").read_text()
     for gate in ("refine_done", "done_check"):
         body = srv.split(f"def {gate}(")[1].split("@server.tool()")[0]

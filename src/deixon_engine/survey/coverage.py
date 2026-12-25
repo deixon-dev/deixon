@@ -28,6 +28,7 @@ rewritten text. ``parse_summary`` counts both.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -230,3 +231,20 @@ def coverage_map(index: CodeIndex, census: Census | None = None) -> list[ModuleC
     order = {"partial spec": 0, "census only": 1, "none": 2}
     return sorted(rows, key=lambda r: (r.state == "not in this clone", order[r.depth],
                                        -(r.risk or 0), r.bundle, r.file is not None, r.file or ""))
+
+
+#: The first-look report's last section: the marker line plus the canonical rendering below it, pasted
+#: from the ``coverage`` reply's ``report_block`` unedited. The prose gate (``review/prose.py``) refuses
+#: a ``first-look`` draft whose tail is not these bytes against live coverage.
+COVERAGE_MARKER = "## Coverage map (unedited paste of the coverage reply)"
+
+
+def render_coverage(report: dict) -> str:
+    """The canonical text of a ``coverage`` reply (its ``modules`` and ``parse``): sorted keys, indent 1,
+    no trailing newline. Canonical so a faithful paste byte-matches and an edited number cannot."""
+    return json.dumps({k: report[k] for k in ("modules", "parse")}, sort_keys=True, indent=1)
+
+
+def coverage_block(report: dict) -> str:
+    """The paste-ready block: the marker line plus the canonical rendering."""
+    return COVERAGE_MARKER + "\n" + render_coverage(report)
