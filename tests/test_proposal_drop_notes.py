@@ -429,7 +429,7 @@ GOLDEN_16 = {
         "why": "`mailbox.ready` is written by 0 functions and reached from several user callers, "
                "if one object is shared with no lock in common; no interpreter lock: worker threads "
                "run on separate heaps (only SharedArrayBuffers cross them); on one event loop another "
-               "task can run at a suspension (await) inside the window.",
+               "task can run at a suspension (await) inside the window.; also read by mailbox.check (linked readers)",
     },
     "s3": {
         "code_hash": "d61e3a16f028a284",
@@ -444,7 +444,7 @@ GOLDEN_16 = {
         "why": "`store.slot` is written by 0 functions and reached from several user callers, "
                "if one object is shared with no lock in common; no interpreter lock: worker threads "
                "run on separate heaps (only SharedArrayBuffers cross them); on one event loop another "
-               "task can run at a suspension (await) inside the window.",
+               "task can run at a suspension (await) inside the window.; also read by store.load (linked readers)",
     },
     "twinA": {
         "code_hash": "4abfc9a409abf112",
