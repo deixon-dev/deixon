@@ -548,6 +548,9 @@ class RunDir:
     #: The sampler's answer when it killed this run's writer at a bound (§2.4). Adopted at ``close`` so
     #: the call reports the bound instead of a verdict from a checker that no longer exists.
     refusal: "Refusal | None" = None
+    #: Set when an inner call (a gated tool called inside this run's call) refused with evidence here, or
+    #: saw a crossing: the decision its own run's close would have made to keep, carried to this close.
+    keep_pinned: bool = False
 
     def child_env(self, java_scratch: str | os.PathLike[str] | None = None) -> dict[str, str]:
         return child_env(java_scratch)
@@ -586,6 +589,9 @@ class RunDir:
                                                              or _cites_run(reason, self.run, self.path))
                 if keep is not None:
                     kept = keep
+                # an inner call already told its caller this directory is kept (``inner_refusal``,
+                # ``crossing``): a refusal must never cite a path this close then deletes
+                kept = kept or self.keep_pinned
             target = self.path
             if kept:
                 target = pool_root() / "kept" / self.run
@@ -922,6 +928,43 @@ def _publish_record(run: "RunDir") -> None:
     except OSError:
         pass
     run.entry = entry
+
+
+def inner_refusal(reason: str | None) -> dict:
+    """An inner call's refusal in the bound run (``mcp/server._needs_run``): the keep decision that call's own
+    run would have made at its close — keep rule 1 (a checker launched) or 2 (the reason cites the run) or
+    ``--keep-artifacts`` — pinned on the shared run for its close, and where the directory will be. Empty
+    with no live run bound. A launch earlier in the caller's call counts too: the run is one record."""
+    run = _CURRENT.get()
+    if run is None or run.closed:
+        return {}
+    with _LIVE_LOCK:
+        kept = bool(run.record.get("launched") or _keep_artifacts() or _cites_run(reason, run.run, run.path))
+        if kept:
+            run.keep_pinned = True
+    return {"run_dir": str(pool_root() / "kept" / run.run if kept else run.path), "run_dir_kept": kept}
+
+
+def crossing() -> dict | None:
+    """The sampler's answer published on the bound run, as a refusal body, or None (§2.4).
+
+    An inner call (``mcp/server._needs_run``) shares its caller's run, so the crossing a tick publishes
+    while it runs is adopted only at the caller's close. The inner call reads it here at its own return, so
+    the caller receives the bound, not the verdict of a checker the tick killed ("kill the writer, keep the
+    answer"). The directory holding the crossing's evidence is pinned kept."""
+    run = _CURRENT.get()
+    if run is None:
+        return None
+    with _LIVE_LOCK:
+        state = _LIVE.get(run.run)
+        found = state.refusal if state is not None else None
+        if found is None:
+            found = run.refusal
+        if found is None:
+            return None
+        run.keep_pinned = True
+    return {"refused": type(found).__name__, "reason": str(found),
+            "run_dir": str(pool_root() / "kept" / run.run), "run_dir_kept": True}
 
 
 def launched(pgid: int, *, run: "RunDir | None" = None) -> dict:
