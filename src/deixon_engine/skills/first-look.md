@@ -469,8 +469,10 @@ freeze says why instead — every `begin_run` reply and `first_look_report` carr
 the recovery action — and answers recorded from bytes that have since changed carry
 `freeze_changed: true`); `first_look_report` says why under
 `answers_file` and in `approvals_open`, and its questions stay open. Only the person can bless
-other bytes: `begin_run` with `fresh=true` asks them to re-freeze the file as it is now, and
-without their yes the file still does not count. When it is read, show the
+other bytes: `begin_run` with `fresh=true` asks them to re-freeze the file as it is now, naming its
+sha256; their yes counts only for those bytes (a file rewritten while they are asked is refused,
+and asked about again), and without their yes the file still does not count. After a no, the
+reply names the way out: restore the frozen bytes, or remove the file. When it is read, show the
 person `answers_file.answers`: every answer they gave through the file, none asked in this run. Schema (every section optional except `decided_by`):
 
 ```yaml

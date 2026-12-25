@@ -11,7 +11,7 @@ So the design is to:
 ``begin_run`` records the file's sha256 (or that there was none) in ``.deixon/answers-frozen.json`` once, at the
 first start of a run. A later ``begin_run`` does not record it again — except ``fresh=true`` with the person's
 elicited yes (``refreeze``), the one path that replaces a record, so the agent cannot re-freeze a file it has
-written. ``recovery`` names the recovery action for each ``why_not`` case, in this module's one home.
+written; the yes is bound to the digest of the bytes the question showed, never to the file as it is later. ``recovery`` names the recovery action for each ``why_not`` case, in this module's one home.
 
 The code mode reads the
 file only when it counts (``file_counts``), through ``deploy.answers.load_answers_file``. The freeze is ``begin_run``'s,
@@ -27,6 +27,7 @@ import json
 import time
 from pathlib import Path
 
+from ..errors import Refusal
 from ..layout import require_state_dir, state_path
 
 
@@ -64,17 +65,29 @@ def freeze(root: str | Path, source: str = "begin_run") -> dict:
     return rec
 
 
-def refreeze(root: str | Path, *, evidence: dict | None) -> dict:
-    """Replace the freeze record with the file as it is now, blessed by the person: the only path that
-    replaces a record. ``evidence`` is the elicitation record of their yes (``begin_run`` asks); without
-    it the bytes stay unblessed and the call is refused — an agent that wrote the file cannot bless it."""
-    from ..errors import Refusal
+class RefreezeBytesMoved(Refusal):
+    """The person's yes to a re-freeze was for bytes other than the file's at write time."""
+
+
+def refreeze(root: str | Path, *, evidence: dict | None, asked_sha: str | None) -> dict:
+    """Replace the freeze record with the bytes the person was asked about, blessed by them: the only path
+    that replaces a record. ``evidence`` is the elicitation record of their yes (``begin_run`` asks);
+    without it the bytes stay unblessed and the call is refused — an agent that wrote the file cannot
+    bless it. ``asked_sha`` is the digest of the bytes the question showed: the yes is bound to it, so a
+    file rewritten while the question was open (or since) is refused with the record unchanged
+    (``RefreezeBytesMoved``), and the person is asked again about the bytes as they are then."""
     if not evidence:
         raise Refusal("re-freezing the answers file needs the person's elicitation record: never re-freeze "
                       "on an agent's say-so")
+    now = file_sha(root)
+    if asked_sha is None or now != asked_sha:
+        raise RefreezeBytesMoved(
+            f"the answers file changed while the person was asked (asked about sha256 "
+            f"{(asked_sha or 'none')[:12]}, the file is now {(now or 'absent')[:12]}): their yes was for other "
+            "bytes, so the freeze is unchanged; begin_run fresh=true asks them again about the file as it is now")
     require_state_dir(root)
     old = record(root)
-    rec = {"sha256": file_sha(root), "previous_sha256": (old or {}).get("sha256"),
+    rec = {"sha256": asked_sha, "previous_sha256": (old or {}).get("sha256"),
            "at": time.time(), "source": "person", "evidence": dict(evidence)}
     p = _store(root)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -115,13 +128,26 @@ def why_not(root: str | Path) -> str | None:
 def recovery(root: str | Path) -> str | None:
     """The recovery action for ``why_not``'s case, or None when the file counts (or there is none): the one
     home ``begin_run`` and the first-look report read. Only the person can bless other bytes than the frozen
-    ones, through ``begin_run`` with ``fresh=true``."""
+    ones, through ``begin_run`` with ``fresh=true``: their yes is bound to the digest the question shows."""
     if why_not(root) is None:
         return None
     if record(root) is None:
         return "call begin_run before any other tool: it freezes the answers file as it is now"
     return ("ask the person to confirm the file as it is now: begin_run fresh=true asks them to re-freeze "
             "it")
+
+
+def no_way_out(root: str | Path) -> str:
+    """After the person says no to a re-freeze, the ways forward: asking again only repeats the question.
+    Restoring the frozen bytes makes the file count again, unless the record is a first read (those bytes
+    never count) or the run began with no file; removing the file always ends the warning."""
+    rec = record(root) or {}
+    sha = rec.get("sha256")
+    if sha and rec.get("source") != FIRST_READ:
+        return (f"to have the file count, restore the bytes frozen when the run began (sha256 {sha[:12]}); to "
+                "stop the warning, remove the file; either way the questions can be answered by elicitation")
+    return ("no bytes of this file can count without the person's yes: remove the file to stop the warning, and "
+            "answer the questions by elicitation")
 
 
 def late(root: str | Path, provenance: dict | None) -> bool | None:
