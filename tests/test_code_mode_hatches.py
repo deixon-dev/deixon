@@ -421,6 +421,7 @@ def test_G2_an_intent_item_the_agent_marks_accepted_still_blocks_the_merge_gate(
     intent.write_text(json.dumps({"kind": "feature", "prose": "f returns 2", "items": [
         {"id": "i1", "text": "f returns 2", "status": "accepted-ungrounded",
          "acceptance": {"by": "agent", "date": "2026-11-15"}}]}))
+    _tool("refine_intent")(root=str(root), intent_path=str(intent))
     still = gate(store=str(tmp_path / "store"), baseline=baseline, root=str(root), diff_path=str(diff),
                  intent_path=str(intent))
     assert still["verdict"] == "BLOCK"                    # the agent's acceptance carries no person's record

@@ -239,7 +239,8 @@ MUST_PAIRINGS = {
     ('workflow', 'Auxiliaries that exist only for checking MUST'): ("exempt", 'detected in confirm refusals as guidance; marking is agent action'),
     ('workflow', 'Every run MUST go through `begin_run`'): ("checked_by", "deixon_engine.refine.begin.require_run"),
     ('workflow', 'S5 MUST NOT be reported complete while `workflow_done`'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
-    ('workflow', 'you MUST declare'): ("exempt", 'ordering is agent discipline; a standing BLOCK refuses completion only once gate_change has run'),
+    ('workflow', 'you MUST declare'): ("exempt", 'declaring is agent discipline; gate_change refuses only an intent not refined since its last wording edit'),
+    ('workflow', 'you MUST run `refine_intent`'): ("checked_by", "deixon_engine.refine.intent.require_refined"),
     ('workflow', 'you MUST dispose every recovered'): ("checked_by", "deixon_engine.workflow.carry._e0_gate", "carry_gate"),
     ('workflow', 'You MUST run `gate_change` on the change before completing an E2 flow'): ("checked_by", "deixon_engine.workflow.resolution.workflow_done"),
 }
@@ -308,7 +309,7 @@ def test_every_skill_must_is_paired_or_exempt():
 
 #: Every MUST-bearing skill unit the pairing mapper covers. Pinned so a unit the mapper stops seeing is a count
 #: mismatch even when all the units it still sees are correctly paired.
-SKILL_MUST_UNIT_COUNT = 64
+SKILL_MUST_UNIT_COUNT = 65
 
 
 def _mapper_covers_every_unit(skills_dir, pairings) -> list[str]:

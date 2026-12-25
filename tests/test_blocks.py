@@ -55,6 +55,7 @@ def _blocked(tmp_path: Path) -> dict:
 def test_block_stands_until_a_same_diff_pass(tmp_path):
     args = _blocked(tmp_path)
     assert len(standing(args["root"])) == 1
+    _fn("refine_intent")(root=args["root"], intent_path=args["intent_path"])
     out = _fn("gate_change")(**args)          # the same diff, now with intent: PASS
     assert out["verdict"] == "PASS", out
     assert standing(args["root"]) == []

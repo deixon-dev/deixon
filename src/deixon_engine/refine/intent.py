@@ -23,12 +23,16 @@ record of the person's yes.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import time
 from pathlib import Path
 
 from ..alloy.text import load_model
 from ..checker.alloy import run_alloy_text
 from ..errors import Refusal
+from ..layout import state_path
 from ..survey.intent import person_accepted, validate_intent
 from .analysis import RefineFinding, _RULE, _formulas, _probe_scope, _sentences, analyse_alloy
 from .questions import QuestionLog
@@ -46,6 +50,10 @@ BLOCKING_KINDS = ("gap", "contradiction")
 
 class IntentRefineRefused(Refusal):
     """A change-intent refinement call cannot run: bad intent, or a model without its requirements."""
+
+
+class IntentUnrefined(Refusal):
+    """A gate call names an intent with no ``refine_intent`` run on record for its current content."""
 
 
 def load_intent(intent_path: str | Path) -> dict:
@@ -152,6 +160,79 @@ def classify_intent(intent_path: str | Path, model: str | Path | None = None,
                 it.get("reason") or it.get("text") or "no checker can falsify this item",
                 element=f"item {it.get('id')}"))
     return findings
+
+
+def _collapse(text: str) -> str:
+    """Whitespace-collapsed text, the ``content_sha`` property: formatting never voids a decision."""
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def intent_key(record: dict) -> str:
+    """The identity of an intent record for refine-run freshness: the kind, the prose, and each
+    item's id and text, canonicalised (items sorted by id, JSON with sorted keys) and hashed.
+
+    Everything a tool writes between refine and gate is excluded — ``status``, ``acceptance`` and
+    ``reason`` (``accept_intent_item``), the ``property`` and ``requirements`` bindings, the asserted
+    ``properties``, and ``grounding`` — so recording the person's yes or binding a property never
+    re-opens the gate, while any wording edit (or kind flip) does."""
+    items = [{"id": it.get("id"), "text": _collapse(it.get("text") or "")}
+             for it in record.get("items") or [] if isinstance(it, dict)]
+    projection = {"kind": record.get("kind"), "prose": _collapse(record.get("prose") or ""),
+                  "items": sorted(items, key=lambda d: str(d["id"]))}
+    return hashlib.sha256(json.dumps(projection, sort_keys=True).encode()).hexdigest()
+
+
+def _refine_runs(root: str | Path) -> list[dict]:
+    try:
+        text = state_path(root, "intent-refined.jsonl").read_text()
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
+
+
+def record_refine_run(root: str | Path, record: dict, *, done: bool) -> dict:
+    """Append a ``refine_intent`` run record for the intent's current content key. Any recorded run —
+    done or not — satisfies the gate; completion-blocking gaps stay completion_reasons' job, and
+    ``done`` is recorded so a later fix can tighten this."""
+    path = state_path(root, "intent-refined.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"record": "refine", "intent_sha": intent_key(record), "done": done, "at": time.time()}
+    with path.open("a") as f:
+        f.write(json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
+def has_refine_run(root: str | Path, intent_sha: str) -> bool:
+    """Whether a ``refine_intent`` run is on record for this content key."""
+    return any(r.get("record") == "refine" and r.get("intent_sha") == intent_sha
+               for r in _refine_runs(root))
+
+
+def require_refined(root: str | Path, intent_path: str | Path) -> str:
+    """Refuse (``IntentUnrefined``) unless a ``refine_intent`` run is on record for the intent file's
+    current content; return the content key. An intent that will not load is not this gate's error:
+    the gate reports an unreadable file and BLOCKs an invalid one, as before."""
+    try:
+        rec = load_intent(intent_path)
+    except IntentRefineRefused:
+        return ""
+    key = intent_key(rec)
+    if not has_refine_run(root, key):
+        raise IntentUnrefined(
+            f"intent {intent_path} has no refine_intent run on record for its current content: "
+            f"run refine_intent on it first (an edit since the last run re-opens the gate)")
+    return key
 
 
 def completion_reasons(root: str | Path, findings: list[RefineFinding],
