@@ -665,6 +665,9 @@ def test_mutation_rows_bite(tmp_path):
         for mutate in (True, False):
             src = tmp_path / name / "src"
             shutil.copytree(_REPO / "src", src, ignore=shutil.ignore_patterns("__pycache__"))
+            # the engine finds dxshim at <checkout>/shims/python (index/concurrency.SHIMS, repro._shims), so the
+            # copy carries it beside its src/, as a checkout does
+            shutil.copytree(_REPO / "shims", src.parent / "shims", ignore=shutil.ignore_patterns("__pycache__"))
             if mutate:
                 target = src.parent / row["rel"]
                 text = target.read_text()
