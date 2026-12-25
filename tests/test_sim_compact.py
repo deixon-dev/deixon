@@ -354,6 +354,26 @@ def test_a_short_archive_refuses_and_a_whole_one_reads(tmp_path):
         _sim_archive_ids(root)
 
 
+@pytest.mark.parametrize("damage", ["missing", "short"])
+def test_compaction_refuses_over_a_missing_or_short_archive(tmp_path, damage):
+    """A second compaction over a lost archive would start a new one, and restoring the old archive would then
+    lose the lines it folded: it refuses instead, and writes nothing."""
+    root = tmp_path / "project"
+    _chain(root, "fp-lost", (3, 9, 12))
+    assert sim_compact(root)["folded"] == 2
+    if damage == "missing":
+        sim_archive_path(root).unlink()
+    else:
+        sim_archive_path(root).write_text(sim_archive_path(root).read_text().splitlines(keepends=True)[0])
+    append_sim_entry(root, _entry("fp-lost", "ruling-fp-lost-3", "2026-11-20T10:00:00+00:00", supersedes="ruling-fp-lost-2"))
+    log_before = sim_path(root).read_bytes()
+    archive_before = sim_archive_path(root).read_bytes() if sim_archive_path(root).exists() else None
+    with pytest.raises(SimLogRefused, match="sim-log.archive.jsonl"):
+        sim_compact(root)
+    assert sim_path(root).read_bytes() == log_before
+    assert (sim_archive_path(root).read_bytes() if sim_archive_path(root).exists() else None) == archive_before
+
+
 def test_a_log_without_digests_needs_no_archive(tmp_path):
     root = tmp_path / "project"
     _chain(root, "fp-plain", (3,))
@@ -436,6 +456,12 @@ MUTATIONS = {
         "new": "        elif False:\n",
         "test": "test_sim_compact_refuses_a_line_that_is_not_an_entry",
     },
+    "compaction-skips-the-archive-check": {
+        "rel": _JIT,
+        "old": "    # archive that a restore of the old one then overwrites, losing the lines this run folds\n    _sim_archive_ids(root)\n",
+        "new": "    # archive that a restore of the old one then overwrites, losing the lines this run folds\n",
+        "test": "test_compaction_refuses_over_a_missing_or_short_archive",
+    },
     "digest-may-carry-an-id": {
         "rel": _JIT,
         "old": "    if \"id\" in obj:\n",
@@ -448,7 +474,7 @@ _REPO = Path(__file__).resolve().parents[1]
 
 
 def test_mutation_rows_have_unique_anchors_and_named_tests():
-    assert len(MUTATIONS) == 7
+    assert len(MUTATIONS) == 8
     for name, row in MUTATIONS.items():
         text = (_REPO / row["rel"]).read_text()
         assert text.count(row["old"]) == 1, f"{name}: anchor matches {text.count(row['old'])} times"

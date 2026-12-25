@@ -2040,6 +2040,9 @@ def _sim_compact_unlocked(root) -> dict:
     p = sim_path(root)
     if not p.exists():
         return {"before_bytes": 0, "after_bytes": 0, "folded": 0, "live": 0}
+    # the archive check the read points run: compacting over a missing or short archive would write a new
+    # archive that a restore of the old one then overwrites, losing the lines this run folds
+    _sim_archive_ids(root)
     before = p.stat().st_size
     parsed: list[tuple[str, dict | None]] = []      # (line bytes, the entry, or None for a digest line)
     for n, ch in enumerate(p.read_text().splitlines(keepends=True), 1):

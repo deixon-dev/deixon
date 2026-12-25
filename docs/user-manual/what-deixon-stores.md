@@ -57,8 +57,9 @@ interrupted between its two writes, the re-run appends the same lines to the
 archive again, so the archive can hold more lines than the digests count; the
 latest digest still checks against the archive's tail. The archive travels with
 the log: commit or move them together. When the digests count more folded lines
-than the archive holds (or the archive is gone), every SIM read point refuses by
-name until the archive is restored, rather than let a folded line come back.
+than the archive holds (or the archive is gone), `sim_compact` refuses by name,
+and so does a SIM read point whenever a folded line would come back, until the
+archive is restored.
 Run it when superseded lines pile up.
 The log records; **it never decides and never approves** — an entry beside a
 proposal is tuning memory, not a yes. Reports surface the 10 most recent live
