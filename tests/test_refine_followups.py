@@ -167,9 +167,12 @@ def test_a_question_log_written_before_r173_still_loads(tmp_path):
 
 def test_the_skill_asks_about_modelling_choices_confirms_ambiguous_answers_and_leads_with_the_question():
     import inspect
-    text = " ".join((Path(__file__).resolve().parent.parent / "src" / "deixon_engine" / "skills" / "refine-requirements.md").read_text().split())
-    assert "Ask about your own modelling choices" in text and "You MUST ask the person about each one" in text
-    assert "you MUST ask a confirming follow-up through `ask_user` that shows the exact edit" in text
-    assert "`needs_follow_up` (**checked**)" in text and "The question comes first, alone." in text
+    skills = Path(__file__).resolve().parent.parent / "src" / "deixon_engine" / "skills"
+    step_3b = " ".join((skills / "refine-step-3b.md").read_text().split())
+    step_5b = " ".join((skills / "refine-step-5b.md").read_text().split())
+    router = " ".join((skills / "refine-requirements.md").read_text().split())
+    assert "Ask about your own modelling choices" in step_3b and "You MUST ask the person about each one" in step_3b
+    assert "you MUST ask a confirming follow-up through `ask_user` that shows the exact edit" in step_5b
+    assert "`needs_follow_up` (**checked**)" in step_5b and "The question comes first, alone." in router
     tool = build_server(prerequisite_problems=[])._tool_manager._tools["ask_user"].fn
     assert {"details", "choices"} <= set(inspect.signature(tool).parameters)       # the skill names real arguments

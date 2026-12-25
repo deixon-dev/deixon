@@ -23,11 +23,11 @@ every such move must still measure.
 
 ## Today
 
-234 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 13 skills (376 total).
-`model-slice` (833 lines) and `first-look` (513) are the two past the 500-line ceiling.
+234 unmarked-unprompted + 7 unmarked-prompted must-do sentences across 35 skills (377 total).
+`model-slice` (547 lines) and `first-look` (518) are the two past the 500-line ceiling.
 `workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
-(one home, `confirm.py`) and the skill keeps a pointer bullet; 27 of 121 tools return `next`, counted
-by `tests/test_tool_next_count.py` off the registration table and the 10 response builders that carry
+(one home, `confirm.py`) and the skill keeps a pointer bullet; 36 of 122 tools return `next`, counted
+by `tests/test_tool_next_count.py` off the registration table and the 19 response builders that carry
 it.
 
 ## Kinds
@@ -55,6 +55,8 @@ frontmatter.
 
 Pre-0.6.0: (1) this policy, the ratchet and the tests; (2) one-home dedupe;
 (3) `refine-requirements` to the standard (done). After 0.6.0: (4) operational skills to `next`;
-(5) `model-slice` split by language; (6) `first-look` to a run state with `next`;
+(5) `model-slice` split by language (done; bench: the loaded-lines budget in
+`tests/test_skill_diet.py`); (6) `first-look` to a run state with `next` (done; bench: the
+step-tracking completeness test in `tests/test_firstlook_status.py`);
 (7) triage of the remaining unmarked obligations. Items 5 and 6 each carry a bench: no
 study shows code-moved prose improves deixon's own outcomes, so those moves must measure.

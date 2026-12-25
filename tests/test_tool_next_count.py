@@ -22,7 +22,7 @@ credits every tool that *dispatches* to ``_judge_setup_status`` by tool name, wh
 tools returns. Both lists below are pinned, so a tool that starts (or stops) carrying ``next`` fails
 with the tool named, next to the sentence that has to change with it.
 
-The counts on the landed tree are 121 tools and 27 that return ``next``. The thread digest (E7) moved
+The counts on the landed tree are 122 tools and 36 that return ``next``. The thread digest (E7) moved
 both: ``read_thread_source`` is one more registration, and it returns its builder whole — its reply is
 ``{"path": rel, "changed": None, **body}`` where ``body`` is ``thread_index``'s dict (or the slice
 read's), whose ``next`` is a key of that dict, so it lands at the top level of the reply rather than
@@ -52,27 +52,44 @@ NEXT_BUILDERS = frozenset({
     ("deixon_engine.integrations.thread", "thread_index"),
     ("deixon_engine.mcp.server", "_judge_setup_status"),
     ("deixon_engine.mcp.server", "_paused_for_discussion"),
+    ("deixon_engine.mcp.server", "census_report"),
+    ("deixon_engine.mcp.server", "choose_slices"),
+    ("deixon_engine.mcp.server", "coverage"),
+    ("deixon_engine.mcp.server", "generate_skeleton"),
     ("deixon_engine.mcp.server", "lazy_check"),
+    ("deixon_engine.mcp.server", "open_questions"),
+    ("deixon_engine.mcp.server", "propose_deployment_model"),
+    ("deixon_engine.mcp.server", "propose_slices"),
+    ("deixon_engine.mcp.server", "refine_done"),
     ("deixon_engine.refine.readings", "record_reading"),
     ("deixon_engine.review.diff", "review"),
+    ("deixon_engine.survey.firstlook", "status"),
 })
 
 #: The tools whose reply can carry one: 20 spread ``_paused_for_discussion`` into the reply dict,
-#: ``set_scan_policy`` passes it to its ``written`` helper as ``**`` kwargs, ``lazy_check`` builds its
-#: own, and four return an import whole (``read_egm_source``, ``export_for_egm``,
-#: ``read_thread_source``, ``record_reading``). The thread reader's response is
-#: ``{"path": rel, "changed": None, **body}`` and ``body`` (``thread_index`` or the slice read) carries
-#: ``next`` as its own key, so the next step lands at the top level of the reply, not under a sub-key.
+#: ``set_scan_policy`` passes it to its ``written`` helper as ``**`` kwargs, ``lazy_check``,
+#: ``propose_slices``, ``generate_skeleton``, ``propose_deployment_model``, ``census_report``,
+#: ``choose_slices``, ``coverage``, ``refine_done`` and ``open_questions`` build their own, and five return an import whole
+#: (``read_egm_source``, ``export_for_egm``, ``read_thread_source``, ``record_reading``,
+#: ``first_look_status``). The thread
+#: reader's response is ``{"path": rel, "changed": None, **body}`` and ``body`` (``thread_index`` or the
+#: slice read) carries ``next`` as its own key, so the next step lands at the top level of the reply.
 NEXT_TOOLS = frozenset({
     "accept_intent_item", "accept_recovered", "answer_question", "answer_sharing_question",
-    "ask_deployment_question", "ask_user", "assume_worst_case", "choose_evidence_policy", "choose_judge",
-    "confirm_deployment_model", "drop_recovered", "export_for_egm", "file_issue", "golden_approve",
-    "golden_review", "judge_setup", "lazy_check", "override_block", "override_regen", "promote_interface",
-    "read_egm_source", "read_lean_source", "read_thread_source", "record_reading", "set_scan_policy",
-    "waive_property", "withdraw_finding",
+    "ask_deployment_question", "ask_user", "assume_worst_case", "census_report", "choose_evidence_policy",
+    "choose_judge", "choose_slices", "confirm_deployment_model", "coverage", "drop_recovered",
+    "export_for_egm", "file_issue", "first_look_status", "generate_skeleton", "golden_approve",
+    "golden_review", "judge_setup", "lazy_check", "open_questions", "override_block", "override_regen",
+    "promote_interface", "propose_deployment_model", "propose_slices", "read_egm_source", "read_lean_source",
+    "read_thread_source", "record_reading", "refine_done", "set_scan_policy", "waive_property",
+    "withdraw_finding",
 })
 
-TOOL_COUNT = 121
+#: Stickiness S1: the floor under the pinned set. The pin above fails when a tool stops carrying
+#: ``next`` without its row being touched; this fails when the set itself is bargained down.
+NEXT_FLOOR = 27
+
+TOOL_COUNT = 122
 
 
 def _module_name(path: Path) -> str:
@@ -233,3 +250,8 @@ def test_the_tools_that_return_next_are_the_pinned_ones():
     assert got == NEXT_TOOLS, \
         f"tools added {sorted(got - NEXT_TOOLS)}, gone {sorted(NEXT_TOOLS - got)} — update the sentence with them"
     assert policy_counts()[0] == len(NEXT_TOOLS), "the policy's `next` count is not the counted tool set"
+
+
+def test_the_next_count_never_falls_below_its_floor():
+    assert len(tools_returning_next()) >= NEXT_FLOOR, \
+        f"only {len(tools_returning_next())} tools return `next`, below the floor {NEXT_FLOOR}"

@@ -7,6 +7,9 @@ is one nothing checks, so it is yours to get right.
 
 ## Order
 
+The run's place in steps 0–4 is tracked: `first_look_status` shows reached and owed, and each
+ordered tool names the following step in `next`.
+
 0. **Static only.** deixon never runs the code to reach a verdict: no
    reproduction harnesses, no `reproduce_*` tools (they refuse every fresh
    invocation; only the recorded-call replay may run them), no executing the
@@ -398,7 +401,7 @@ is one nothing checks, so it is yours to get right.
      callbacks as a chosen slice, an ordering the code makes impossible, which you name). One labelled `project loop ... caller code vs a loop callback` pairs a
      callback with code that may run on another thread: the thread rules apply unless that caller
      runs on the loop. To model either, tag the threads `\* @loop <class>: <threads>` with the
-     class's dotted path (`model-slice.md`, "A project event loop"); the confirmation then depends
+     class's dotted path (`model-slice-python.md`, "A project event loop"); the confirmation then depends
      on the loop's question, "Are `<Loop>`'s callbacks and `<Loop>.<handoff>` called only from the
      loop's thread?", and a callback harness replays the callbacks in the trace's order. The tag
      names the dotted class the proposal gives, and lists one thread id per modelled callback:
@@ -406,7 +409,7 @@ is one nothing checks, so it is yours to get right.
          \* @loop pkg.ioloop.Loop: {Cmd, Timer, Use}
 
      Each callback is one whole action of the spec, so TLC tries every order the loop could run
-     them in (`model-slice.md`, "A project event loop", has a worked sketch).
+     them in (`model-slice-python.md`, "A project event loop", has a worked sketch).
    - On a scored or pattern proposal, `readers` names the conflict's read side per state item
      (the loop proposals above carry their own pair readers): the spec reaches those functions too.
    - **How to read the ranking.** The order is diversified: a proposal whose state, code or

@@ -1,0 +1,55 @@
+# Skill: model-slice card: the Go memory model
+
+- **Use when:** the run models Go goroutines and channels.
+- **Freedom:** low.
+- **Load:** on demand, one card per run.
+- **Tools:** `read_skill`, `confirm_counterexample`.
+- **Checked by:** `confirm_counterexample` (the tag checks this card names).
+
+## The Go memory model (goroutines and channels)
+
+Go has no interpreter lock: any two statements of different goroutines may
+interleave. `confirm_counterexample` records this as an assumption on every Go
+confirmation, and the switch check always passes. What can refute a pause
+instead is mutual exclusion or channel synchronisation:
+
+- **Mutexes.** A `sync.Mutex`/`sync.RWMutex` Lock/Unlock pair is a span like a
+  Java monitor; a `defer mu.Unlock()` runs to the function end (the extractor
+  spans it so). A `TryLock` never counts as a deadlock park.
+- **Atomics and `sync.Map`.** Single atomic ops are ordered and atomic; a
+  read-then-write still loses updates. Mixed atomic/plain access to one
+  address is still a race — model that.
+- **Channels.** Model a channel as a buffer sequence plus a
+  closed flag: `buf \in Seq(Value)`, `closed \in BOOLEAN`. A send appends
+  when `Len(buf) < cap` (unbuffered: `cap = 0`, so a send is only enabled
+  jointly with a receive — model the rendezvous as ONE action both parties
+  take together, never two half-steps). A receive takes the head, or any
+  value past `close` (model post-close receives as returning a fixed
+  `Zero`). `close` sets the flag; a second `close` and a send-after-close
+  are the `double-close` / `send-on-closed` patterns — assert their
+  absence (`NoDoubleClose`, `NoSendOnClosed`) rather than assuming it. A
+  `select` is nondeterministic choice over the currently enabled cases
+  plus its `default`, if any; a `for ... range ch` loop is receives until
+  `closed /\ buf = <<>>`.
+- **WaitGroup/Once/Cond.** `Add(n)`/`Done`/`Wait` is a counter with a
+  zero-gate; `Once.Do(f)` runs `f` at most once per `Once` (a reentrant
+  `Do` from inside `f` deadlocks — the `once-reentrant` pattern).
+  `Cond.Wait` must sit in a re-check loop like any condition wait.
+- **Sharing.** As Java: caller-only pairs quote the sharing assumption.
+- **Deadlock.** A goroutine counts as parked where it blocks: a mutex
+  entry, a channel send/receive whose peer cannot come, a `Wait` whose
+  counter cannot reach zero, or a project call reaching any of these.
+
+Miniature (unbuffered ping-pong must not deadlock): the rendezvous is ONE
+action both parties take together — never a send half-step plus a receive
+half-step (that models a buffer of one, not a rendezvous):
+
+```tla
+VARIABLES pc, closed
+Rendezvous(t1, t2) == /\ pc[t1] = "send" /\ pc[t2] = "recv" /\ ~closed
+                      /\ pc' = [pc EXCEPT ![t1] = "sent", ![t2] = "done"]
+```
+
+Keep the sides separate only when the property is about one side's
+progress (a send that must eventually have a peer), and say so.
+
