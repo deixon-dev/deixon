@@ -46,7 +46,9 @@ RegisteredBefore(c1, c2) == c1 < c2
 Ran(c) == runs[c] > 0
 
 \* Template: CallbackOnce    == \A c \in <Callbacks> : <TimesRun>(c) <= 1
+\* Every registered callback runs at most once.
 CallbackOnce == \A c \in Callbacks : TimesRun(c) <= 1
 \* Template: CallbackInOrder == \A c1, c2 \in <Callbacks> : <RegisteredBefore>(c1, c2) /\ <Ran>(c2) => <Ran>(c1)
+\* A callback never runs before a callback registered ahead of it.
 CallbackInOrder == \A c1, c2 \in Callbacks : RegisteredBefore(c1, c2) /\ Ran(c2) => Ran(c1)
 ====

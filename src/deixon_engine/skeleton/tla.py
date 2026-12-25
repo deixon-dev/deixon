@@ -2667,6 +2667,11 @@ _NARROW_SCOPE = re.compile(r"^\s*\\\*\s*narrow-scope:\s*(\S.*)$")
 _SLICE_ID = re.compile(r"^\\\*\s*slice:\s*(\S+)\s*$", re.M)
 
 
+def narrow_scope_count(text: str) -> int:
+    """Narrow-scope declarations in ``text`` (``\\* narrow-scope: <why>`` lines)."""
+    return sum(1 for ln in text.splitlines() if _NARROW_SCOPE.match(ln))
+
+
 def _slice_writers(root, slice_id):
     """The slice record's writer functions (union over items), or None (no record)."""
     import json

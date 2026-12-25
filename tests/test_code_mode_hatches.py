@@ -63,7 +63,7 @@ TABLE = {
 SITES = {
     ("repro.py", "FindingLog.report"): 17, ("repro.py", "FindingLog.withdraw"): 2,      # withdraw: +1 each; structural-defect cites: +5
     ("repro.py", "FindingLog._resolve"): 4,
-    ("survey/report.py", "first_look"): 20, ("survey/report.py", "_explained"): 0,       # control markers: +1
+    ("survey/report.py", "first_look"): 21, ("survey/report.py", "_explained"): 0,       # control markers: +1; trend inputs: +1 (quality_inputs)
     ("survey/report.py", "_approvals_open"): 4,                    # the "answers file not read" line
     ("survey/slices.py", "choose_slices"): 51,      # structural scoring: +2 (structural over-budget site, split temporal site); scoped mode: +3 (scope value, full-read combo, disabled-screen combo); folded_into: +2 (unknown id, unchosen target)
     ("mcp/server.py", "set_scan_policy"): 0, ("mcp/server.py", "gate_change"): 2,

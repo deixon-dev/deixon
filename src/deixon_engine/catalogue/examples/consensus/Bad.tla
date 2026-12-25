@@ -42,7 +42,9 @@ Decided(n) == decision[n] # NoValue
 Value(n) == decision[n]
 
 \* Template: Agreement == \A a, b \in <Nodes> : <Decided>(a) /\ <Decided>(b) => <Value>(a) = <Value>(b)
+\* Any two deciders settle on the same outcome.
 Agreement == \A a, b \in Nodes : Decided(a) /\ Decided(b) => Value(a) = Value(b)
 \* Template: Validity  == \A n \in <Nodes> : <Decided>(n) => <Value>(n) \in <Proposed>
+\* Nothing is settled that nobody put forward.
 Validity == \A n \in Nodes : Decided(n) => Value(n) \in Proposed
 ====
