@@ -77,12 +77,12 @@ def test_alloy_untyped_item_field_reads_as_container(access, tools):
     assert out["omitted"] == []
 
 
-def test_the_node_memory_model_lives_in_model_slice_only():
+def test_the_node_memory_model_lives_in_the_node_card_only():
     skills = Path(__file__).resolve().parent.parent / "src" / "deixon_engine" / "skills"
     texts = {p.name: p.read_text() for p in skills.glob("*.md")}
     homes = [n for n, t in texts.items() if "## The Node.js memory model" in t]
-    assert homes == ["model-slice.md"]
-    section = texts["model-slice.md"].split("## The Node.js memory model", 1)[1].split("## Classifying", 1)[0]
+    assert homes == ["model-slice-node.md"]
+    section = texts["model-slice-node.md"].split("## The Node.js memory model", 1)[1]
     for must in ("runs to completion", "SharedArrayBuffer", "structured-clone", "postMessage",
                  "stale", "transfer", "Atomics.wait", "pc[Notifier]", "no join"):
         assert must in section

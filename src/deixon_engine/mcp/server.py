@@ -142,6 +142,79 @@ def _inputs_for(root: str):
         return None, None
     from ..facts.pyemit import inputs as _py_inputs
     return _py_inputs(root), "python"
+
+
+#: The on-demand model-slice card per detected language (skills-policy rollout 5): the tools
+#: that see the tree's language name the run's card in ``next``. Lean has no card; it reads
+#: the router. ``None`` is the legacy direct pipeline, which is a Python tree.
+MODEL_SLICE_CARDS = {"python": "model-slice-python", "java": "model-slice-java",
+                     "go": "model-slice-go", "node": "model-slice-node"}
+
+
+def _model_slice_card(lang: str | None) -> str:
+    """The model-slice card the run reads: its language's, else the router."""
+    return MODEL_SLICE_CARDS.get(lang or "python", "model-slice")
+
+
+#: The refine step card per done-reason fragment (F1c): ``refine_done`` names the cards its
+#: reasons point at. Fragments are stable reason prefixes; anything unmapped reads the router.
+REFINE_REASON_CARDS = (
+    ("inputs-undeclared:", "refine-step-7b"),
+    ("inputs-confirm:", "refine-step-7b"),
+    ("unknown-input:", "refine-step-7b"),
+    ("unstated-guard:", "refine-step-7"),
+    ("can-get-stuck:", "refine-step-7"),
+    ("never-served:", "refine-step-7"),
+    ("interaction:", "refine-step-7"),
+    ("lint:", "refine-step-4"),
+    ("question(s) still open", "refine-step-5"),
+    ("scenario(s) not yet accepted", "refine-step-8"),
+    ("in no feature slice", "refine-step-0"),
+    ("no @req tag on a property shown able to fail", "refine-step-2"),
+    ("analysis over budget", "refine-step-4"),
+    ("NFR assumption owed", "refine-step-1b"),
+    ("fresh reading owed", "refine-step-6b"),
+    ("fresh restatement owed", "refine-step-6b"),
+    ("reading-differs not asked", "refine-step-6b"),
+    ("unclear not asked", "refine-step-6b"),
+    ("requirement-removed", "refine-step-8"),
+)
+
+#: The refine step card per open-question kind (F1c): ``open_questions`` names the cards its
+#: open refine questions point at. Unmapped kinds read the router.
+REFINE_KIND_CARDS = {
+    "contradiction": "refine-step-5", "allowed": "refine-step-5", "never-applies": "refine-step-5",
+    "consequence": "refine-step-5", "vacuous": "refine-step-5", "gap": "refine-step-5",
+    "already-true": "refine-step-5", "unformalizable": "refine-step-5",
+    "uncovered": "refine-step-4",
+    "can-get-stuck": "refine-step-7", "never-served": "refine-step-7",
+    "interaction": "refine-step-7", "unstated-guard": "refine-step-7",
+    "unknown-input": "refine-step-7b", "inputs-confirm": "refine-step-7b",
+    "reading-differs": "refine-step-6b", "unclear": "refine-step-6b",
+    "story-unclear": "refine-step-6b",
+    "requirement-removed": "refine-step-8",
+}
+
+
+def _refine_cards_for_reasons(reasons: list[str]) -> list[str]:
+    """Up to three step cards the reasons point at, in reason order; else the router."""
+    cards = []
+    for reason in reasons:
+        for fragment, card in REFINE_REASON_CARDS:
+            if fragment in reason and card not in cards:
+                cards.append(card)
+                break
+    return cards[:3] or ["refine-requirements"]
+
+
+def _refine_cards_for_kinds(kinds) -> list[str]:
+    """Up to three step cards the open kinds point at, in question order."""
+    cards = []
+    for kind in kinds:
+        card = REFINE_KIND_CARDS.get(kind, "refine-requirements")
+        if card not in cards:
+            cards.append(card)
+    return cards[:3]
 from ..layout import STATE, module_spec_dir, registry_for, state_dir, state_path, state_rel
 from ..layout import state_inventory as _layout_state_inventory
 from ..prereqs import check_prerequisites
@@ -1943,6 +2016,7 @@ ALWAYS_AVAILABLE_TOOLS = frozenset({"report_finding", "record_disposition", "wit
                                            "override_block",   # the BLOCK override needs no checker
                                            "check_report_draft",   # the prose gate needs no checker
                                            "override_regen",   # the regen waiver needs no checker
+                                           "first_look_status",   # the step status needs no checker
                                            "read_skill"})   # the skills need no checker
 
 
@@ -2277,7 +2351,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             for r in q["requirement_ids"]:
                 by_req.setdefault(r, []).append(q["id"])
         together = {r: ids for r, ids in by_req.items() if len(ids) > 1}
-        return {"open": refine + _open_elicitations(root), **({"ask_together": together} if together else {})}
+        out = {"open": refine + _open_elicitations(root),
+               **({"ask_together": together} if together else {})}
+        if refine:
+            cards = ", ".join(f'read_skill("{c}")'
+                              for c in _refine_cards_for_kinds([q["kind"] for q in refine]))
+            out["next"] = f"ask each through ask_user, then re-run refine_done (cards: {cards})"
+        elif out["open"]:
+            out["next"] = "answer each through the tool it names"
+        else:
+            out["next"] = "none open; re-run refine_done"
+        return out
 
     @server.tool()
     def driver_envelope_info(root: str) -> dict:
@@ -3835,6 +3919,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..refine.readings import proof
         if (fresh := proof(root, requirements)):          # whether the readings are proven fresh
             out["fresh_readings"] = fresh
+        if out["done"]:
+            out["next"] = 'done: write the final report (read_skill("refine-step-8"))'
+        else:
+            cards = ", ".join(f'read_skill("{c}")' for c in _refine_cards_for_reasons(reasons))
+            out["next"] = f"settle each reason, then re-run refine_done (cards: {cards})"
         return out
 
     @server.tool()
@@ -3961,6 +4050,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         options do you set to non-default values?", ``option_checklist``), and F2, the usage and lifecycle questions
         per public object (``usage_questions``), which replace the free-text library_usage and the per-class
         sharing questions they cover; and F4 (progress and timeouts) and F5 (failure model), ``temporal_questions``."""
+        from ..survey.firstlook import reached_next
         index = build_index(root)
         store = DeploymentStore(root)
         out = {}
@@ -4004,6 +4094,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if out:
             if questions:
                 out["first_look_questions"] = _first_look_questions(root, index)
+            out["next"] = reached_next(root, 1)
             return out
         # nothing to propose: say so, and what to ask (a library's questions, under profile "library")
         res = no_deployment(root, service)
@@ -4013,6 +4104,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             res["questions"] = [q for q in res["questions"] if q["dimension"] in m.unknown()]
         if questions:
             res["first_look_questions"] = _first_look_questions(root, index)
+        res["next"] = reached_next(root, 1)
         return res
 
     @server.tool()
@@ -4368,6 +4460,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         likewise with the text-weak census."""
         import json
         from ..index.go import is_go_tree
+        from ..survey.firstlook import reached_next
         from ..index.java import is_java_tree
         from ..index.lean import is_lean_tree
         from ..index.node import is_node_tree
@@ -4376,28 +4469,34 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             from ..index.java import extract
             out = json.loads(java_census(extract(root), root).to_json())
             out["not_detected"] = NOT_DETECTED
+            out["next"] = reached_next(root, 2)
             return out
         if is_go_tree(root):        # the Go census, as java_census reads Java
             from ..facts.raw import GO_NOT_DETECTED
             out = json.loads(_go_census(root).to_json())
             out["not_detected"] = GO_NOT_DETECTED
+            out["next"] = reached_next(root, 2)
             return out
         if is_node_tree(root):      # the Node census, as go_census reads Go
             from ..facts.raw import NODE_NOT_DETECTED
             out = json.loads(_node_census(root).to_json())
             out["not_detected"] = NODE_NOT_DETECTED
+            out["next"] = reached_next(root, 2)
             return out
         if is_lean_tree(root):      # the Lean census, as node_census reads Node
             from ..facts.raw import LEAN_NOT_DETECTED
             out = json.loads(_lean_census(root).to_json())
             out["not_detected"] = LEAN_NOT_DETECTED
+            out["next"] = reached_next(root, 2)
             return out
         index = build_index(root)
         store = DeploymentStore(root)
         models = [store.load(service, p) for p in store.profiles(service)] if service else []
         c = census(index, models, load_shared(root))
         import json
-        return json.loads(c.to_json())
+        out = json.loads(c.to_json())
+        out["next"] = reached_next(root, 2)
+        return out
 
     @server.tool()
     @_needs_run()
@@ -4441,17 +4540,22 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         row of its own with ``file`` and ``parse_error`` (its functions are in neither ``modelled`` nor
         ``unmodelled``). ``parse`` counts the files, the unparsed ones and those parsed only through the Python 2
         rewrite."""
+        from ..survey.firstlook import reached_next
         ext, lang = _inputs_for(root)
         if ext is not None and lang in ("java", "go", "node", "lean"):  # the extractor's index, with its census
             cen = _java_census(root) if lang == "java" else _go_census(root) if lang == "go" \
                 else _node_census(root) if lang == "node" else _lean_census(root)
-            return {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
-                    "parse": parse_summary(ext.index)}
+            out = {"modules": [asdict(r) for r in coverage_map(ext.index, cen)],
+                   "parse": parse_summary(ext.index)}
+            out["next"] = reached_next(root, 4)
+            return out
         index = ext.index if ext is not None else build_index(root)   # Python-through-raw flows here
         store = DeploymentStore(root)
         models = [store.load(service, p) for p in store.profiles(service)] if service else []
         rows = coverage_map(index, census(index, models, load_shared(root)))
-        return {"modules": [asdict(r) for r in rows], "parse": parse_summary(index)}
+        out = {"modules": [asdict(r) for r in rows], "parse": parse_summary(index)}
+        out["next"] = reached_next(root, 4)
+        return out
 
     @server.tool()
     @progress.tracked("propose_slices", progress.propose_slices_stages)
@@ -4471,7 +4575,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         from ..sharing import SharingAnswers
         from ..survey.slices import partition_closed
         from ..survey.slices import propose_slices as _propose, write_proposals
-        ext, _ = _inputs_for(root)
+        ext, lang = _inputs_for(root)
         index = ext.index if ext is not None else build_index(root)
         if ext is None:
             progress.complete_stage("index")
@@ -4491,6 +4595,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         key = {"evidence": "rank", "fix": "fix_rank", "eval": "eval_rank"}[view]
         for lst in ("scored_proposals", "pattern_proposals"):
             out[lst] = sorted(out.get(lst) or [], key=lambda p: p.get(key, p.get("rank", 0)))
+        out["next"] = ("read the run's modelling card before refining slices: "
+                       f"read_skill(\"{_model_slice_card(lang)}\"); then screen and record the choice "
+                       "with choose_slices (step 3)")
         return out
 
     @server.tool()
@@ -4517,14 +4624,17 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``reserved_override_reason``. ``scope`` "scoped" screens only the choice plus the floor quota,
         recording the rest as scoped debt. Writes .deixon/slices/<id>.yaml per chosen slice and appends
         the record to choices.jsonl."""
+        from ..survey.firstlook import reached_next
         from ..survey.slices import choose_slices as _choose
         try:
-            return _choose(root, chosen, skipped or [], own, companions=companions,
+            out = _choose(root, chosen, skipped or [], own, companions=companions,
                            over_budget_reason=over_budget_reason, screened=screened,
                            below_screen_reason=below_screen_reason, below_budget_reason=below_budget_reason,
                            reserved_override_reason=reserved_override_reason, scope=scope)
         except Refusal as exc:
             return _refusal(exc)
+        out["next"] = reached_next(root, 3)
+        return out
 
     @server.tool()
     @_needs_run()
@@ -4733,6 +4843,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             except Refusal as exc:
                 return _refusal(exc)               # a refusal is the body, never an exception out of the tool
             out["path"] = str(path)
+        out["next"] = ("read the run's modelling card before refining the skeleton: "
+                       f"read_skill(\"{_model_slice_card(lang)}\")")
         return out
 
     @server.tool()
@@ -5229,7 +5341,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         part. A confirmed result is "statically confirmed" evidence. The runtime is judged from the
         deployment model (service/profile), else the answers file, else the stored model, else unknown
         with both verdicts; ``runtime_judged`` says what was judged. On Go trees no runtime is judged.
-        ``@loop`` threads are judged by the asyncio rules (model-slice skill, "One event loop")."""
+        ``@loop`` threads are judged by the asyncio rules (model-slice-python skill, "One event loop")."""
         from ..confirm import confirm_counterexample as _confirm
         from ..deploy.model import gil_specialisation, python_runtime
         inputs, lang = _inputs_for(root)
@@ -5637,6 +5749,15 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             return asdict(check_data_model(build_index(root)))
         except Refusal as exc:
             return _refusal(exc)
+
+    @server.tool()
+    @_needs_run()
+    def first_look_status(root: str) -> dict:
+        """Where the run stands in the first-look's ordered steps: step 0 standing (the static-only
+        rule, verified per report), steps 1-4 reached or owed, and the next call. Each ordering tool
+        records its step when it runs; this tool only reads. Needs no checkers."""
+        from ..survey.firstlook import status
+        return status(root)
 
     @server.tool()
     @_needs_run()

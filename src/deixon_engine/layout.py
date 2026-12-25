@@ -94,6 +94,7 @@ STATE_KINDS = (
     (("workflow", "splits.jsonl"), "repo", "tree", "jsonl", "workflow/split.py"),
     (("sweep.json",), "repo", "tree", "json", "survey/report.py"),
     (("first_look_checks.json",), "repo", "tree", "json", "survey/report.py"),
+    (("firstlook.json",), "repo", "tree", "json", "survey/firstlook.py"),
     (("shared-census.json",), "repo", "tree", "json", "survey/census.py"),
     (("requirements-seen.json",), "repo", "tree", "json", "refine/ledger.py"),
     (("readings",), "repo", "tree", "dir", "refine/readings.py"),

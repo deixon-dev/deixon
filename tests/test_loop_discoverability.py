@@ -265,13 +265,13 @@ def _flat(name: str) -> str:
 
 
 def test_model_slice_says_loop_orderings_are_bugs_and_how_to_tag_them():
-    t = _flat("model-slice.md")
+    t = _flat("model-slice-python.md")      # the project-loop section moved to the Python card
     assert "These are real bugs, not a weaker kind of race." in t
     assert "A timer callback can fire between two callbacks of one connection" in t
     assert ('"Ordering only" or "synchronous callbacks, no suspension" is therefore never a reason to skip such a '
             "proposal") in t
     assert "\\* @loop pkg.ioloop.Loop: {Cmd, Use, Timer}" in t                # the worked sketch
-    assert 'Neither is "ordering only" on a project-loop proposal' in t        # section 0, the skip rules
+    assert 'Neither is "ordering only" on a project-loop proposal' in _flat("model-slice.md")  # section 0 stays
 
 
 def test_model_slice_teaches_threading_discipline_for_own_slices():
