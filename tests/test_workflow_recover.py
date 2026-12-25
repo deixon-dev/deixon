@@ -172,6 +172,14 @@ def _gate_tree(tmp_path, findings, confs):
     return run, pkg
 
 
+def _cover(run, index=0, status="bug"):
+    """A covering draft pass quoting one finding in force."""
+    from deixon_engine.review.prose import check_draft
+    out = check_draft(run, "finding", "The finding stands as recorded.",
+                      quotes=[{"finding": index, "status": status}])
+    assert out == {"pass": True, "reasons": []}
+
+
 def test_e0_gate_undisposed_then_guarded_then_not_guarded(tmp_path):
     run, pkg = _gate_tree(tmp_path, [_finding()],
                           [{"id": "c1", "spec": "/x/Slice.tla", "cfg": "/x/Slice.cfg"}])
@@ -179,6 +187,7 @@ def test_e0_gate_undisposed_then_guarded_then_not_guarded(tmp_path):
     with pytest.raises(ValueError, match="undisposed"):
         carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")])
     accept_recovered(run, "R1", "no lost updates", YES)
+    _cover(run)
     assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
     with pytest.raises(ValueError, match="not guarded"):
         carry_gate(pkg, run, [("Other.tla", "Other.cfg", "tla")])
@@ -188,10 +197,22 @@ def test_e0_gate_dropped_needs_no_guard_and_empty_passes(tmp_path):
     run, pkg = _gate_tree(tmp_path, [_finding()], [{"id": "c1"}])
     recover_requirements(run)
     drop_recovered(run, "R1", "won't fix this quarter", YES)
+    _cover(run)
     assert carry_gate(pkg, run, []) is None
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     assert carry_gate(fresh / "pkg", fresh, []) is None
+
+
+def test_e0_gate_refuses_while_a_finding_has_no_covering_pass(tmp_path):
+    run, pkg = _gate_tree(tmp_path, [_finding()],
+                          [{"id": "c1", "spec": "/x/Slice.tla", "cfg": "/x/Slice.cfg"}])
+    recover_requirements(run)
+    accept_recovered(run, "R1", "no lost updates", YES)
+    with pytest.raises(ValueError, match="no covering draft pass.*race in vault.transfer"):
+        carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")])
+    _cover(run)
+    assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
 
 
 def test_e0_gate_never_recovered_refuses(tmp_path):
@@ -258,6 +279,7 @@ def test_t26_report_finding_row_guards_the_stub(tmp_path):
     assert rec["evidence"] == "statically confirmed"
     recover_requirements(run)
     accept_recovered(run, "R1", "no lost updates", YES)
+    _cover(run)
     assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
     with pytest.raises(ValueError, match="not guarded"):
         carry_gate(pkg, run, [("Other.tla", "Other.cfg", "tla")])
@@ -269,6 +291,7 @@ def test_stub_proof_reads_a_hand_written_legacy_row(tmp_path):
                           [{"id": "c1", "spec": "/x/Slice.tla", "cfg": "/x/Slice.cfg"}])
     recover_requirements(run)
     accept_recovered(run, "R1", "no lost updates", YES)
+    _cover(run)
     assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
     run2, pkg2 = _gate_tree(tmp_path / "legacy-repro",
                             [_finding(confirmation=None, reproduction_id="p1")], [])

@@ -333,6 +333,12 @@ def _e0_gate(findings_root: str | Path, kept: list[tuple]) -> None:
                        f"the approved pairs)")
     if bad:
         raise ValueError(f"golden_approve refused: accepted E0 stubs not guarded: {'; '.join(bad)}")
+    from ..review.prose import drafts_unsubmitted
+    missing = drafts_unsubmitted(findings_root)
+    if missing:
+        names = "; ".join(f"#{m['index']} {m['title']} ({m['status']})" for m in missing)
+        raise ValueError(f"golden_approve refused: E0 findings with no covering draft pass ({names}): "
+                         f"quote each in a check_report_draft draft and pass it")
 
 
 def carry_gate(pkgroot: str | Path, findings_root: str | Path, kept: list[tuple]) -> dict | None:

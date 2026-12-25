@@ -5,8 +5,10 @@ to accept (worded in their words) or drop (with a reason). Recovery persists
 ``.deixon/workflow/recovered.json``: stub ids are stable across runs (new
 findings take the next number), dispositions survive re-recovery, and stubs
 whose finding was withdrawn go stale. The E0 approve gate (``carry.carry_gate``)
-refuses while any stub is undisposed, and refuses an accepted stub whose
-confirming spec:cfg pair is not among the approved golden pairs.
+refuses while any stub is undisposed, refuses an accepted stub whose
+confirming spec:cfg pair is not among the approved golden pairs, and refuses
+while any finding in force has no covering ``check_report_draft`` pass
+(``review/prose.drafts_unsubmitted``).
 """
 
 from __future__ import annotations

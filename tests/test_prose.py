@@ -69,6 +69,105 @@ def test_draft_tool_needs_a_run_or_bypass(tmp_path):
     assert out["refused"] == "RunNotBegun"
 
 
+def _coded(tmp_path: Path) -> Path:
+    """A minimal coded tree the coverage reply can be computed on."""
+    pkg = tmp_path / "till"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "drawer.py").write_text('"""A cash drawer."""\n\n\ndef open_drawer():\n    """Roll it open."""\n    return "ajar"\n')
+    return tmp_path
+
+
+def test_coverage_block_is_stable_across_calls(tmp_path):
+    from deixon_engine.mcp.server import coverage_report
+    from deixon_engine.survey.coverage import COVERAGE_MARKER
+    root = _coded(tmp_path)
+    first = coverage_report(str(root))["report_block"]
+    assert COVERAGE_MARKER in first.splitlines()[0]
+    assert coverage_report(str(root))["report_block"] == first     # a faithful paste must byte-match
+
+
+def test_first_look_draft_with_verbatim_block_passes(tmp_path):
+    from deixon_engine.mcp.server import coverage_report
+    note_stateless(str(tmp_path), "one-shot draft in a test")
+    root = _coded(tmp_path)
+    block = coverage_report(str(root))["report_block"]
+    out = check_draft(root, "first-look", "Bugs: none found.\n\n" + block)
+    assert out == {"pass": True, "reasons": []}
+    cov = _fn("coverage")(root=str(root))          # the tool serves the same bytes the gate checks
+    assert cov["report_block"] == block
+
+
+def test_first_look_draft_with_missing_or_edited_block_is_refused(tmp_path):
+    from deixon_engine.mcp.server import coverage_report
+    from deixon_engine.review.prose import CoverageRefused, require_coverage_block
+    root = _coded(tmp_path)
+    block = coverage_report(str(root))["report_block"]
+    out = check_draft(root, "first-look", "Bugs: none found.")
+    assert out["pass"] is False
+    assert any("owes the coverage block" in r for r in out["reasons"])
+    edited = block[:100] + ("X" if block[100] != "X" else "Y") + block[101:]   # one edited byte
+    out = check_draft(root, "first-look", "Bugs: none found.\n\n" + edited)
+    assert out["pass"] is False
+    assert any("byte-match" in r for r in out["reasons"])
+    out = check_draft(root, "first-look", "Bugs: none found.\n\n" + block + "\nExtra words after.")
+    assert out["pass"] is False                   # the block is owed last, not anywhere
+    with pytest.raises(CoverageRefused, match="owes the coverage block"):
+        require_coverage_block(root, "Bugs: none found.")
+    with pytest.raises(CoverageRefused, match="byte-match"):
+        require_coverage_block(root, "Bugs: none found.\n\n" + edited)
+    assert check_draft(root, "finding", "Bugs: none found.")["pass"] is True    # other kinds owe no block
+
+
+def test_pass_records_cover_the_findings_they_quote(tmp_path):
+    note_stateless(str(tmp_path), "one-shot draft in a test")
+    first = _finding(tmp_path)
+    second = FindingLog(tmp_path).report(title="drawer sticks shut", status="model-level finding",
+                                         subject="Till.drawer", property="NoStuckDrawer",
+                                         catalogue="data-consistency")
+    out = check_draft(tmp_path, "finding", "Two findings stand as recorded.",
+                      quotes=[{"finding": first["index"], "status": "model-level finding"},
+                              {"finding": "drawer sticks shut", "status": "model-level finding"}])
+    assert out == {"pass": True, "reasons": []}
+    lines = [json.loads(l) for l in (tmp_path / ".deixon" / "drafts.jsonl").read_text().splitlines()]
+    assert lines[-1]["covers"] == sorted([first["index"], second["index"]])
+    assert check_draft(tmp_path, "finding", "Plain words.") == {"pass": True, "reasons": []}
+    lines = [json.loads(l) for l in (tmp_path / ".deixon" / "drafts.jsonl").read_text().splitlines()]
+    assert lines[-1]["covers"] == []                        # a quoteless pass covers nothing
+    assert second["index"] == 1
+
+
+def test_drafts_unsubmitted_refuses_an_unreadable_line(tmp_path):
+    from deixon_engine.errors import Refusal
+    from deixon_engine.review.prose import drafts_unsubmitted
+    p = tmp_path / ".deixon" / "drafts.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("{nope\n")
+    with pytest.raises(Refusal, match="drafts.jsonl line 1 is not JSON"):
+        drafts_unsubmitted(tmp_path)
+
+
+def test_drafts_unsubmitted_lists_findings_with_no_covering_pass(tmp_path):
+    from deixon_engine.review.prose import drafts_unsubmitted
+    note_stateless(str(tmp_path), "one-shot draft in a test")
+    first = _finding(tmp_path)
+    second = FindingLog(tmp_path).report(title="drawer sticks shut", status="model-level finding",
+                                         subject="Till.drawer", property="NoStuckDrawer",
+                                         catalogue="data-consistency")
+    assert [m["index"] for m in drafts_unsubmitted(tmp_path)] == [first["index"], second["index"]]
+    out = check_draft(tmp_path, "finding", "One finding stands as recorded.",
+                      quotes=[{"finding": first["index"], "status": "model-level finding"}])
+    assert out == {"pass": True, "reasons": []}
+    (missing,) = drafts_unsubmitted(tmp_path)
+    assert (missing["index"], missing["title"]) == (second["index"], "drawer sticks shut")
+    FindingLog(tmp_path).withdraw(second["index"], "dup of the first")
+    assert drafts_unsubmitted(tmp_path) == []               # withdrawn findings are not in force
+    with (tmp_path / ".deixon" / "drafts.jsonl").open("a") as f:     # a pre-covers line covers nothing
+        f.write(json.dumps({"record": "pass", "kind": "finding", "phrases": 0,
+                            "quotes": 1, "at": 0.0}, sort_keys=True) + "\n")
+    assert drafts_unsubmitted(tmp_path) == []
+
+
 def test_fresh_readers_off_line_is_pinned_by_must_contain(tmp_path):
     note_stateless(str(tmp_path), "one-shot draft in a test")
     out = check_draft(tmp_path, "finding", "The vault holds its balance; all checks passed.",
@@ -141,6 +240,22 @@ def test_a_tutorial_shaped_draft_is_checked_as_a_draft(tmp_path):
     _probe_tutorial_doc_is_checked_as_a_draft(prose_module, tmp_path)
 
 
+def _probe_first_look_kind_rule(prose_module, tmp_path: Path) -> None:
+    """A ``first-look`` draft without the coverage block fails; other kinds owe no block."""
+    root = tmp_path / "kind-rule"
+    root.mkdir(parents=True, exist_ok=True)
+    _coded(root)
+    out = prose_module.check_draft(root, "first-look", "Bugs: none found.")
+    assert out["pass"] is False, f"a blockless first-look draft passed: {out}"
+    assert any("coverage block" in r for r in out["reasons"]), out
+    assert prose_module.check_draft(root, "finding", "Bugs: none found.")["pass"] is True
+
+
+def test_a_first_look_draft_without_the_block_fails(tmp_path):
+    from deixon_engine.review import prose as prose_module
+    _probe_first_look_kind_rule(prose_module, tmp_path)
+
+
 #: Rule 12's replay: the row treats a markdown doc starting with a heading as prose and skips the solver-syntax
 #: scan, so a tutorial-shaped draft carrying a leak passes. The anchor occurs exactly once in the shipped module.
 MUTATIONS = {
@@ -151,6 +266,13 @@ MUTATIONS = {
                 "# mutation: a markdown doc is read as prose, not checked as a draft\n"),
         "test": "test_a_tutorial_shaped_draft_is_checked_as_a_draft",
         "probe": _probe_tutorial_doc_is_checked_as_a_draft,
+    },
+    "first-look-kind-rule-dropped": {
+        "module": "deixon_engine.review.prose",
+        "old": "    if kind == FIRST_LOOK_KIND:\n",
+        "new": ("    if False:   # mutation: the coverage kind rule never runs, a blockless draft passes\n"),
+        "test": "test_a_first_look_draft_without_the_block_fails",
+        "probe": _probe_first_look_kind_rule,
     },
 }
 
@@ -182,7 +304,7 @@ def _mutant_module(qualname: str, needle: str, replacement: str, workspace: Path
 
 def test_every_mutation_row_bites(tmp_path):
     """The probe passes on the shipped module and fails with AssertionError on the patched copy."""
-    assert set(MUTATIONS) == {"egm-doc-read-as-prose"}
+    assert set(MUTATIONS) == {"egm-doc-read-as-prose", "first-look-kind-rule-dropped"}
     from deixon_engine.review import prose as shipped
     for name, row in sorted(MUTATIONS.items()):
         assert row["test"] in globals(), f"{name} names no test in this file: {row['test']}"
