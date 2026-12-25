@@ -11,8 +11,8 @@ source before it is called a bug. deixon never runs your code to reach a verdict
 
 deixon has found two classes of failures in open-source Python and Java code ([claims](docs/claims.md)):
 
-- **Temporal bugs:** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
-- **Structural bugs:** missing guards, bad defaults, and unchecked cross-component assumptions.
+- **Temporal bugs (Python and Java):** race conditions, deadlocks, lost updates, ordering violations, and liveness failures.
+- **Structural bugs (Python):** missing guards, bad defaults, and unchecked cross-component assumptions.
 
 deixon is an MCP server, installed as a Python wheel, that works through your coding agent. It practises
 lightweight formal methods in a neurosymbolic loop: the agent and the engine propose the models, and real model

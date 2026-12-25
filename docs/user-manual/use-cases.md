@@ -8,8 +8,9 @@ deixon (Ancient Greek **δεῖξον**, *"show!"*, said DAYK-son) is lightweigh
 neurosymbolic verification and regression guarding for coding agents, over
 MCP. Model what you have, or what you plan to build: it has found **temporal
 bugs** (race conditions, deadlocks, lost updates, ordering violations,
-liveness failures) and **structural bugs** (missing guards, bad defaults,
-unchecked cross-component assumptions) in Python and Java code, by modelling
+liveness failures) in Python and Java code, and **structural bugs** (missing
+guards, bad defaults, unchecked cross-component assumptions) in Python code,
+by modelling
 small slices as formal specs — the agent writes the models, the checkers
 judge them — and running real model checkers (TLC for TLA+, the Alloy Analyzer)
 over them. You never read the specs: the tool reports **findings in the
