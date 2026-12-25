@@ -599,3 +599,72 @@ def test_every_mutation_row_bites(tmp_path):
                 row["probe"](mutant, tmp_path / name / "mutant")
         finally:
             sys.modules.pop(mutant.__name__, None)
+
+
+# --- removing the file closes the re-freeze question (review C1) ----------------------------------------------
+
+
+@pytest.mark.parametrize("began_with_a_file", [True, False])
+def test_removing_the_file_after_a_no_closes_the_re_freeze_question(tmp_path, tools, began_with_a_file):
+    if began_with_a_file:
+        _write(tmp_path, {"usage": {"shop.inventory.Inventory": "threads"}})
+    _begin(tools, tmp_path, ctx=_NoElicit())
+    _write(tmp_path, {"usage": {"shop.inventory.Inventory": "loop"}})
+    out = _begin(tools, tmp_path, fresh=True, ctx=_person("no"))
+    assert out["refused"] == "RefreezeNeedsThePerson" and "remove the file" in out["reason"]
+    assert any(q["kind"] == "refreeze" for q in open_questions(tmp_path))       # still open while the file stands
+    (tmp_path / ".deixon" / "answers.yaml").unlink()                            # the way out the reply named
+    assert F.why_not(tmp_path) is None and is_answered(tmp_path, "refreeze", {}) is True
+    assert not any(q["kind"] == "refreeze" for q in open_questions(tmp_path))
+    assert not any("refreeze" in a for a in _approvals_open(tmp_path, [], Policy()))
+
+
+# --- begin_run's started and halt replies carry answers_file (review C2) ---------------------------------------
+
+
+def _changed_after_the_freeze(root):
+    _write(root, {"usage": {"shop.inventory.Inventory": "threads"}})
+    F.freeze(root)
+    _write(root, {"usage": {"shop.inventory.Inventory": "loop"}})
+
+
+def _first_choice(root):
+    from deixon_engine.refine.begin import entry_prompt, has_code
+    question, details, choices, _ = entry_prompt(has_code(root))
+    return question, details, list(choices)
+
+
+def test_a_started_reply_from_a_recorded_answer_names_the_file(tmp_path, tools):
+    from deixon_engine.refine.questions import QuestionLog
+    _changed_after_the_freeze(tmp_path)
+    question, details, choices = _first_choice(tmp_path)
+    log = QuestionLog(tmp_path)
+    q = log.ask("begin", question, [], None, details, choices)
+    log.record_answer(q.id, choices[0], via="elicitation",
+                      elicitation={"action": "accept", "request_id": "r", "typed": choices[0], "client": "c",
+                                   "client_version": "0", "at": 0.0})
+    out = _begin(tools, tmp_path, fresh=True, ctx=_NoElicit())
+    assert out["status"] == "started"
+    assert out["answers_file"]["why_not"].startswith("changed since the run began")
+
+
+def test_an_elicited_started_reply_names_the_file(tmp_path, tools, monkeypatch):
+    import deixon_engine.mcp.server as server
+
+    async def no_refreeze(root, ctx):                  # isolate the reply: the re-freeze question is pinned above
+        return None, {}
+
+    monkeypatch.setattr(server, "_refreeze_note", no_refreeze)
+    _changed_after_the_freeze(tmp_path)
+    _, _, choices = _first_choice(tmp_path)
+    out = _begin(tools, tmp_path, fresh=True, ctx=_person(choices[0]))
+    assert out["status"] == "started" and len(_person.shown) == 1
+    assert out["answers_file"]["why_not"].startswith("changed since the run began")
+
+
+def test_a_halted_fresh_run_names_the_file(tmp_path, tools):
+    _changed_after_the_freeze(tmp_path)
+    out = _begin(tools, tmp_path, fresh=True, ctx=_person("no"))
+    assert out["refused"] == "RefreezeNeedsThePerson"
+    assert out["answers_file"]["why_not"].startswith("changed since the run began")
+    assert "begin_run fresh=true" in out["answers_file"]["recover"]
