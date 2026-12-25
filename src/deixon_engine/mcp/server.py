@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import time
+from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -1483,6 +1484,11 @@ def _with_warnings(out: dict, run, module, cfg) -> dict:
     return out
 
 
+#: True while a gated tool runs inside another tool's call (``_needs_run``): the run bound is the caller's, so a
+#: refusal there is the inner tool's body, never the close of the call it is part of.
+_INNER_CALL: ContextVar[bool] = ContextVar("deixon_inner_call", default=False)
+
+
 def _refusal(exc: Refusal) -> dict:
     """The one funnel every expected failure leaves by, and where the run's scratch went (§2.3).
 
@@ -1494,6 +1500,8 @@ def _refusal(exc: Refusal) -> dict:
     out = {"refused": type(exc).__name__, "reason": str(exc)}
     if isinstance(exc, OverconstrainedModel):
         out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
+    if _INNER_CALL.get():
+        return out                      # the caller's run stays open: its own close decides it
     closed = rundir.close(failed=True, reason=str(exc))
     answered = _answered(closed)
     if answered is not None:
@@ -1587,7 +1595,11 @@ def _needs_run(param: str = "root"):
     *after* the gate passes, so a tree that has not begun a run costs no pool slot, and it closes on the way
     out — done on a normal return, failed with the exception's text on a raise, and classified by ``_refusal``
     when the refusal is the body rather than an exception (§2.3). ``kind`` is the tool's own name, so the
-    record and the refusal's ``run_dir`` say which tool's call it was."""
+    record and the refusal's ``run_dir`` say which tool's call it was.
+
+    A gated tool called from inside another tool's call (``lazy_check`` building its skeletons with
+    ``generate_skeleton``) is part of that call: it passes its own gate and runs in the caller's run, taking no
+    second slot and no second admission, and its refusal or raise leaves that run to the caller's close."""
     def deco(func):
         sig = inspect.signature(func)
         kind = func.__name__
@@ -1612,9 +1624,26 @@ def _needs_run(param: str = "root"):
         def _failed(exc: BaseException) -> None:
             rundir.close(failed=True, reason=f"{type(exc).__name__}: {exc}")
 
+        def _gate(path):
+            """An inner call's gate: a refusal body to return, or None. No run opens: the caller's is bound."""
+            if path is None:
+                return None
+            try:
+                require_run(path)
+            except Refusal as exc:
+                return _refusal(exc)
+            return None
+
         if inspect.iscoroutinefunction(func):
             @functools.wraps(func)
             async def aw(*args, **kwargs):
+                if rundir.current() is not None:             # inside another tool's call: its run
+                    token = _INNER_CALL.set(True)
+                    try:
+                        refused = _gate(_path(args, kwargs))
+                        return refused if refused is not None else await func(*args, **kwargs)
+                    finally:
+                        _INNER_CALL.reset(token)
                 refused = _begin(_path(args, kwargs))
                 if refused is not None:
                     return refused
@@ -1628,6 +1657,13 @@ def _needs_run(param: str = "root"):
 
         @functools.wraps(func)
         def sw(*args, **kwargs):
+            if rundir.current() is not None:                 # inside another tool's call: its run
+                token = _INNER_CALL.set(True)
+                try:
+                    refused = _gate(_path(args, kwargs))
+                    return refused if refused is not None else func(*args, **kwargs)
+                finally:
+                    _INNER_CALL.reset(token)
             refused = _begin(_path(args, kwargs))
             if refused is not None:
                 return refused

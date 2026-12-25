@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -39,7 +40,51 @@ def test_lazy_check_flags_a_touched_node_slice(tools, pair):
     p.write_text(p.read_text().replace("total = t + 1;", "total = t + 2;"))
     out = tools["lazy_check"].fn(base_root=str(base), head_root=str(head), budget=1)
     assert "refused" not in out and out["slices"]
+    print("DBG", json.dumps([{k:v for k,v in x.items() if k not in ("text","templates")} for x in out["slices"]], default=str))
+    print("DBG tree", sorted(str(x.relative_to(head)) for x in head.rglob("*")))
     assert list((head / ".deixon" / "lazy").glob("*/")) != []
+
+
+def _one_run_volume(monkeypatch):
+    """The admitting pool's volume cut to exactly one run's demand: a second admission while it is open refuses."""
+    from deixon_engine import rundir
+    free = rundir._demand(rundir.PoolConfig.from_env(), []).total_mb
+    monkeypatch.setattr(
+        rundir, "_statvfs", lambda path: os.statvfs_result((1 << 20, 1 << 20, 10**9, free, free, 0, 0, 0, 0, 255)))
+
+
+def test_lazy_check_writes_its_slice_on_a_volume_with_room_for_one_run(tools, pair, admitting_pool, monkeypatch):
+    """The skeleton lazy_check builds is part of its call, so it is built in that call's run: on a volume with room
+    for one run it is written, not refused VolumeTooFull by a second admission charged on top of the first."""
+    from deixon_engine import rundir
+    _one_run_volume(monkeypatch)
+    base, head = pair
+    p = head / "counter.js"
+    p.write_text(p.read_text().replace("total = t + 1;", "total = t + 2;"))
+    out = tools["lazy_check"].fn(base_root=str(base), head_root=str(head), budget=1)
+    assert "refused" not in out and out["slices"]
+    assert [s.get("refused") for s in out["slices"]] == [None], out["slices"]
+    assert list((head / ".deixon" / "lazy").glob("*/")) != []
+    assert rundir.current() is None                     # the call's one run closed on the way out
+
+
+def test_an_inner_tool_refusal_leaves_the_callers_run_open(tools, pair, admitting_pool, monkeypatch, tmp_path):
+    """A gated tool called inside a bound run still passes its own gate, and its refusal is its body: the
+    caller's run stays bound and open, for the caller's own close to decide."""
+    from deixon_engine import rundir
+    _one_run_volume(monkeypatch)
+    unbegun = tmp_path / "unbegun"
+    unbegun.mkdir()
+    outer = rundir.open(kind="outer")
+    try:
+        out = tools["generate_skeleton"].fn(root=str(unbegun), bundle="x")
+        assert out.get("refused") == "RunNotBegun", out
+        assert "run_dir" not in out
+        assert rundir.current() is outer and outer.path.is_dir()
+    finally:
+        closed = rundir.close()
+    assert closed and not closed["run_dir_kept"]
+    assert rundir.current() is None
 
 
 def test_lazy_check_is_quiet_when_nothing_changed(tools, pair):
@@ -160,3 +205,90 @@ def test_guard_hook_reports_a_node_commit(tools, repo, tmp_path):
         if not found:
             time.sleep(0.5)
     assert found, "expected a guard report for the commit"
+
+
+# ---------------------------------------------------------------- rule 12: mutation rows and replay
+
+ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve()
+
+MUTATIONS = {
+    "an-inner-call-takes-a-second-run": (
+        "mcp/server.py",
+        "            if rundir.current() is not None:                 # inside another tool's call: its run\n",
+        "            if False:   # mutation: a gated tool called inside a call opens and admits a run of its own\n",
+        "test_lazy_check_writes_its_slice_on_a_volume_with_room_for_one_run",
+    ),
+    "an-inner-refusal-closes-the-callers-run": (
+        "mcp/server.py",
+        "    if _INNER_CALL.get():\n"
+        "        return out                      # the caller's run stays open: its own close decides it\n",
+        "",
+        "test_an_inner_tool_refusal_leaves_the_callers_run_open",
+    ),
+}
+
+
+def test_mutations_are_rows_with_unique_anchors_and_named_tests():
+    assert set(MUTATIONS) == {"an-inner-call-takes-a-second-run", "an-inner-refusal-closes-the-callers-run"}
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        text = (ROOT / "src" / "deixon_engine" / rel).read_text()
+        assert text.count(old) == 1, f"{name}: anchor matches {text.count(old)} times in {rel}"
+        assert new != old, name
+        assert callable(globals().get(test_name)), (name, test_name)
+
+
+def _link(src: Path, dst: Path, rel: str, patches: dict) -> None:
+    """Mirror ``src`` at ``dst`` with symlinks, except the patched file, which is a real patched copy."""
+    if rel in patches:
+        old, new = patches[rel]
+        text = src.read_text()
+        assert text.count(old) == 1, f"stale mutation anchor in {rel}: matches {text.count(old)} times: {old!r}"
+        dst.write_text(text.replace(old, new, 1))
+    elif src.is_dir():
+        dst.mkdir()
+        for child in sorted(src.iterdir()):
+            if child.name == "__pycache__":
+                continue
+            _link(child, dst / child.name, f"{rel}/{child.name}" if rel else child.name, patches)
+    else:
+        dst.symlink_to(src)
+
+
+def _mutant(dest: Path, patches: dict) -> Path:
+    dest.mkdir(parents=True, exist_ok=True)
+    _link(ROOT / "src" / "deixon_engine", dest / "deixon_engine", "", patches)
+    return dest
+
+
+def _pytest(test_name: str, mutant: Path) -> subprocess.CompletedProcess:
+    """One test of this file, in a subprocess importing the engine from ``mutant`` and never from the worktree."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(mutant)
+    where = subprocess.run([sys.executable, "-c", "import deixon_engine; print(deixon_engine.__file__)"],
+                           cwd=ROOT, env=env, capture_output=True, text=True)
+    assert str(mutant) in where.stdout, f"the subprocess imported {where.stdout.strip()}, not the mutant"
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", str(HERE), "-k", test_name, "-o", "addopts=", "-o", "pythonpath=",
+         "-p", "no:cacheprovider", "-q", "--no-header"],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=900)
+
+
+def _summary(out: str) -> str:
+    return next((ln.strip() for ln in reversed(out.splitlines()) if "passed" in ln or "failed" in ln), "")
+
+
+def test_mutations_replay(tmp_path):
+    """Every row makes its named test fail; an unpatched copy passes the control."""
+    survived = []
+    for name, (rel, old, new, test_name) in MUTATIONS.items():
+        result = _pytest(test_name, _mutant(tmp_path / name, {rel: (old, new)}))
+        out = result.stdout + result.stderr
+        print(f"\n[mutation] {name} -> {test_name}: {_summary(out)}")
+        if result.returncode == 0 or "1 failed" not in out:
+            survived.append(f"{name}: {test_name} did not fail ({_summary(out) or result.returncode})")
+    names = " or ".join(row[3] for row in MUTATIONS.values())
+    control = _pytest(names, _mutant(tmp_path / "control", {}))
+    print(f"\n[mutation] control -> {names}: {_summary(control.stdout)}")
+    assert control.returncode == 0, f"the control fails without any mutation: {control.stdout[-3000:]}"
+    assert survived == [], survived
