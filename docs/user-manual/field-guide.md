@@ -224,6 +224,46 @@ so far against the per-call token cap.
 - *Restatement consensus.* Restatements run up to three times until two agree on the flags (prose may
   differ). A three-way split refuses with each run's flags — clarify the requirements and re-run.
 
+## Compact laptops: one fresh session per slice
+
+On a 16–32 GB laptop, open a fresh agent session (or sub-turn) per slice, and carry over only
+the slice brief plus recorded verdicts and answers — not the whole conversation. Long sessions
+accumulate cross-slice context rot: stale assumptions from slice A leak into slice B, the growing
+history crowds a compact model's window, and a long-lived agent plus the JVM checkers compete for
+the same RAM. A fresh session per slice keeps each slice judged on its own facts, the same way
+engine-run fresh readers each see only their brief.
+
+- *Finish a slice, then reset.* Record verdicts, accepted scenarios, and open answers first; then
+  start the next slice in a new session with the brief as its whole prompt.
+- *Hand over records, not chat.* Verdicts, goldens, and your recorded yeses travel; speculation
+  and superseded drafts do not.
+- *A re-cut is a reset too.* A mid-run mind change that re-cuts slices is a fresh-session moment
+  (see the [recovery recipes](#recovery-recipes)).
+
+## The calibration boundary: what small models may judge
+
+Narrow judgement calls through the provider API are gated by a shipped calibration table
+(`src/deixon_engine/judge/calibrated.json`): a tabled judgement answers only on a calibrated
+model, a refuted model is refused with no override, and an unlisted model answers only with your
+explicit `allow_uncalibrated` opt-in (or on a `verified`-tier judgement whose outputs a machine
+re-judges), flagged and confirmed by consensus. The current boundary: 7–8B local models
+(`llama3.1:8b`, `phi3.5`, `qwen2.5-coder:7b`) are recorded refuted on the narrow judgements —
+formalize rows refused at validation or type-check, screening rows with no selectivity — and the
+only calibrated entry is a 70B cloud model on restatements. Treat a compact local model as an
+unproven judge: fine for drafting under the checkers, not for calibrated verdicts.
+
+On a 16 GB laptop, pair the compact model with one of these instead of asking it to judge alone:
+
+- *Hybrid judge backends.* Keep the local CLI for drafting (`command`, or plain hand-back) and put
+  a calibrated provider model on the `api` backend for the judgements that need it — the `judge:`
+  section tries your `backends` order in turn, set once through the judge setup as your recorded
+  choice.
+- *External unload hooks.* A client-side wrapper outside the engine unloads the local model
+  (`keep_alive: 0`) before JVM-backed tool calls and reloads after, so the model and the checkers
+  never fight for RAM. The engine never manages your model; the hook lives in your client setup.
+  Warning: on a shared Ollama daemon the unload evicts the model for every other user of that
+  daemon too — point deixon runs at a dedicated `OLLAMA_HOST` if anything else shares the box.
+
 ## Neighboring tools: what deixon won't do
 
 deixon checks models of code without running it to reach a verdict. Two families of
