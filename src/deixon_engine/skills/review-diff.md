@@ -120,7 +120,8 @@ and skill say so in the result's `golden` block.
      findings cannot take bug status at filing).
    - A touched proposal with `settled` was falsified by an earlier screen. A change that
      touches it lapses the settlement (`lapsed: true`), so read it as new: the change is the
-     reason the earlier verdict may no longer hold.
+     reason the earlier verdict may no longer hold. Lapsed settlements join the owed feed:
+     `propose_slices` lists them under `owed_due` and `next_sweep_modules` under `owed_proposals`.
    - A `structural` proposal flagged "in its functions" through `container_callers` means the
      change adds or changes a caller of a method that writes that structure. The lazy check
      takes it as an Alloy model (below).
