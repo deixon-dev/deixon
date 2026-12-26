@@ -694,13 +694,13 @@ def _mutate(edits):
         for old, new in pairs:
             assert src.count(old) == 1, f"{qual}: the row patches {src.count(old)} places, not one: {old!r}"
             src = src.replace(old, new, 1)
-        fresh = {"__name__": qual + "_mutant", "__package__": mod.__package__, "__file__": mod.__file__}
+        fresh = {"__name__": qual, "__package__": mod.__package__, "__file__": mod.__file__}
         exec(compile(src, mod.__file__, "exec"), fresh)
         swapped = 0
         for name, live in list(vars(mod).items()):
             new = fresh.get(name)
             if isinstance(live, types.FunctionType) and isinstance(new, types.FunctionType) \
-                    and live.__module__ == qual and live.__code__.co_code != new.__code__.co_code:
+                    and live.__module__ == qual and live.__code__ != new.__code__:
                 saved.append((live, live.__code__))
                 live.__code__ = new.__code__
                 swapped += 1
