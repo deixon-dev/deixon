@@ -88,9 +88,10 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   changing no verdict once one action is yours; delete it again or leave it.
 - `PlaceholderRefused`: `module_check`, `review_diff`, interface rechecks, `verify_external_finding` and
   `verify_fix` refuse a clean verdict on a skeleton with no action of yours (each still a `FALSE` placeholder or
-  a generated transition, a split of one included); `tla_check` only reports the count. An action you write
-  lifts it, as does a generated transition retagged `@origin agent` once it models what the property needs. The
-  scope gate counts a slice writer as modelled only by a written action, not by its placeholder's `@code`.
+  a generated transition, a split of one included); `tla_check` only reports the count. An action you write that
+  `Next` takes lifts it, as does a generated transition retagged `@origin agent` once it models what the
+  property needs; a definition `Next` cannot reach, or a prime in a string, lifts nothing. The scope gate counts
+  a slice writer as modelled only by a written action, not by its placeholder's `@code`.
 - `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with your own definition
   (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is the number of copies of the per-instance
   state; for a library where one shared object is the point, keep it 1 and keep the variables scalar.

@@ -184,36 +184,64 @@ class PlaceholderCensus:
                 f"not in Next, not checked{names}")
 
 
+#: a TLA+ string literal, and a line-tail comment: neither is code, so a prime inside one is no prime
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_TAIL_COMMENT = re.compile(r"\\\*.*$", re.M)
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _is_written_action(body: str) -> bool:
-    """A written action body: a prime or ``UNCHANGED`` outside full-line comments (``skeleton.tla``'s
-    ``_is_action_body``), and not a temporal formula (a ``[][A]_v`` property is the agent's property, not a
-    step)."""
-    code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("\\*"))
+    """A written action body: a prime or ``UNCHANGED`` in its code (``skeleton.tla``'s ``_is_action_body``,
+    with string literals and comments removed, so ``"job's"`` is no prime), and not a temporal formula (a
+    ``[][A]_v`` property is the agent's property, not a step)."""
+    code = _TAIL_COMMENT.sub("", _STRING.sub('""', body))
     s = code.strip()
     if s.startswith("[]") or s.startswith("<>") or "~>" in s:
         return False
     return "'" in code or "UNCHANGED" in code
 
 
+def _reached_from_next(occ) -> set[str] | None:
+    """The definitions ``Next`` reaches, by name through the bodies it uses; None when the module defines no
+    ``Next`` (then nothing narrows the agent's actions)."""
+    bodies: dict[str, list[str]] = {}
+    for name, body, _tags, _above in occ:
+        bodies.setdefault(name, []).append(body)
+    if "Next" not in bodies:
+        return None
+    seen, todo = {"Next"}, ["Next"]
+    while todo:
+        for body in bodies.get(todo.pop(), ()):
+            for tok in _IDENT.findall(_STRING.sub('""', body)):
+                if tok in bodies and tok not in seen:
+                    seen.add(tok)
+                    todo.append(tok)
+    return seen
+
+
 def placeholder_census(text: str) -> PlaceholderCensus:
     """The census of a TLA+ module's text (one rule for every surface).
 
     An action is a definition with a written action body, or whose body is exactly ``FALSE`` and that is
-    tagged ``@not-checked`` (operation and F5 failure placeholders alike, with or without ``@code``); the
-    structural names (``CENSUS_STRUCTURAL``) and the terminal steps (``confirm.TERMINAL_PCS``: a guarded ``Done``)
-    are never actions, and a value set is not one. A placeholder is an
-    action whose body is ``FALSE``. An agent action is a written action not tagged ``@origin generated``
-    (untagged counts as the agent's, as ``merge`` treats it), or an S3d split step whose recorded source
-    origin is not ``generated``; a split step with no recorded source origin counts as generated."""
+    tagged ``@not-checked`` (operation and F5 failure placeholders alike, with or without ``@code``, whatever
+    its name). The structural names (``CENSUS_STRUCTURAL``) are never actions, and a value set is not one; a
+    terminally named written body with no ``@code`` (``confirm.TERMINAL_PCS``: a guarded ``Done``, completion,
+    not a code step, as ``require_code_tags`` reads it) is not one either, while an ``End`` or ``Exit`` that
+    models a function (``@code``) is an action like any other. A placeholder is an action whose body is
+    ``FALSE``. An agent action is a written action that ``Next`` reaches (when the module defines ``Next``)
+    and that is not tagged ``@origin generated`` (untagged counts as the agent's, as ``merge`` treats it), or
+    such an S3d split step whose recorded source origin is not ``generated``; a split step with no recorded
+    source origin counts as generated."""
     from ..confirm import TERMINAL_PCS
     occ = _occurrences(text)
     _, comments = strip_comments(text)
     generated = any(tla_tags(c[2]).origin == "generated" for c in comments)
     of, agent = 0, 0
     holders: list[str] = []
+    reached = _reached_from_next(occ)
     for name, body, tags, above in occ:
-        if name in CENSUS_STRUCTURAL or name.lower() in TERMINAL_PCS:
-            continue          # a guarded Done is completion, not a step of the code (as require_code_tags reads it)
+        if name in CENSUS_STRUCTURAL:
+            continue
         if body.strip() == "FALSE":
             if tags.not_checked is not None:
                 of += 1
@@ -221,7 +249,11 @@ def placeholder_census(text: str) -> PlaceholderCensus:
             continue
         if not _is_written_action(body):
             continue
+        if name.lower() in TERMINAL_PCS and not tags.code:
+            continue          # a guarded Done is completion, not a step of the code (as require_code_tags reads it)
         of += 1
+        if reached is not None and name not in reached:
+            continue          # an action the checked behaviour never takes models nothing that was checked
         if tags.origin != "generated":
             agent += 1
             continue

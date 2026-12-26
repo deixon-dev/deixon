@@ -390,6 +390,11 @@ def split_skeleton(root: str | Path, module: str | Path, cfg: str | Path,
     edits.append((hend, hend, marker))
     for srt, end, new in sorted(edits, reverse=True):
         text = text[:srt] + new + text[end:]
+    from ..survey.coverage import CENSUS_LINE
+    if CENSUS_LINE.search(text):
+        # the split adds steps: a generated header's census line is taken afresh, as a merge takes it
+        from ..skeleton.tla import with_census_line
+        text = with_census_line(text)
     out = Path(module).parent / f"{split_name}.tla"
     out.write_text(text)
     from ..checker.tlc import run_sany
