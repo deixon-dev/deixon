@@ -215,6 +215,18 @@ def test_e0_gate_refuses_while_a_finding_has_no_covering_pass(tmp_path):
     assert carry_gate(pkg, run, [("Slice.tla", "Slice.cfg", "tla")]) is None
 
 
+def test_e0_gate_never_recovered_still_needs_a_covering_pass(tmp_path):
+    """No recovered record and no confirmed finding: no stubs to bind, but a model-level finding
+    in force is still a finding, and approve refuses until a draft pass covers it."""
+    run, pkg = _gate_tree(tmp_path, [_finding(status="model-level finding", confirmation=None,
+                                              title="drawer sticks shut")], [])
+    assert not (run / ".deixon" / "workflow" / "recovered.json").exists()
+    with pytest.raises(ValueError, match="no covering draft pass.*drawer sticks shut"):
+        carry_gate(pkg, run, [])
+    _cover(run, status="model-level finding")
+    assert carry_gate(pkg, run, []) is None
+
+
 def test_e0_gate_never_recovered_refuses(tmp_path):
     run, pkg = _gate_tree(tmp_path, [_finding()], [])
     with pytest.raises(ValueError, match="never recovered"):

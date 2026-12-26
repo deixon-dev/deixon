@@ -160,12 +160,12 @@ def test_drafts_unsubmitted_lists_findings_with_no_covering_pass(tmp_path):
     assert out == {"pass": True, "reasons": []}
     (missing,) = drafts_unsubmitted(tmp_path)
     assert (missing["index"], missing["title"]) == (second["index"], "drawer sticks shut")
+    with (tmp_path / ".deixon" / "drafts.jsonl").open("a") as f:     # a pre-covers line covers nothing:
+        f.write(json.dumps({"record": "pass", "kind": "finding", "phrases": 0,   # appended while the
+                            "quotes": 1, "at": 0.0}, sort_keys=True) + "\n")   # second is uncovered
+    assert [m["index"] for m in drafts_unsubmitted(tmp_path)] == [second["index"]]
     FindingLog(tmp_path).withdraw(second["index"], "dup of the first")
     assert drafts_unsubmitted(tmp_path) == []               # withdrawn findings are not in force
-    with (tmp_path / ".deixon" / "drafts.jsonl").open("a") as f:     # a pre-covers line covers nothing
-        f.write(json.dumps({"record": "pass", "kind": "finding", "phrases": 0,
-                            "quotes": 1, "at": 0.0}, sort_keys=True) + "\n")
-    assert drafts_unsubmitted(tmp_path) == []
 
 
 def test_fresh_readers_off_line_is_pinned_by_must_contain(tmp_path):
