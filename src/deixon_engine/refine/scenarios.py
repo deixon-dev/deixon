@@ -172,7 +172,8 @@ class ScenarioLog:
             evs = [e for e in evs if scenario_backed(self.root, e)]
         return evs
 
-    def accept(self, scenario: Scenario, *, via: str, elicitation: dict | None, shown: str | None = None) -> dict:
+    def accept(self, scenario: Scenario, *, via: str, elicitation: dict | None, shown: str | None = None,
+               quote: str | None = None) -> dict:
         from ..driver.backing import pinned
         if pinned() is not None and via != "driver-envelope":
             raise Refusal("pinned driver mode accepts scenarios only through the signed driver envelope")
@@ -193,6 +194,8 @@ class ScenarioLog:
         rec = {"id": scenario.id, "digest": scenario.digest(), "at": time.time(), **elicitation}
         if shown is not None:
             rec["shown"] = shown              # what the person read when accepting
+        if quote is not None:
+            rec["quote"] = quote              # the person's quoted words, transcribed (answers-file only)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
@@ -202,6 +205,27 @@ class ScenarioLog:
         """Scenarios whose current text no person has accepted (a changed scenario needs accepting again)."""
         accepted = {e["digest"] for e in self._events()}
         return [s for s in scenarios if s.digest() not in accepted]
+
+
+def transcription_reasons(root: str | Path, scenarios: list[Scenario]) -> list[str]:
+    """``transcription-unquoted``, one per current scenario whose answers-file acceptance names no
+    quoted words: the transcribing agent owes the person's words in ``scenarios.accepted`` as
+    ``{digest, quote}``. A digest transcribed before quotes existed (a bare string entry) draws the
+    reason until the quote is filed and ``accept_scenarios`` re-run — the reason IS the migration
+    path, so bare entries need no grandfathering. Scoped to the current export: a stale acceptance
+    of changed text never holds done. Envelope and elicitation acceptances owe no quote."""
+    filed: dict[str, list[dict]] = {}
+    for e in ScenarioLog(root)._events():
+        if e.get("via") == "answers-file":
+            filed.setdefault(e["digest"], []).append(e)
+    reasons = []
+    for s in sorted(scenarios, key=lambda s: s.id):
+        evs = filed.get(s.digest())
+        if evs is not None and not any(e.get("quote") for e in evs):
+            reasons.append(f"transcription-unquoted: {s.id}: the answers-file acceptance names no quoted "
+                           f"words: transcribe the person's approval as {{digest, quote}} in "
+                           f"scenarios.accepted and re-run accept_scenarios")
+    return reasons
 
 
 def scenarios_json(scenarios: list[Scenario]) -> str:

@@ -302,8 +302,10 @@ def _e0_gate(findings_root: str | Path, kept: list[tuple]) -> None:
     """The E0 approve path (no active specs-R): every recovered stub must be disposed
     (accepted or dropped, the person's yes), and every accepted stub must be guarded
     by its confirming spec:cfg among the kept golden pairs. With no recovered record
-    and no confirmed findings there is nothing to bind (triage ran clean or never
-    ran: the gate binds recovered stubs, not triage completeness)."""
+    and no confirmed findings there are no stubs to bind (triage ran clean or never
+    ran: the gate binds recovered stubs, not triage completeness). On every path,
+    the never-recovered one included, every finding in force must have a covering
+    draft pass (``_drafts_gate``): a model-level finding reaches the person too."""
     from .recover import CONFIRMED, StubRefused, _finding_rows, load_recovered, recovered_path, stub_proof
     findings_root = Path(findings_root)
     if not recovered_path(findings_root).is_file():
@@ -312,6 +314,7 @@ def _e0_gate(findings_root: str | Path, kept: list[tuple]) -> None:
             raise ValueError("golden_approve refused: E0 stubs were never recovered: run "
                              "recover_requirements at the run root, then dispose every stub through "
                              "accept_recovered/drop_recovered")
+        _drafts_gate(findings_root)
         return
     try:
         rec = load_recovered(findings_root)
@@ -333,6 +336,17 @@ def _e0_gate(findings_root: str | Path, kept: list[tuple]) -> None:
                        f"the approved pairs)")
     if bad:
         raise ValueError(f"golden_approve refused: accepted E0 stubs not guarded: {'; '.join(bad)}")
+    _drafts_gate(findings_root)
+
+
+def _drafts_gate(findings_root: Path) -> None:
+    """The E0 report binding: refuse while a finding in force has no covering draft pass."""
+    from ..review.prose import drafts_unsubmitted
+    missing = drafts_unsubmitted(findings_root)
+    if missing:
+        names = "; ".join(f"#{m['index']} {m['title']} ({m['status']})" for m in missing)
+        raise ValueError(f"golden_approve refused: E0 findings with no covering draft pass ({names}): "
+                         f"quote each in a check_report_draft draft and pass it")
 
 
 def carry_gate(pkgroot: str | Path, findings_root: str | Path, kept: list[tuple]) -> dict | None:
