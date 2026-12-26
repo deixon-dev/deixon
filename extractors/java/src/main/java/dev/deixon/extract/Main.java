@@ -17,10 +17,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -35,7 +33,7 @@ import java.util.stream.Stream;
  * {@code tests}, and {@code target}, {@code build} and dot-directories, are left out.
  */
 public final class Main {
-    static final int RAW_VERSION = 2;   // +contracts (stated thread-safety contracts)
+    static final int RAW_VERSION = 2;   // +contracts (stated thread-safety contracts); +source_roots, additive
 
     public static void main(String[] args) throws IOException {
         if (args.length != 1) {
@@ -51,32 +49,65 @@ public final class Main {
 
     static Map<String, Object> extract(Path root) throws IOException {
         List<Path> files = javaFiles(root);
-        // source roots: each file's path minus its package directories
+        // source roots: a file's directory minus its package's directories, all of them as a suffix or none
+        // (docs/developer/0.8.0-source-roots.md section 2.1). A file that cannot be placed gives no root and is
+        // recorded with its reason; it is still parsed, walked and emitted below.
         JavaParser plain = new JavaParser(new ParserConfiguration()
                 .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
         Map<Path, String> packages = new TreeMap<>();
-        Set<Path> sourceRoots = new LinkedHashSet<>();
+        TreeMap<String, Path> sourceRoots = new TreeMap<>();      // relative path -> root, in sorted path order
+        List<Map<String, Object>> unplaced = new ArrayList<>();
         for (Path f : files) {
             String pkg = "";
+            boolean clean = false;
             try {
                 ParseResult<CompilationUnit> r = plain.parse(f);
                 if (r.getResult().isPresent()) {
                     pkg = r.getResult().get().getPackageDeclaration().map(p -> p.getNameAsString()).orElse("");
+                    clean = r.isSuccessful();
                 }
             } catch (Exception e) {
                 // unparsable: reported below
             }
             packages.put(f, pkg);
-            Path dir = f.getParent();
-            for (String part : pkg.isEmpty() ? new String[0] : pkg.split("\\.")) {
-                if (dir != null && dir.getFileName() != null && dir.getFileName().toString().equals(part)) {
-                    dir = dir.getParent();
+            String reason = clean ? null : "unparsable";
+            Path sr = null;
+            if (clean) {
+                Path dir = f.getParent();
+                List<String> d = names(root.relativize(dir));
+                List<String> s = pkg.isEmpty() ? List.of() : List.of(pkg.split("\\."));
+                int k = d.size(), n = s.size();
+                if (n == 0) {
+                    sr = dir;
+                } else if (n <= k) {
+                    if (d.subList(k - n, k).equals(s)) {
+                        sr = dir;
+                        for (int i = 0; i < n; i++) sr = sr.getParent();
+                    } else {
+                        reason = "path-mismatch";
+                    }
+                } else {
+                    List<String> rn = names(root);
+                    boolean above = d.equals(s.subList(n - k, n)) && rn.size() >= n - k
+                            && rn.subList(rn.size() - (n - k), rn.size()).equals(s.subList(0, n - k));
+                    reason = above ? "root-above-tree" : "path-mismatch";
                 }
             }
-            if (dir != null) sourceRoots.add(dir);
+            if (sr != null) {
+                sourceRoots.put(rel(root, sr), sr);
+            } else {
+                Map<String, Object> u = new LinkedHashMap<>();
+                u.put("path", rel(root, f));
+                u.put("package", pkg);
+                u.put("reason", reason);
+                unplaced.add(u);
+            }
         }
         CombinedTypeSolver ts = new CombinedTypeSolver(new ReflectionTypeSolver(false));
-        for (Path sr : sourceRoots) ts.add(new JavaParserTypeSolver(sr));
+        for (Path sr : sourceRoots.values()) ts.add(new JavaParserTypeSolver(sr));
+        Map<String, Object> rootRow = new LinkedHashMap<>();
+        rootRow.put("roots", new ArrayList<>(sourceRoots.keySet()));
+        rootRow.put("unplaced", unplaced);                         // files are walked sorted, so this is too
         JavaParser parser = new JavaParser(new ParserConfiguration()
                 .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21)
                 .setSymbolResolver(new JavaSymbolSolver(ts)));
@@ -135,6 +166,7 @@ public final class Main {
         out.put("dxfacts_raw", RAW_VERSION);
         out.put("language", "java");
         out.put("files", fileRows);
+        out.put("source_roots", rootRow);
         out.put("classes", model.classRows());
         out.put("functions", model.functionRows());
         out.put("starts", model.starts);
@@ -152,6 +184,22 @@ public final class Main {
         out.put("args", argRows);
         out.put("returns", returnRows);
         return out;
+    }
+
+    /** The names of a path, first to last; none for an empty path. */
+    static List<String> names(Path p) {
+        List<String> out = new ArrayList<>();
+        for (Path part : p) {
+            String n = part.toString();
+            if (!n.isEmpty()) out.add(n);
+        }
+        return out;
+    }
+
+    /** A path relative to the root, with forward slashes; the root itself is ".". */
+    static String rel(Path root, Path p) {
+        String r = root.relativize(p).toString().replace('\\', '/');
+        return r.isEmpty() ? "." : r;
     }
 
     static List<Path> javaFiles(Path root) throws IOException {

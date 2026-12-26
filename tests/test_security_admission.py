@@ -2887,17 +2887,23 @@ def test_a_registration_the_tree_defines_is_not_a_publication_before_itself(tmp_
 
 # -- handed bodies a project carrier provably runs inline (0.8.0, gap 2) --------------------------------
 # Fixtures §5.1-5.13 of the handed-body design: every placing clause pinned in both polarities on ``fx`` trees
-# that share no text with sshd. Single-segment trees (``fx``) bind through the solver; multi-segment trees
-# (``fx.sub``) force the fallback the way the pilot forces it — the extractor's source-root computation leaves
-# project types unresolvable cross-file there — and every one of those carries an ambiguous canary site whose row
-# must be absent. The canary proves the fallback fired, so a future source-roots fix fails these tests loudly
-# instead of passing them vacuously.
-def ftree(tmp_path: Path, files: dict[str, str], package: str = "fx") -> Path:
-    """A maven-layout tree with the ``name -> source`` files under the package's dirs. ``{pkg}`` in a source is
-    the package, so the ``fx`` and ``fx.sub`` variants of one fixture differ only in the package line (and the
-    canary the multi-segment variant carries)."""
+# that share no text with sshd. Trees laid out under their package's directories bind through the solver. The
+# fallback trees declare ``fx.sub`` but sit under ``src/main/java/fx/other`` (``MISMATCH_DIR``): a path that does not
+# end in its package gives the extractor no source root (docs/developer/0.8.0-source-roots.md §2.1 rule 5, recorded
+# as ``path-mismatch`` in the raw ``source_roots.unplaced``), so project types are unresolvable cross-file there for
+# a stated reason. Every one of those carries an ambiguous canary site whose row must be absent: the canary proves
+# the fallback fired, so a change that gave such files a root again fails these tests loudly instead of passing
+# them vacuously. ``test_the_fallback_layout_places_no_file`` asserts the premise itself, and
+# ``test_the_canary_binds_under_the_solver`` is its twin on a correctly laid out ``fx.sub`` tree.
+MISMATCH_DIR = "fx/other"
+
+
+def ftree(tmp_path: Path, files: dict[str, str], package: str = "fx", under: str | None = None) -> Path:
+    """A maven-layout tree with the ``name -> source`` files under the package's dirs, or under ``src/main/java/
+    {under}`` when ``under`` is given. ``{pkg}`` in a source is the package, so the ``fx`` and ``fx.sub`` variants
+    of one fixture differ only in the package line, the directory (and the canary the fallback variant carries)."""
     root = tmp_path / "v0"
-    pkgdir = root / "src" / "main" / "java" / Path(*package.split("."))
+    pkgdir = root / "src" / "main" / "java" / Path(*(under or package.replace(".", "/")).split("/"))
     pkgdir.mkdir(parents=True, exist_ok=True)
     (root / "pom.xml").write_text("<project/>")
     for name, source in files.items():
@@ -2907,8 +2913,8 @@ def ftree(tmp_path: Path, files: dict[str, str], package: str = "fx") -> Path:
 
 
 def _fsink_line(root: Path, package: str, fragment: str = SINK_FRAGMENT) -> int:
-    rel = Path("src/main/java") / Path(*package.split(".")) / "KexSession.java"
-    for i, line in enumerate((root / rel).read_text().splitlines(), 1):
+    (path,) = (root / "src" / "main" / "java").rglob("KexSession.java")
+    for i, line in enumerate(path.read_text().splitlines(), 1):
         if fragment in line:
             return i
     raise AssertionError(f"{fragment!r} is not in the fixture")
@@ -3140,8 +3146,10 @@ public class Svc {
 
 #: the ambiguous canary every multi-segment tree carries: an overloaded carrier whose ``Runnable`` overload invokes
 #: and whose ``Supplier`` one ignores its parameter. A void lambda there omits under the fallback and binds (and
-#: places) under the solver — so the row's absence proves the fallback fired. The ignored parameter keeps the
-#: canary out of every refusal but its own unplaced clause: it writes nothing the region counts
+#: places) under the solver — so the row's absence proves the fallback fired. Under the fallback the ignored
+#: parameter keeps the canary out of every refusal but its own unplaced clause: it writes nothing the region counts.
+#: Under the solver it binds ``run2(Runnable)``, which invokes, so its body is placed and its ``kexState.set`` is a
+#: publication: the canary belongs in fallback trees only, and in its solver twin, which asserts the row alone
 CANARY = """package {pkg};
 import java.util.function.Supplier;
 public class Canary {
@@ -3212,7 +3220,7 @@ def test_a_body_handed_to_an_inline_project_carrier_is_published_under_the_fallb
     root = ftree(tmp_path, {"KexSession.java": _handed_session(
         "        svc.supply(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
         + CANARY_SITE + REGISTER),
-        "Svc.java": SUPPLY_SVC, "Canary.java": CANARY}, package="fx.sub")
+        "Svc.java": SUPPLY_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
     obs = _fobligations(root, "fx.sub")
     got = obs["publish-before-assign"]
     assert got.passed is True, got.evidence
@@ -3224,6 +3232,32 @@ def test_a_body_handed_to_an_inline_project_carrier_is_published_under_the_fallb
     rows = _typed_at(root, "fx.sub", 35)
     assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
     assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+
+
+def test_the_fallback_layout_places_no_file(tmp_path):
+    """The fallback trees' premise, asserted directly: under ``MISMATCH_DIR`` every file is ``path-mismatch`` and the
+    extractor hands the solver no source root, so the canary's row is absent for that stated reason."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(CANARY_SITE + REGISTER), "Canary.java": CANARY},
+                 package="fx.sub", under=MISMATCH_DIR)
+    got = extract(root)["source_roots"]
+    assert got["roots"] == [], got
+    assert got["unplaced"] == [{"path": f"src/main/java/{MISMATCH_DIR}/{name}", "package": "fx.sub",
+                                "reason": "path-mismatch"} for name in ("Canary.java", "KexSession.java")], got
+    assert _typed_at(root, "fx.sub", 35) == [], "the canary proves the fallback fired"
+
+
+def test_the_canary_binds_under_the_solver(tmp_path):
+    """The canary's solver twin: the same ``fx.sub`` files laid out under their package's directories get the true
+    root, and the canary's void block binds ``run2(Runnable)``. Only the row is asserted: under the solver the canary
+    places (see ``CANARY``), so it is kept out of every solver tree's verdict."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(CANARY_SITE + REGISTER), "Canary.java": CANARY},
+                 package="fx.sub")
+    got = extract(root)["source_roots"]
+    assert got == {"roots": ["src/main/java"], "unplaced": []}, got
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [t["type"] for t in rows] == ["java.lang.Runnable"], rows
 
 
 def test_a_supplier_site_into_merged_overloads_is_placed(tmp_path):
@@ -3369,7 +3403,7 @@ def test_the_fallback_mirror_refuses_on_both_paths(tmp_path):
             + CANARY_SITE + REGISTER)
     root = ftree(tmp_path / "fallback",
                  {"KexSession.java": _handed_session(body),
-                  "Svc.java": SERVE_MIRROR_SVC, "Canary.java": CANARY}, package="fx.sub")
+                  "Svc.java": SERVE_MIRROR_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
     got = _fobligations(root, "fx.sub")["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert "the guard does not validate it" in got.missing, got.missing
@@ -3388,7 +3422,7 @@ def test_the_887_shape_places_under_the_fallback(tmp_path):
             + CANARY_SITE + REGISTER)
     root = ftree(tmp_path / "fallback",
                  {"KexSession.java": _handed_session(body),
-                  "Svc.java": UPDATESTATE_SVC, "Canary.java": CANARY}, package="fx.sub")
+                  "Svc.java": UPDATESTATE_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
     got = _fobligations(root, "fx.sub")["publish-before-assign"]
     assert got.passed is True, got.evidence
     assert ("which doKexNegotiation reaches through updateState at line 35, "
@@ -3415,7 +3449,7 @@ def test_the_arity_split_omits_under_the_fallback(tmp_path):
     root = ftree(tmp_path, {"KexSession.java": _handed_session(
         "        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n"
         + CANARY_SITE + REGISTER),
-        "Svc.java": ARITY_SVC, "Canary.java": CANARY}, package="fx.sub")
+        "Svc.java": ARITY_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
     got = _fobligations(root, "fx.sub")["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert "the guard does not validate it" in got.missing, got.missing
@@ -3432,7 +3466,7 @@ def test_an_inherited_carrier_omits_on_both_paths(tmp_path):
     body = ("        svc.handle(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); });\n" + CANARY_SITE + REGISTER)
     root = ftree(tmp_path / "fallback",
                  {"KexSession.java": _handed_session(body),
-                  "Svc.java": INHERIT_SVC, "Base.java": INHERIT_BASE, "Canary.java": CANARY}, package="fx.sub")
+                  "Svc.java": INHERIT_SVC, "Base.java": INHERIT_BASE, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
     got = _fobligations(root, "fx.sub")["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert "nothing is published before the registration" in got.missing, got.missing

@@ -618,6 +618,12 @@ RECORDED = {
    }
   ]
  },
+ "source_roots": {
+  "roots": [
+   "src"
+  ],
+  "unplaced": []
+ },
  "starts": [],
  "typed_args": []
 }""",
