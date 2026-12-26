@@ -35,6 +35,9 @@ class Verdict:
     falsified: Mapping[str, str] = field(default_factory=dict)   # obligation -> mutant that broke it
     unrefuted: tuple[str, ...] = field(default_factory=tuple)    # obligations no mutant broke (principle 2)
     grade: str | None = None    # clean Apalache holds only: "inductive" | "bounded hold"; None elsewhere
+    # a TLA+ verdict's placeholder census (survey.coverage.placeholder_census: count, of, actions, agent_actions,
+    # generated), attached by gates.check_tla on every exit; None on an Alloy verdict
+    placeholders: Mapping | None = None
 
     def __post_init__(self):
         for name, kind in self.neighbours.items():

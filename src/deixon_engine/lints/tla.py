@@ -1249,16 +1249,35 @@ def lint_dead_actions(run: TLCRun, mod: TlaModule, cfg: TlcConfig) -> list[Findi
     return found
 
 
+def placeholder_line_stale(mod: TlaModule) -> list[Finding]:
+    """``PLACEHOLDER-LINE-STALE``: the skeleton header's census line (taken when the spec was last generated or
+    merged) disagrees with a fresh census of the spec as it stands. A warning, never a refusal: the verdict
+    carries the fresh figure."""
+    from ..survey.coverage import census_line, placeholder_census
+    said = census_line(mod.text or "")
+    if said is None:
+        return []
+    now = placeholder_census(mod.text)
+    if said == (now.count, now.of):
+        return []
+    names = f" ({', '.join(now.placeholders)})" if now.placeholders else ""
+    return [Finding("PLACEHOLDER-LINE-STALE",
+                    f"the header says {said[0]} of {said[1]}; the spec now has {now.count} of {now.of}{names}: "
+                    "the line was taken when the skeleton was last generated or merged, and a merge "
+                    "(generate_skeleton write=True) rewrites it", mod.name)]
+
+
 def run_warnings(run: TLCRun, mod: TlaModule, cfg: TlcConfig) -> list[Finding]:
     """What a marker downgraded from a refusal: the dead actions of a cfg marked ``@control <reason>``, and its
-    ``CHECK_DEADLOCK FALSE``."""
+    ``CHECK_DEADLOCK FALSE``; and a skeleton header's stale census line (``placeholder_line_stale``)."""
+    stale = placeholder_line_stale(mod)
     control = getattr(cfg, "control", None)
     if not control:
-        return []
+        return stale
     off = [Finding("TLA-DEADLOCK-OFF", "CHECK_DEADLOCK FALSE: TLC did not look for deadlocks in this run, so it "
                    "says nothing about one", "cfg")] if cfg.check_deadlock is False else []
     return [Finding(f.code, f"warning (control cfg: {control}): {f.message}", f.where)
-            for f in off + _dead_actions(run, mod, cfg)]
+            for f in off + _dead_actions(run, mod, cfg)] + stale
 
 
 def is_box_action(body: str) -> bool:

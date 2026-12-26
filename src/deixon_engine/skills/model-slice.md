@@ -54,111 +54,111 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   (`relational-properties`, `hierarchy-containment`, `consistency-coherence`, `access-control`,
   `constraint-satisfaction`). A map comes as `Elem -> lone Elem`: name its key and value sigs, and make it
   `Elem -> set Elem` when its values are collections. Write each `Op_` predicate as the code does it, the assert
-  and its claim, then `alloy_check(model, mode="code")`. A violation comes with its counterexample, one line
-  per state; follow `alloy-authoring.md`. Confirm the counterexample with `confirm_alloy_instance` and file only
-  a `confirmed` result as a structural defect. `review_diff` re-checks the model when the code changes.
-- One spec per slice. Call `generate_skeleton(root, bundle, service, profile, slice=<slice id>, write=True)`
-  for each chosen slice (`sl-...` or `own-...`): the slice's functions and writers become
-  its candidate actions and its state items are declared. `functions` (dotted names,
-  private ones included; a `#<line>` suffix is dropped) and `module` (the spec's name) do the
-  same by hand. Without either the tool makes one skeleton for the whole bundle, a `FALSE`
-  placeholder per exported operation: fit for a small module only.
-- The file lands in the bundle's spec directory: `<module>.tla` in the `.deixon/`
-  directory beside the bundle's first package (`code/pkg/.deixon/`, or
-  `code/pkg/sub/.deixon/` for a bundle `pkg.sub+...`), never the repository root's.
-  The result's `path` names it.
-- The skeleton declares the slice's racing state only: the slice's state items, what one
-  listed function writes and another reads or writes, and the locks the listed functions
-  acquire (tagged with the lock attribute the code uses). What else they write is named in
-  the header (`not declared: ...`, with its rank when it lost on relevance) and under
-  `not_declared`; at most 8 variables are declared, closest to the slice's state first, and a count
-  line (`not declared: N more racing item(s) ranked below the first 8`) names the tail. Add one as a
+  and its claim, then `alloy_check(model, mode="code")`. A violation comes with its counterexample, one line per
+  state; follow `alloy-authoring.md`. Confirm the counterexample with `confirm_alloy_instance` and file only a
+  `confirmed` result as a structural defect. `review_diff` re-checks the model when the code changes.
+- One spec per slice. Call `generate_skeleton(root, bundle, service, profile, slice=<slice id>, write=True)` for
+  each chosen slice (`sl-...` or `own-...`): the slice's functions and writers become its candidate actions and
+  its state items are declared. `functions` (dotted names, private ones included; a `#<line>` suffix is dropped)
+  and `module` (the spec's name) do the same by hand. Without either the tool makes one skeleton for the whole
+  bundle, a `FALSE` placeholder per exported operation: fit for a small module only. The header's last line
+  (`placeholders when last generated or merged: 4 of 5 actions are FALSE, ...`) and the reply's `placeholders`
+  count them as of the last generation or merge; `PLACEHOLDER-LINE-STALE` warns once edits move it.
+- The file lands in the bundle's spec directory: `<module>.tla` in the `.deixon/` directory beside the bundle's
+  first package (`code/pkg/.deixon/`, or `code/pkg/sub/.deixon/` for a bundle `pkg.sub+...`), never the
+  repository root's. The result's `path` names it.
+- The skeleton declares the slice's racing state only: the slice's state items, what one listed function writes
+  and another reads or writes, and the locks the listed functions acquire (tagged with the lock attribute the
+  code uses). What else they write is named in the header (`not declared: ...`, with its rank when it lost on
+  relevance) and under `not_declared`; at most 8 variables are declared, closest to the slice's state first, and
+  a count line (`not declared: N more racing item(s) ranked below the first 8`) names the tail. Add one as a
   VARIABLE when the property needs it.
-- A private helper that only other listed functions call is inlined into their actions
-  (`inlined helper:`), which cite it too; it also keeps a placeholder of its own marked
-  `inlined into <Host>`, which you MAY delete. A helper passed by reference (a `Thread` target,
-  a timer or `call_later` argument, a `partial`, a registered callback, or a closure passed so)
-  runs later, on its own: it is never inlined, and the header says why (`not inlined: ...`).
-- A lock taken through a `@contextmanager` helper counts as acquired by its caller:
-  `with self.send_context():` holds `protocol_mutex` for the with-body when the helper holds it
-  at every `yield`. A helper that yields without the lock on some path holds nothing.
-- You MAY delete any generated element the property does not need: a variable, a constant,
-  a placeholder action. A regeneration merged onto your spec (write=True) does not add back a
-  variable or constant your spec does not declare, nor one whose `@code` target your own
-  variable already models; it lists each under `skipped`.
-- `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with
-  your own definition (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is
-  the number of copies of the per-instance state; for a library where one shared object is
-  the point, keep it 1 and keep the variables scalar.
-- The skeleton EXTENDS Integers and FiniteSets; action names never take a standard
-  module's operator name (`Append`, `Len`, `Head`, `Seq` get the suffix `Op`). Name your own
-  actions the same way before you EXTEND Sequences or TLC.
-- The skeleton's constants, variables, platform `INSTANCE` lines, state-machine value
-  sets, guarded transitions and `@code` tags are mechanical. They are marked
-  `@origin generated`, and regeneration rewrites them.
-- You write `Init`, `TypeOK`, the action bodies the property needs, a guarded `Done`, and
-  the property.
+- A private helper that only other listed functions call is inlined into their actions (`inlined helper:`), which
+  cite it too; it also keeps a placeholder of its own marked `inlined into <Host>`, which you MAY delete. A
+  helper passed by reference (a `Thread` target, a timer or `call_later` argument, a `partial`, a registered
+  callback, or a closure passed so) runs later, on its own: it is never inlined, and the header says why
+  (`not inlined: ...`).
+- A lock taken through a `@contextmanager` helper counts as acquired by its caller: `with self.send_context():`
+  holds `protocol_mutex` for the with-body when the helper holds it at every `yield`. A helper that yields
+  without the lock on some path holds nothing.
+- You MAY delete any generated element the property does not need: a variable, a constant, a placeholder action.
+  A regeneration merged onto your spec (write=True) does not add back a variable or constant your spec does not
+  declare, nor one whose `@code` target your own variable already models; it lists each under `skipped`. A
+  deleted placeholder action comes back on such a merge (`FALSE`, `@not-checked`), modelling nothing and
+  changing no verdict once one action is yours; delete it again or leave it.
+- `PlaceholderRefused`: `module_check`, `review_diff`, interface rechecks, `verify_external_finding` and
+  `verify_fix` refuse a clean verdict on a skeleton with no action of yours (each still a `FALSE` placeholder or
+  a generated transition, a split of one included); `tla_check` only reports the count. An action you write that
+  `Next` takes lifts it, as does a generated transition retagged `@origin agent` once it models what the
+  property needs; a definition `Next` cannot reach, or a prime in a string, lifts nothing. The scope gate counts
+  a slice writer as modelled only by a written action, not by its placeholder's `@code`.
+- `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with your own definition
+  (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is the number of copies of the per-instance
+  state; for a library where one shared object is the point, keep it 1 and keep the variables scalar.
+- The skeleton EXTENDS Integers and FiniteSets; action names never take a standard module's operator name
+  (`Append`, `Len`, `Head`, `Seq` get the suffix `Op`). Name your own actions the same way before you EXTEND
+  Sequences or TLC.
+- The skeleton's constants, variables, platform `INSTANCE` lines, state-machine value sets, guarded transitions
+  and `@code` tags are mechanical. They are marked `@origin generated`, and regeneration rewrites them.
+- You write `Init`, `TypeOK`, the action bodies the property needs, a guarded `Done`, and the property.
 - **F4/F5 scaffold** (the person's answers to `temporal_questions`; none answered, none emitted):
-  - an operation the person says must return (`progress:<op>` yes) is under weak fairness in
-    `Fairness`, which `Spec` conjoins; its placeholder says so. Keep a conjunct only for a step the
-    library's own threads, loop or timers take; delete it for a caller or a peer;
-  - `Fairness`'s comments hold candidate properties naming the operation, commented out:
-    `<Op>Returns` (`~>` Done), `<Op>NotStuck` (`<>[]`), and `<Op>InTime` (a tick bound, an INVARIANT)
-    when the answer gave seconds. Uncomment one, write the `pc` values it names, and add it to the
-    cfg as `PROPERTY`; then show it falsifiable (section 4): without the fairness it must fail;
+  - an operation the person says must return (`progress:<op>` yes) is under weak fairness in `Fairness`, which
+    `Spec` conjoins; its placeholder says so. Keep a conjunct only for a step the library's own threads, loop or
+    timers take; delete it for a caller or a peer;
+  - `Fairness`'s comments hold candidate properties naming the operation, commented out: `<Op>Returns` (`~>`
+    Done), `<Op>NotStuck` (`<>[]`), and `<Op>InTime` (a tick bound, an INVARIANT) when the answer gave seconds.
+    Uncomment one, write the `pc` values it names, and add it to the cfg as `PROPERTY`; then show it falsifiable
+    (section 4): without the fairness it must fail;
   - a failure the person says the code must survive (`failure:<kind>` yes) is a `FALSE` placeholder
-    (`WorkerCrash(w)`, `ConnDrop`, `PeerSilent`, `PeerRestart`, `Restart`, `HostilePeer`, `SigTerm`)
-    with its effect and the tag to cite. Write it into `Next` when the property is about surviving
-    it; never put it under fairness; cite the code that observes it on a comment line of its own:
-    `@code <module.Class.method>` for project code, and `@code <library.Class.method>` for a library call
+    (`WorkerCrash(w)`, `ConnDrop`, `PeerSilent`, `PeerRestart`, `Restart`, `HostilePeer`, `SigTerm`) with its
+    effect and the tag to cite, counted like any other placeholder. Write it into `Next` when the property is
+    about surviving it; never put it under fairness; cite the code that observes it on a comment line of its
+    own: `@code <module.Class.method>` for project code, and `@code <library.Class.method>` for a library call
     (`@code multiprocessing.Process.is_alive`). `@external` classifies a VARIABLE only: on an action the lint
     refuses it (`TAG-EXTERNAL-MISPLACED`), whatever the placeholder's template line says;
-  - an answer of no means: no fairness for that operation, no such failure. Quote the answer's
-    "answered by" label with every verdict that rests on it.
-- Every element you write or change MUST be marked `\* @origin agent` (**checked**:
-  regen refuses unmarked deltas against the last generated bytes). Unmarked elements
-  are overwritten the next time the skeleton is regenerated, so the refusal names them:
-  mark them, or waive that exact state with the person's yes (`override_regen`).
-- Every VARIABLE MUST be classified, as section "Classifying variables" says (**checked**:
-  confirmation refuses TODO-marked unclassified variables). The skeleton
-  tags the ones it can and marks the rest `TODO(agent): classify`. Header lines
-  `candidate variable: <name>, tagged ...` offer, without declaring, pre-tagged forms:
-  `<attr>_iter` (an iteration over a declared attribute), `<attr>_tmp` (a `+=` of one) and
-  `<class>_life` (a Thread, Timer, Process or Future a listed function builds). Declare one, with
-  its tag, when the property needs it (section "Classifying variables", the tag forms).
-- A regeneration that lists an element under `revisit` means the code under it changed.
-  You MUST re-read that code and update the element before checking again (**checked**:
-  `module_check` and `confirm_counterexample` refuse with pending revisits, or when the
-  mapping's digests drift; a revisit clears when the element is really edited — or the
-  code drifted back — and the spec regenerated).
+  - an answer of no means: no fairness for that operation, no such failure. Quote the answer's "answered by"
+    label with every verdict that rests on it.
+- Every element you write or change MUST be marked `\* @origin agent` (**checked**: regen refuses unmarked deltas
+  against the last generated bytes). Unmarked elements are overwritten the next time the skeleton is
+  regenerated, so the refusal names them: mark them, or waive that exact state with the person's yes
+  (`override_regen`).
+- Every VARIABLE MUST be classified, as section "Classifying variables" says (**checked**: confirmation refuses
+  TODO-marked unclassified variables). The skeleton tags the ones it can and marks the rest
+  `TODO(agent): classify`. Header lines `candidate variable: <name>, tagged ...` offer, without declaring,
+  pre-tagged forms: `<attr>_iter` (an iteration over a declared attribute), `<attr>_tmp` (a `+=` of one) and
+  `<class>_life` (a Thread, Timer, Process or Future a listed function builds). Declare one, with its tag, when
+  the property needs it (section "Classifying variables", the tag forms).
+- A regeneration that lists an element under `revisit` means the code under it changed. You MUST re-read that
+  code and update the element before checking again (**checked**: `module_check` and `confirm_counterexample`
+  refuse with pending revisits, or when the mapping's digests drift; a revisit clears when the element is really
+  edited — or the code drifted back — and the spec regenerated).
 
 ## 2. Abstraction
 
-- **Atomicity follows the code and the deployment, not convenience.** An operation that
-  reads, then decides, then writes in separate statements is separate actions.
-- In-process state and locks are functions of the instance (`Instances` comes from the
-  profile). A thread on instance `i` takes only instance `i`'s lock.
+- **Atomicity follows the code and the deployment, not convenience.** An operation that reads, then decides, then
+  writes in separate statements is separate actions.
+- In-process state and locks are functions of the instance (`Instances` comes from the profile). A thread on
+  instance `i` takes only instance `i`'s lock.
 - Use the platform modules the skeleton instantiated (`Db_ReadCommitted`, `Pod_CrashRestart`).
   - Call `DbRead` in the step that copies `db[k]`, and `DbWrite` in the step that writes.
   - Never re-describe the database inside the spec.
-- Bounds are action guards plus a `TypeOK` declared as an `INVARIANT`. No `CONSTRAINT`.
-  Raise every candidate `@bound` by one to see whether the verdict moves. `@bound` takes the
-  constant's name (`\* @bound MaxMsgs`); a constant that only sets an initial value is a
-  parameter, not a bound, and gets no `@bound`.
+- Bounds are action guards plus a `TypeOK` declared as an `INVARIANT`. No `CONSTRAINT`. Raise every candidate
+  `@bound` by one to see whether the verdict moves. `@bound` takes the constant's name (`\* @bound MaxMsgs`); a
+  constant that only sets an initial value is a parameter, not a bound, and gets no `@bound`.
 - **A constant for a deployment option** (`Lookahead` for `adj.channel_request_lookahead`): tag it with the
   option's setting (`\* @code waitress.adjustments.Adjustments.channel_request_lookahead`) or name the option in
-  its comment. A cfg that sets it to a value the person's answer excludes (lookahead 1 where the answers file says
-  default, 0) checks a deployment that does not exist: when a counterexample step reads that option in a guard,
-  and the guard, in that step's state, excludes the step under the answered value, confirm refutes the step and
-  cites the answer. It does so only when the spec takes the guard in one step and the code cannot switch threads
-  inside it (CPython with the GIL). A spec that pauses inside the guard's expression (the flags read, then
-  `len(self.requests)`) is a different interleaving, and the answer does not exclude it.
-- **One thread per step.** Every action is one step of exactly one thread: it takes that
-  thread as its argument (`Pub(t)`) and changes `pc[t]` and no other thread's `pc`. A loop
-  iteration that returns to the same label still changes `pc[t]` (route it through a label
-  such as `top`). `confirm_counterexample` refuses a step it cannot attribute to one thread.
-- **A loop over a shared container is one step per iteration** when another thread can
-  mutate the container in between: the GIL can switch at the loop's back-edge.
+  its comment. A cfg that sets it to a value the person's answer excludes (lookahead 1 where the answers file
+  says default, 0) checks a deployment that does not exist: when a counterexample step reads that option in a
+  guard, and the guard, in that step's state, excludes the step under the answered value, confirm refutes the
+  step and cites the answer. It does so only when the spec takes the guard in one step and the code cannot
+  switch threads inside it (CPython with the GIL). A spec that pauses inside the guard's expression (the flags
+  read, then `len(self.requests)`) is a different interleaving, and the answer does not exclude it.
+- **One thread per step.** Every action is one step of exactly one thread: it takes that thread as its argument
+  (`Pub(t)`) and changes `pc[t]` and no other thread's `pc`. A loop iteration that returns to the same label
+  still changes `pc[t]` (route it through a label such as `top`). `confirm_counterexample` refuses a step it
+  cannot attribute to one thread.
+- **A loop over a shared container is one step per iteration** when another thread can mutate the container in
+  between: the GIL can switch at the loop's back-edge.
 
 ## 3. Modules and interfaces
 

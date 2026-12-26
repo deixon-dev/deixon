@@ -1711,6 +1711,8 @@ def _mark_answered(root: str, index, out: dict, sharing=None) -> None:
 
 def _verdict(v) -> dict:
     d = asdict(v)
+    if d.get("placeholders") is None:
+        d.pop("placeholders", None)      # an Alloy verdict: the census counts TLA+ actions only
     d["strength"] = v.strength()
     return d
 
@@ -2252,7 +2254,7 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
 
 
 def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str | None,
-                        bundle: str | None, problems: list[str], confirm) -> dict:
+                        bundle: str | None, problems: list[str], confirm, *, require_written: bool = False) -> dict:
     """The deixon static check ``verify_external_finding`` maps an external claim to.
 
     A TLA+ pair (``spec``+``cfg``) runs through ``confirm_counterexample`` when ``bundle`` names a
@@ -2261,6 +2263,8 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
     one ``external.verify`` consumes: ``evidence`` is a deixon provenance record, ``verdict`` is the
     checker's word, and ``confirmation`` carries the schedule a static confirmation recorded (or
     ``None``). Nothing is run against the user's code: these are model/static checks only.
+    With ``require_written`` (``verify_external_finding`` and ``verify_fix`` pass it), a clean TLA+ run on an
+    unwritten skeleton is refused (``require_agent_action``) on both routes, never read as "refuted".
     """
     if problems:
         raise Refusal(f"checkers unavailable: {'; '.join(problems[:3])}")
@@ -2297,10 +2301,16 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
                 if verdict in ("violated", "deadlock"):
                     return {"evidence": P.evidence(level="model-level"), "verdict": str(verdict),
                             "confirmation": conf, "reasons": conf.get("reasons") or []}
+                if require_written and verdict == "clean":
+                    from ..skeleton.tla import require_agent_action
+                    require_agent_action(module, "clean")
                 return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
                         "confirmation": conf, "reasons": conf.get("reasons") or []}
         v, run = check_tla(str(module), str(cpath), profile="none", neighbours={})
         outcome = str(getattr(v, "outcome", ""))
+        if require_written:
+            from ..skeleton.tla import require_agent_action
+            require_agent_action(module, outcome)
         if outcome in ("violated", "deadlock"):
             return {"evidence": P.evidence(level="model-level"), "verdict": outcome,
                     "confirmation": None,
@@ -2928,7 +2938,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             def check():
                 def _confirm(**kw):
                     return confirm_counterexample(**kw)
-                return _run_external_check(root, spec, cfg, model, bundle, problems, _confirm)
+                return _run_external_check(root, spec, cfg, model, bundle, problems, _confirm,
+                                           require_written=True)
         try:
             return X.verify(finding, deixon_check=check).to_dict()
         except Refusal as exc:
@@ -2963,7 +2974,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if spec or model:
             def check():
                 return _run_external_check(root, spec, cfg, model, bundle, problems,
-                                           lambda **kw: confirm_counterexample(**kw))
+                                           lambda **kw: confirm_counterexample(**kw), require_written=True)
         try:
             return VF.verify(request, check=check, log=VF.FixLog(root)).to_dict()
         except Refusal as exc:
@@ -3269,6 +3280,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Lint, model-check and falsify a TLA+ module. Returns a verdict that names its bounds (with TLC's
         counterexample under ``trace`` when a property is violated or the model deadlocks), or a refusal.
         ``warnings`` lists what a lint downgraded (a dead action in a cfg marked ``\\* @control <reason>``).
+        The verdict carries ``placeholders`` (actions still FALSE) and refuses nothing on it.
         Steps are located by ``@at <file>: <fragment> [within <Class.method>] [occurrence N]``
         tags on the actions (model-slice skill, section 5) or ``<Spec>.points.json`` beside the
         spec; the lint refuses an ``@at`` that does not name exactly one line. ``within`` limits
@@ -5016,7 +5028,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         lands in the bundle's spec directory (never the repository root's ``.deixon/``) and merges onto
         any existing spec (generated replaced, agent elements kept; skips listed under ``skipped`` —
         model-slice skill, section 1). With ``slice`` the result also carries ``coverage`` of the
-        slice's racing state (a warning, never a refusal)."""
+        slice's racing state (a warning, never a refusal). ``placeholders`` counts the actions still FALSE
+        (``{count, of, actions}``; after a merge, the merged spec's), as the header's last line does."""
         inputs, lang = _inputs_for(root)      # Go trees reach the skeleton's Go branch
         index = inputs.index if inputs is not None else build_index(root)
         try:
@@ -5051,7 +5064,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                           state=state, facts=facts, temporal=temporal or None, slice_id=slice)
         except Refusal as exc:
             return _refusal(exc)
-        out = {"module": sk.name, "text": sk.text, "spec_dir": str(module_spec_dir(index, b))}
+        from ..survey.coverage import placeholder_census
+        out = {"module": sk.name, "text": sk.text, "spec_dir": str(module_spec_dir(index, b)),
+               "placeholders": placeholder_census(sk.text).to_dict()}
         if sk.slice is not None and sk.slice.get("deployment"):
             # option and scope answers (deploy/effects.py): listed functions or code in them that do not run
             out["deployment"] = sk.slice["deployment"]
@@ -5108,7 +5123,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     mp.write_text(json.dumps(refresh_mapping(res.text, index, old_mapping, pending),
                                              indent=1, sort_keys=True))
                     out.update(kept=res.kept, replaced=res.replaced, removed=res.removed, revisit=res.revisit,
-                               skipped=res.skipped, pending_revisits=[e["detail"] for e in pending])
+                               skipped=res.skipped, pending_revisits=[e["detail"] for e in pending],
+                               placeholders=placeholder_census(res.text).to_dict())   # the merged spec's figure
                 else:
                     path.write_text(sk.text)
                     write_snapshot(root, path, sk.text)
@@ -5135,7 +5151,9 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         """Check a module spec under a deployment profile, against its neighbours' interfaces. A violated
         property or a deadlock comes with TLC's counterexample under ``trace``, one line per state. A clean
         verdict over a slice-linked spec with unmodelled writers is refused (model them, or declare
-        ``narrow-scope: <why>`` in the spec); the verdict carries its ``scope``.
+        ``narrow-scope: <why>`` in the spec); the verdict carries its ``scope``. A clean verdict on a
+        skeleton in which no action is the agent's is refused (``PlaceholderRefused``); every verdict
+        carries ``placeholders``, the count of actions still FALSE.
         ``backend`` selects the checker: "tlc" (default behaviour), "apalache" (symbolic, bounded;
         needs Snowcat ``@type`` annotations in the spec), or omitted/"auto" (TLC first, with automatic
         escalation to Apalache when TLC times out on an annotated spec; only violations are adopted,
@@ -5180,6 +5198,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                                               apalache_timeout=apalache_timeout)
             from ..skeleton.tla import require_scope_covered
             scope = require_scope_covered(root, module, index, v.outcome)
+            from ..skeleton.tla import require_agent_action
+            require_agent_action(module, v.outcome)      # every backend's exit, Apalache's included
         except Refusal as exc:
             return _refusal(exc)
         out = {**_verdict(v), "notes": notes}
@@ -5526,7 +5546,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     d.mkdir(parents=True, exist_ok=True)
                     (d / f"{sk['module']}.tla").write_text(sk["text"])
                     entry.update(module=sk["module"], path=str(d / f"{sk['module']}.tla"), text=sk["text"],
-                                 bundle=sym.module)
+                                 bundle=sym.module, placeholders=sk.get("placeholders"))
             templates = []
             for m in f.get("meta_patterns", []):
                 try:

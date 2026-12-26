@@ -756,6 +756,8 @@ def promote(root: str | Path, provider: str, version: str,
                     try:
                         v, _, _ = check_module_spec(index, pin, Path(check["module"]), Path(check["cfg"]),
                                                     None, falsify=False, timeout=timeout)
+                        from ..skeleton.tla import require_agent_action
+                        require_agent_action(Path(check["module"]), v.outcome)
                         results.append({"tool": check["tool"], "module": check["module"],
                                         "outcome": v.outcome, "verdict": _recheck_verdict(v.outcome)})
                     except Refusal as exc:
