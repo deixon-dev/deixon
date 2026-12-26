@@ -154,6 +154,17 @@ def answers_path(root: str | Path) -> Path:
     return state_path(root, ANSWERS_FILE)
 
 
+def _accepted_entry(x) -> bool:
+    """A valid ``scenarios.accepted`` entry: a bare 12-hex digest (accepted, but done holds with
+    ``transcription-unquoted`` until the quote is filed), or ``{digest, quote}`` with the person's
+    quoted words."""
+    if isinstance(x, str):
+        return _DIGEST.fullmatch(x.strip()) is not None
+    return isinstance(x, dict) and isinstance(x.get("digest"), str) and \
+        _DIGEST.fullmatch(x["digest"].strip()) is not None and \
+        isinstance(x.get("quote"), str) and bool(x["quote"].strip())
+
+
 def load_answers_file(root: str | Path, *, frozen: bool = True) -> dict | None:
     """The headless answers file, validated, or None when there is none. Refused (``AnswersFileError``) when it is
     malformed or names no client. None as well when it is not the file the run began with
@@ -241,9 +252,9 @@ def load_answers_file(root: str | Path, *, frozen: bool = True) -> dict | None:
     sc = data.get("scenarios")
     if sc is not None:
         acc = sc.get("accepted", [])
-        if not isinstance(acc, list) or not all(isinstance(x, str) and _DIGEST.fullmatch(x.strip()) for x in acc):
-            raise AnswersFileError(f"{p}: scenarios.accepted must be a list of 12-hex scenario digests, "
-                                   f"got {acc!r}")
+        if not isinstance(acc, list) or not all(_accepted_entry(x) for x in acc):
+            raise AnswersFileError(f"{p}: scenarios.accepted must be a list of 12-hex scenario digests or "
+                                   f"{{digest, quote}} entries carrying the person's quoted words, got {acc!r}")
     for k, v in (data.get("questions") or {}).items():
         if v is not None and not isinstance(v, (str, int, float, bool)):
             raise AnswersFileError(f"{p}: questions.{k} must be text, got {type(v).__name__}")

@@ -189,6 +189,8 @@ MUST_PAIRINGS = {
     ('first-look', 'You MUST name that'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'You MUST quote the boundary line'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'depth choices MUST be screened'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
+    ('first-look', 'the report MUST carry the coverage block last'): ("checked_by",
+                                                                      "deixon_engine.review.prose.require_coverage_block"),
     ('first-look', 'the report MUST say that you did'): ("exempt", 'check_report_draft verifies a submitted draft; the call is agent discipline'),
     ('first-look', 'the screen MUST cover at least 5 of'): ("checked_by", "deixon_engine.survey.slices._refuse_unscreened"),
     ('model-slice', 'A client module MUST `INSTANCE`'): ("checked_by", "deixon_engine.compose.check.check_module_spec"),
@@ -309,7 +311,7 @@ def test_every_skill_must_is_paired_or_exempt():
 
 #: Every MUST-bearing skill unit the pairing mapper covers. Pinned so a unit the mapper stops seeing is a count
 #: mismatch even when all the units it still sees are correctly paired.
-SKILL_MUST_UNIT_COUNT = 65
+SKILL_MUST_UNIT_COUNT = 66
 
 
 def _mapper_covers_every_unit(skills_dir, pairings) -> list[str]:

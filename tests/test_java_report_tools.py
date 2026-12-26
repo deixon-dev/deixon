@@ -17,7 +17,7 @@ from deixon_engine.index.java import JAR
 from deixon_engine.index.python import build_index
 from deixon_engine.mcp.server import build_server
 from deixon_engine.survey.census import census, clone_boundary, load_shared
-from deixon_engine.survey.coverage import coverage_map, parse_summary
+from deixon_engine.survey.coverage import coverage_block, coverage_map, parse_summary
 
 FIX = Path(__file__).parent / "fixtures"
 pytestmark = pytest.mark.skipif(shutil.which("java") is None or not JAR.exists(),
@@ -133,8 +133,8 @@ def test_the_python_path_is_unchanged(tmp_path):
     note_stateless(str(root), "report-tool tests run outside a run")
     index = build_index(root)
     c = census(index, [], load_shared(root))
-    assert _tool("coverage")(str(root)) == {"modules": [asdict(r) for r in coverage_map(index, c)],
-                                           "parse": parse_summary(index),
+    want = {"modules": [asdict(r) for r in coverage_map(index, c)], "parse": parse_summary(index)}
+    assert _tool("coverage")(str(root)) == {**want, "report_block": coverage_block(want),
                                            "next": "include the map last in the report, unedited, then call "
                                                    "first_look_report"}
     assert _tool("clone_boundary_report")(str(root)) == asdict(clone_boundary(index, load_shared(root)))
