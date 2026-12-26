@@ -7,8 +7,9 @@ when a ``@code`` tag on a TLA+ definition with a written body names it. A placeh
 nothing: a definition whose body is still ``FALSE`` or that is tagged ``@not-checked`` (the
 skeleton's unwritten actions). Each definition is judged on its own, so two definitions of one
 name (a skeleton's ``Next(t)`` beside the spec's ``Next``) cannot lend each other a body. A
-skeleton module that cannot be checked yet (``Init == FALSE``, or every action a placeholder) is
-listed under ``skeletons``, not ``specs``. Every tag that no longer resolves in the code index is
+skeleton module that cannot be checked yet (``Init == FALSE``, or a spec descending from a skeleton in which no
+action is the agent's: ``is_unwritten``, the predicate ``PlaceholderRefused`` uses too) is listed under
+``skeletons``, not ``specs``; each TLA+ spec's placeholder census is on the row under ``placeholders``. Every tag that no longer resolves in the code index is
 reported as stale. Unexamined areas are listed in risk order. Without this map, "no findings"
 reads as "clean".
 
@@ -59,6 +60,7 @@ class ModuleCoverage:
     py2_rewritten: list[str] = field(default_factory=list)      # this bundle's files parsed only through the Py2 rewrite
     file: str | None = None                                     # an unparsed file's row: the file
     parse_error: str | None = None                              # an unparsed file's row: "line N: message"
+    placeholders: dict = field(default_factory=dict)            # TLA+ spec path -> placeholder_census().to_dict()
 
 
 UNPARSED = "not indexed (unparsed)"
@@ -110,6 +112,11 @@ def spec_code_refs(path: Path) -> list[str]:
 def definition_occurrences(text: str) -> list[tuple[str, str, Tags]]:
     """(name, comment-free body, tags of the comments directly above) for every definition in a TLA+
     module, in order. Unlike ``read_module``'s name-keyed map, a name defined twice appears twice."""
+    return [(name, body, tags) for name, body, tags, _ in _occurrences(text)]
+
+
+def _occurrences(text: str) -> list[tuple[str, str, Tags, str]]:
+    """``definition_occurrences`` with the raw text of the comments directly above each definition."""
     code, comments = strip_comments(text)
     end = _END.search(code)
     body_end = end.start() if end else len(code)
@@ -123,7 +130,7 @@ def definition_occurrences(text: str) -> list[tuple[str, str, Tags]]:
             stop = m.end() + tail.start()
         prev_end = starts[idx - 1].end() if idx else 0
         above = "\n".join(c[2] for c in comments if prev_end <= c[0] < m.start() and c[0] not in decl_comments)
-        out.append((m.group(1), code[m.end():stop].strip(), tla_tags(above)))
+        out.append((m.group(1), code[m.end():stop].strip(), tla_tags(above), above))
     return out
 
 
@@ -142,17 +149,111 @@ def modelling_refs(path: Path) -> list[str]:
             if not is_placeholder(body, tags) for r in tags.code]
 
 
-def is_skeleton_placeholder(path: Path) -> bool:
-    """A TLA+ module nothing can be checked against yet: its ``Init`` is ``FALSE`` (or missing), or
-    it has ``@code``-tagged actions and every one of them is a placeholder."""
-    if path.suffix != ".tla":
+#: definitions the census never counts as actions: the spec's structure, not a step of the code
+CENSUS_STRUCTURAL = ("Init", "Next", "Spec", "Fairness", "TypeOK", "vars")
+
+#: an S3d split step's first comment line names its source action's origin (``workflow/split.py``); a step
+#: written before that line carried the origin reads as generated
+_SPLIT_SOURCE = re.compile(r"Mechanical split of \S+ \(S3d\), source origin (\w+)\.")
+
+#: the header line the generator writes (``skeleton/tla.py``): prose, never a tag
+CENSUS_LINE = re.compile(r"^\\\*\s*placeholders when last generated or merged: (\d+) of (\d+) actions\b.*$", re.M)
+
+
+@dataclass(frozen=True)
+class PlaceholderCensus:
+    """How many of a TLA+ spec's actions are still the generator's ``FALSE`` placeholders.
+
+    ``count`` of ``of`` actions are placeholders (``placeholders``, by name); ``agent_actions`` is how many
+    written actions are the agent's; ``generated`` says whether any element is tagged ``@origin generated``
+    (the spec descends from a skeleton)."""
+    count: int
+    of: int
+    placeholders: tuple[str, ...]
+    agent_actions: int
+    generated: bool
+
+    def to_dict(self) -> dict:
+        return {"count": self.count, "of": self.of, "actions": list(self.placeholders),
+                "agent_actions": self.agent_actions, "generated": self.generated}
+
+    def line(self) -> str:
+        """The skeleton header's line: when the figure was taken, and the names still FALSE."""
+        names = f": {', '.join(self.placeholders)}" if self.placeholders else ""
+        return (f"\\* placeholders when last generated or merged: {self.count} of {self.of} actions are FALSE, "
+                f"not in Next, not checked{names}")
+
+
+def _is_written_action(body: str) -> bool:
+    """A written action body: a prime or ``UNCHANGED`` outside full-line comments (``skeleton.tla``'s
+    ``_is_action_body``), and not a temporal formula (a ``[][A]_v`` property is the agent's property, not a
+    step)."""
+    code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("\\*"))
+    s = code.strip()
+    if s.startswith("[]") or s.startswith("<>") or "~>" in s:
         return False
-    occ = definition_occurrences(path.read_text())
+    return "'" in code or "UNCHANGED" in code
+
+
+def placeholder_census(text: str) -> PlaceholderCensus:
+    """The census of a TLA+ module's text (one rule for every surface).
+
+    An action is a definition with a written action body, or whose body is exactly ``FALSE`` and that is
+    tagged ``@not-checked`` (operation and F5 failure placeholders alike, with or without ``@code``); the
+    structural names (``CENSUS_STRUCTURAL``) and the terminal steps (``confirm.TERMINAL_PCS``: a guarded ``Done``)
+    are never actions, and a value set is not one. A placeholder is an
+    action whose body is ``FALSE``. An agent action is a written action not tagged ``@origin generated``
+    (untagged counts as the agent's, as ``merge`` treats it), or an S3d split step whose recorded source
+    origin is not ``generated``; a split step with no recorded source origin counts as generated."""
+    from ..confirm import TERMINAL_PCS
+    occ = _occurrences(text)
+    _, comments = strip_comments(text)
+    generated = any(tla_tags(c[2]).origin == "generated" for c in comments)
+    of, agent = 0, 0
+    holders: list[str] = []
+    for name, body, tags, above in occ:
+        if name in CENSUS_STRUCTURAL or name.lower() in TERMINAL_PCS:
+            continue          # a guarded Done is completion, not a step of the code (as require_code_tags reads it)
+        if body.strip() == "FALSE":
+            if tags.not_checked is not None:
+                of += 1
+                holders.append(name)
+            continue
+        if not _is_written_action(body):
+            continue
+        of += 1
+        if tags.origin != "generated":
+            agent += 1
+            continue
+        src = _SPLIT_SOURCE.search(above)
+        if src is not None and src.group(1) != "generated":
+            agent += 1
+    return PlaceholderCensus(len(holders), of, tuple(sorted(holders)), agent, generated)
+
+
+def census_line(text: str) -> tuple[int, int] | None:
+    """The (count, of) the skeleton header's census line records, or None when the text has no such line."""
+    m = CENSUS_LINE.search(text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def is_unwritten(text: str) -> bool:
+    """A TLA+ module nothing can be checked against yet, and the one predicate for coverage and for
+    ``PlaceholderRefused``: its ``Init`` is ``FALSE`` (or missing), or it descends from a skeleton
+    (``@origin generated``) and no action in it is the agent's."""
+    occ = definition_occurrences(text)
     init = [body for name, body, _ in occ if name == "Init"]
     if not init or any(b.strip() == "FALSE" for b in init):
         return True
-    tagged = [(body, tags) for name, body, tags in occ if tags.code and name not in ("Init", "Next", "Spec")]
-    return bool(tagged) and all(is_placeholder(b, t) for b, t in tagged)
+    c = placeholder_census(text)
+    return c.generated and c.agent_actions == 0
+
+
+def is_skeleton_placeholder(path: Path) -> bool:
+    """A TLA+ module listed under ``skeletons``, not ``specs``: ``is_unwritten`` of its text."""
+    if path.suffix != ".tla":
+        return False
+    return is_unwritten(path.read_text())
 
 
 def module_specs(index: CodeIndex, bundle: tuple[str, ...]) -> list[Path]:
@@ -217,6 +318,8 @@ def coverage_map(index: CodeIndex, census: Census | None = None) -> list[ModuleC
                                    max((risk.get(m, 0) for m in b), default=None) if risk else None,
                                    private, [p.relative_to(index.root).as_posix() for p in skeletons],
                                    [u["file"] for u in bad_here], sorted(f for f in p2 if f in files_here)))
+        rows[-1].placeholders = {p.relative_to(index.root).as_posix(): placeholder_census(p.read_text()).to_dict()
+                                 for p in specs if p.suffix == ".tla"}
         if state == UNPARSED and len(bad_here) == 1:
             rows[-1].file, rows[-1].parse_error = bad_here[0]["file"], f"line {bad_here[0]['line']}: {bad_here[0]['error']}"
             continue                                 # a one-file module: its row is the file's
