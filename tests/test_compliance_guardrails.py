@@ -38,6 +38,19 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
+
+def _build_copy(root: Path, dst: Path) -> Path:
+    """A copy of ``root`` to build in. setuptools writes ``build/`` and ``src/*.egg-info`` into the tree it builds, so
+    two builds of one tree at once collide (pytest-xdist runs test_packaging.py beside this file); each
+    build gets its own. Only the build exhaust, caches and ``.git`` stay behind."""
+    def ignore(where: str, names: list[str]) -> set[str]:
+        skip = {n for n in names if n == "__pycache__" or n.endswith(".egg-info")}
+        if Path(where) == root:
+            skip |= {".git", "build", "dist", ".venv", "venv", ".pytest_cache"} & set(names)
+        return skip
+    shutil.copytree(root, dst, ignore=ignore, symlinks=True)
+    return dst
+
 #: sha256 of the canonical Apache License 2.0 text as shipped in ``LICENSE`` (11358 bytes).
 #: Any byte change -- title "Version 2.0" -> "1.1", a dropped clause -- fails against this pin;
 #: update it only after verifying the replacement is byte-for-byte the canonical text.
@@ -261,7 +274,7 @@ def _wheel_path(dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     r = subprocess.run([sys.executable, "-m", "pip", "wheel", ".", "--no-deps",
                         "--no-build-isolation", "-w", str(dest), "-q"],
-                       cwd=ROOT, capture_output=True, text=True, timeout=300)
+                       cwd=_build_copy(ROOT, dest / "tree"), capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
     wheels = sorted(dest.glob("*.whl"))
     assert len(wheels) == 1, wheels
@@ -272,7 +285,8 @@ def _sdist_names(dest: Path) -> set[str]:
     dest.mkdir(parents=True, exist_ok=True)
     r = subprocess.run([sys.executable, "-c",
                         "from setuptools import build_meta; print(build_meta.build_sdist(str(__import__('sys').argv[1])))",
-                        str(dest)], cwd=ROOT, capture_output=True, text=True, timeout=300)
+                        str(dest)],
+                       cwd=_build_copy(ROOT, dest / "tree"), capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
     sdists = sorted(dest.glob("*.tar.gz"))
     assert len(sdists) == 1, sdists
