@@ -165,6 +165,22 @@ def _model_slice_card(lang: str | None) -> str:
     return MODEL_SLICE_CARDS.get(lang or "python", "model-slice")
 
 
+#: G1-3 check-cadence advisory, one sentence appended to ``generate_skeleton``'s ``next``.
+#: Routing-independent: constructed here in server.py, never read from a skill file. The two
+#: numbers (5 and 3) are seal-frozen placeholders (N_first=5, N_blind=3); the text form is
+#: fixed and the seal may substitute the values.
+_CADENCE_NEXT = (
+    "Check cadence: call `tla_check` right after the first complete draft "
+    "(one whose `Init` is written, not `FALSE` or missing; where at least one "
+    "action of yours is reached by `Next`; and whose `.cfg` is present), within "
+    "the first 5 write/edit turns to the spec; between checks, at most 3 "
+    "consecutive write/edit turns to `.tla`/`.cfg` may pass (any `tla_check` "
+    "resets the count, whatever it returns); and each repair edit made in "
+    "response to a check result (error or verdict) is followed by a re-check "
+    "before further polish."
+)
+
+
 #: The refine step card per done-reason fragment (F1c): ``refine_done`` names the cards its
 #: reasons point at. Fragments are stable reason prefixes; anything unmapped reads the router.
 REFINE_REASON_CARDS = (
@@ -5139,7 +5155,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 return _refusal(exc)               # a refusal is the body, never an exception out of the tool
             out["path"] = str(path)
         out["next"] = ("read the run's modelling card before refining the skeleton: "
-                       f"read_skill(\"{_model_slice_card(lang)}\")")
+                       f"read_skill(\"{_model_slice_card(lang)}\") ") + _CADENCE_NEXT
         return out
 
     @server.tool()
