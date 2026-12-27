@@ -1,0 +1,25 @@
+package fp;
+
+import java.util.Collection;
+
+/** R-01 fixture: a project container whose push splits one update across two critical sections. */
+public abstract class Bag<T> implements Collection<T> {
+    private Object[] data = new Object[8];
+    private int size;
+
+    public boolean add(T t) {
+        push(t);
+        return true;
+    }
+
+    void push(T t) {
+        int s;
+        synchronized (this) {
+            s = size;
+        }
+        synchronized (this) {
+            data[s] = t;
+            size = s + 1;
+        }
+    }
+}
