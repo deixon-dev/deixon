@@ -166,6 +166,19 @@ def _model_slice_card(lang: str | None) -> str:
     return MODEL_SLICE_CARDS.get(lang or "python", "model-slice")
 
 
+#: G1-1 condensed cfg-forms clause appended to ``generate_skeleton``'s ``next`` (frozen at build).
+#: C1/C2/C3-decision/C4/C7 forms only — no W1–W4 text, no Init/guard content. The delivery test
+#: pins its C1/C3/C4 substrings and the size gate its line bound; any change to these bytes after
+#: freeze is a re-pin event recorded in the seal.
+SKELETON_NEXT_CFG_FORMS = (
+    "Cfg forms before refining: `SPECIFICATION <spec-definition-name>`; "
+    "`INVARIANT`/`PROPERTY` entries are bare names; `Spec` is never an `INVARIANT` — "
+    "declare each definition by its kind or by use, or tag it `@not-checked <reason>`; "
+    "`tla_check` takes file paths for `module` and `cfg`. "
+    "Full forms: the cfg-forms block in your modelling card."
+)
+
+
 #: The refine step card per done-reason fragment (F1c): ``refine_done`` names the cards its
 #: reasons point at. Fragments are stable reason prefixes; anything unmapped reads the router.
 REFINE_REASON_CARDS = (
@@ -5145,7 +5158,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 return _refusal(exc)               # a refusal is the body, never an exception out of the tool
             out["path"] = str(path)
         out["next"] = ("read the run's modelling card before refining the skeleton: "
-                       f"read_skill(\"{_model_slice_card(lang)}\")")
+                       f"read_skill(\"{_model_slice_card(lang)}\")  " + SKELETON_NEXT_CFG_FORMS)
         return out
 
     @server.tool()
