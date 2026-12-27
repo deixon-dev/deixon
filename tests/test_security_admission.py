@@ -7325,10 +7325,10 @@ THE_SKIPPED_BODY_NOT_NAMED = Mutation(
 THE_BODY_PAIRED_BY_LINE = Mutation(
     name="an argument row paired with every call on its line again (two carriers on one line print four clauses)",
     target="facts",
-    old="        for arg, owner in _pairs_with_their_call(root, entry.get(\"file\") or \"\", calls):\n",
-    new=("        for arg, owner in [(a, c) for c in calls if c.get(\"status\") != \"arg\"\n"
-         "                           for a in calls if a.get(\"status\") == \"arg\"\n"
-         "                           and a.get(\"line\") == c.get(\"line\")]:\n"),
+    old=("        owners = {id(arg): owner for arg, owner in _pairs_with_their_call(root, entry.get(\"file\") or \"\", "
+         "calls)}\n"),
+    new=("        owners = {id(a): c for c in calls if c.get(\"status\") != \"arg\"\n"
+         "                  for a in calls if a.get(\"status\") == \"arg\" and a.get(\"line\") == c.get(\"line\")}\n"),
     test="test_the_body_is_paired_with_its_own_call_not_with_its_line",
     probe=_probe_the_body_is_paired_with_its_own_call,
     note="M1: the pairing this pass replaced. Two carriers on one line give the cross product of calls and argument "
@@ -7338,9 +7338,8 @@ THE_BODY_PAIRED_BY_LINE = Mutation(
 THE_REGISTRATIONS_OWN_BODY_NAMED = Mutation(
     name="a body the registration installs named as another call's again (the body that was passed through one)",
     target="facts",
-    old=("            if (not bodies or set(bodies) <= named or set(bodies) <= registration_bodies\n"
-         "                    or owner is through_registration):\n"),
-    new="            if not bodies or set(bodies) <= named:\n",
+    old="            if name == fn and (any(arg is r for r in registration_args) or owner is through_registration):\n",
+    new="            if name == fn and owner is through_registration:\n",
     test="test_the_body_is_paired_with_its_own_call_not_with_its_line",
     probe=_probe_the_registrations_own_body_is_not_named,
     note="M1: ``addListener(wrap(f -> ..))`` hands the body to ``wrap``, and the body is also the registration's own "
@@ -7350,8 +7349,8 @@ THE_REGISTRATIONS_OWN_BODY_NAMED = Mutation(
 THE_BODY_WALK_STOPPED = Mutation(
     name="the walk from the publisher stopped at its own table (a body handed over in a callee not named)",
     target="facts",
-    old="                   depth: int = 2, root: str | Path | None = None, handoffs=None,\n",
-    new="                   depth: int = 0, root: str | Path | None = None, handoffs=None,\n",
+    old="    for name in region:\n",
+    new="    for name in [fn]:\n",
     test="test_a_body_handed_over_in_a_callee_is_named",
     probe=_probe_a_body_in_a_callee_is_named,
     note="the walk the clause shares with ``_region_calls``: with it cut to no calls at all, a body handed over one "
@@ -8484,8 +8483,8 @@ A_PLAIN_CALL_HANDED_OVER_BY_ITS_CALLEE = Mutation(
 A_CALL_ANOTHER_READER_WALK_READ_LISTED = Mutation(
     name="the reader clause lists a call whose callee another reader walk read (the read filter dropped)",
     target="facts",
-    old="    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut if t not in read}\n",
-    new="    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut}\n",
+    old="        if t in read:\n            continue\n",
+    new="        if False:\n            continue\n",
     test="test_ama_a_call_another_reader_walk_read_is_not_listed",
     probe=_probe_ama_a_call_another_reader_walk_read_is_not_listed,
     note="r was read through the sink's call at 40, so a read of kex there would have been counted; listing z's call "
@@ -8520,6 +8519,412 @@ A_PUBLISHER_BACK_AT_THE_BOUND_LISTED = Mutation(
     test="test_ama_a_publisher_back_at_the_bound_adds_no_row",
     probe=_probe_ama_a_publisher_back_at_the_bound_cuts_nothing,
     note="the old reading skipped the publisher's rows; without the exclusion its call to q is listed as cut",
+)
+
+
+# -- Tail 4: every handing of every body is named, whatever the row order (0.8.0) --------------------------------
+# ``_handed_bodies`` reads the verdict walk's own region, every function of it, instead of a walk of its own that kept
+# each function's first reach; it names each handing, not each body, so a second handing of one body is kept; a body
+# read to its bound with no write found there is named, with the calls past that bound; and a call past the bound is
+# marked handed over when any of its rows hands it over, in any row order.
+T4_W = {"rw": "write", "state": "fx.Pub.state", "line": 9}
+
+
+def _t4_fn(calls=(), accesses=(), line: int = 1) -> dict:
+    return {"line": line, "file": "", "calls": list(calls), "accesses": list(accesses)}
+
+
+def _t4_call(target, line: int, text: str = "c()") -> dict:
+    return {"line": line, "targets": [target] if target else [], "text": text, "status": "proj" if target else "ext"}
+
+
+def _t4_arg(target: str, line: int) -> dict:
+    return {"line": line, "targets": [target], "status": "arg", "text": "lambda"}
+
+
+def _t4_carrier_table(order: tuple) -> tuple[dict, dict]:
+    """The carrier probe (A): run hands P over at 10 (placed at its carrier) and calls T at 11; P and T both call X,
+    X calls Z, and Z hands B, which writes state, to an executor at 41. Z is in the verdict walk's region either way."""
+    rows = {"P": [_t4_arg("fx.Pub.P", 10), _t4_call(None, 10, "carrier(p)")], "T": [_t4_call("fx.Pub.T", 11, "t()")]}
+    functions = {"fx.Pub.run": _t4_fn(sum((rows[k] for k in order), [])),
+                 "fx.Pub.P": _t4_fn([_t4_call("fx.Pub.X", 20, "x()")]),
+                 "fx.Pub.T": _t4_fn([_t4_call("fx.Pub.X", 30, "x()")]),
+                 "fx.Pub.X": _t4_fn([_t4_call("fx.Pub.Z", 40, "z()")]),
+                 "fx.Pub.Z": _t4_fn(), "fx.Pub.B": _t4_fn([], [T4_W])}
+    return functions, {("fx.Pub.run", 10, "fx.Pub.P"): {"carrier": "fx.Pub.carrier", "carrier_line": 10}}
+
+
+def _t4_z_hands_b_off(name: str) -> list:
+    return [{"targets": ["fx.Pub.B"], "api": "execute", "executor": "fx.Exec", "line": 41}] if name == "fx.Pub.Z" else []
+
+
+def _probe_t4_a_body_past_a_carrier_is_named_in_both_orders(module, context) -> None:
+    """(b)'s own assertion: Z's hand-off is named in both row orders, as the verdict walk reaches Z in both."""
+    for order in (("P", "T"), ("T", "P")):
+        functions, placed = _t4_carrier_table(order)
+        got = module._handed_bodies("fx.Pub.run", functions, handoffs=_t4_z_hands_b_off, placed=placed)
+        assert [(h["took"], sorted(h["states"]), h["deferred"]) for h in got] == [
+            ("execute on Exec at line 41 in Z", ["fx.Pub.state"], True)], (order, got)
+
+
+def _t4_deep_table(depth: int) -> dict:
+    """(a): run hands a lambda to ``o.ifPresent`` at 5; the lambda calls a at 6, a calls b at 7, and from there a
+    chain ``depth`` calls long ends in the write: the write is ``depth + 2`` calls below the body."""
+    body = "fx.Pub.run$lambda@5:20"
+    chain = ["fx.Pub.b", "fx.Pub.c", "fx.Pub.d"][:depth]
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg(body, 5), _t4_call(None, 5, "o.ifPresent(x -> a())")]),
+                 body: _t4_fn([_t4_call("fx.Pub.a", 6, "a()")]), "fx.Pub.a": _t4_fn([_t4_call(chain[0], 7, "b()")])}
+    for i, name in enumerate(chain):
+        last = i == len(chain) - 1
+        functions[name] = _t4_fn([] if last else [_t4_call(chain[i + 1], 8 + i)], [T4_W] if last else [])
+    return functions
+
+
+T4_DEEP = ("nothing here places any write of a body handed to 'o.ifPresent(x -> a())' at line 5: it writes no state "
+           "within two calls of it, and these facts read it no further (past that bound: b's call to c at line 8), and "
+           "these facts record no hand-off for that call, so nothing here says whether that body runs on the spot, "
+           "before the registration, or in whatever runs it later")
+
+
+def _probe_t4_a_body_written_past_its_bound_is_named(module, context) -> None:
+    """(a)'s own assertion: the write two calls past the body's bound is not ruled out, so the handing is named with
+    the call past that bound; a body whose whole region is read and writes nothing there is not named."""
+    got = module._handed_bodies("fx.Pub.run", _t4_deep_table(2))
+    assert [(h["took"], h["states"], h["deep"]) for h in got] == [
+        ("'o.ifPresent(x -> a())' at line 5", set(), [("fx.Pub.b", 8, "fx.Pub.c", False, ())])], got
+    assert module._handed_clause(got) == T4_DEEP, module._handed_clause(got)
+    quiet = _t4_deep_table(2)
+    quiet["fx.Pub.b"]["calls"] = []
+    assert module._handed_bodies("fx.Pub.run", quiet) == [], "a body whose whole region writes nothing is named"
+
+
+def _probe_t4_a_handed_off_body_written_past_its_bound_is_named(module, context) -> None:
+    """(a), the hand-off source: the same body handed to an executor at 5 is named as deferred, with its cut."""
+    functions = _t4_deep_table(2)
+    functions["fx.Pub.run"]["calls"] = []
+    off = (lambda name: [{"targets": ["fx.Pub.run$lambda@5:20"], "api": "execute", "executor": "fx.Exec", "line": 5}]
+           if name == "fx.Pub.run" else [])
+    got = module._handed_bodies("fx.Pub.run", functions, handoffs=off)
+    assert [(h["took"], h["deferred"], h["deep"]) for h in got] == [
+        ("execute on Exec at line 5", True, [("fx.Pub.b", 8, "fx.Pub.c", False, ())])], got
+
+
+def _t4_twice_handed_table(publisher_hands: bool = True) -> dict:
+    """(c), probe B: run calls X at 3, registers at 10, and hands W to ``a.ifPresent`` at 20; X
+    hands the same W to ``b.ifPresent`` at 50. W writes state."""
+    pub = [_t4_call("fx.Pub.X", 3, "x()"), _t4_call(None, 10, "f.addListener(l)")]
+    if publisher_hands:
+        pub += [_t4_arg("fx.Pub.W", 20), _t4_call(None, 20, "a.ifPresent(this::w)")]
+    return {"fx.Pub.run": _t4_fn(pub),
+            "fx.Pub.X": _t4_fn([_t4_arg("fx.Pub.W", 50), _t4_call(None, 50, "b.ifPresent(this::w)")]),
+            "fx.Pub.W": _t4_fn([], [T4_W])}
+
+
+def _probe_t4_every_handing_of_one_body_is_named(module, context) -> None:
+    """(c)'s own assertion: W handed twice is named twice — after the registration at 20, and in X at 50, which may
+    run before it — and W handed to an executor in run and to ``b.ifPresent`` in X is named for both (probe D)."""
+    got = module._handed_bodies("fx.Pub.run", _t4_twice_handed_table())
+    assert [(h["took"], h["callee"]) for h in got] == [
+        ("'a.ifPresent(this::w)' at line 20", ""), ("'b.ifPresent(this::w)' at line 50 in X", "fx.Pub.X")], got
+    off = (lambda name: [{"targets": ["fx.Pub.W"], "api": "execute", "executor": "fx.Exec", "line": 20}]
+           if name == "fx.Pub.run" else [])
+    got = module._handed_bodies("fx.Pub.run", _t4_twice_handed_table(publisher_hands=False), handoffs=off)
+    assert [(h["took"], h["deferred"]) for h in got] == [
+        ("execute on Exec at line 20", True), ("'b.ifPresent(this::w)' at line 50 in X", False)], got
+
+
+def _probe_t4_the_registration_body_handed_elsewhere_is_named(module, context) -> None:
+    """(c), the registration's body (probe C): W is what the registration at 10 installs, and is also handed to
+    ``o.ifPresent`` at 5. The registration's own row is not named; the other handing is."""
+    registration = {"line": 10, "targets": [], "text": "f.addListener(this::w)", "status": "ext"}
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg("fx.Pub.W", 5), _t4_call(None, 5, "o.ifPresent(this::w)"),
+                                       _t4_arg("fx.Pub.W", 10), registration]),
+                 "fx.Pub.W": _t4_fn([], [T4_W])}
+    got = module._handed_bodies("fx.Pub.run", functions, through_registration=registration,
+                                registration_bodies=frozenset({"fx.Pub.W"}))
+    assert [h["took"] for h in got] == ["'o.ifPresent(this::w)' at line 5"], got
+
+
+def _probe_t4_one_handing_recorded_twice_is_named_once(module, context) -> None:
+    """One handing in both sources — a hand-off record and an argument row for the same body on the same line, as a
+    hand-built table may give — is named once, as the deferred hand-off the record says it is."""
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg("fx.Pub.W", 5), _t4_call(None, 5, "pool.execute(this::w)")]),
+                 "fx.Pub.W": _t4_fn([], [T4_W])}
+    off = (lambda name: [{"targets": ["fx.Pub.W"], "api": "execute", "executor": "fx.Pool", "line": 5}]
+           if name == "fx.Pub.run" else [])
+    got = module._handed_bodies("fx.Pub.run", functions, handoffs=off)
+    assert [(h["took"], h["deferred"]) for h in got] == [("execute on Pool at line 5", True)], got
+
+
+def _probe_t4_hand_offs_come_first_in_a_function(module, context) -> None:
+    """Within one function the hand-offs come before the argument rows, as the old walk listed them: an argument row
+    at 3 and a hand-off at 5 are named hand-off first, so a refusal that named both keeps its bytes."""
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg("fx.Pub.V", 3), _t4_call(None, 3, "o.ifPresent(this::v)")]),
+                 "fx.Pub.V": _t4_fn([], [T4_W]), "fx.Pub.W": _t4_fn([], [T4_W])}
+    off = (lambda name: [{"targets": ["fx.Pub.W"], "api": "execute", "executor": "fx.Pool", "line": 5}]
+           if name == "fx.Pub.run" else [])
+    got = module._handed_bodies("fx.Pub.run", functions, handoffs=off)
+    assert [(h["took"], h["deferred"]) for h in got] == [("execute on Pool at line 5", True),
+                                                       ("'o.ifPresent(this::v)' at line 3", False)], got
+
+
+def _t4_placed_registration_body_table() -> tuple[dict, list]:
+    """R-06's G5 table, and publish also hands the registration's own body to ``run(r)`` at 10, a handing the facts
+    place at run. The verdict walk does not count a placed body that is the registration's, so the handing at 10,
+    before the registration at 12, is named."""
+    functions = _r06_callback_table(R06_ORDERS[0])
+    body = "fx.Svc.publish$lambda@12:31"
+    functions["fx.Svc.publish"]["calls"][:0] = [
+        {"line": 10, "targets": [body], "text": "lambda", "status": "arg"},
+        {"line": 10, "targets": ["fx.Svc.run"], "text": "run(r)", "status": "proj"}]
+    functions["fx.Svc.run"] = _r06_fn(58)
+    return functions, [{"function": "fx.Svc.publish", "line": 10, "body": body, "carrier": "fx.Svc.run",
+                        "carrier_line": 10}]
+
+
+T4_PLACED_REGISTRATION_BODY = R06_FIRST_REGISTRATION + (
+    "; and nothing here places the write of a body handed to 'run(r)' at line 10: it writes ready, and these facts "
+    "record no hand-off for that call, so nothing here says whether that body runs on the spot, before the "
+    "registration, or in whatever runs it later")
+
+
+def _probe_t4_a_placed_registration_body_is_named(module, context) -> None:
+    """(c)'s placed half: a placed body is skipped only where the verdict walk counts it, and it does not count one that
+    is the registration's own body, so that handing is named with its write."""
+    functions, rows = _t4_placed_registration_body_table()
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == T4_PLACED_REGISTRATION_BODY, got.missing
+
+
+def _probe_t4_one_call_past_the_bound_reads_the_same_in_any_order(module, context) -> None:
+    """(d)'s own assertion: a handing and a plain call of t on one line are one call, handed over, in both orders;
+    two placement paths for one call keep the least, in both orders."""
+    rows = [("fx.M.f", 1, "fx.M.t", True, ()), ("fx.M.f", 1, "fx.M.t", False, ())]
+    for cut in (rows, rows[::-1]):
+        assert module._past_the_bound(cut) == [("fx.M.f", 1, "fx.M.t", True, ())], cut
+    paths = [("fx.M.f", 2, "fx.M.u", False, (("fx.M.b", "fx.M.c", 3),)),
+             ("fx.M.f", 2, "fx.M.u", False, (("fx.M.a", "fx.M.c", None),))]
+    for cut in (paths, paths[::-1]):
+        assert module._past_the_bound(cut) == [("fx.M.f", 2, "fx.M.u", False, (("fx.M.a", "fx.M.c", None),))], cut
+
+
+def _t4_random_table(rng) -> tuple[dict, dict, dict]:
+    """A constructed table of handings in units: a plain call row, or an argument row followed by the call that took
+    it (the extractor's own order), some placed at a carrier; some functions write state, some hand a body off."""
+    names = [f"fx.R.f{i}" for i in range(rng.randint(2, 6))]
+    units: dict = {}
+    placed: dict = {}
+    offs: dict = {}
+    functions: dict = {}
+    for i, name in enumerate(names):
+        units[name] = []
+        for k in range(rng.randint(0, 3)):
+            target, line = rng.choice(names), rng.choice([2, 3, 5, 8])
+            if rng.random() < 0.5:
+                units[name].append([_t4_call(target, line, f"c{i}_{k}()")])
+            else:
+                units[name].append([_t4_arg(target, line), _t4_call(None, line, f"h{i}_{k}(x -> y())")])
+                if rng.random() < 0.4:
+                    placed[(name, line, target)] = {"carrier": rng.choice(names), "carrier_line": rng.choice([1, 4])}
+        if rng.random() < 0.3:
+            offs[name] = [{"targets": [rng.choice(names)], "api": "execute", "executor": "fx.Exec",
+                           "line": rng.choice([2, 6])}]
+        functions[name] = _t4_fn([], [T4_W] if rng.random() < 0.4 else [])
+    return functions, units, (placed, offs)
+
+
+def _t4_reference(fn: str, region, functions: dict, offs: dict, placed: dict) -> list:
+    """Every handing in the region, read from the definition alone: each hand-off record and each argument row with
+    the call row after it, in each function the region holds, whose body writes or is read to its bound."""
+    def holds(bodies):
+        deep: list = []
+        return facts_mod._writes_inside(bodies, functions, bound=deep) or deep
+
+    out = []
+    for name in region:
+        callee = "" if name == fn else name
+        for h in offs.get(name, []):
+            if holds([t for t in h["targets"] if t in functions]):
+                out.append((callee, h["line"], "execute", True))
+        calls = functions[name]["calls"]
+        for i, row in enumerate(calls):
+            if row.get("status") == "arg":
+                bodies = [t for t in row["targets"] if t in functions and (name, row["line"], t) not in placed
+                          and not any(h["line"] == row["line"] and t in h["targets"] for h in offs.get(name, []))]
+                if holds(bodies):
+                    out.append((callee, calls[i + 1]["line"], calls[i + 1]["text"], False))
+    return sorted(out)
+
+
+def _probe_t4_every_row_order_names_the_same_handings(module, context, tables: int = 160) -> None:
+    """The order check: every permutation of each function's units (up to 24 per table), against the reference.
+    Where a permutation's verdict region is the first's, the named handings are the same list; where the region
+    itself moves (the depth re-entry, not this item's), each function it lost is named past the bound."""
+    import itertools
+    import random
+
+    rng = random.Random(8044)
+    for _ in range(tables):
+        functions, units, (placed, offs) = _t4_random_table(rng)
+        fn = next(iter(functions))
+        orders = [list(itertools.permutations(range(len(units[n])))) for n in functions]
+        base = None
+        for pick in range(24):
+            for n, perms in zip(functions, orders):
+                order = perms[pick % len(perms)] if pick < len(perms) else rng.choice(perms)
+                functions[n]["calls"] = [row for j in order for row in units[n][j]]
+            cut: list = []
+            region, _ = module._region_calls(fn, functions, depth=2, placed=placed, bound=cut)
+            got = module._handed_bodies(fn, functions, handoffs=lambda n: offs.get(n, []), placed=placed,
+                                        region=region)
+            seen = sorted((h["callee"], h["line"], h["took"].split(" at line ")[0].strip("'").split(" on ")[0],
+                           h["deferred"]) for h in got)
+            assert seen == _t4_reference(fn, region, functions, offs, placed), (functions, placed, offs, got)
+            if base is None:
+                base = (set(region), got)
+            elif set(region) == base[0]:
+                assert got == base[1], (functions, placed, offs, got, base[1])
+            else:
+                behind = {t for _, _, t, _, _ in module._past_the_bound(cut)}
+                todo = list(behind)
+                while todo:             # what lies behind a call past the bound: a write there is not ruled out
+                    for row in functions.get(todo.pop(), {}).get("calls", []):
+                        for t in row.get("targets") or []:
+                            if t in functions and t not in behind:
+                                behind.add(t)
+                                todo.append(t)
+                assert base[0] - set(region) <= behind, (functions, placed, offs)
+
+
+T4_THE_HANDED_WALK_KEEPS_THE_FIRST_REACH = Mutation(
+    name="the handed-body walk keeps each function's first reach again (its own walk, not the verdict region)",
+    target="facts",
+    old="    for name in region:\n",
+    new=("    seen, queue, walked = {fn}, [(fn, 0)], []\n"
+         "    while queue:\n"
+         "        n, d = queue.pop()\n"
+         "        walked.append(n)\n"
+         "        for c in ((functions.get(n) or {}).get(\"calls\", []) if d < depth else []):\n"
+         "            for t in c.get(\"targets\") or []:\n"
+         "                if t in functions and t not in seen and (c.get(\"status\") != \"arg\"\n"
+         "                                                         or (n, c.get(\"line\"), t) in (placed or {})):\n"
+         "                    seen.add(t)\n"
+         "                    queue.append((t, 0 if c.get(\"status\") == \"arg\" else d + 1))\n"
+         "    for name in walked:\n"),
+    test="test_t4_a_body_past_a_carrier_is_named_in_both_orders",
+    probe=_probe_t4_a_body_past_a_carrier_is_named_in_both_orders,
+    note="today's walk: in [P, T] order T is popped first and meets X at the bound, so P's shallower reach of X is "
+         "never walked and Z's hand-off is not named, though the verdict walk reaches Z",
+)
+
+T4_A_DEEP_WRITE_SKIPPED = Mutation(
+    name="a handed body read to its bound with no write found there skipped again (the deep-write skip)",
+    target="facts",
+    old="            if not states and not deep:\n                continue        # counted by the verdict walk",
+    new="            if not states:\n                continue        # counted by the verdict walk",
+    test="test_t4_a_body_written_past_its_bound_is_named",
+    probe=_probe_t4_a_body_written_past_its_bound_is_named,
+    note="the write is two calls past the body's bound, so no state is found and the handing went unnamed",
+)
+
+T4_A_DEEP_HANDED_OFF_WRITE_SKIPPED = Mutation(
+    name="a handed-off body read to its bound with no write found there skipped again (the hand-off source)",
+    target="facts",
+    old="            if not states and not deep:\n                continue        # no body of this tree",
+    new="            if not states:\n                continue        # no body of this tree",
+    test="test_t4_a_handed_off_body_written_past_its_bound_is_named",
+    probe=_probe_t4_a_handed_off_body_written_past_its_bound_is_named,
+    note="the same skip in the hand-off branch: the deferred body's write past its bound went unnamed",
+)
+
+T4_A_SECOND_HANDING_COLLAPSED = Mutation(
+    name="a second handing of one body dropped again (the body-keyed collapse)",
+    target="facts",
+    old="            deep = []\n",
+    new=("            if any(h0[\"states\"] == _writes_inside(bodies, functions) for h0 in out):\n"
+         "                continue\n"
+         "            deep = []\n"),
+    test="test_t4_every_handing_of_one_body_is_named",
+    probe=_probe_t4_every_handing_of_one_body_is_named,
+    note="W handed after the registration at 20 and in X at 50: with the second dropped, the clause says only the "
+         "harmless one, after the window",
+)
+
+T4_ONE_HANDING_NAMED_TWICE = Mutation(
+    name="a handing recorded as a hand-off and as an argument row named twice (the same-handing check dropped)",
+    target="facts",
+    old="                      and (arg.get(\"line\") or 0, t) not in recorded]\n",
+    new="                      ]\n",
+    test="test_t4_one_handing_recorded_twice_is_named_once",
+    probe=_probe_t4_one_handing_recorded_twice_is_named_once,
+    note="one handing, read from both sources, said both deferred and placed by nothing",
+)
+
+T4_THE_REGISTRATION_BODY_SKIPPED_BY_BODY = Mutation(
+    name="every handing of the registration's body skipped again (the body-keyed registration filter)",
+    target="facts",
+    old="            bodies = [t for t in arg.get(\"targets\") or [] if t in functions\n",
+    new="            bodies = [t for t in arg.get(\"targets\") or [] if t in functions and t not in registration_bodies\n",
+    test="test_t4_the_registration_body_handed_elsewhere_is_named",
+    probe=_probe_t4_the_registration_body_handed_elsewhere_is_named,
+    note="probe C: W is installed at 10 and handed to o.ifPresent at 5, before it; the handing at 5 went unnamed",
+)
+
+T4_THE_HANDED_FLAG_LAST_ROW_WINS = Mutation(
+    name="one call past the bound says what its last row says (the flag merge dropped)",
+    target="facts",
+    old="            rows[k] = (was[0] or arg, min(was[1], path, key=place))     # the least path, in any row order\n",
+    new="            rows[k] = (arg, min(was[1], path, key=place))     # the least path, in any row order\n",
+    test="test_t4_one_call_past_the_bound_reads_the_same_in_any_order",
+    probe=_probe_t4_one_call_past_the_bound_reads_the_same_in_any_order,
+    note="the amendment A advisory: a plain row after a handing of the same callee on the same line drops "
+         "\"handed over\", in one order only",
+)
+
+T4_THE_PATH_LAST_ROW_WINS = Mutation(
+    name="one call past the bound keeps its last row's placement path (the least-path merge dropped)",
+    target="facts",
+    old="            rows[k] = (was[0] or arg, min(was[1], path, key=place))     # the least path, in any row order\n",
+    new="            rows[k] = (was[0] or arg, path)     # the least path, in any row order\n",
+    test="test_t4_one_call_past_the_bound_reads_the_same_in_any_order",
+    probe=_probe_t4_one_call_past_the_bound_reads_the_same_in_any_order,
+    note="two stopped entries record one call with two paths: the sentence named whichever was popped last",
+)
+
+T4_THE_HANDINGS_IN_WALK_ORDER = Mutation(
+    name="the handings returned in the region's order (the sort dropped)",
+    target="facts",
+    old=("    return sorted(out, key=lambda h: (h[\"callee\"] != \"\", h[\"callee\"], not h[\"deferred\"], h[\"line\"], "
+         "h[\"took\"],\n"),
+    new=("    return out or sorted(out, key=lambda h: (h[\"callee\"] != \"\", h[\"callee\"], not h[\"deferred\"], "
+         "h[\"line\"], h[\"took\"],\n"),
+    test="test_t4_every_row_order_names_the_same_handings",
+    probe=_probe_t4_every_row_order_names_the_same_handings,
+    note="the region is a dict built in walk order, so with no sort the clause's order moves with the rows",
+)
+
+
+T4_THE_HAND_OFFS_AFTER_THE_ROWS = Mutation(
+    name="the hand-offs of one function listed among its argument rows by line (the hand-offs-first key dropped)",
+    target="facts",
+    old="not h[\"deferred\"], h[\"line\"]",
+    new="h[\"line\"]",
+    test="test_t4_hand_offs_come_first_in_a_function",
+    probe=_probe_t4_hand_offs_come_first_in_a_function,
+    note="an argument row at 3 and a hand-off at 5: the hand-off moves behind the row, and the clause's bytes move",
+)
+
+
+T4_A_PLACED_REGISTRATION_BODY_SKIPPED = Mutation(
+    name="a placed body skipped even where it is the registration's own (the counted-body test loses its second half)",
+    target="facts",
+    old="in (placed or {}) and t not in registration_bodies)\n",
+    new="in (placed or {}))\n",
+    test="test_t4_a_placed_registration_body_is_named",
+    probe=_probe_t4_a_placed_registration_body_is_named,
+    note="the registration's body handed to run(r) at 10 and placed there: the verdict walk does not count it, and "
+         "the refusal stopped naming it",
 )
 
 
@@ -8587,6 +8992,17 @@ FACT_MUTATIONS = [
     A_PUBLISHER_BACK_AT_THE_BOUND_LISTED,
     A_CALL_ANOTHER_READER_WALK_READ_LISTED,
     A_HANDED_BODY_IN_THE_REGION_LISTED_AS_A_CALL,
+    T4_THE_HANDED_WALK_KEEPS_THE_FIRST_REACH,
+    T4_A_DEEP_WRITE_SKIPPED,
+    T4_A_DEEP_HANDED_OFF_WRITE_SKIPPED,
+    T4_A_SECOND_HANDING_COLLAPSED,
+    T4_ONE_HANDING_NAMED_TWICE,
+    T4_THE_REGISTRATION_BODY_SKIPPED_BY_BODY,
+    T4_THE_HANDED_FLAG_LAST_ROW_WINS,
+    T4_THE_PATH_LAST_ROW_WINS,
+    T4_THE_HANDINGS_IN_WALK_ORDER,
+    T4_THE_HAND_OFFS_AFTER_THE_ROWS,
+    T4_A_PLACED_REGISTRATION_BODY_SKIPPED,
 ]
 
 
@@ -9128,3 +9544,114 @@ def test_ama_the_region_records_its_cut_and_a_shallower_reentry_cuts_nothing():
 def test_ama_a_publisher_back_at_the_bound_adds_no_row():
     """A publisher a cycle brings back to the bound adds no row: the old reading skipped its rows, and so does this."""
     _probe_ama_a_publisher_back_at_the_bound_cuts_nothing(facts_mod, None)
+
+
+def test_t4_a_body_past_a_carrier_is_named_in_both_orders():
+    """(b): Z, reached through the placed P and through T, hands B off; it is named in both row orders."""
+    _probe_t4_a_body_past_a_carrier_is_named_in_both_orders(facts_mod, None)
+
+
+def test_t4_a_body_written_past_its_bound_is_named():
+    """(a): a body whose write lies past its bound is named, with the call past it; one that writes nothing is not."""
+    _probe_t4_a_body_written_past_its_bound_is_named(facts_mod, None)
+
+
+def test_t4_a_handed_off_body_written_past_its_bound_is_named():
+    """(a), the hand-off source: the same, for a body handed to an executor."""
+    _probe_t4_a_handed_off_body_written_past_its_bound_is_named(facts_mod, None)
+
+
+def test_t4_every_handing_of_one_body_is_named():
+    """(c): one body handed twice is two handings, from either source."""
+    _probe_t4_every_handing_of_one_body_is_named(facts_mod, None)
+
+
+def test_t4_the_registration_body_handed_elsewhere_is_named():
+    """(c): the registration's own row is not named; the same body handed to another call is."""
+    _probe_t4_the_registration_body_handed_elsewhere_is_named(facts_mod, None)
+
+
+def test_t4_one_handing_recorded_twice_is_named_once():
+    """A hand-off record and an argument row for one handing are one entry, deferred."""
+    _probe_t4_one_handing_recorded_twice_is_named_once(facts_mod, None)
+
+
+def test_t4_one_call_past_the_bound_reads_the_same_in_any_order():
+    """(d): the merge of one call's rows does not depend on their order."""
+    _probe_t4_one_call_past_the_bound_reads_the_same_in_any_order(facts_mod, None)
+
+
+def test_t4_every_row_order_names_the_same_handings():
+    """Every permutation of the units of 400 constructed tables, against the reference."""
+    _probe_t4_every_row_order_names_the_same_handings(facts_mod, None, tables=400)
+
+
+def test_t4_the_clause_names_a_body_written_past_its_bound_through_from_inputs(tmp_path):
+    """(a), end to end: G5's table, and the publisher also hands a body to ``o.ifPresent`` at 10, before the
+    registration at 12. The body's write is past its bound, so the refusal names it rather than leaving it out."""
+    functions = _r06_callback_table(R06_ORDERS[0])
+    body = "fx.Svc.publish$lambda@10:20"
+    functions["fx.Svc.publish"]["calls"] = [
+        {"line": 10, "targets": [body], "status": "arg", "text": "lambda"},
+        {"line": 10, "targets": [], "status": "ext", "text": "o.ifPresent(x -> a())"},
+        *functions["fx.Svc.publish"]["calls"]]
+    functions[body] = _r06_fn(10, [_r06_call("fx.Svc.a", 10)])
+    functions["fx.Svc.a"] = _r06_fn(50, [_r06_call("fx.Svc.b", 51)])
+    functions["fx.Svc.b"] = _r06_fn(52, [_r06_call("fx.Svc.d", 53)])
+    functions["fx.Svc.d"] = _r06_fn(54, accesses=[{"line": 55, "rw": "write", "state": "fx.Svc.kex"}])
+    got = _r06_answers(facts_mod, tmp_path, functions)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION + (
+        "; and nothing here places any write of a body handed to 'o.ifPresent(x -> a())' at line 10: it writes no "
+        "state within two calls of it, and these facts read it no further (past that bound: b's call to d at line "
+        "53), and these facts record no hand-off for that call, so nothing here says whether that body runs on the "
+        "spot, before the registration, or in whatever runs it later"), got.missing
+
+
+def test_t4_hand_offs_come_first_in_a_function():
+    """Hand-offs before argument rows within a function, the old walk's order, so named clauses keep their bytes."""
+    _probe_t4_hand_offs_come_first_in_a_function(facts_mod, None)
+
+
+def _t4_lost_reach_table() -> tuple[dict, list]:
+    """publish hands b1 over at 11, placed at run, and calls b1 plainly at 10; b1 calls b0, b0 calls b2, and b2 hands
+    a writing body to ``o.ifPresent`` at 56. The verdict walk keeps b1 at its earliest line, 10, one call down, and
+    re-enters a function only at an earlier line, so b0 is at the bound and b2 is not in the region."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    body = "fx.Svc.b2$lambda@56:20"
+    functions["fx.Svc.publish"]["calls"][:0] = [
+        {"line": 11, "targets": ["fx.Svc.b1"], "text": "this::b1", "status": "arg"},
+        {"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::b1)", "status": "proj"},
+        _p4_call(10, "fx.Svc.b1")]
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.b1"] = _p4_fn(50, [_p4_call(51, "fx.Svc.b0")])
+    functions["fx.Svc.b0"] = _p4_fn(52, [_p4_call(53, "fx.Svc.b2")])
+    functions["fx.Svc.b2"] = _p4_fn(54, [{"line": 56, "targets": [body], "text": "lambda", "status": "arg"},
+                                         {"line": 56, "targets": [], "text": "o.ifPresent(x -> w())", "status": "ext"}])
+    functions[body] = _p4_fn(56, [], [57])
+    return functions, [{"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.b1", "carrier": "fx.Svc.run",
+                        "carrier_line": 11}]
+
+
+def test_t4_a_handing_behind_the_cut_is_covered_by_the_bound_clause(tmp_path):
+    """A handing in a function the verdict region does not reach is not named in the handed clause; the bound clause
+    names the call it lies behind, so its write is still neither counted nor ruled out."""
+    functions, rows = _t4_lost_reach_table()
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "nothing these facts place within two calls of publish is published before the registration at line 12: the "
+        "one write placed there is ready, in assign, the callback its registration at line 12 installs, and ready is "
+        "the field the fault line reads, so its assignment is the window itself; and these facts are read only two "
+        "calls below publish, and two below each body they place, so a write past that bound is neither counted nor "
+        "ruled out; the calls past it are b0's call to b2 at line 53"), got.missing
+
+
+def test_t4_a_placed_registration_body_is_named(tmp_path):
+    """The registration's own body, handed to run(r) at 10 and placed there, is named: the verdict walk does not count
+    a placed body that is the registration's."""
+    functions, rows = _t4_placed_registration_body_table()
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == T4_PLACED_REGISTRATION_BODY, got.missing

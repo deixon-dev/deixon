@@ -179,7 +179,8 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     the fail-open. That refuses an inline helper too. The facts place half of these: ``handoffs`` records a body
     handed to a recognised executor, a thread or ``runAsync`` as deferred, and no fact says one runs on the spot, so a
     carrier with no hand-off entry is the class these facts do not place. Nothing is dropped silently either way: a
-    skipped body that writes a state is named by ``_handed_bodies``, and the refusal says which of the two it is.
+    skipped body that may write a state is named by ``_handed_bodies``, once per handing, and the refusal says which
+    of the two it is.
 
     A placed body is the exception: ``placed`` maps (function, argument line, body) to the carrier the facts place
     it at, and such a body enters the region at its carrier call's line — through the publisher's own call line when
@@ -267,6 +268,9 @@ def _past_the_bound(cut: list, read: frozenset | set = frozenset()) -> list[tupl
     """A walk's recorded cut, as the sentence lists it: once per call, line ``None`` read at 0, sorted.
 
     Each row is (caller, call line, callee, handed over?, placement path), as the walk recorded it where it stopped.
+    One call is listed once, however many rows record it, and what it says does not depend on their order: it is
+    marked as handed over when any of its rows hands the callee over (a plain call and a handing of one callee on one
+    line), and where two stopped entries record it with different placement paths the least is kept.
     ``read`` names functions another walk of the same reading did read: a call into one of them leaves out nothing
     that reading counts, so it is not listed. The reader side passes the functions its walks reached; the verdict
     walk passes nothing, since its own record already holds only calls its rule would have followed.
@@ -274,7 +278,19 @@ def _past_the_bound(cut: list, read: frozenset | set = frozenset()) -> list[tupl
     def line(n: int | None) -> int:
         return n if n is not None else 0          # the walk's own default for a row with no line
 
-    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut if t not in read}
+    def place(path: tuple) -> tuple:
+        return tuple((b, c, line(cl)) for b, c, cl in path)
+
+    rows: dict[tuple, tuple] = {}
+    for f, ln, t, arg, path in cut:
+        if t in read:
+            continue
+        k = (f, line(ln), t)
+        was = rows.get(k)
+        if was is None:
+            rows[k] = (arg, path)
+        else:                           # one call, however many rows: handed over if any row hands it over, and
+            rows[k] = (was[0] or arg, min(was[1], path, key=place))     # the least path, in any row order
     return sorted((f, ln, t, arg, path) for (f, ln, t), (arg, path) in rows.items())
 
 
@@ -295,29 +311,33 @@ def _bound_clause(publisher: str | None, cut: list[tuple]) -> str:
             f"write past that bound is neither counted nor ruled out; the calls past it are {_cut_list(cut)}")
 
 
-def _writes_inside(bodies: list[str], functions: dict, depth: int = 2) -> set[str]:
+def _writes_inside(bodies: list[str], functions: dict, depth: int = 2, bound: list | None = None) -> set[str]:
     """The states written inside these bodies, read at the bound the registration's own callback is read with.
 
     A field's construction is not one of them: an initialiser or a constructor's assignment is the field's starting
-    value, and it publishes nothing, which is the same filter the publisher's own region gets.
+    value, and it publishes nothing, which is the same filter the publisher's own region gets. ``bound``, when
+    given, receives each body region's own cut (``_region``'s record), so a body read to its bound and found to
+    write nothing is told apart from one whose whole region was read.
     """
     return {a.get("state") for body in bodies if body in functions
-            for f in _region(body, functions, depth=depth)
+            for f in _region(body, functions, depth=depth, bound=bound)
             for a in (functions.get(f) or {}).get("accesses", [])
             if a.get("rw") == "write" and a.get("state") and a.get("via") != "construction"}
 
 
 def _handed_bodies(fn: str, functions: dict, through_registration: dict | None = None,
                    depth: int = 2, root: str | Path | None = None, handoffs=None,
-                   registration_bodies: frozenset | set = frozenset(), placed: dict | None = None) -> list[dict]:
-    """Each body ``_region_calls`` skipped, with the call that was handed it, the states it writes, and its placing.
+                   registration_bodies: frozenset | set = frozenset(), placed: dict | None = None,
+                   region=None, registration_args: tuple = ()) -> list[dict]:
+    """Each handing of a body ``_region_calls`` skipped: the call that was handed it, its line, the function it is
+    made in, the states the body writes, and its placing.
 
     ``_region_calls`` drops every argument row, because a body handed to a call is not a call the publisher makes;
-    the drop is not silent in the refusal, which is what this is for. One entry per body that writes a state, read
-    with ``_writes_inside``: the states inside it, and the call it was handed to — the call's own text and line, or,
-    for a body ``handoffs`` records, the api and the executor it was handed to. A body the facts place at its own
-    carrier is not dropped and is not named here; the walk extends into placed bodies' regions instead, so a body
-    handed over *inside* a placed body and itself unplaced is still named.
+    the drop is not silent in the refusal, which is what this is for. One entry per **handing**, not per body: a body
+    handed to two calls is two entries, since either call may be the one that runs it before the registration. Each
+    is read with ``_writes_inside``: the states inside it, and the call it was handed to — the call's own text and
+    line, or, for a body ``handoffs`` records, the api and the executor it was handed to. A body the verdict walk
+    counts — placed at its own carrier, and not the registration's own — is not dropped and is not named here.
 
     Two sources, and the difference between them is the whole of ``deferred``:
 
@@ -328,70 +348,66 @@ def _handed_bodies(fn: str, functions: dict, through_registration: dict | None =
       (``opt.ifPresent``) or later. ``deferred`` is False for it, and the refusal says so in those words rather than
       claiming a distinction the facts do not make.
 
-    The walk is the publisher and the project functions its calls name, at ``depth``: the region the refusal is about,
-    so a body handed further out is nowhere near the sentence's subject. A body's own place is the call's, and the
-    call is paired with its own argument row by source span (``_pairs_with_their_call``), never by line number alone.
-    A body ``registration_bodies`` names is the registration's own — it is the callback that registration installs,
-    whatever carrier it was passed through — and it is not here: the refusal names it as that callback, and calling it
-    another call's body would be the false sentence from the other side. Nothing collected here changes a verdict —
-    it is read only to write the sentence.
+    The functions read are the verdict walk's own region (``region``, its ``at``; walked here only where no caller
+    passes it), every one of them, so which handings are named does not depend on which call row a walk pops first.
+    A body's own place is the call's, and the call is paired with its own argument row by source span
+    (``_pairs_with_their_call``), never by line number alone. The registration's own argument rows (``registration_args``, the rows
+    the registration scan pairs with it, and the row whose innermost call is the registration) are the callback that
+    registration installs, whatever carrier they were passed through, and they are not here: the refusal names that
+    callback as what it installs. That is a row, not a body: the same body handed to another call is that call's.
+
+    A handing is left out only where the facts say it holds no write: its body is no function of this tree, or the
+    body's whole region was read (``_writes_inside`` cut nothing) and writes no state. A body read to its bound and
+    found to write nothing there is named, with the calls past that bound (``deep``). Nothing collected here changes
+    a verdict — it is read only to write the sentence. The entries are returned sorted — the publisher's own first, then each function's,
+    and in each the hand-offs before the argument rows, as the old walk gave them — so no row order moves them.
     """
     out: list[dict] = []
     if fn not in functions:
         return out
-    named: set[str] = set()
-    seen = {fn}
-    queue = [(fn, 0)]
-    while queue:
-        name, d = queue.pop()
+    if region is None:
+        region, _ = _region_calls(fn, functions, depth=depth, through_registration=through_registration,
+                                  placed=placed, registration_bodies=registration_bodies)
+    for name in region:
         entry = functions.get(name) or {}
         calls = list(entry.get("calls", []))
         callee = "" if name == fn else name
+        recorded: set[tuple] = set()
         for h in (handoffs(name) if handoffs else []):
             bodies = [t for t in h.get("targets") or [] if t in functions]
-            states = _writes_inside(bodies, functions)
-            if not states:
-                continue
-            named.update(bodies)
+            deep: list = []
+            states = _writes_inside(bodies, functions, bound=deep)
+            if not states and not deep:
+                continue        # no body of this tree, or each body's whole region read and no write in it
+            recorded.update((h.get("line") or 0, t) for t in bodies)
             api = h.get("api") or ""
             executor = _short(h.get("executor") or "")
             took = f"{api or 'an api these facts name'}" + (f" on {executor}" if executor else "") + \
                    f" at line {h.get('line') or 0}" + (f" in {_short(callee)}" if callee else "")
             out.append({"deferred": True, "line": h.get("line") or 0, "callee": callee, "took": took,
-                        "states": states})
-        for arg, owner in _pairs_with_their_call(root, entry.get("file") or "", calls):
-            bodies = [t for t in arg.get("targets") or [] if t in functions]
-            bodies = [t for t in bodies if (name, arg.get("line"), t) not in (placed or {})]
-            if (not bodies or set(bodies) <= named or set(bodies) <= registration_bodies
-                    or owner is through_registration):
-                continue        # the registration's own body, a body already named, or one pairing found no call for
-            states = _writes_inside(bodies, functions)
-            if not states:
+                        "states": states, "deep": _past_the_bound(deep)})
+        owners = {id(arg): owner for arg, owner in _pairs_with_their_call(root, entry.get("file") or "", calls)}
+        for arg in calls:
+            if arg.get("status") != "arg":
                 continue
-            named.update(bodies)
+            owner = owners.get(id(arg))
+            if owner is None:
+                continue        # no call the pairing finds for it: dropped as before this change (§9 of its page)
+            if name == fn and (any(arg is r for r in registration_args) or owner is through_registration):
+                continue        # the registration's own row: the callback it installs, named as that
             line = owner.get("line") or 0
+            bodies = [t for t in arg.get("targets") or [] if t in functions
+                      and not ((name, arg.get("line"), t) in (placed or {}) and t not in registration_bodies)
+                      and (arg.get("line") or 0, t) not in recorded]
+            deep = []
+            states = _writes_inside(bodies, functions, bound=deep)
+            if not states and not deep:
+                continue        # counted by the verdict walk, recorded above, or holding no write the facts can see
+            took = f"{_call_text(owner.get('text') or '')} at line {line}"
             out.append({"deferred": False, "line": line, "callee": callee, "states": states,
-                        "took": f"{_call_text(owner.get('text') or '')} at line {line}"
-                                + (f" in {_short(callee)}" if callee else "")})
-        if d >= depth:
-            continue
-        for c in calls:
-            if c is through_registration:
-                continue            # the registration itself: not a call this walk follows
-            if c.get("status") == "arg":
-                # a body handed over: the walk extends into it only when the facts place it at its own carrier —
-                # its own unit, the bound the verdict walk reads it with — and never the registration's own body
-                for t in c.get("targets") or []:
-                    if (t in functions and t not in seen and t not in registration_bodies
-                            and (name, c.get("line"), t) in (placed or {})):
-                        seen.add(t)
-                        queue.append((t, 0))
-                continue
-            for t in c.get("targets") or []:
-                if t in functions and t not in seen:
-                    seen.add(t)
-                    queue.append((t, d + 1))
-    return out
+                        "deep": _past_the_bound(deep), "took": took + (f" in {_short(callee)}" if callee else "")})
+    return sorted(out, key=lambda h: (h["callee"] != "", h["callee"], not h["deferred"], h["line"], h["took"],
+                                      sorted(h["states"]), h["deep"]))
 
 
 def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
@@ -402,7 +418,8 @@ def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
     named rather than left out of a "nothing" the facts did not decide — and named with the placing that applies:
     one ``handoffs`` records as a hand-off is deferred by that fact, one with no hand-off entry is placed by nothing
     here. A carrier the publisher calls after the registration is not told it may run before the registration: the
-    call is at a line after it, so nothing the body writes is a write before the window.
+    call is at a line after it, so nothing the body writes is a write before the window. A body read to its bound
+    with no write found there is named too, with the calls past the bound: a write there is not ruled out.
     """
     out = []
     for h in handed:
@@ -419,7 +436,11 @@ def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
         else:
             placed = ("these facts record no hand-off for that call, so nothing here says whether that body runs on "
                       "the spot, before the registration, or in whatever runs it later")
-        out.append(f"the write of a body handed to {h['took']}: it writes {states}, and {placed}")
+        if h["states"]:
+            out.append(f"the write of a body handed to {h['took']}: it writes {states}, and {placed}")
+        else:               # read to its bound and no write found there: named, with what lies past the bound
+            out.append(f"any write of a body handed to {h['took']}: it writes no state within two calls of it, and "
+                       f"these facts read it no further (past that bound: {_cut_list(h['deep'])}), and {placed}")
     return "nothing here places " + "; ".join(out)
 
 
@@ -866,6 +887,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     #    after the registration that can make it wait ------------------------------------------------
     listener = None
     listener_bodies: list[str] = []
+    registration_args: tuple = ()
     listener_idx: int | None = None
     calls = _call_targets(functions, publisher or "")
     publisher_file = (functions.get(publisher) or {}).get("file") or ""
@@ -896,6 +918,8 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                     # every body the registration installs: what runs when the future completes, and so not what
                     # the publisher did before the window opened
                     listener_bodies = [body for body in arg.get("targets") or [] if body in functions]
+                    # the registration's own argument rows, by row: the same body handed to another call is not one
+                    registration_args = tuple(calls[aj] for cj, aj in sorted(paired) if cj == ci)
                     break
         if listener is not None:
             break
@@ -1095,7 +1119,8 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     cut = _past_the_bound(walked_cut)
     handed = _handed_bodies(publisher or "", functions, through_registration=listener, root=root,
                             handoffs=getattr(getattr(inputs, "facts", None), "handoffs", None),
-                            registration_bodies=through, placed=placed)
+                            registration_bodies=through, placed=placed, region=reached,
+                            registration_args=registration_args if listener_line is not None else ())
     # A write is the extractor's own, so it is a write only where it is not the field's construction: ``via`` is how
     # both the Java and the Python tables mark an initialiser or a constructor's assignment. An initialiser publishes
     # nothing; it sets the field's starting value.
