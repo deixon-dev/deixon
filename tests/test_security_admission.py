@@ -7275,9 +7275,9 @@ THE_CALLBACK_PATH_COUNTED = Mutation(
     name="the registration's own call row counted in the publisher's region",
     target="facts",
     old=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener,\n"
-         "                                         placed=placed, registration_bodies=through)\n"),
+         "                                         placed=placed, registration_bodies=through, bound=walked_cut)\n"),
     new=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2,\n"
-         "                                         placed=placed, registration_bodies=through)\n"),
+         "                                         placed=placed, registration_bodies=through, bound=walked_cut)\n"),
     test="test_a_registration_the_tree_defines_is_not_a_publication_before_itself",
     probe=_probe_a_registration_the_tree_defines,
     note="re-aimed at the tree's own registrar, the only shape where the row changes the answer: with the row in the "
@@ -7526,8 +7526,8 @@ THE_CALLEE_GUARD_DROPPED = Mutation(
 THE_GUARD_CHAIN_BOUND_NARROWED = Mutation(
     name="the guard's bound cut to one call below the sink's body (``_region(depth=3)`` read as one)",
     target="facts",
-    old="                for f in _region(t, functions, depth=2):\n",
-    new="                for f in _region(t, functions, depth=1):\n",
+    old="                region = _region(t, functions, depth=2, bound=reader_cut)\n",
+    new="                region = _region(t, functions, depth=1, bound=reader_cut)\n",
     test="test_a_guard_three_calls_below_the_sink_body_is_read_and_a_fourth_is_not",
     probe=_probe_the_guard_chain_bound,
     note="L2, the narrow edge: a guard in ``probe2`` or ``probe3`` — two and three functions below the sink's body — "
@@ -7537,8 +7537,8 @@ THE_GUARD_CHAIN_BOUND_NARROWED = Mutation(
 THE_GUARD_CHAIN_BOUND_WIDENED = Mutation(
     name="the guard's bound opened to three calls below the sink's body (``_region(depth=2)`` read as three)",
     target="facts",
-    old="                for f in _region(t, functions, depth=2):\n",
-    new="                for f in _region(t, functions, depth=3):\n",
+    old="                region = _region(t, functions, depth=2, bound=reader_cut)\n",
+    new="                region = _region(t, functions, depth=3, bound=reader_cut)\n",
     test="test_a_guard_three_calls_below_the_sink_body_is_read_and_a_fourth_is_not",
     probe=_probe_the_guard_chain_bound,
     note="L2, the wide edge: a read in ``probe4``, four functions below the sink's body, is taken as the guard and the "
@@ -7633,9 +7633,9 @@ THE_SECOND_CALL_ON_THE_WAY_DROPPED = Mutation(
     name="a write two calls deep not reached at all (the region's depth cut to one call)",
     target="facts",
     old=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=2, through_registration=listener,\n"
-         "                                         placed=placed, registration_bodies=through)\n"),
+         "                                         placed=placed, registration_bodies=through, bound=walked_cut)\n"),
     new=("    reached, placed_path = _region_calls(publisher or \"\", functions, depth=1, through_registration=listener,\n"
-         "                                         placed=placed, registration_bodies=through)\n"),
+         "                                         placed=placed, registration_bodies=through, bound=walked_cut)\n"),
     test="test_a_write_two_calls_deep_says_which_call_its_line_is",
     probe=_probe_a_write_two_calls_deep_is_placed_at_the_first_call,
     note="re-aimed for the placed-bodies signature: the mutant cuts the depth and keeps the placement wiring.",
@@ -8040,10 +8040,12 @@ def _probe_p4_no_placed_write_is_read_to_the_bound(module, context) -> None:
 A_PLAIN_CALL_TO_AN_INSTALLED_BODY_NOT_CUT = Mutation(
     name="a plain call to a body the registration installs not cut (excluded on every row, not only as an argument)",
     target="facts",
-    old=("                   and (c.get(\"status\") != \"arg\" or (t not in registration_bodies\n"
-         "                                                     and (name, c.get(\"line\"), t) in placed))\n"),
-    new=("                   and t not in registration_bodies\n"
-         "                   and (c.get(\"status\") != \"arg\" or (name, c.get(\"line\"), t) in placed)\n"),
+    old=("                     and (c.get(\"status\") != \"arg\" or (t not in registration_bodies and placed is not None\n"
+         "                                                       and (name, c.get(\"line\"), t) in placed))\n"
+         "                     and (t not in at or at[name][0] < at[t][0]))\n"),
+    new=("                     and t not in registration_bodies\n"
+         "                     and (c.get(\"status\") != \"arg\" or (placed is not None and (name, c.get(\"line\"), t) in placed))\n"
+         "                     and (t not in at or at[name][0] < at[t][0]))\n"),
     test="test_p4_a_plain_call_to_a_method_reference_writer_is_named",
     probe=_probe_p4_a_plain_call_to_the_installed_writer_is_cut,
     note="the walk excludes an installed body only as an argument; a cut that excludes it everywhere hides a call",
@@ -8139,8 +8141,7 @@ THE_DEPTH_BOUND_NAMED_NOWHERE = Mutation(
     name="the depth bound named nowhere (the bound clause dropped)",
     target="facts",
     old=("            if cut:\n"
-         "                missing = f\"{missing}; and "
-         "{_bound_clause(publisher, cut, placed_path, {k[2] for k in placed})}\"\n"),
+         "                missing = f\"{missing}; and {_bound_clause(publisher, cut)}\"\n"),
     new="",
     test="test_p4_a_publication_three_calls_down_names_the_bound",
     probe=_probe_p4_three_calls_down_names_the_bound,
@@ -8164,8 +8165,8 @@ THE_ONLY_WRITE_CLAIM_KEPT_PAST_THE_BOUND = Mutation(
 A_REENTRY_AT_AN_EARLIER_LINE_NOT_CUT = Mutation(
     name="a re-entry at an earlier line not cut (the cut read as 'callee not reached')",
     target="facts",
-    old="                   and (t not in reached or reached[name][0] < reached[t][0])})\n",
-    new="                   and t not in reached})\n",
+    old="                     and (t not in at or at[name][0] < at[t][0]))\n",
+    new="                     and t not in at)\n",
     test="test_p4_a_reentry_at_an_earlier_line_is_named",
     probe=_probe_p4_a_reentry_at_an_earlier_line_is_cut,
     note="the walk's own rule follows a call that reaches a callee earlier; a cut that forgets it hides a publication",
@@ -8340,6 +8341,188 @@ THE_FIRST_REACH_KEPT_IN_REGION = Mutation(
 )
 
 
+# -- Amendment A: each bounded walk names its own cut, recorded where it makes it (0.8.0) --------------------------
+# Two walks whose cut a sentence reads, ``_region`` (the reader side) and ``_region_calls`` (the verdict walk), now
+# record the entries they stop at in their own cutoff branch, and hand the calls past them to the sentence through
+# ``bound``; the verdict walk's list is no longer recomputed after it by a second reading. A1 rides along: a call past the bound is
+# "handed over" by its own row's status, not by whether its callee is a body some other row hands over.
+AMA_BOUND_HEAD = ("nothing these facts place within two calls of publish is published before the registration at line "
+                  f"12: {P4_ONLY_WINDOW}; and {P4_BOUND}")
+AMA_READER_REFUSAL = ("kex is written before the registration, but nothing on the path to sink reads it before the "
+                      "fault line: the guard does not validate it")
+AMA_READER_CLAUSE = ("; and the calls sink makes before the fault line are read only two calls deep, so a read past "
+                     "that bound is neither counted nor ruled out; the calls past it are ")
+
+
+def _ama_plain_call_to_a_body_placed_elsewhere() -> tuple[dict, list]:
+    """A1: a2, at the bound, calls helper plainly at 55; helper is handed over and placed only in ``other``, which
+    nothing reaches. The call is a plain call, whatever another row does with its callee."""
+    functions, _ = _p4_functions(2, write=False)
+    functions["fx.Svc.helper"] = _p4_fn(40, writes=[41])
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.other"] = _p4_fn(30, [
+        {"line": 31, "targets": ["fx.Svc.run"], "text": "run(this::helper)", "status": "proj"},
+        {"line": 31, "targets": ["fx.Svc.helper"], "text": "this::helper", "status": "arg"}])
+    functions["fx.Svc.a2"]["calls"] = [_p4_call(55, "fx.Svc.helper")]
+    return functions, [{"function": "fx.Svc.other", "line": 31, "body": "fx.Svc.helper", "carrier": "fx.Svc.run",
+                        "carrier_line": 31}]
+
+
+def _ama_reader_chain(depth: int) -> dict:
+    """The reader side: the sink calls h at 39, and a chain ``depth`` calls below h ends in the function that reads
+    kex (h -> y -> z -> r at three). The publisher writes kex at 11, before the registration."""
+    functions = _p3_functions([_p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.sink"]["calls"] = [_r06_call("fx.Svc.h", 39)]
+    chain = ["fx.Svc.h", "fx.Svc.y", "fx.Svc.z", "fx.Svc.r"][: depth + 1]
+    for i, name in enumerate(chain):
+        nxt = [_r06_call(chain[i + 1], 53 + 2 * i)] if i + 1 < len(chain) else []
+        reads = [_p3_read("fx.Svc.kex", 60)] if i + 1 == len(chain) else []
+        functions[name] = _r06_fn(52 + 2 * i, nxt, reads)
+    return functions
+
+
+def _ama_reader_read_by_another_walk() -> dict:
+    """The reader side, with a call another walk read: G3's chain, r reading nothing, z also calling q at 58, and the
+    sink calling r directly at 40. z's call to r is past the bound of h's walk, but r was read by the walk from 40."""
+    functions = _ama_reader_chain(3)
+    functions["fx.Svc.r"]["accesses"] = []
+    functions["fx.Svc.z"]["calls"].append(_r06_call("fx.Svc.q", 58))
+    functions["fx.Svc.q"] = _r06_fn(61)
+    functions["fx.Svc.sink"]["calls"].append(_r06_call("fx.Svc.r", 40))
+    return functions
+
+
+def _ama_region_with_a_handed_body() -> dict:
+    """``_region``'s flag: a -> b -> c, and c, at the bound, hands a lambda over at 3 and calls d at 4."""
+    return {"fx.L.a": {"calls": [{"line": 1, "targets": ["fx.L.b"]}]},
+            "fx.L.b": {"calls": [{"line": 2, "targets": ["fx.L.c"]}]},
+            "fx.L.c": {"calls": [{"line": 3, "targets": ["fx.L.a$lambda@3:9"], "status": "arg"},
+                                 {"line": 4, "targets": ["fx.L.d"]}]},
+            "fx.L.a$lambda@3:9": {"calls": []},
+            "fx.L.d": {"calls": []}}
+
+
+def _ama_publisher_back_at_the_bound() -> dict:
+    """A cycle that brings the publisher back to the bound: p (declared at 10) calls q at 3 and r at 4, q calls p.
+    The walk re-enters p through q at line 3, earlier than p's own line, and stops there, where its call to r, reached
+    at 4, would be a re-entry at an earlier line; p's rows were read at depth 0, so none is past the bound."""
+    return {"fx.Q.p": {"line": 10, "calls": [{"line": 3, "targets": ["fx.Q.q"], "status": "proj"},
+                                             {"line": 4, "targets": ["fx.Q.r"], "status": "proj"}]},
+            "fx.Q.q": {"line": 20, "calls": [{"line": 21, "targets": ["fx.Q.p"], "status": "proj"}]},
+            "fx.Q.r": {"line": 30, "calls": []}}
+
+
+def _probe_ama_a_plain_call_is_not_handed_over(module, context) -> None:
+    """A1's own assertion: a plain call to a body placed elsewhere is named as the call it is."""
+    functions, rows = _ama_plain_call_to_a_body_placed_elsewhere()
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == AMA_BOUND_HEAD + "a2's call to helper at line 55", got.missing
+
+
+def _probe_ama_the_reader_side_names_its_cut(module, context) -> None:
+    """The reader side's own assertion: a read three calls below h is past the bound, and the refusal says so."""
+    got = _r06_answers(module, Path(context.root), _ama_reader_chain(3))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == AMA_READER_REFUSAL + AMA_READER_CLAUSE + "z's call to r at line 57", got.missing
+
+
+def _probe_ama_a_call_another_reader_walk_read_is_not_listed(module, context) -> None:
+    """F2's own assertion: the reader clause lists z's call to q, and not z's call to r, which another walk read."""
+    got = _r06_answers(module, Path(context.root), _ama_reader_read_by_another_walk())["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == AMA_READER_REFUSAL + AMA_READER_CLAUSE + "z's call to q at line 58", got.missing
+
+
+def _probe_ama_the_region_marks_a_handed_body(module, context) -> None:
+    """``_region``'s own assertion: an argument row past the bound is recorded as handed over, by its row."""
+    cut: list = []
+    module._region("fx.L.a", _ama_region_with_a_handed_body(), depth=2, bound=cut)
+    assert module._cut_list(module._past_the_bound(cut)) == (
+        "the body at line 3, handed over by c at line 3; c's call to d at line 4"), cut
+
+
+def _probe_ama_a_publisher_back_at_the_bound_cuts_nothing(module, context) -> None:
+    """A publisher a cycle brings back to the bound adds no row: its own rows were read at depth 0."""
+    cut: list = []
+    module._region_calls("fx.Q.p", _ama_publisher_back_at_the_bound(), depth=2, placed={}, bound=cut)
+    assert cut == [], cut
+
+
+THE_REGION_CUT_NOT_RECORDED = Mutation(
+    name="_region's cut not recorded where it stops (the reader side's bound named nowhere)",
+    target="facts",
+    old="            stopped.append(name)        # the cut, recorded where the walk makes it\n",
+    new="            pass\n",
+    test="test_ama_the_reader_side_names_the_calls_past_its_bound",
+    probe=_probe_ama_the_reader_side_names_its_cut,
+    note="the reader walk stops at z and records nothing, so a refusal that found no read says nothing of the bound",
+)
+
+THE_REGION_CALLS_CUT_NOT_RECORDED = Mutation(
+    name="_region_calls's cut not recorded where it stops (the re-entry the bound alone stopped named nowhere)",
+    target="facts",
+    old="            stopped.append((name, top, path))       # the cut, recorded where the walk makes it\n",
+    new="            pass\n",
+    test="test_p4_a_reentry_at_an_earlier_line_is_named",
+    probe=_probe_p4_a_reentry_at_an_earlier_line_is_cut,
+    note="the verdict walk stops at a2 and records nothing, so the call that would re-enter a3 at 11 is not named",
+)
+
+A_PLAIN_CALL_HANDED_OVER_BY_ITS_CALLEE = Mutation(
+    name="a call past the bound marked handed over by its callee, not its row (A1 restored)",
+    target="facts",
+    old=("        bound.extend((name, c.get(\"line\"), t, c.get(\"status\") == \"arg\", path)\n"
+         "                     for name, top, path in stopped if name != fn and at[name][0] == top\n"),
+    new=("        bound.extend((name, c.get(\"line\"), t, placed is not None and t in {k[2] for k in placed}, path)\n"
+         "                     for name, top, path in stopped if name != fn and at[name][0] == top\n"),
+    test="test_ama_a_plain_call_to_a_body_placed_elsewhere_is_a_call",
+    probe=_probe_ama_a_plain_call_is_not_handed_over,
+    note="today's reading: helper is a placed body somewhere, so a2's plain call to it reads as handed over by a2",
+)
+
+A_CALL_ANOTHER_READER_WALK_READ_LISTED = Mutation(
+    name="the reader clause lists a call whose callee another reader walk read (the read filter dropped)",
+    target="facts",
+    old="    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut if t not in read}\n",
+    new="    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut}\n",
+    test="test_ama_a_call_another_reader_walk_read_is_not_listed",
+    probe=_probe_ama_a_call_another_reader_walk_read_is_not_listed,
+    note="r was read through the sink's call at 40, so a read of kex there would have been counted; listing z's call "
+         "to r says a read there is not ruled out",
+)
+
+A_HANDED_BODY_IN_THE_REGION_LISTED_AS_A_CALL = Mutation(
+    name="_region's cut marks an argument row as a call (the row's own flag dropped)",
+    target="facts",
+    old="        bound.extend((n, c.get(\"line\"), t, c.get(\"status\") == \"arg\", ()) for n in stopped\n",
+    new="        bound.extend((n, c.get(\"line\"), t, False, ()) for n in stopped\n",
+    test="test_ama_the_region_marks_a_body_handed_over_past_its_bound",
+    probe=_probe_ama_the_region_marks_a_handed_body,
+    note="the lambda handed over at 3 reads as c's call to a lambda's internal name",
+)
+
+THE_READER_BOUND_UNSAID = Mutation(
+    name="the reader side's refusal says nothing of its bound (the clause dropped)",
+    target="facts",
+    old="                if listed:\n",
+    new="                if False:\n",
+    test="test_ama_the_reader_side_names_the_calls_past_its_bound",
+    probe=_probe_ama_the_reader_side_names_its_cut,
+    note="the refusal reads as if nothing on the path reads kex, when a read past the bound is not ruled out",
+)
+
+A_PUBLISHER_BACK_AT_THE_BOUND_LISTED = Mutation(
+    name="a publisher a cycle brings back to the bound listed past it (the publisher's exclusion dropped)",
+    target="facts",
+    old="                     for name, top, path in stopped if name != fn and at[name][0] == top\n",
+    new="                     for name, top, path in stopped if at[name][0] == top\n",
+    test="test_ama_a_publisher_back_at_the_bound_adds_no_row",
+    probe=_probe_ama_a_publisher_back_at_the_bound_cuts_nothing,
+    note="the old reading skipped the publisher's rows; without the exclusion its call to q is listed as cut",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -8397,6 +8580,13 @@ FACT_MUTATIONS = [
     NOTHING_AFTER_OR_ON_THE_LINE_UNQUALIFIED,
     THE_FIRST_REACH_KEPT_IN_REGION,
     THE_INDEX_GAP_WALKED_IN_REGION,
+    THE_REGION_CUT_NOT_RECORDED,
+    THE_REGION_CALLS_CUT_NOT_RECORDED,
+    A_PLAIN_CALL_HANDED_OVER_BY_ITS_CALLEE,
+    THE_READER_BOUND_UNSAID,
+    A_PUBLISHER_BACK_AT_THE_BOUND_LISTED,
+    A_CALL_ANOTHER_READER_WALK_READ_LISTED,
+    A_HANDED_BODY_IN_THE_REGION_LISTED_AS_A_CALL,
 ]
 
 
@@ -8804,3 +8994,137 @@ def test_r06_a_cycle_ends_and_keeps_the_shallowest_reach():
 def test_r06_a_target_without_an_entry_is_left_out():
     """G9 (the index gap): a target the table has no entry for is not in the region, and is not walked."""
     _probe_r06_a_target_without_an_entry_is_left_out(facts_mod, None)
+
+
+# -- Amendment A fixtures (the tables, the probes and the mutation rows sit above ``FACT_MUTATIONS``) -------------
+def _ama_reference_cut(publisher: str, reached: dict, functions: dict, registration_bodies, placed: dict) -> list:
+    """The verdict walk's cut as 0.8.0 read it before Amendment A: recomputed after the walk from what it reached.
+    Kept here only as the reference the walk's own record is held to."""
+    def line(n):
+        return n if n is not None else 0
+
+    return sorted({(name, line(c.get("line")), t)
+                   for name in reached if name != publisher
+                   for c in functions[name].get("calls", [])
+                   if c.get("targets")
+                   for t in c["targets"]
+                   if t in functions
+                   and (c.get("status") != "arg" or (t not in registration_bodies
+                                                     and (name, c.get("line"), t) in placed))
+                   and (t not in reached or reached[name][0] < reached[t][0])})
+
+
+def _ama_random_table(rng) -> tuple[dict, dict, frozenset]:
+    names = [f"fx.G.f{i}" for i in range(rng.randint(2, 7))]
+    functions, placed = {}, {}
+    for name in names:
+        calls = []
+        for _ in range(rng.randint(0, 3)):
+            t, ln, status = rng.choice(names + ["fx.G.gone"]), rng.choice([None, 1, 2, 3, 5, 8]), \
+                rng.choice(["proj", "proj", "arg"])
+            calls.append({"line": ln, "targets": [t], "status": status, "text": "x()"})
+            if status == "arg" and rng.random() < 0.6:
+                placed[(name, ln, t)] = {"carrier": rng.choice(names), "carrier_line": rng.choice([None, 1, 4, 9])}
+        functions[name] = {"line": rng.choice([None, 1, 2]), "calls": calls}
+    return functions, placed, frozenset(rng.sample(names, rng.randint(0, 1)))
+
+
+def test_ama_the_walks_own_record_is_the_cut_the_old_reading_found():
+    """Byte identity at the source: on 3000 constructed tables (cycles, re-entries, placed and unplaced bodies, rows
+    with no line, a body the registration installs), the calls the verdict walk records where it stops are the calls
+    the old after-the-walk reading listed, each with the placement path the walk holds for its caller."""
+    import random
+
+    rng = random.Random(80)
+    for _ in range(3000):
+        functions, placed, installed = _ama_random_table(rng)
+        cut: list = []
+        reached, paths = facts_mod._region_calls("fx.G.f0", functions, depth=2, placed=placed,
+                                                 registration_bodies=installed, bound=cut)
+        got = facts_mod._past_the_bound(cut)
+        assert [(f, ln, t) for f, ln, t, _arg, _p in got] == _ama_reference_cut(
+            "fx.G.f0", reached, functions, installed, placed), (functions, placed, installed)
+        assert all(path == paths[f] for f, _ln, _t, _arg, path in got), (functions, placed)
+
+
+def test_ama_a_plain_call_to_a_body_placed_elsewhere_is_a_call(tmp_path):
+    """A1 (−): a2's plain call to helper, a body another function hands over, is a2's call to helper — not "the body
+    helper, handed over by a2"."""
+    _probe_ama_a_plain_call_is_not_handed_over(facts_mod, _P4Context(tmp_path))
+
+
+def test_ama_a_body_handed_over_at_the_bound_is_still_handed_over(tmp_path):
+    """A1 (control): a2 hands helper to run itself, placed there — still "handed over by a2", byte-identical."""
+    functions, _ = _p4_functions(2, write=False)
+    functions["fx.Svc.helper"] = _p4_fn(40, writes=[41])
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.a2"]["calls"] = [
+        {"line": 55, "targets": ["fx.Svc.run"], "text": "run(this::helper)", "status": "proj"},
+        {"line": 55, "targets": ["fx.Svc.helper"], "text": "this::helper", "status": "arg"}]
+    rows = [{"function": "fx.Svc.a2", "line": 55, "body": "fx.Svc.helper", "carrier": "fx.Svc.run",
+             "carrier_line": 55}]
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == (AMA_BOUND_HEAD + "the body helper, handed over by a2 at line 55; a2's call to run at "
+                           "line 55"), got.missing
+
+
+def test_ama_the_reader_side_names_the_calls_past_its_bound(tmp_path):
+    """Reader side (−): r reads kex three calls below h — past the bound, so the refusal names z's call to r."""
+    _probe_ama_the_reader_side_names_its_cut(facts_mod, _P4Context(tmp_path))
+
+
+def test_ama_a_read_two_calls_below_passes_byte_identical(tmp_path):
+    """Reader side (+, control): the read two calls below h is within the bound — the pass sentence unchanged."""
+    got = _r06_answers(facts_mod, tmp_path, _ama_reader_chain(2))["publish-before-assign"]
+    assert got.passed is True, got.missing
+    assert got.evidence == ("kex is written in publish at line 11, before the listener registration at line 12, and z "
+                            "on the path to sink reads it before it reaches the fault line")
+
+
+def test_ama_a_reader_refusal_with_nothing_cut_is_byte_identical(tmp_path):
+    """Reader side (control): the sink's helper reads nothing and calls nothing — the refusal, with no clause."""
+    functions = _p3_functions([_p3_read("fx.Svc.ready", 45)], helper=True)
+    functions["fx.Svc.helper"]["accesses"] = []
+    got = _r06_answers(facts_mod, tmp_path, functions)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == AMA_READER_REFUSAL, got.missing
+
+
+def test_ama_a_call_another_reader_walk_read_is_not_listed(tmp_path):
+    """Reader side (−, F2): r is read through the sink's own call at 40, so only z's call to q is past the bound."""
+    _probe_ama_a_call_another_reader_walk_read_is_not_listed(facts_mod, _P4Context(tmp_path))
+
+
+def test_ama_the_region_marks_a_body_handed_over_past_its_bound():
+    """``_region``'s flag: c, at the bound, hands a lambda over and calls d — the body form, and the call form."""
+    _probe_ama_the_region_marks_a_handed_body(facts_mod, None)
+
+
+def test_ama_the_cut_is_listed_once_sorted_and_without_what_was_read():
+    """The list: a call recorded twice is listed once; line ``None`` reads as 0; a call into a function another walk
+    read is dropped; the list is sorted."""
+    cut = [("fx.M.b", None, "fx.M.c", False, ()), ("fx.M.b", 0, "fx.M.c", False, ()),
+           ("fx.M.a", 4, "fx.M.r", False, ()), ("fx.M.a", 2, "fx.M.z", True, ())]
+    assert facts_mod._past_the_bound(cut, {"fx.M.r"}) == [
+        ("fx.M.a", 2, "fx.M.z", True, ()), ("fx.M.b", 0, "fx.M.c", False, ())]
+    assert facts_mod._past_the_bound(cut) == [
+        ("fx.M.a", 2, "fx.M.z", True, ()), ("fx.M.a", 4, "fx.M.r", False, ()), ("fx.M.b", 0, "fx.M.c", False, ())]
+
+
+def test_ama_the_region_records_its_cut_and_a_shallower_reentry_cuts_nothing():
+    """``_region``'s record: B -> C -> Y and B -> Y; Y is met at the bound by C and walked from B — the stale stop at
+    Y adds nothing, and the cut is Wr's call to X, in both row orders."""
+    for order in R06_ORDERS:
+        functions = _r06_probe_e(order)
+        functions["fx.Pub.Wr"]["calls"] = [_r06_call("fx.Pub.X", 9)]
+        functions["fx.Pub.X"] = _r06_fn(10)
+        cut: list = []
+        assert facts_mod._region("fx.Pub.B", functions, depth=2, bound=cut) == {
+            "fx.Pub.B", "fx.Pub.C", "fx.Pub.Y", "fx.Pub.Wr"}
+        assert cut == [("fx.Pub.Wr", 9, "fx.Pub.X", False, ())], (order, cut)
+
+
+def test_ama_a_publisher_back_at_the_bound_adds_no_row():
+    """A publisher a cycle brings back to the bound adds no row: the old reading skipped its rows, and so does this."""
+    _probe_ama_a_publisher_back_at_the_bound_cuts_nothing(facts_mod, None)

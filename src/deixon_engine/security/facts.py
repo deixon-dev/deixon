@@ -118,15 +118,23 @@ def _two(name: str) -> str:
     return ".".join(name.rsplit(".", 2)[-2:])
 
 
-def _region(fn: str, functions: dict, depth: int = 4) -> set[str]:
+def _region(fn: str, functions: dict, depth: int = 4, bound: list | None = None) -> set[str]:
     """The function and everything it reaches over resolved project calls (bounded).
 
     Each function is kept at the shallowest depth any path reaches it, and walked again when a later path reaches
     it shallower (``_region_calls``'s own re-entry rule), so what lies within the bound does not depend on which
     call row the stack pops first: a function first met at the bound by a long path is still walked from the short
     one. Each function is walked at most once per depth, so the walk ends.
+
+    The walk records each function it stops at, where it stops (``stopped``), so its cut is never recomputed by a
+    reader. ``bound``, when given, receives every call those functions make to a function the walk did not reach, as
+    (caller, call line, callee, handed over?, ()): the calls past the bound, an argument row marked as handed over by
+    the row itself, since this walk follows argument rows as calls. They are read once the walk is done, since a
+    function stopped at the bound by a long path is walked after all when a short one reaches it, and then it cuts
+    nothing.
     """
     shallowest: dict[str, int] = {}
+    stopped: list[str] = []
     queue = [(fn, 0)]
     while queue:
         name, d = queue.pop()
@@ -136,16 +144,21 @@ def _region(fn: str, functions: dict, depth: int = 4) -> set[str]:
             continue
         shallowest[name] = d
         if d >= depth:
+            stopped.append(name)        # the cut, recorded where the walk makes it
             continue
         for c in functions[name].get("calls", []):
             for t in c.get("targets") or []:
                 queue.append((t, d + 1))
+    if bound is not None:
+        bound.extend((n, c.get("line"), t, c.get("status") == "arg", ()) for n in stopped
+                     for c in functions[n].get("calls", []) if c.get("targets")
+                     for t in c["targets"] if t in functions and t not in shallowest)
     return set(shallowest)
 
 
 def _region_calls(fn: str, functions: dict, depth: int = 2,
                   through_registration: dict | None = None, placed: dict | None = None,
-                  registration_bodies: frozenset | set = frozenset()
+                  registration_bodies: frozenset | set = frozenset(), bound: list | None = None
                   ) -> tuple[dict[str, tuple[int, str]], dict[str, tuple]]:
     """Each function the region reaches: the line of ``fn``'s **own** call that reaches it, and that call's target.
 
@@ -183,9 +196,22 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     writes land on the registration's own line, which is not counted as before the registration either, so
     skipping it changes which refusal is printed and never the verdict; the fixture ``PROJECT_REGISTRAR`` pins the
     sentence, since no verdict can distinguish it.
+
+    The walk records each entry it stops at, where it stops (``stopped``: the function, the line it was reached at,
+    its placement path), so the calls past the bound are the walk's own record and not a second reading of its
+    result. ``bound``, when given, receives them as (caller, call line, callee, handed over?, placement path): each
+    call a stopped function makes that the walk's own rule would have followed — its callee new, or reached only at a
+    later publisher line (the ``reached < at[t][0]`` re-entry above) — and that the bound alone stopped. They are read
+    once the walk is done, from the entries that are still each function's own: an entry the walk later re-entered at
+    an earlier line was walked again from there. That filter is defensive: no table measured changes the list without
+    it, and it keeps a stale entry's placement path from standing in for the fresh one's. The publisher's own rows are read at depth 0, so a publisher a cycle
+    brings back to the bound adds none. An argument body is a call the walk follows only as the walk does —
+    placed, and not the registration's own — and it is marked as handed over, by its row, not by its callee: a plain
+    call to a function some other row hands over is a plain call.
     """
     at: dict[str, tuple[int, str]] = {}
     paths: dict[str, tuple] = {}
+    stopped: list[tuple] = []
     if fn not in functions:
         return at, paths
     start = functions[fn].get("line") or 0
@@ -195,6 +221,7 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     while queue:
         name, top, hop, d, path = queue.pop()
         if d >= depth:
+            stopped.append((name, top, path))       # the cut, recorded where the walk makes it
             continue
         for c in functions[name].get("calls", []):
             # the registration row itself: not a call the publisher makes
@@ -224,48 +251,48 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
                     at[t] = (reached, t if name == fn else hop)
                     paths[t] = path
                     queue.append((t, reached, t if name == fn else hop, d + 1, path))
+    if bound is not None:
+        bound.extend((name, c.get("line"), t, c.get("status") == "arg", path)
+                     for name, top, path in stopped if name != fn and at[name][0] == top
+                     for c in functions[name].get("calls", []) if c is not through_registration and c.get("targets")
+                     for t in c["targets"]
+                     if t in functions
+                     and (c.get("status") != "arg" or (t not in registration_bodies and placed is not None
+                                                       and (name, c.get("line"), t) in placed))
+                     and (t not in at or at[name][0] < at[t][0]))
     return at, paths
 
 
-def _past_the_bound(publisher: str | None, reached: dict, functions: dict, registration_bodies: frozenset | set,
-                    placed: dict) -> list[tuple[str, int, str]]:
-    """Each call a reached function makes that the bounded walk did not follow, as (caller, call line, callee).
+def _past_the_bound(cut: list, read: frozenset | set = frozenset()) -> list[tuple]:
+    """A walk's recorded cut, as the sentence lists it: once per call, line ``None`` read at 0, sorted.
 
-    Read after the walk, with the walk's own rule: a call is followed when its callee is new, or when it reaches the
-    callee at an earlier publisher line than the walk recorded (``_region_calls``'s ``reached < at[t][0]``). A call
-    that rule would have followed and the walk did not was left out by the bound and by nothing else, so it is listed,
-    whether its callee is unreached or reached only at a later line. Below the publisher the walk offers every call
-    its caller's recorded line, so that is the line compared. The publisher's own rows are read at depth 0, so none
-    is past the bound: the walk follows each of them except the registration's own row and the argument bodies it
-    leaves out for their own reason. As in the walk, a body the registration installs is left out only as an argument
-    — a plain call to it, the writer of a method-reference listener, is a call the walk follows — and so is an
-    argument body the facts do not place (``_handed_bodies`` names those). A placed body under a function at the bound
-    is listed.
+    Each row is (caller, call line, callee, handed over?, placement path), as the walk recorded it where it stopped.
+    ``read`` names functions another walk of the same reading did read: a call into one of them leaves out nothing
+    that reading counts, so it is not listed. The reader side passes the functions its walks reached; the verdict
+    walk passes nothing, since its own record already holds only calls its rule would have followed.
     """
     def line(n: int | None) -> int:
         return n if n is not None else 0          # the walk's own default for a row with no line
 
-    return sorted({(name, line(c.get("line")), t)
-                   for name in reached if name != publisher
-                   for c in functions[name].get("calls", [])
-                   if c.get("targets")
-                   for t in c["targets"]
-                   if t in functions
-                   and (c.get("status") != "arg" or (t not in registration_bodies
-                                                     and (name, c.get("line"), t) in placed))
-                   and (t not in reached or reached[name][0] < reached[t][0])})
+    rows = {(f, line(ln), t): (arg, path) for f, ln, t, arg, path in cut if t not in read}
+    return sorted((f, ln, t, arg, path) for (f, ln, t), (arg, path) in rows.items())
 
 
-def _bound_clause(publisher: str | None, cut: list[tuple[str, int, str]], paths: dict, bodies: set) -> str:
-    """The region's depth bound, and each call past it, named: a write there is neither counted nor ruled out."""
-    shown = "; ".join((f"{_placed_body_name(t)}, handed over by {_short(f)} at line {ln}" if t in bodies else
+def _cut_list(cut: list[tuple]) -> str:
+    """Each call past a bound, named: a body handed over by its argument row, any other call as the call it is."""
+    shown = "; ".join((f"{_placed_body_name(t)}, handed over by {_short(f)} at line {ln}" if arg else
                        f"{_short(f)}'s call to {_short(t)} at line {ln}")
                       + "".join(f", inside {_placed_body_name(b)} placed at {_two(c)} line {cl}"
-                                for b, c, cl in paths[f])
-                      for f, ln, t in cut[:6])
+                                for b, c, cl in path)
+                      for f, ln, t, arg, path in cut[:6])
     more = f" and {len(cut) - 6} more" if len(cut) > 6 else ""
+    return f"{shown}{more}"
+
+
+def _bound_clause(publisher: str | None, cut: list[tuple]) -> str:
+    """The region's depth bound, and each call past it, named: a write there is neither counted nor ruled out."""
     return (f"these facts are read only two calls below {_short(publisher)}, and two below each body they place, so a "
-            f"write past that bound is neither counted nor ruled out; the calls past it are {shown}{more}")
+            f"write past that bound is neither counted nor ruled out; the calls past it are {_cut_list(cut)}")
 
 
 def _writes_inside(bodies: list[str], functions: dict, depth: int = 2) -> set[str]:
@@ -1001,6 +1028,11 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         except (IndexError, ValueError):
             continue
 
+    # the calls the reader side's own walk stops at, recorded by ``_region`` where it stops: a refusal that found no
+    # read names them, since a read past them is neither counted nor ruled out
+    reader_cut: list = []
+    reader_read: set = set()
+
     def reads_before_the_use(state: str) -> str:
         """Where the path to the fault site reads ``state`` before the use, or ``""`` when it reads it nowhere.
 
@@ -1025,7 +1057,9 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             if fault is not None and (c.get("line") or 0) > fault:
                 continue
             for t in c.get("targets") or []:
-                for f in _region(t, functions, depth=2):
+                region = _region(t, functions, depth=2, bound=reader_cut)
+                reader_read.update(region)
+                for f in region:
                     if any(a.get("rw") == "read" and a.get("state") == state
                            for a in (functions.get(f) or {}).get("accesses", [])):
                         return f
@@ -1050,14 +1084,15 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     through = frozenset(listener_bodies if listener_line is not None else ())
     placed_rows = ((getattr(getattr(inputs, "facts", None), "_derived", None) or {}).get("placed_bodies", []))
     placed = {(p.get("function"), p.get("line"), p.get("body")): p for p in placed_rows}
+    walked_cut: list = []
     reached, placed_path = _region_calls(publisher or "", functions, depth=2, through_registration=listener,
-                                         placed=placed, registration_bodies=through)
+                                         placed=placed, registration_bodies=through, bound=walked_cut)
     # The bodies that region left out, named by the refusal rather than dropped in silence: one handed to a
     # recognised executor is deferred by the hand-off fact, one handed to a carrier with no hand-off entry may run on
     # the spot, and then the write it holds is a publication before the registration the check does not count.
     # Reading them here changes no verdict; it is what lets the sentence say which write it left out, and which of the
     # two it is looking at. A body the facts place is neither: it is counted, and the sentence names the placement.
-    cut = _past_the_bound(publisher, reached, functions, registration_bodies=through, placed=placed)
+    cut = _past_the_bound(walked_cut)
     handed = _handed_bodies(publisher or "", functions, through_registration=listener, root=root,
                             handoffs=getattr(getattr(inputs, "facts", None), "handoffs", None),
                             registration_bodies=through, placed=placed)
@@ -1147,6 +1182,12 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                 names = ", ".join(sorted({_short(s) for (s, _ln, _hop, _f) in published}))
                 missing = (f"{names} is written before the registration, but nothing on the path to "
                            f"{_short(sink)} reads it before the fault line: the guard does not validate it")
+                # a call into a function another of these walks read leaves out nothing: that function was read
+                listed = _past_the_bound(reader_cut, reader_read)
+                if listed:
+                    missing = (f"{missing}; and the calls {_short(sink)} makes before the fault line are read only two "
+                               f"calls deep, so a read past that bound is neither counted nor ruled out; the calls "
+                               f"past it are {_cut_list(listed)}")
             elif after and not beside and not [s for s in after if s != raced] and cut:
                 missing = (f"nothing these facts place within two calls of {_short(publisher)} is published before the "
                            f"registration at line {listener_line}: the one write placed there is {_short(raced)}, "
@@ -1182,7 +1223,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             if handed:
                 missing = f"{missing}; and {_handed_clause(handed, listener_line)}"
             if cut:
-                missing = f"{missing}; and {_bound_clause(publisher, cut, placed_path, {k[2] for k in placed})}"
+                missing = f"{missing}; and {_bound_clause(publisher, cut)}"
             add("publish-before-assign", False, missing, missing)
 
     # -- null-sink: the fault line's read, and no null test above it --------------------------------
