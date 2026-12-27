@@ -219,6 +219,47 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     return at, paths
 
 
+def _past_the_bound(publisher: str | None, reached: dict, functions: dict, registration_bodies: frozenset | set,
+                    placed: dict) -> list[tuple[str, int, str]]:
+    """Each call a reached function makes that the bounded walk did not follow, as (caller, call line, callee).
+
+    Read after the walk, with the walk's own rule: a call is followed when its callee is new, or when it reaches the
+    callee at an earlier publisher line than the walk recorded (``_region_calls``'s ``reached < at[t][0]``). A call
+    that rule would have followed and the walk did not was left out by the bound and by nothing else, so it is listed,
+    whether its callee is unreached or reached only at a later line. Below the publisher the walk offers every call
+    its caller's recorded line, so that is the line compared. The publisher's own rows are read at depth 0, so none
+    is past the bound: the walk follows each of them except the registration's own row and the argument bodies it
+    leaves out for their own reason. As in the walk, a body the registration installs is left out only as an argument
+    — a plain call to it, the writer of a method-reference listener, is a call the walk follows — and so is an
+    argument body the facts do not place (``_handed_bodies`` names those). A placed body under a function at the bound
+    is listed.
+    """
+    def line(n: int | None) -> int:
+        return n if n is not None else 0          # the walk's own default for a row with no line
+
+    return sorted({(name, line(c.get("line")), t)
+                   for name in reached if name != publisher
+                   for c in functions[name].get("calls", [])
+                   if c.get("targets")
+                   for t in c["targets"]
+                   if t in functions
+                   and (c.get("status") != "arg" or (t not in registration_bodies
+                                                     and (name, c.get("line"), t) in placed))
+                   and (t not in reached or reached[name][0] < reached[t][0])})
+
+
+def _bound_clause(publisher: str | None, cut: list[tuple[str, int, str]], paths: dict, bodies: set) -> str:
+    """The region's depth bound, and each call past it, named: a write there is neither counted nor ruled out."""
+    shown = "; ".join((f"{_placed_body_name(t)}, handed over by {_short(f)} at line {ln}" if t in bodies else
+                       f"{_short(f)}'s call to {_short(t)} at line {ln}")
+                      + "".join(f", inside {_placed_body_name(b)} placed at {_two(c)} line {cl}"
+                                for b, c, cl in paths[f])
+                      for f, ln, t in cut[:6])
+    more = f" and {len(cut) - 6} more" if len(cut) > 6 else ""
+    return (f"these facts are read only two calls below {_short(publisher)}, and two below each body they place, so a "
+            f"write past that bound is neither counted nor ruled out; the calls past it are {shown}{more}")
+
+
 def _writes_inside(bodies: list[str], functions: dict, depth: int = 2) -> set[str]:
     """The states written inside these bodies, read at the bound the registration's own callback is read with.
 
@@ -1008,6 +1049,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     # the spot, and then the write it holds is a publication before the registration the check does not count.
     # Reading them here changes no verdict; it is what lets the sentence say which write it left out, and which of the
     # two it is looking at. A body the facts place is neither: it is counted, and the sentence names the placement.
+    cut = _past_the_bound(publisher, reached, functions, registration_bodies=through, placed=placed)
     handed = _handed_bodies(publisher or "", functions, through_registration=listener, root=root,
                             handoffs=getattr(getattr(inputs, "facts", None), "handoffs", None),
                             registration_bodies=through, placed=placed)
@@ -1081,7 +1123,15 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             for places in (after, beside):
                 for s, where in places.items():
                     everything.setdefault(s, set()).update(where)
-            if raced and any(s == raced for (s, _ln) in before):
+            # With a cut, every "nothing" below is said of the writes within the bound, which is all the walk read
+            nothing = (f"nothing these facts place within two calls of {_short(publisher)} is published" if cut else
+                       "nothing is published")
+            read_to = ", read two calls deep," if cut else ""
+            if raced and any(s == raced for (s, _ln) in before) and cut:
+                missing = (f"the one state written before the registration within two calls of {_short(publisher)} is "
+                           f"{_short(raced)}, the field the fault line reads: the assignment is the window itself, "
+                           f"not a state published before it")
+            elif raced and any(s == raced for (s, _ln) in before):
                 missing = (f"the only state {_short(publisher)}'s region writes before the registration is "
                            f"{_short(raced)}, the field the fault line reads: the assignment is the window itself, "
                            f"not a state published before it")
@@ -1089,6 +1139,11 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                 names = ", ".join(sorted({_short(s) for (s, _ln, _hop, _f) in published}))
                 missing = (f"{names} is written before the registration, but nothing on the path to "
                            f"{_short(sink)} reads it before the fault line: the guard does not validate it")
+            elif after and not beside and not [s for s in after if s != raced] and cut:
+                missing = (f"nothing these facts place within two calls of {_short(publisher)} is published before the "
+                           f"registration at line {listener_line}: the one write placed there is {_short(raced)}, "
+                           f"{' or '.join(sorted(after[raced]))}, and {_short(raced)} is the field the fault "
+                           f"line reads, so its assignment is the window itself")
             elif after and not beside and not [s for s in after if s != raced]:
                 # the only write the region makes is the field the fault line reads, and it makes it after the
                 # registration — the listener's own assignment, which is the window
@@ -1099,19 +1154,18 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             elif beside and not after:
                 missing = (f"{_short(publisher)} {listing(everything)}{window if raced in everything else ''}: a write "
                            f"on the registration's own line is not one these facts can place before it — they carry a "
-                           f"line per access and no order within one — so nothing is published before the window opens")
+                           f"line per access and no order within one — so {nothing} before the window opens")
             elif after and not beside:
                 missing = (f"{_short(publisher)} {listing(after)}{window if raced in after else ''}: every one of "
-                           f"those writes is after the registration at line {listener_line}, so nothing is published "
-                           f"before the window opens")
+                           f"those writes is after the registration at line {listener_line}, so {nothing} before the "
+                           f"window opens")
             elif after or beside:
                 missing = (f"{_short(publisher)} {listing(everything)}{window if raced in everything else ''}: the "
                            f"writes there are after the registration at line {listener_line} or on its own line, "
-                           f"where the facts record no order against it, so nothing is published before the window "
-                           f"opens")
+                           f"where the facts record no order against it, so {nothing} before the window opens")
             else:
-                missing = (f"{_short(publisher)}'s region writes no state these facts place before the listener "
-                           f"registration, so nothing is published for the reader's guard to validate")
+                missing = (f"{_short(publisher)}'s region{read_to} writes no state these facts place before the "
+                           f"listener registration, so {nothing} for the reader's guard to validate")
             # The bodies the region left out, named rather than dropped: an inline carrier runs its argument on the
             # spot, before the registration, and then a write there *is* a publication the check does not count. The
             # sentence says which body it left out, and which of the two placings the facts give it — deferred, where
@@ -1119,6 +1173,8 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             # the facts did not decide, and never claims a distinction they do not make.
             if handed:
                 missing = f"{missing}; and {_handed_clause(handed, listener_line)}"
+            if cut:
+                missing = f"{missing}; and {_bound_clause(publisher, cut, placed_path, {k[2] for k in placed})}"
             add("publish-before-assign", False, missing, missing)
 
     # -- null-sink: the fault line's read, and no null test above it --------------------------------

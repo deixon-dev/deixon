@@ -7870,6 +7870,320 @@ THE_NO_READ_RUN_ON_RESTORED = Mutation(
 )
 
 
+# -- the region's depth bound is named, with every call past it (0.8.0 P4) ------------------------------------
+# publish-before-assign reads the publisher's writes two calls deep, and two calls into each placed body. A refusal
+# whose walk stopped there used to speak as if it had read the whole region ("the only write these facts place is
+# ..."). It now names the bound and every call the walk's own rule would have followed past it, re-entries at an
+# earlier line included, and qualifies its "only" and "nothing" to the bound. Table P4: the P3 table with the
+# publisher's own write of kex replaced by a call chain a1 (52) -> a2 (54) -> a3 (56) that carries it; the sink reads
+# kex at 44 and ready at 45, pinned at 45, so ``raced`` is ready.
+P4_BODY = "fx.Svc.publish$lambda@11:13"
+P4_BOUND = ("these facts are read only two calls below publish, and two below each body they place, so a write past "
+            "that bound is neither counted nor ruled out; the calls past it are ")
+P4_ONLY_WINDOW = ("the one write placed there is ready, in assign, the callback its registration at line 12 installs, "
+                  "and ready is the field the fault line reads, so its assignment is the window itself")
+P4_DEEP_REFUSAL = ("nothing these facts place within two calls of publish is published before the registration at line "
+                   f"12: {P4_ONLY_WINDOW}; and {P4_BOUND}")
+P4_TODAY_ONLY_WRITE = ("nothing is published before the registration at line 12: the only write these facts place is "
+                       "ready, in assign, the callback its registration at line 12 installs, and ready is the field "
+                       "the fault line reads, so its assignment is the window itself")
+P4_PASS_TAIL = ("before the listener registration at line 12, and sink on the path to sink reads it before it reaches "
+                "the fault line")
+
+
+def _p4_fn(line: int, calls: list | None = None, writes: list | None = None) -> dict:
+    return {"file": P3_FILE, "line": line, "calls": list(calls) if calls else [],
+            "accesses": [{"line": ln, "rw": "write", "state": "fx.Svc.kex"} for ln in (writes if writes else [])]}
+
+
+def _p4_call(line: int, target: str, status: str = "proj") -> dict:
+    return {"line": line, "targets": [target], "text": f"{target.rsplit('.', 1)[-1]}()", "status": status}
+
+
+def _p4_functions(depth: int, *, placed: bool = False, write: bool = True) -> tuple[dict, list]:
+    """The P4 table: a chain of ``depth`` functions from the publisher (or from a placed body), the last writing kex.
+
+    Returns the functions and the ``placed_bodies`` rows. ``placed`` hands the chain's head to ``run(() -> ...)`` at
+    line 11, a body the facts place at ``fx.Svc.run`` line 11, so the chain is that body's own depth-2 unit.
+    """
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    names = [f"fx.Svc.a{i}" for i in range(1, depth + 1)]
+    for i, name in enumerate(names):
+        nxt = [_p4_call(53 + 2 * i, names[i + 1])] if i + 1 < len(names) else []
+        last = i + 1 == len(names) and write
+        functions[name] = _p4_fn(52 + 2 * i, nxt, [53 + 2 * i] if last else [])
+    rows: list = []
+    if placed:
+        functions["fx.Svc.publish"]["calls"][:0] = [
+            {"line": 11, "targets": ["fx.Svc.run"], "text": "run(() -> { a1(); })", "status": "proj"},
+            {"line": 11, "targets": [P4_BODY], "text": "lambda", "status": "arg"}]
+        functions["fx.Svc.run"] = _p4_fn(58)
+        functions[P4_BODY] = _p4_fn(11, [_p4_call(11, names[0])])
+        rows = [{"function": "fx.Svc.publish", "line": 11, "body": P4_BODY, "carrier": "fx.Svc.run",
+                 "carrier_line": 11}]
+    else:
+        functions["fx.Svc.publish"]["calls"].insert(0, _p4_call(11, names[0]))
+    return functions, rows
+
+
+def _p4_answer(module, root: Path, functions: dict, placed_rows: list | None = None):
+    """publish-before-assign on a P4 table, through ``from_inputs`` with the placed rows as ``_derived`` facts."""
+    from types import SimpleNamespace
+
+    (root / "fx").mkdir(parents=True, exist_ok=True)
+    (root / P3_FILE).write_text("".join(f"    // line {i}\n" for i in range(1, 61)))
+    facts = SimpleNamespace(functions=functions, handoffs=lambda name: [],
+                            _derived={"placed_bodies": list(placed_rows) if placed_rows else []})
+    got = {o.id: o for o in module.from_inputs(SimpleNamespace(facts=facts), P3_ACTORS, root=root, sink_line=45,
+                                                profile=PROFILE_PEER_KEX_RACE)}
+    return got["publish-before-assign"]
+
+
+def _p4_reentry_table() -> dict:
+    """G6: three calls down, and ``publish`` also calls ``a3`` directly at 13, after the registration."""
+    functions, _ = _p4_functions(3)
+    functions["fx.Svc.publish"]["calls"].append(_p4_call(13, "fx.Svc.a3"))
+    return functions
+
+
+def _probe_p4_three_calls_down_names_the_bound(module, context) -> None:
+    """G2's own assertion: a publication three calls down — the bound and the cut call named, no "only write"."""
+    got = _p4_answer(module, Path(context.root), _p4_functions(3)[0])
+    assert got.passed is False, got.evidence
+    assert got.missing == P4_DEEP_REFUSAL + "a2's call to a3 at line 55", got.missing
+    assert "the only write" not in got.missing, got.missing
+
+
+def _probe_p4_a_placed_unit_names_its_own_bound(module, context) -> None:
+    """G4's own assertion: a placed body's deep write sits past its own unit — the cut is named inside it."""
+    functions, rows = _p4_functions(3, placed=True)
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == (P4_DEEP_REFUSAL + "a2's call to a3 at line 55, inside the body at line 11 placed at "
+                           "Svc.run line 11"), got.missing
+    assert "the only write" not in got.missing, got.missing
+
+
+def _probe_p4_a_reentry_at_an_earlier_line_is_cut(module, context) -> None:
+    """G6's own assertion: the walk recorded a3 at 13; the cut call a2 -> a3 would re-enter it at 11 — named."""
+    got = _p4_answer(module, Path(context.root), _p4_reentry_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "publish writes kex in a3, which it calls at line 13; writes ready in assign, the callback its registration "
+        "at line 12 installs, and ready is the field the fault line reads, so its assignment is the window itself: "
+        "every one of those writes is after the registration at line 12, so nothing these facts place within two "
+        f"calls of publish is published before the window opens; and {P4_BOUND}a2's call to a3 at line 55"), got.missing
+
+
+def _p4_method_reference_table(*, depth: int = 3) -> dict:
+    """G8: the registration installs ``this::assign``, so its body is the writer itself, and ``assign`` also writes kex
+    at 22. The chain reaches ``assign`` with a plain call: from ``a2`` at 55 (three calls down) or ``a1`` at 53."""
+    functions, _ = _p4_functions(2, write=False)
+    calls = [c for c in functions["fx.Svc.publish"]["calls"] if c.get("status") != "arg"]
+    calls[-1]["text"] = "future.addListener(this::assign)"
+    calls.append({"line": 12, "text": "this::assign", "status": "arg", "targets": ["fx.Svc.assign"]})
+    functions["fx.Svc.publish"]["calls"] = calls
+    functions.pop("fx.Svc.publish$lambda@12:31")
+    functions["fx.Svc.assign"]["accesses"].append({"line": 22, "rw": "write", "state": "fx.Svc.kex"})
+    caller, at = ("fx.Svc.a2", 55) if depth == 3 else ("fx.Svc.a1", 53)
+    functions[caller]["calls"] = [_p4_call(at, "fx.Svc.assign")]
+    return functions
+
+
+def _p4_raced_before_table() -> dict:
+    """G9: ``publish`` writes ready (the raced field) itself at 11, and the kex write is three calls down."""
+    functions, _ = _p4_functions(3)
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 11, "rw": "write", "state": "fx.Svc.ready"}]
+    return functions
+
+
+def _p4_no_placed_write_table() -> dict:
+    """G10: ``assign``'s write of ready is the field's construction, so no write is placed, and kex is three down."""
+    functions, _ = _p4_functions(3)
+    functions["fx.Svc.assign"]["accesses"][0]["via"] = "construction"
+    return functions
+
+
+def _probe_p4_a_plain_call_to_the_installed_writer_is_cut(module, context) -> None:
+    """G8's own assertion: a2's plain call to the method-reference writer is a call the walk follows — cut, named."""
+    got = _p4_answer(module, Path(context.root), _p4_method_reference_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "publish writes kex in assign, the callback its registration at line 12 installs; writes ready in assign, the "
+        "callback its registration at line 12 installs, and ready is the field the fault line reads, so its "
+        "assignment is the window itself: every one of those writes is after the registration at line 12, so nothing "
+        f"these facts place within two calls of publish is published before the window opens; and {P4_BOUND}a2's call "
+        "to assign at line 55"), got.missing
+
+
+def _probe_p4_the_raced_field_before_is_qualified(module, context) -> None:
+    """G9's own assertion: the raced field written before the registration, with a cut — "the one state"."""
+    got = _p4_answer(module, Path(context.root), _p4_raced_before_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "the one state written before the registration within two calls of publish is ready, the field the fault line "
+        f"reads: the assignment is the window itself, not a state published before it; and {P4_BOUND}a2's call to a3 "
+        "at line 55"), got.missing
+
+
+def _probe_p4_no_placed_write_is_read_to_the_bound(module, context) -> None:
+    """G10's own assertion: no placed write, with a cut — "read two calls deep", and "nothing" qualified."""
+    got = _p4_answer(module, Path(context.root), _p4_no_placed_write_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "publish's region, read two calls deep, writes no state these facts place before the listener registration, "
+        "so nothing these facts place within two calls of publish is published for the reader's guard to validate; "
+        f"and {P4_BOUND}a2's call to a3 at line 55"), got.missing
+
+
+A_PLAIN_CALL_TO_AN_INSTALLED_BODY_NOT_CUT = Mutation(
+    name="a plain call to a body the registration installs not cut (excluded on every row, not only as an argument)",
+    target="facts",
+    old=("                   and (c.get(\"status\") != \"arg\" or (t not in registration_bodies\n"
+         "                                                     and (name, c.get(\"line\"), t) in placed))\n"),
+    new=("                   and t not in registration_bodies\n"
+         "                   and (c.get(\"status\") != \"arg\" or (name, c.get(\"line\"), t) in placed)\n"),
+    test="test_p4_a_plain_call_to_a_method_reference_writer_is_named",
+    probe=_probe_p4_a_plain_call_to_the_installed_writer_is_cut,
+    note="the walk excludes an installed body only as an argument; a cut that excludes it everywhere hides a call",
+)
+
+THE_RACED_FIELD_CLAIM_KEPT_PAST_THE_BOUND = Mutation(
+    name="the only-state claim kept past the bound (the qualified raced-before branch dropped)",
+    target="facts",
+    old="            if raced and any(s == raced for (s, _ln) in before) and cut:\n",
+    new="            if False:\n",
+    test="test_p4_the_raced_field_written_before_is_qualified",
+    probe=_probe_p4_the_raced_field_before_is_qualified,
+    note="a cut walk falls through to 'the only state ... region writes', which the appended clause contradicts",
+)
+
+THE_REGION_NOT_READ_TO_ITS_BOUND = Mutation(
+    name="the region's no-write sentence unqualified past the bound (read_to dropped)",
+    target="facts",
+    old="            read_to = \", read two calls deep,\" if cut else \"\"\n",
+    new="            read_to = \"\"\n",
+    test="test_p4_no_placed_write_is_read_to_the_bound",
+    probe=_probe_p4_no_placed_write_is_read_to_the_bound,
+    note="'publish's region writes no state' beside 'neither counted nor ruled out' claims a whole region not read",
+)
+
+
+def _p4_on_the_registration_line_table(*, after: bool) -> dict:
+    """G11/G12: ``publish`` writes kex on the registration's own line (12), and the chain is three deep with no write.
+
+    ``after=False`` marks ``assign``'s write of ready as the field's construction, so the only placed write is on the
+    registration's line (G11); ``after=True`` keeps it, so the callback's write is after the registration (G12)."""
+    functions = _p4_raced_before_table() if after else _p4_no_placed_write_table()
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 12, "rw": "write", "state": "fx.Svc.kex"}]
+    return functions
+
+
+P4_ON_THE_LINE = ("publish writes kex in publish at line 12, on the registration's own line, where the facts record no "
+                  "order against the registration")
+
+
+def _probe_p4_on_the_registration_line_is_qualified(module, context) -> None:
+    """G11's own assertion: the only placed write is on the registration's line, with a cut — "nothing" qualified."""
+    got = _p4_answer(module, Path(context.root), _p4_on_the_registration_line_table(after=False))
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        f"{P4_ON_THE_LINE}: a write on the registration's own line is not one these facts can place before it — they "
+        "carry a line per access and no order within one — so nothing these facts place within two calls of publish "
+        f"is published before the window opens; and {P4_BOUND}a2's call to a3 at line 55"), got.missing
+
+
+def _probe_p4_after_or_on_the_line_is_qualified(module, context) -> None:
+    """G12's own assertion: writes after the registration and on its line, with a cut — "nothing" qualified."""
+    got = _p4_answer(module, Path(context.root), _p4_on_the_registration_line_table(after=True))
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        f"{P4_ON_THE_LINE}; writes ready in assign, the callback its registration at line 12 installs, and ready is "
+        "the field the fault line reads, so its assignment is the window itself: the writes there are after the "
+        "registration at line 12 or on its own line, where the facts record no order against it, so nothing these "
+        f"facts place within two calls of publish is published before the window opens; and {P4_BOUND}a2's call to "
+        "a3 at line 55"), got.missing
+
+
+NOTHING_ON_THE_LINE_UNQUALIFIED = Mutation(
+    name="nothing is published, unqualified on the registration's line past the bound",
+    target="facts",
+    old=(
+        "                           f\"line per access and no order within one — so "
+        "{nothing} before the window opens\")\n"),
+    new=(
+        "                           f\"line per access and no order within one — so "
+        "nothing is published before the window opens\")\n"),
+    test="test_p4_a_write_on_the_registration_line_is_qualified",
+    probe=_probe_p4_on_the_registration_line_is_qualified,
+    note="the registration-line branch keeps a definite 'nothing is published' beside 'neither counted nor ruled out'",
+)
+
+NOTHING_AFTER_OR_ON_THE_LINE_UNQUALIFIED = Mutation(
+    name="nothing is published, unqualified after or on the registration's line past the bound",
+    target="facts",
+    old=(
+        "                           f\"where the facts record no order against it, so "
+        "{nothing} before the window opens\")\n"),
+    new=(
+        "                           f\"where the facts record no order against it, so "
+        "nothing is published before the window opens\")\n"),
+    test="test_p4_writes_after_or_on_the_registration_line_are_qualified",
+    probe=_probe_p4_after_or_on_the_line_is_qualified,
+    note="the after-or-on-the-line branch keeps a definite 'nothing is published' beside the bound clause",
+)
+
+
+THE_DEPTH_BOUND_NAMED_NOWHERE = Mutation(
+    name="the depth bound named nowhere (the bound clause dropped)",
+    target="facts",
+    old=("            if cut:\n"
+         "                missing = f\"{missing}; and "
+         "{_bound_clause(publisher, cut, placed_path, {k[2] for k in placed})}\"\n"),
+    new="",
+    test="test_p4_a_publication_three_calls_down_names_the_bound",
+    probe=_probe_p4_three_calls_down_names_the_bound,
+    note="today's silence: the refusal stops at two calls and says nothing about where it stopped",
+)
+
+THE_ONLY_WRITE_CLAIM_KEPT_PAST_THE_BOUND = Mutation(
+    name="the only-write claim kept past the bound (the qualified branch dropped)",
+    target="facts",
+    old=("            elif after and not beside and not [s for s in after if s != raced] and cut:\n"
+         "                missing = (f\"nothing these facts place within two calls of {_short(publisher)} is published "
+         "before the \"\n"),
+    new=("            elif False:\n"
+         "                missing = (f\"nothing these facts place within two calls of {_short(publisher)} is published "
+         "before the \"\n"),
+    test="test_p4_a_placed_body_past_its_own_unit_is_named",
+    probe=_probe_p4_a_placed_unit_names_its_own_bound,
+    note="a cut walk falls through to 'the only write these facts place', which the appended clause contradicts",
+)
+
+A_REENTRY_AT_AN_EARLIER_LINE_NOT_CUT = Mutation(
+    name="a re-entry at an earlier line not cut (the cut read as 'callee not reached')",
+    target="facts",
+    old="                   and (t not in reached or reached[name][0] < reached[t][0])})\n",
+    new="                   and t not in reached})\n",
+    test="test_p4_a_reentry_at_an_earlier_line_is_named",
+    probe=_probe_p4_a_reentry_at_an_earlier_line_is_cut,
+    note="the walk's own rule follows a call that reaches a callee earlier; a cut that forgets it hides a publication",
+)
+
+NOTHING_IS_PUBLISHED_UNQUALIFIED = Mutation(
+    name="nothing is published, unqualified past the bound",
+    target="facts",
+    old=("            nothing = (f\"nothing these facts place within two calls of {_short(publisher)} is published\" "
+         "if cut else\n"
+         "                       \"nothing is published\")\n"),
+    new="            nothing = \"nothing is published\"\n",
+    test="test_p4_a_reentry_at_an_earlier_line_is_named",
+    probe=_probe_p4_a_reentry_at_an_earlier_line_is_cut,
+    note="a definite 'nothing is published' beside 'neither counted nor ruled out' contradicts itself",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -7916,6 +8230,15 @@ FACT_MUTATIONS = [
     THE_REGISTRATION_FALLBACK_DROPPED,
     THE_FAULT_READ_RETARGETED_TO_THE_LAST_READ,
     THE_NO_READ_RUN_ON_RESTORED,
+    THE_DEPTH_BOUND_NAMED_NOWHERE,
+    THE_ONLY_WRITE_CLAIM_KEPT_PAST_THE_BOUND,
+    A_REENTRY_AT_AN_EARLIER_LINE_NOT_CUT,
+    NOTHING_IS_PUBLISHED_UNQUALIFIED,
+    A_PLAIN_CALL_TO_AN_INSTALLED_BODY_NOT_CUT,
+    THE_RACED_FIELD_CLAIM_KEPT_PAST_THE_BOUND,
+    THE_REGION_NOT_READ_TO_ITS_BOUND,
+    NOTHING_ON_THE_LINE_UNQUALIFIED,
+    NOTHING_AFTER_OR_ON_THE_LINE_UNQUALIFIED,
 ]
 
 
@@ -8115,3 +8438,118 @@ def test_p3_no_sink_read_with_a_reading_helper_refuses_publish_before_assign(tmp
     _probe_p3_no_sink_read_with_a_reading_helper(facts_mod, _Context)
     ns = _p3_answer(facts_mod, tmp_path, [], 40, helper=True)["null-sink"]
     assert ns.passed is False and ns.evidence == "sink reads no field in the facts", ns.evidence
+
+
+# -- P4 fixtures (the table, the probes and the four mutation rows sit above ``FACT_MUTATIONS``) -----------------
+class _P4Context:
+    def __init__(self, root: Path):
+        self.root = root
+
+
+def test_p4_a_publication_two_calls_down_passes_byte_identical(tmp_path):
+    """G1 (+): the chain a1 -> a2, a2 writes kex — placed, and the pass sentence unchanged."""
+    got = _p4_answer(facts_mod, tmp_path, _p4_functions(2)[0])
+    assert got.passed is True, got.missing
+    assert got.evidence == f"kex is written in a2, which publish reaches through a1 at line 11, {P4_PASS_TAIL}"
+
+
+def test_p4_a_publication_three_calls_down_names_the_bound(tmp_path):
+    """G2 (−): a3 writes kex three calls down — the bound and a2's call to a3 named, never "the only write"."""
+    _probe_p4_three_calls_down_names_the_bound(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_a_placed_body_two_calls_deep_passes_byte_identical(tmp_path):
+    """G3 (+, unit): a placed body is its own depth-2 unit, so a2 inside it is placed and the pass is unchanged."""
+    functions, rows = _p4_functions(2, placed=True)
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is True, got.missing
+    assert got.evidence == ("kex is written in a2, which publish reaches through run at line 11, with the body at "
+                            f"line 11 placed at Svc.run line 11, {P4_PASS_TAIL}")
+
+
+def test_p4_a_placed_body_past_its_own_unit_is_named(tmp_path):
+    """G4 (−2, unit): the placed body's chain is three deep — the cut is named, inside the body that holds it."""
+    _probe_p4_a_placed_unit_names_its_own_bound(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_a_placed_body_at_the_bound_is_listed_itself(tmp_path):
+    """G5: a2, at the bound, hands a placed body to run() — that body's unit was never entered, so it is listed."""
+    functions, _ = _p4_functions(2, write=False)
+    body = "fx.Svc.a2$lambda@55:9"
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.a2"]["calls"] = [
+        {"line": 55, "targets": ["fx.Svc.run"], "text": "run(() -> { kex = k; })", "status": "proj"},
+        {"line": 55, "targets": [body], "text": "lambda", "status": "arg"}]
+    functions[body] = _p4_fn(55, writes=[55])
+    rows = [{"function": "fx.Svc.a2", "line": 55, "body": body, "carrier": "fx.Svc.run", "carrier_line": 55}]
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == (P4_DEEP_REFUSAL + "the body at line 55, handed over by a2 at line 55; a2's call to run at "
+                           "line 55"), got.missing
+
+
+def test_p4_a_reentry_at_an_earlier_line_is_named(tmp_path):
+    """G6 (−, re-entry): a3 is reached at 13; the cut a2 -> a3 would re-enter it at 11 — named, and qualified."""
+    _probe_p4_a_reentry_at_an_earlier_line_is_cut(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_a_callee_reached_at_the_same_line_is_not_cut_and_passes(tmp_path):
+    """G6b (control): publish also calls a3 at 11, beside a1 — reached at 11, nothing cut, the pass unchanged."""
+    functions, _ = _p4_functions(3)
+    functions["fx.Svc.publish"]["calls"].insert(1, _p4_call(11, "fx.Svc.a3"))
+    got = _p4_answer(facts_mod, tmp_path, functions)
+    assert got.passed is True, got.missing
+    assert got.evidence == f"kex is written in a3, which publish calls at line 11, {P4_PASS_TAIL}"
+
+
+def test_p4_a_callee_reached_at_the_same_line_keeps_its_refusal(tmp_path):
+    """G6c (control): G6b with no write — a refusal with nothing cut, byte-identical to before P4."""
+    functions, _ = _p4_functions(3, write=False)
+    functions["fx.Svc.publish"]["calls"].insert(1, _p4_call(11, "fx.Svc.a3"))
+    got = _p4_answer(facts_mod, tmp_path, functions)
+    assert got.passed is False, got.evidence
+    assert got.missing == P4_TODAY_ONLY_WRITE, got.missing
+
+
+def test_p4_the_calls_past_the_bound_carry_their_count(tmp_path):
+    """G7 (counter): a2 makes eight calls past the bound — six listed, the rest counted."""
+    functions, _ = _p4_functions(2, write=False)
+    for i in range(8):
+        functions[f"fx.Svc.d{i}"] = _p4_fn(30 + i)
+        functions["fx.Svc.a2"]["calls"].append(_p4_call(55 + i, f"fx.Svc.d{i}"))
+    got = _p4_answer(facts_mod, tmp_path, functions)
+    assert got.passed is False, got.evidence
+    listed = "; ".join(f"a2's call to d{i} at line {55 + i}" for i in range(6))
+    assert got.missing == f"{P4_DEEP_REFUSAL}{listed} and 2 more", got.missing
+
+
+def test_p4_a_plain_call_to_a_method_reference_writer_is_named(tmp_path):
+    """G8 (−, method reference): the writer the registration installs, called plainly three calls down — named."""
+    _probe_p4_a_plain_call_to_the_installed_writer_is_cut(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_a_plain_call_to_a_method_reference_writer_two_down_passes(tmp_path):
+    """G8b (control): the same call made by a1, two calls down — followed by the walk, and the pass is unchanged."""
+    got = _p4_answer(facts_mod, tmp_path, _p4_method_reference_table(depth=2))
+    assert got.passed is True, got.missing
+    assert got.evidence == f"kex is written in assign, which publish reaches through a1 at line 11, {P4_PASS_TAIL}"
+
+
+def test_p4_the_raced_field_written_before_is_qualified(tmp_path):
+    """G9 (−): publish writes the raced field before the registration, and kex is three down — "the one state"."""
+    _probe_p4_the_raced_field_before_is_qualified(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_no_placed_write_is_read_to_the_bound(tmp_path):
+    """G10 (−): no write placed, kex three down — "read two calls deep", and the "nothing" qualified."""
+    _probe_p4_no_placed_write_is_read_to_the_bound(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_a_write_on_the_registration_line_is_qualified(tmp_path):
+    """G11 (−): the only placed write is on the registration's own line, and the chain is cut — qualified."""
+    _probe_p4_on_the_registration_line_is_qualified(facts_mod, _P4Context(tmp_path))
+
+
+def test_p4_writes_after_or_on_the_registration_line_are_qualified(tmp_path):
+    """G12 (−): a write on the registration's line and the callback's after it, with a cut — qualified."""
+    _probe_p4_after_or_on_the_line_is_qualified(facts_mod, _P4Context(tmp_path))
