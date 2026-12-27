@@ -6,6 +6,24 @@
 - **Tools:** `read_skill`, `confirm_counterexample`.
 - **Checked by:** `confirm_counterexample` (the tag checks this card names).
 
+### The cfg and the first check (forms)
+
+Write the cfg and the first `tla_check` from these forms only; every `<…>` placeholder is your own text, never a value to copy.
+
+- `SPECIFICATION <spec-definition-name>`: the value is the name of the `Spec` definition in the module, not the module's file name.
+- Every `INVARIANT <name>` / `PROPERTY <name>` entry is the bare definition name — never `== …`, never a parenthesised formula. A state predicate (no primes, no temporal operators) is listed `INVARIANT`; a temporal claim is listed `PROPERTY`.
+- When a definition is reported orphaned, "declare it" means declare it in the cfg under its kind, or use it — never copy `== …` bodies into the cfg:
+  - a property obligation → `INVARIANT <name>` or `PROPERTY <name>` (the choice rule above);
+  - `Spec` → the `SPECIFICATION` line above;
+  - `Done` names the terminal state; it is declared by being used (in `Next` or `Fairness`), not by listing it as an `INVARIANT`.
+  - genuinely unchecked → tag `@not-checked <reason>`, or delete it.
+- `Spec` is never listed as an `INVARIANT` (it is not a state predicate).
+- Write `Init` as one conjunct per `VARIABLE`, joined by `/\`; a per-thread variable is assigned the whole function at once: `<var> = [t \in <Threads> |-> <value>]`.
+- Never write the per-thread conjunct as a bare `\A t \in <Threads> : <var>[t] = <value>` line inside `Init`.
+- Value any declared constant the cfg must set: `Threads == <Threads-set>` in the module, or `CONSTANT Threads = <Threads-set>` in the cfg-facing form.
+- `tla_check(module=<path>, cfg=<path>)`: each is the file path the skeleton's result named; a bare module name is not a path, and cfg content is not a cfg path.
+- Actions carry their location as `@at <file>: <fragment> [within <Class.method>] [occurrence N]`, exactly one line per action — the full form is §5 of the model-slice skill.
+
 ## The Java memory model (Java threads)
 
 Java has no interpreter lock: any two statements of different threads may interleave.
