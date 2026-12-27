@@ -8184,6 +8184,162 @@ NOTHING_IS_PUBLISHED_UNQUALIFIED = Mutation(
 )
 
 
+# -- _region keeps the shallowest reach, so what lies within its bound does not depend on row order (0.8.0 R-06) ----
+# ``_region`` walked a LIFO stack with a first-reach ``seen`` set: a function first popped at the bound by a long path
+# was never walked again from a short one, so a function within the bound dropped out on one row order and not the
+# other. Five readers take its set: the listener identification (default depth 4), the reader side, the callback's
+# writes after the registration, a handed body's writes, and the close calls. The fix keeps each function's
+# shallowest depth and walks it again when a later path reaches it shallower — ``_region_calls``'s own rule. Every
+# table here is built in both row orders, and each order must give the same answer.
+R06_ORDERS = (("y", "c"), ("c", "y"))
+
+
+def _r06_fn(line: int, calls: list | None = None, accesses: list | None = None) -> dict:
+    return {"file": P3_FILE, "line": line, "calls": list(calls) if calls else [],
+            "accesses": list(accesses) if accesses else []}
+
+
+def _r06_call(target: str, line: int) -> dict:
+    return {"line": line, "targets": [target], "text": f"{target.rsplit('.', 1)[-1]}()", "status": "proj"}
+
+
+def _r06_rows(order: tuple, y: dict, c: dict) -> list:
+    return [{"y": y, "c": c}[k] for k in order]
+
+
+def _r06_probe_e(order: tuple) -> dict:
+    """G1: body B calls Y and C, C calls Y, and Y calls Wr, which writes state — Wr is two calls below B either way."""
+    write = {"rw": "write", "state": "fx.Pub.state", "line": 8}
+    return {"fx.Pub.B": _r06_fn(1, _r06_rows(order, _r06_call("fx.Pub.Y", 2), _r06_call("fx.Pub.C", 3))),
+            "fx.Pub.C": _r06_fn(4, [_r06_call("fx.Pub.Y", 9)]),
+            "fx.Pub.Y": _r06_fn(5, [_r06_call("fx.Pub.Wr", 8)]),
+            "fx.Pub.Wr": _r06_fn(7, accesses=[write])}
+
+
+def _r06_reader_table(order: tuple) -> dict:
+    """G3, the reader side: the sink calls h at 39; h calls y and c, c calls y, y calls r, and r reads kex."""
+    functions = _p3_functions([_p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.sink"]["calls"] = [_r06_call("fx.Svc.h", 39)]
+    functions["fx.Svc.h"] = _r06_fn(52, _r06_rows(order, _r06_call("fx.Svc.y", 53), _r06_call("fx.Svc.c", 54)))
+    functions["fx.Svc.c"] = _r06_fn(55, [_r06_call("fx.Svc.y", 56)])
+    functions["fx.Svc.y"] = _r06_fn(57, [_r06_call("fx.Svc.r", 58)])
+    functions["fx.Svc.r"] = _r06_fn(59, accesses=[_p3_read("fx.Svc.kex", 60)])
+    return functions
+
+
+def _r06_two_registrations_table(order: tuple) -> dict:
+    """G4, the listener: the registration at 12 installs a body that reaches assign through y (two calls), and also
+    through ca -> cb -> cc -> y (y at the bound of 4); a second registration at 14 installs assign directly, and
+    publish writes kex at 13, between the two."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 13, "rw": "write", "state": "fx.Svc.kex"}]
+    functions["fx.Svc.publish$lambda@12:31"]["calls"] = _r06_rows(order, _r06_call("fx.Svc.y", 12),
+                                                                  _r06_call("fx.Svc.ca", 12))
+    functions["fx.Svc.ca"] = _r06_fn(30, [_r06_call("fx.Svc.cb", 31)])
+    functions["fx.Svc.cb"] = _r06_fn(32, [_r06_call("fx.Svc.cc", 33)])
+    functions["fx.Svc.cc"] = _r06_fn(34, [_r06_call("fx.Svc.y", 35)])
+    functions["fx.Svc.y"] = _r06_fn(36, [_r06_call("fx.Svc.assign", 37)])
+    functions["fx.Svc.publish"]["calls"] += [
+        {"line": 14, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+        {"line": 14, "text": "lambda", "status": "arg", "targets": ["fx.Svc.publish$lambda@14:31"]}]
+    functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [_r06_call("fx.Svc.assign", 14)])
+    return functions
+
+
+def _r06_callback_table(order: tuple) -> dict:
+    """G5, the callback's writes: the registration's body calls y and c, c calls y, y calls assign; kex at 13."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 13, "rw": "write", "state": "fx.Svc.kex"}]
+    functions["fx.Svc.publish$lambda@12:31"]["calls"] = _r06_rows(order, _r06_call("fx.Svc.y", 12),
+                                                                  _r06_call("fx.Svc.c", 12))
+    functions["fx.Svc.c"] = _r06_fn(30, [_r06_call("fx.Svc.y", 31)])
+    functions["fx.Svc.y"] = _r06_fn(36, [_r06_call("fx.Svc.assign", 37)])
+    return functions
+
+
+def _r06_handed_table(order: tuple) -> dict:
+    """G6, a handed body: publish hands task to an executor at 11; task calls y and c, c calls y, y calls wr."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.task"] = _r06_fn(30, _r06_rows(order, _r06_call("fx.Svc.y", 31), _r06_call("fx.Svc.c", 32)))
+    functions["fx.Svc.c"] = _r06_fn(33, [_r06_call("fx.Svc.y", 34)])
+    functions["fx.Svc.y"] = _r06_fn(35, [_r06_call("fx.Svc.wr", 36)])
+    functions["fx.Svc.wr"] = _r06_fn(37, accesses=[{"line": 38, "rw": "write", "state": "fx.Svc.kex"}])
+    return functions
+
+
+def _r06_close_table(order: tuple) -> dict:
+    """G7, the close calls: the handler calls y and c, c calls y, y calls cl, and cl makes a close call."""
+    return {"fx.H.exceptionCaught": {"line": 1, "calls": _r06_rows(
+                order, {"line": 2, "targets": ["fx.H.y"], "text": "y()"}, {"line": 3, "targets": ["fx.H.c"], "text": "c()"})},
+            "fx.H.c": {"line": 5, "calls": [{"line": 6, "targets": ["fx.H.y"], "text": "y()"}]},
+            "fx.H.y": {"line": 7, "calls": [{"line": 8, "targets": ["fx.H.cl"], "text": "cl()"}]},
+            "fx.H.cl": {"line": 9, "calls": [{"line": 10, "targets": [], "text": "session.close(true)"}]}}
+
+
+def _r06_answers(module, root: Path, functions: dict, handoffs=None) -> dict:
+    """Every obligation's answer on an R-06 table, through ``from_inputs``, in a tree whose fx/Svc.java is readable."""
+    from types import SimpleNamespace
+
+    (root / "fx").mkdir(parents=True, exist_ok=True)
+    (root / P3_FILE).write_text("".join(f"    // line {i}\n" for i in range(1, 61)))
+    facts = SimpleNamespace(functions=functions, handoffs=handoffs if handoffs else (lambda name: []),
+                            _derived={"placed_bodies": []})
+    return {o.id: o for o in module.from_inputs(SimpleNamespace(facts=facts), P3_ACTORS, root=root, sink_line=45,
+                                                profile=PROFILE_PEER_KEX_RACE)}
+
+
+R06_FIRST_REGISTRATION = (
+    "publish writes kex in publish at line 13; writes ready in assign, the callback its registration at line 12 "
+    "installs, and ready is the field the fault line reads, so its assignment is the window itself: every one of "
+    "those writes is after the registration at line 12, so nothing is published before the window opens")
+R06_NO_BLOCKING = ("the extractor records no blocking facts, so whether the publisher waits after the registration "
+                   "cannot be decided from this tree's facts")
+
+
+def _probe_r06_the_first_registration_is_found_in_both_orders(module, context) -> None:
+    """G4's own assertion: in both row orders the registration at 12 is the listener, and nothing passes."""
+    for i, order in enumerate(R06_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r06_two_registrations_table(order))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, (order,
+                                                                               got["publish-before-assign"].missing)
+        assert got["async-transport"].passed is False, (order, got["async-transport"].evidence)
+        assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
+
+
+def _probe_r06_a_target_without_an_entry_is_left_out(module, context) -> None:
+    """G9's own assertion: a call row whose target has no entry in the table adds nothing, at any depth."""
+    functions = {"fx.Q.B": {"calls": [{"line": 1, "targets": ["fx.Q.Y"]}, {"line": 2, "targets": ["fx.Q.Gone"]}]},
+                 "fx.Q.Y": {"calls": [{"line": 3, "targets": ["fx.Q.Gone"]}]}}
+    for depth in (0, 1, 2):
+        assert module._region("fx.Q.B", functions, depth=depth) == ({"fx.Q.B"} if depth == 0
+                                                                   else {"fx.Q.B", "fx.Q.Y"}), depth
+    assert module._region("fx.Q.Gone", functions, depth=2) == set()
+
+
+THE_INDEX_GAP_WALKED_IN_REGION = Mutation(
+    name="_region records a target with no entry (the index-gap guard dropped)",
+    target="facts",
+    old="        if name not in functions:\n            continue\n        if name in shallowest and shallowest[name] <= d:\n",
+    new="        if name in shallowest and shallowest[name] <= d:\n",
+    test="test_r06_a_target_without_an_entry_is_left_out",
+    probe=_probe_r06_a_target_without_an_entry_is_left_out,
+    note="a target the table has no entry for is recorded, and below the bound its calls are read from no entry",
+)
+
+
+THE_FIRST_REACH_KEPT_IN_REGION = Mutation(
+    name="_region keeps the first reach (the shallowest-reach rule dropped)",
+    target="facts",
+    old="        if name in shallowest and shallowest[name] <= d:\n",
+    new="        if name in shallowest:\n",
+    test="test_r06_the_first_registration_is_the_listener_in_both_orders",
+    probe=_probe_r06_the_first_registration_is_found_in_both_orders,
+    note="today's walk: the later row is popped first, and a function it meets at the bound is never walked again",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -8239,6 +8395,8 @@ FACT_MUTATIONS = [
     THE_REGION_NOT_READ_TO_ITS_BOUND,
     NOTHING_ON_THE_LINE_UNQUALIFIED,
     NOTHING_AFTER_OR_ON_THE_LINE_UNQUALIFIED,
+    THE_FIRST_REACH_KEPT_IN_REGION,
+    THE_INDEX_GAP_WALKED_IN_REGION,
 ]
 
 
@@ -8553,3 +8711,96 @@ def test_p4_a_write_on_the_registration_line_is_qualified(tmp_path):
 def test_p4_writes_after_or_on_the_registration_line_are_qualified(tmp_path):
     """G12 (−): a write on the registration's line and the callback's after it, with a cut — qualified."""
     _probe_p4_after_or_on_the_line_is_qualified(facts_mod, _P4Context(tmp_path))
+
+
+# -- R-06 fixtures (the tables, the probe and the mutation row sit above ``FACT_MUTATIONS``) ---------------------
+@pytest.mark.parametrize("order", R06_ORDERS)
+def test_r06_probe_e_reaches_the_write_in_both_orders(order):
+    """G1 (probe E): Wr is two calls below B by the row to Y, so it is in the depth-2 region whichever row comes first."""
+    functions = _r06_probe_e(order)
+    assert facts_mod._region("fx.Pub.B", functions, depth=2) == {"fx.Pub.B", "fx.Pub.C", "fx.Pub.Y", "fx.Pub.Wr"}
+    assert facts_mod._writes_inside(["fx.Pub.B"], functions) == {"fx.Pub.state"}
+
+
+def _r06_reference_region(fn: str, functions: dict, depth: int) -> set[str]:
+    """Every function within ``depth`` calls of ``fn`` by its shortest path: a breadth-first reading, row order free."""
+    level, out = {fn} & set(functions), set()
+    for _ in range(depth + 1):
+        out |= level
+        level = {t for f in level for c in functions[f].get("calls", []) for t in c.get("targets") or []
+                 if t in functions} - out
+    return out
+
+
+def test_r06_the_region_is_the_same_under_every_row_order():
+    """G2 (order independence): a diamond with a back edge, every permutation of every function's rows, depths 1-4 —
+    the region always equals the shortest-path reading."""
+    import itertools
+
+    graph = {"B": ["Y", "C", "D"], "C": ["Y"], "D": ["C", "B"], "Y": ["W"], "W": ["Z"], "Z": []}
+    names = sorted(graph)
+    for perms in itertools.product(*(itertools.permutations(graph[n]) for n in names)):
+        functions = {f"fx.G.{n}": {"calls": [{"line": 1, "targets": [f"fx.G.{t}"]} for t in rows]}
+                     for n, rows in zip(names, perms)}
+        for depth in (1, 2, 3, 4):
+            want = _r06_reference_region("fx.G.B", functions, depth)
+            assert facts_mod._region("fx.G.B", functions, depth=depth) == want, (perms, depth)
+
+
+@pytest.mark.parametrize("order", R06_ORDERS)
+def test_r06_the_reader_side_finds_the_read_in_both_orders(order, tmp_path):
+    """G3 (+, the reader side): r reads kex two calls below h, so the pass holds whichever row comes first."""
+    got = _r06_answers(facts_mod, tmp_path, _r06_reader_table(order))["publish-before-assign"]
+    assert got.passed is True, got.missing
+    assert got.evidence == ("kex is written in publish at line 11, before the listener registration at line 12, and r "
+                            "on the path to sink reads it before it reaches the fault line")
+
+
+def test_r06_the_first_registration_is_the_listener_in_both_orders(tmp_path):
+    """G4 (−, the fail-open): the registration at 12 reaches assign; kex at 13 is after it, in both row orders."""
+    _probe_r06_the_first_registration_is_found_in_both_orders(facts_mod, _P4Context(tmp_path))
+
+
+@pytest.mark.parametrize("order", R06_ORDERS)
+def test_r06_the_callback_writes_are_read_in_both_orders(order, tmp_path):
+    """G5 (−, the callback's writes): assign's write of ready is named after the registration in both orders."""
+    got = _r06_answers(facts_mod, tmp_path, _r06_callback_table(order))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION, got.missing
+
+
+@pytest.mark.parametrize("order", R06_ORDERS)
+def test_r06_a_handed_body_write_is_named_in_both_orders(order, tmp_path):
+    """G6 (−, a handed body): task's write of kex, two calls down, is named in the hand-off clause in both orders."""
+    handoffs = (lambda name: [{"targets": ["fx.Svc.task"], "api": "execute", "executor": "fx.Exec", "line": 11}]
+                if name == "fx.Svc.publish" else [])
+    got = _r06_answers(facts_mod, tmp_path, _r06_handed_table(order), handoffs)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "nothing is published before the registration at line 12: the only write these facts place is ready, in "
+        "assign, the callback its registration at line 12 installs, and ready is the field the fault line reads, so "
+        "its assignment is the window itself; and nothing here places the write of a body handed to execute on Exec "
+        "at line 11: it writes kex, and these facts record the hand-off, so the body is deferred — it runs in another "
+        "context after the call returns, not on the spot in the publisher's own body"), got.missing
+
+
+@pytest.mark.parametrize("order", R06_ORDERS)
+def test_r06_the_close_call_is_found_in_both_orders(order):
+    """G7 (the close calls): cl's close is two calls below the handler, so it is the candidate in both orders."""
+    assert facts_mod._close_call("fx.H.exceptionCaught", _r06_close_table(order)) == (
+        "fx.H.exceptionCaught", "fx.H.cl", 10, "session.close(true)")
+
+
+def test_r06_a_cycle_ends_and_keeps_the_shallowest_reach():
+    """G8 (termination): a cycle a -> b -> a with a shortcut; the walk ends, and c is in at its shallow depth."""
+    functions = {"fx.K.a": {"calls": [{"line": 1, "targets": ["fx.K.b"]}, {"line": 2, "targets": ["fx.K.c"]}]},
+                 "fx.K.b": {"calls": [{"line": 3, "targets": ["fx.K.a"]}, {"line": 4, "targets": ["fx.K.c"]}]},
+                 "fx.K.c": {"calls": [{"line": 5, "targets": ["fx.K.d"]}]},
+                 "fx.K.d": {"calls": [{"line": 6, "targets": ["fx.K.a"]}]}}
+    assert facts_mod._region("fx.K.a", functions, depth=2) == {"fx.K.a", "fx.K.b", "fx.K.c", "fx.K.d"}
+    assert facts_mod._region("fx.K.a", functions, depth=1) == {"fx.K.a", "fx.K.b", "fx.K.c"}
+
+
+def test_r06_a_target_without_an_entry_is_left_out():
+    """G9 (the index gap): a target the table has no entry for is not in the region, and is not walked."""
+    _probe_r06_a_target_without_an_entry_is_left_out(facts_mod, None)

@@ -119,20 +119,28 @@ def _two(name: str) -> str:
 
 
 def _region(fn: str, functions: dict, depth: int = 4) -> set[str]:
-    """The function and everything it reaches over resolved project calls (bounded)."""
-    seen: set[str] = set()
+    """The function and everything it reaches over resolved project calls (bounded).
+
+    Each function is kept at the shallowest depth any path reaches it, and walked again when a later path reaches
+    it shallower (``_region_calls``'s own re-entry rule), so what lies within the bound does not depend on which
+    call row the stack pops first: a function first met at the bound by a long path is still walked from the short
+    one. Each function is walked at most once per depth, so the walk ends.
+    """
+    shallowest: dict[str, int] = {}
     queue = [(fn, 0)]
     while queue:
         name, d = queue.pop()
-        if name in seen or name not in functions:
+        if name not in functions:
             continue
-        seen.add(name)
+        if name in shallowest and shallowest[name] <= d:
+            continue
+        shallowest[name] = d
         if d >= depth:
             continue
         for c in functions[name].get("calls", []):
             for t in c.get("targets") or []:
                 queue.append((t, d + 1))
-    return seen
+    return set(shallowest)
 
 
 def _region_calls(fn: str, functions: dict, depth: int = 2,
