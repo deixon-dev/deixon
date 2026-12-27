@@ -299,12 +299,14 @@ def build_serial_tasks(facts, functions: dict, callers: dict) -> dict[str, bool]
 
 def mark(p, functions: dict, callers: dict[str, set[str]],
          modal: str | None = None, thread_roles: dict | None = None,
-         field_final: dict | None = None, serial_task: dict | None = None) -> tuple[list[str], list[str]]:
-    """(markers, screen_assist) for one proposal. Pure: no mutation."""
+         field_final: dict | None = None, serial_task: dict | None = None,
+         fns: list | None = None) -> tuple[list[str], list[str]]:
+    """(markers, screen_assist) for one proposal. Pure: no mutation. ``fns`` is the function list the rules read;
+    ``None`` reads ``p.functions``."""
     markers: list[str] = []
     assists: list[str] = []
     writers = _writers_of(p)
-    fns = list(getattr(p, "functions", None) or [])
+    fns = list(fns if fns is not None else (getattr(p, "functions", None) or []))
     props = list(getattr(p, "properties", None) or [])
     states = list(getattr(p, "state", None) or [])
     known = functions or {}
@@ -466,17 +468,24 @@ def mark(p, functions: dict, callers: dict[str, set[str]],
     return markers, assists
 
 
-def apply_markers(out: list, facts) -> None:
-    """Attach markers/assists and demote scores in place (before the rank pass reads scores)."""
+def apply_markers(out: list, facts, fns_of: list | None = None) -> None:
+    """Attach markers/assists and demote scores in place (before the rank pass reads scores). ``fns_of``, when given,
+    holds one function list per proposal of ``out``, in order, and each proposal is marked with its own list instead
+    of ``p.functions``: ``propose_slices`` passes each group's functions from before the container-caller climb,
+    because the marker rules are about the functions that access the state, and a container caller reaches it only
+    through the container's methods. A list of another length is refused."""
     functions = getattr(facts, "functions", None) or {}
     callers = caller_map(functions)
     modal = corpus_modal([s for p in out for s in (getattr(p, "state", None) or [])])
     roles = build_thread_roles(facts, functions)
     finality = build_field_finality(functions)
     serial = build_serial_tasks(facts, functions, callers)
-    for p in out:
+    if fns_of is not None and len(fns_of) != len(out):
+        raise ValueError(f"apply_markers: {len(fns_of)} function lists for {len(out)} proposals")
+    for i, p in enumerate(out):
         markers, assists = mark(p, functions, callers, modal=modal, thread_roles=roles,
-                                field_final=finality, serial_task=serial)
+                                field_final=finality, serial_task=serial,
+                                fns=None if fns_of is None else fns_of[i])
         p.markers = markers
         p.screen_assist = assists
         factors = [DEMOTION[m] for m in markers if m in DEMOTION]

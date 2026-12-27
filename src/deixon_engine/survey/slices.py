@@ -309,13 +309,16 @@ innermost function containing them by parsing *that commit's* version of the fil
 (an indentation scan when it does not parse, e.g. Python 2 syntax), and keyed by qualified name.
 Only names present in the current tree count. A renamed function loses its earlier history.
 
-**Known-blind snapshot (named, deferred).** ``_add_container_callers`` still unions, after the
-rank pass, the callers outside a project container's family into ``functions`` (the "container
-callers" shape), so the snapshots computed before that pass — modules, ``needs_composition``,
-claims/``B``, history ``H``, census ``P``, diversity footprints, eligibility and ``relations`` —
-do not see those callers. This is a *named* known-blind snapshot, deferred by the c7e2
-reader-union design decision (D4): joining it to the reader union point is out of scope for that
-change and sits adjacent to the ``_select_kin`` wound (A2) it must not disturb.
+**Both unions before every snapshot.** Two unions widen a group's ``functions`` in the group loop,
+in this order and before anything reads them: the reader union (``_reader_union``), then the
+container callers (``_container_callers_for``), the first callers outside a project container's
+family (the "container callers" shape, Java only). Every snapshot — modules,
+``needs_composition``, claims/``B``, history ``H``, census ``P``, ``relations``, subsystems,
+diversity footprints, eligibility and kin — reads the widened set; there is no post-rank union
+into ``functions``. The one deliberate exception is the dud-family markers
+(``survey/markers.py``): they are handed the group's functions from before the caller climb,
+because a marker is about the functions that access the state and a container caller reaches the
+state only through the container's own methods.
 """
 
 from __future__ import annotations
@@ -656,8 +659,8 @@ class SliceProposal:
     readers: dict = field(default_factory=dict)
     open_questions: list[str] = field(default_factory=list)
     # project containers: per function of a container class's family
-    # whose state the proposal names, its first callers outside the family. They are added to ``functions`` after
-    # the rank pass, so no score, order or id reads them
+    # whose state the proposal names, its first callers outside the family. They join ``functions`` in the group
+    # loop, before the rank pass, so every snapshot reads them (the markers excepted: module docstring)
     container_callers: dict = field(default_factory=dict)
     # per container caller, the receivers it calls the container
     # through, as written (``openStatements``, a local ``list``): which instance each caller uses, as a label only
@@ -2084,10 +2087,12 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         sources["node_init"] = (f"node lifecycle: {node_init_dropped} race candidate(s) dropped as $init-only, "
                                 f"{node_init_signals} caller-vs-caller signal(s) dropped as $init-only")
 
-    # the reader union is precomputed once, before the group loop, so every snapshot downstream
-    # (modules, needs_composition, claims/B, history H, census P, relations, subsystems, diversify
-    # footprints, eligibility) reads the unioned set with no rebuild pass and no stale-copy risk
+    # the reader union and the container call graph are precomputed once, before the group loop, so
+    # every snapshot downstream (modules, needs_composition, claims/B, history H, census P, relations,
+    # subsystems, diversify footprints, eligibility) reads the unioned set with no rebuild pass and no
+    # stale-copy risk
     checked = _reader_union(facts, index, dep, loop_readers)
+    cc_ctx = _container_context(facts)
 
     # ---- grouping
     uf = _UF()
@@ -2117,6 +2122,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         groups.setdefault(uf.find(("sig", i)), []).append(r)
 
     out: list[SliceProposal] = []
+    marker_fns: list[list] = []        # per proposal, in ``out`` order: its functions before the caller climb
     hs: list[float] = []
     for members in groups.values():
         states = sorted(set().union(*(m["states"] for m in members)))
@@ -2136,6 +2142,16 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             extra = {f for s in states for f in checked.get(s) or ()} - set(funcs)
             if extra:
                 funcs = sorted(set(funcs) | extra)
+                involved = sorted(set(funcs) | {w for ws in writers.values() for w in ws})
+        # the container callers, after the reader union (the climb starts from the unioned set) and
+        # before any snapshot; a group with a pattern member gains none, as the pattern track never did.
+        # The markers keep the list from before this step (module docstring)
+        pre_cc = list(funcs)
+        cc_found, cc_holders = {}, {}
+        if cc_ctx is not None and not any(m["signal"].kind == "pattern" for m in members):
+            cc_found, cc_holders = _container_callers_for(funcs, states, facts, cc_ctx)
+            if cc_found:
+                funcs = sorted(set(funcs) | {g for v in cc_found.values() for g in v})
                 involved = sorted(set(funcs) | {w for ws in writers.values() for w in ws})
         contexts = sorted(set().union(*(m["contexts"] for m in members)))
         qids = sorted(set().union(*(m["questions"] for m in members)))
@@ -2271,6 +2287,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
             closed_by=[{"id": q, "question": questions[q].question} for q in shown] if closed else [],
             structure=structure, relations=_relations(facts, struct, involved),
             readers={k: sorted(v) for k, v in sorted(readers.items())}, open_questions=oq,
+            container_callers=cc_found, container_holders=cc_holders,
             score_breakdown=(f"E={E:.3f} (evidence {', '.join(f'{c:.2f}' for c in evidence[:MAX_EVIDENCE])}"
                              + (f", and {len(evidence) - MAX_EVIDENCE} more" if len(evidence) > MAX_EVIDENCE else "")
                              + (f"; race structure S {', '.join(f'{v['factor']:.3f}' for v in structure.values())}"
@@ -2278,8 +2295,9 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
                              + f"); B={B:.2f}; "
                              f"H={H:.3f} (C={hc}, F={hf}); P={P:.3f} (r={r}, r_max={r_max}); "
                              f"score=(E+B)*H*P={score}")))
+        marker_fns.append(pre_cc)
     from .markers import apply_markers
-    apply_markers(out, facts)
+    apply_markers(out, facts, fns_of=marker_fns)
     _mark_floor(out, hs, hist.available)
     for p in out:
         p.subsystems = sorted({_owner(index, x) for x in p.state} | {_owner(index, x) for x in _involved_of(p)})
@@ -2317,7 +2335,6 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         for x, y, how in ((a, b, f"reads {s1}, then writes {s2}"), (b, a, f"{s1} is read before {s2} is written")):
             if not any(r["id"] == y.id and r["how"] == how for r in x.related):
                 x.related.append({"id": y.id, "how": how})
-    _add_container_callers(out, facts)
     try:
         init = _init_track(index)
         sources["init"] = f"{len(init)} lifecycle-initialisation candidate(s)" if index.language == "python" \
@@ -2534,15 +2551,13 @@ def _container_of(name: str, family: dict) -> str | None:
     return None
 
 
-def _add_container_callers(out: list, facts) -> None:
-    """For each race proposal's function in the family of a project container (``_derived["containers"]``: Java
-    only) whose state the proposal names, the first callers outside that family, found through the call graph and
-    climbing through the family's own functions. Recorded in ``container_callers`` and added to ``functions``. Runs
-    after the rank pass: it moves no score, order or id."""
+def _container_context(facts) -> tuple[dict, dict] | None:
+    """The project containers' families and the reverse call graph, once per run, or ``None`` when the tree has no
+    project container (``_derived["containers"]``: Java only), so other languages never reach the climb."""
     derived = getattr(facts, "_derived", None) or {}
     containers = set(derived.get("containers") or ())
     if not containers:
-        return
+        return None
     mro = derived.get("mro") or {}
     family = {k: next((b for b in reversed(mro.get(k) or [k]) if b in containers), k) for k in containers}
     callers: dict[str, set] = {}
@@ -2550,35 +2565,41 @@ def _add_container_callers(out: list, facts) -> None:
         for c in d.get("calls", ()):
             for t in c.get("targets", ()):
                 callers.setdefault(t, set()).add(q)
-    for p in out:
-        if p.track == "pattern":
+    return family, callers
+
+
+def _container_callers_for(functions, state, facts, ctx) -> tuple[dict, dict]:
+    """For each of ``functions`` in the family of a project container whose state is in ``state``, the first callers
+    outside that family, found through the call graph and climbing through the family's own functions:
+    ``(container_callers, container_holders)``. Called from the group loop of ``propose_slices`` after the reader
+    union and before the snapshots (module docstring, "Both unions before every snapshot")."""
+    family, callers = ctx
+    held = {k for s in state if (k := _container_of(s, family))}
+    found: dict[str, list] = {}
+    for f in functions:
+        k = _container_of(f, family)
+        if k not in held:
             continue
-        held = {k for s in p.state if (k := _container_of(s, family))}
-        found: dict[str, list] = {}
-        for f in p.functions:
-            k = _container_of(f, family)
-            if k not in held:
-                continue
-            outside, seen, work = set(), {f}, [f]
-            while work:
-                for g in callers.get(work.pop(), ()):
-                    if _container_of(g, family) == k:
-                        if g not in seen:
-                            seen.add(g)
-                            work.append(g)
-                    else:
-                        outside.add(g)
-            if outside:
-                found[f] = sorted(outside)
-        if found:
-            p.container_callers = found
-            p.functions = sorted(set(p.functions) | {g for v in found.values() for g in v})
-            p.container_holders = {g: hs for g in sorted({g for v in found.values() for g in v})
-                                   if (hs := container_holders(facts, g, held, family))}
+        outside, seen, work = set(), {f}, [f]
+        while work:
+            for g in callers.get(work.pop(), ()):
+                if _container_of(g, family) == k:
+                    if g not in seen:
+                        seen.add(g)
+                        work.append(g)
+                else:
+                    outside.add(g)
+        if outside:
+            found[f] = sorted(outside)
+    holders: dict = {}
+    if found:
+        holders = {g: hs for g in sorted({g for v in found.values() for g in v})
+                   if (hs := container_holders(facts, g, held, family))}
+    return found, holders
 
 
 def _reader_union(facts, index, dep, loop_readers: dict | None = None) -> dict[str, set[str]]:
-    """The reader-union precompute (module docstring, "Known-blind snapshot", and the ``readers`` field):
+    """The reader-union precompute (module docstring, "Both unions before every snapshot", and the ``readers`` field):
     for every state, the verified read-side functions of the race candidates' recorded accesses
     (``.$init`` dropped, deployment-dead reads dropped via ``dead_reason`` — the same filters the
     post-rank pass used) plus the surviving loop candidates' ``c.readers`` verbatim, passed through
