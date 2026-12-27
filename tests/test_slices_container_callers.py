@@ -4,7 +4,7 @@ enumerated amount; the membership and the markers do not.
 
 Fixtures: ``tests/fixtures/java/container`` (``ct.*``, one package), ``container_snapshot`` (``fs.*``, two
 packages), ``container_render`` (``fr.*``, a renderer-only reader) and ``container_pattern`` (``fp.*``, a
-pattern-track proposal). The ``MUTATIONS`` rows at the bottom replay the design's bite proof: each patches one
+pattern-track proposal) and ``container_mixed`` (``fm.*``, one group with a pattern member and a race member). The ``MUTATIONS`` rows at the bottom replay the design's bite proof: each patches one
 anchor of a symlinked copy of the engine and runs the test it names in a subprocess."""
 
 from __future__ import annotations
@@ -189,6 +189,7 @@ def test_o1a_call_holder_reads_the_receiver_as_written():
 FS = JAVA / "container_snapshot"
 FR = JAVA / "container_render"
 FP = JAVA / "container_pattern"
+FM = JAVA / "container_mixed"
 
 
 @pytest.fixture(scope="module")
@@ -204,6 +205,11 @@ def fr_inp():
 @pytest.fixture(scope="module")
 def fp_inp():
     return java_inputs(FP)
+
+
+@pytest.fixture(scope="module")
+def fm_inp():
+    return java_inputs(FM)
 
 
 def test_cross_package_callers_join_the_snapshots_golden(fs_inp):
@@ -334,8 +340,13 @@ def test_apply_markers_refuses_a_function_list_of_another_length():
     ps = [SimpleNamespace(id=f"p{i}", state=[f"m.C.s{i}"], functions=[f"m.C.f{i}"], properties=[], signals=[],
                           score=1.0, score_raw=1.0, writers={}, demotion="", markers=[], screen_assist=[])
           for i in range(2)]
-    with pytest.raises(ValueError, match="1 function lists for 2 proposals"):
-        markers.apply_markers(ps, SimpleNamespace(functions={}), fns_of=[["m.C.f0"]])
+    # a short list and an over-long one are both refused, each by the length check itself: any other exception
+    # (a short list's index running out) fails the assertion, not the test's setup
+    for fns_of, n in (([["m.C.f0"]], 1), ([["m.C.f0"], ["m.C.f1"], ["m.C.f2"]], 3)):
+        with pytest.raises(Exception) as exc:
+            markers.apply_markers(ps, SimpleNamespace(functions={}), fns_of=fns_of)
+        assert exc.type is ValueError, f"{n} lists for 2 proposals: {exc.type.__name__}, not the refusal"
+        assert str(exc.value) == f"apply_markers: {n} function lists for 2 proposals"
 
 
 def test_apply_markers_hands_each_proposal_its_own_list(monkeypatch):
@@ -365,6 +376,19 @@ def test_a_pattern_proposal_on_a_container_state_gains_nothing(fp_inp):
     assert off["fp.Bag.size"] == p
 
 
+def test_a_mixed_pattern_and_race_group_gains_nothing(fm_inp):
+    """One group with a race member and a pattern member on ``fm.Bag.size``: one pattern member is enough to keep
+    the callers out (the guard is ``any``, not ``all``), though ``Holder.track`` and ``Holder.clear`` call in."""
+    off, on = _off_on(fm_inp, FM)
+    assert set(on) == {"fm.Bag.size"}, "the fixture no longer yields the one mixed proposal"
+    p = on["fm.Bag.size"]
+    assert {"pattern", "race"} <= {s["kind"] for s in p["signals"]}, "the group is no longer mixed"
+    assert p["track"] == "pattern"
+    assert p["container_callers"] == {} and p["container_holders"] == {}
+    assert p["functions"] == ["fm.Bag.push", "fm.Bag.reset"]
+    assert off["fm.Bag.size"] == p
+
+
 # ------------------------------------------------------------------ the climb runs after the reader union
 
 def test_the_climb_starts_from_the_reader_union(fs_inp, monkeypatch):
@@ -381,7 +405,7 @@ def test_the_climb_starts_from_the_reader_union(fs_inp, monkeypatch):
     monkeypatch.setattr(slices, "_reader_union", widened)
     p = next(p for p in _proposals(fs_inp, FS) if p["state"] == ["fs.store.Bag.size"])
     assert "fs.store.Bag.ready" in p["functions"]
-    assert p["container_callers"]["fs.store.Bag.ready"] == ["fs.app.Holder.ping"]
+    assert p["container_callers"].get("fs.store.Bag.ready") == ["fs.app.Holder.ping"]
     assert "fs.app.Holder.ping" in p["functions"]
 
 
@@ -417,6 +441,10 @@ MUTATIONS = {
         "survey/slices.py",
         [(_LOOP_GUARD, '        if cc_ctx is not None:\n')],
         "test_a_pattern_proposal_on_a_container_state_gains_nothing"),
+    "pattern-guard-any-to-all": (
+        "survey/slices.py",
+        [(_LOOP_GUARD, _LOOP_GUARD.replace("not any(", "not all("))],
+        "test_a_mixed_pattern_and_race_group_gains_nothing"),
     "markers-read-the-widened-functions": (
         "survey/slices.py",
         [("    apply_markers(out, facts, fns_of=marker_fns)\n", "    apply_markers(out, facts)\n")],
@@ -441,6 +469,11 @@ MUTATIONS = {
         [('        raise ValueError(f"apply_markers: {len(fns_of)} function lists for {len(out)} proposals")\n',
           "        pass\n")],
         "test_apply_markers_refuses_a_function_list_of_another_length"),
+    "length-refusal-short-only": (
+        "survey/markers.py",
+        [("    if fns_of is not None and len(fns_of) != len(out):\n",
+          "    if fns_of is not None and len(fns_of) < len(out):\n")],
+        "test_apply_markers_refuses_a_function_list_of_another_length"),
 }
 
 
@@ -448,7 +481,8 @@ def test_mutations_are_rows_with_unique_anchors_and_named_tests():
     assert set(MUTATIONS) == {"callers-join-after-the-rank-pass", "callers-join-after-the-rank-pass-ct",
                               "pattern-guard-dropped", "markers-read-the-widened-functions",
                               "markers-read-the-widened-functions-pin", "marker-lists-out-of-order",
-                              "climb-before-the-reader-union", "length-refusal-dropped"}
+                              "climb-before-the-reader-union", "length-refusal-dropped",
+                              "pattern-guard-any-to-all", "length-refusal-short-only"}
     for name, (rel, edits, selection) in MUTATIONS.items():
         text = (REPO / "src" / "deixon_engine" / rel).read_text()
         for old, new in edits:
