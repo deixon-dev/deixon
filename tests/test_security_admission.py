@@ -8053,7 +8053,7 @@ A_PLAIN_CALL_TO_AN_INSTALLED_BODY_NOT_CUT = Mutation(
 THE_RACED_FIELD_CLAIM_KEPT_PAST_THE_BOUND = Mutation(
     name="the only-state claim kept past the bound (the qualified raced-before branch dropped)",
     target="facts",
-    old="            if raced and any(s == raced for (s, _ln) in before) and cut:\n",
+    old="            if raced and not published and any(s == raced for (s, _ln) in before) and cut:\n",
     new="            if False:\n",
     test="test_p4_the_raced_field_written_before_is_qualified",
     probe=_probe_p4_the_raced_field_before_is_qualified,
@@ -8928,6 +8928,149 @@ T4_A_PLACED_REGISTRATION_BODY_SKIPPED = Mutation(
 )
 
 
+# -- R-07: "the only state" is said only when no other state is written before the registration (0.8.0) -------------
+
+R07_READY, R07_KEX = "fx.Svc.ready", "fx.Svc.kex"
+
+
+def _r07_write(state: str, line: int) -> dict:
+    return {"line": line, "rw": "write", "state": state}
+
+
+def _r07_uncut_table(*writes: tuple) -> dict:
+    """The P3 table with ``publish``'s own writes set to ``writes`` and a sink that reads only ready (the raced field)
+    at 45, so a kex written before the registration is read by nothing on the way to the fault line."""
+    functions = _p3_functions([_p3_read(R07_READY, 45)])
+    functions["fx.Svc.publish"]["accesses"] = [_r07_write(s, ln) for s, ln in writes]
+    return functions
+
+
+def _r07_cut_table() -> dict:
+    """Amendment A's G9 table (ready written by publish at 11, a kex write three calls down, so the walk is cut), with
+    kex also written by publish at 11 and a sink that reads only ready."""
+    functions = _p4_raced_before_table()
+    functions["fx.Svc.publish"]["accesses"].append(_r07_write(R07_KEX, 11))
+    functions["fx.Svc.sink"]["accesses"] = [_p3_read(R07_READY, 45)]
+    return functions
+
+
+R07_KEX_UNREAD = ("kex is written before the registration, but nothing on the path to sink reads it before the fault "
+                  "line: the guard does not validate it")
+R07_ONLY_READY = ("the only state publish's region writes before the registration is ready, the field the fault line "
+                  "reads: the assignment is the window itself, not a state published before it")
+
+
+def _probe_r07_the_raced_field_beside_another_is_not_the_only_state(module, context) -> None:
+    """G1, no cut: publish writes kex and ready at 11, before the registration at 12, and nothing reads kex. The
+    refusal names kex as written and unread; it does not say ready is the only state written before."""
+    got = _p4_answer(module, Path(context.root), _r07_uncut_table((R07_KEX, 11), (R07_READY, 11)))
+    assert got.passed is False, got.evidence
+    assert got.missing == R07_KEX_UNREAD, got.missing
+
+
+def _probe_r07_the_raced_field_beside_another_is_not_the_one_state(module, context) -> None:
+    """G2, with a cut: the same two writes on Amendment A's G9 table. The refusal names kex, and keeps the bound."""
+    got = _p4_answer(module, Path(context.root), _r07_cut_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == f"{R07_KEX_UNREAD}; and {P4_BOUND}a2's call to a3 at line 55", got.missing
+
+
+def _probe_r07_the_raced_field_alone_is_the_only_state(module, context) -> None:
+    """G3, the control: publish writes only ready at 11. The sentence is true there, and is kept byte for byte."""
+    got = _p4_answer(module, Path(context.root), _r07_uncut_table((R07_READY, 11)))
+    assert got.passed is False, got.evidence
+    assert got.missing == R07_ONLY_READY, got.missing
+
+
+R07_THE_ONLY_STATE_BESIDE_ANOTHER = Mutation(
+    name="'the only state' said with another state written before the registration (the uncut guard dropped)",
+    target="facts",
+    old="            elif raced and not published and any(s == raced for (s, _ln) in before):\n",
+    new="            elif raced and any(s == raced for (s, _ln) in before):\n",
+    test="test_r07_the_raced_field_beside_another_is_not_the_only_state",
+    probe=_probe_r07_the_raced_field_beside_another_is_not_the_only_state,
+    note="kex and ready both written at 11: the refusal said ready was the only state written before",
+)
+
+R07_THE_ONE_STATE_BESIDE_ANOTHER = Mutation(
+    name="'the one state' said with another state written before the registration (the cut guard dropped)",
+    target="facts",
+    old="            if raced and not published and any(s == raced for (s, _ln) in before) and cut:\n",
+    new="            if raced and any(s == raced for (s, _ln) in before) and cut:\n",
+    test="test_r07_the_raced_field_beside_another_is_not_the_one_state",
+    probe=_probe_r07_the_raced_field_beside_another_is_not_the_one_state,
+    note="the same two writes with a cut: the refusal said ready was the one state written within the bound",
+)
+
+R07_THE_ONLY_STATE_NEVER_SAID = Mutation(
+    name="'the only state' never said (the uncut raced-before branch dropped)",
+    target="facts",
+    old="            elif raced and not published and any(s == raced for (s, _ln) in before):\n",
+    new="            elif False:\n",
+    test="test_r07_the_raced_field_alone_is_the_only_state",
+    probe=_probe_r07_the_raced_field_alone_is_the_only_state,
+    note="ready alone written before: the true sentence is replaced by one that says nothing of the window",
+)
+
+
+def _r07_called_writer(functions: dict, line: int) -> dict:
+    """``publish`` calls a1 at 11, before the registration at 12, and a1 writes kex at ``line``."""
+    functions["fx.Svc.publish"]["calls"].insert(0, _p4_call(11, "fx.Svc.a1"))
+    functions["fx.Svc.a1"] = _p4_fn(line - 1, writes=[line])
+    return functions
+
+
+def _r07_called_uncut_table() -> dict:
+    """G5: publish writes ready itself at 11, and kex is written by a1, which publish calls at 11; nothing reads kex."""
+    return _r07_called_writer(_r07_uncut_table((R07_READY, 11)), 53)
+
+
+def _r07_called_cut_table() -> dict:
+    """G6: Amendment A's G9 table (ready by publish at 11, the walk cut at a2's call to a3), with a1, which publish
+    calls at 11, also writing kex, and a sink that reads only ready."""
+    functions = _p4_raced_before_table()
+    functions["fx.Svc.a1"]["accesses"].append(_r07_write(R07_KEX, 52))
+    functions["fx.Svc.sink"]["accesses"] = [_p3_read(R07_READY, 45)]
+    return functions
+
+
+def _probe_r07_a_state_written_in_a_called_function_is_named(module, context) -> None:
+    """G5, no cut: the other state is written in a function publish calls, not by publish: kex is still named."""
+    got = _p4_answer(module, Path(context.root), _r07_called_uncut_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == R07_KEX_UNREAD, got.missing
+
+
+def _probe_r07_a_state_written_in_a_called_function_is_named_with_the_bound(module, context) -> None:
+    """G6, with a cut: kex written by a1 within the bound is named, and the bound clause is kept."""
+    got = _p4_answer(module, Path(context.root), _r07_called_cut_table())
+    assert got.passed is False, got.evidence
+    assert got.missing == f"{R07_KEX_UNREAD}; and {P4_BOUND}a2's call to a3 at line 55", got.missing
+
+
+R07_THE_ONLY_STATE_COUNTS_ONLY_OWN_WRITES = Mutation(
+    name="'the only state' said when the other state is written in a called function (the uncut guard narrowed)",
+    target="facts",
+    old="            elif raced and not published and any(s == raced for (s, _ln) in before):\n",
+    new=("            elif raced and not [p for p in published if p[3] == publisher] "
+         "and any(s == raced for (s, _ln) in before):\n"),
+    test="test_r07_a_state_written_in_a_called_function_is_named",
+    probe=_probe_r07_a_state_written_in_a_called_function_is_named,
+    note="the guard counts only publish's own writes; kex written by a1 at the call on 11 no longer stops the claim",
+)
+
+R07_THE_ONE_STATE_COUNTS_ONLY_OWN_WRITES = Mutation(
+    name="'the one state' said when the other state is written in a called function (the cut guard narrowed)",
+    target="facts",
+    old="            if raced and not published and any(s == raced for (s, _ln) in before) and cut:\n",
+    new=("            if raced and not [p for p in published if p[3] == publisher] "
+         "and any(s == raced for (s, _ln) in before) and cut:\n"),
+    test="test_r07_a_state_written_in_a_called_function_is_named_with_the_bound",
+    probe=_probe_r07_a_state_written_in_a_called_function_is_named_with_the_bound,
+    note="the same narrowing with a cut: kex written by a1 within the bound no longer stops 'the one state'",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -9003,6 +9146,11 @@ FACT_MUTATIONS = [
     T4_THE_HANDINGS_IN_WALK_ORDER,
     T4_THE_HAND_OFFS_AFTER_THE_ROWS,
     T4_A_PLACED_REGISTRATION_BODY_SKIPPED,
+    R07_THE_ONLY_STATE_BESIDE_ANOTHER,
+    R07_THE_ONE_STATE_BESIDE_ANOTHER,
+    R07_THE_ONLY_STATE_NEVER_SAID,
+    R07_THE_ONLY_STATE_COUNTS_ONLY_OWN_WRITES,
+    R07_THE_ONE_STATE_COUNTS_ONLY_OWN_WRITES,
 ]
 
 
@@ -9655,3 +9803,65 @@ def test_t4_a_placed_registration_body_is_named(tmp_path):
     got = _p4_answer(facts_mod, tmp_path, functions, rows)
     assert got.passed is False, got.evidence
     assert got.missing == T4_PLACED_REGISTRATION_BODY, got.missing
+
+
+def test_r07_the_raced_field_beside_another_is_not_the_only_state(tmp_path):
+    """kex and ready written before the registration, kex read by nothing: kex is named, ready is not 'the only'."""
+    _probe_r07_the_raced_field_beside_another_is_not_the_only_state(facts_mod, _P4Context(tmp_path))
+
+
+def test_r07_the_raced_field_beside_another_is_not_the_one_state(tmp_path):
+    """The same two writes with a cut: kex is named, with the bound, and ready is not 'the one state'."""
+    _probe_r07_the_raced_field_beside_another_is_not_the_one_state(facts_mod, _P4Context(tmp_path))
+
+
+def test_r07_the_raced_field_alone_is_the_only_state(tmp_path):
+    """Only ready written before the registration: 'the only state' is true, and kept byte for byte."""
+    _probe_r07_the_raced_field_alone_is_the_only_state(facts_mod, _P4Context(tmp_path))
+
+
+def test_r07_the_raced_field_before_and_another_after_is_the_only_state(tmp_path):
+    """ready at 11 and kex at 13, after the registration at 12: ready is the only state written before, and the
+    sentence says so byte for byte; a later write of another state does not make it false."""
+    got = _p4_answer(facts_mod, tmp_path, _r07_uncut_table((R07_READY, 11), (R07_KEX, 13)))
+    assert got.passed is False, got.evidence
+    assert got.missing == R07_ONLY_READY, got.missing
+
+
+def test_r07_a_state_written_in_a_called_function_is_named(tmp_path):
+    """ready by publish at 11, kex by a1, which publish calls at 11: kex is named, and ready is not 'the only'."""
+    _probe_r07_a_state_written_in_a_called_function_is_named(facts_mod, _P4Context(tmp_path))
+
+
+def test_r07_a_state_written_in_a_called_function_is_named_with_the_bound(tmp_path):
+    """The same shape with a cut: kex is named with the bound, and ready is not 'the one state'."""
+    _probe_r07_a_state_written_in_a_called_function_is_named_with_the_bound(facts_mod, _P4Context(tmp_path))
+
+
+def test_r07_the_fall_through_keeps_the_reader_cut_clause(tmp_path):
+    """ready and kex written before the registration, kex read only past the reader side's bound: the refusal now
+    reached names kex and appends the reader-cut clause, naming z's call to r; with kex written by publish itself and
+    with kex written by a1, which publish calls at 11, the sentence is the same, byte for byte."""
+    own = _ama_reader_chain(3)
+    own["fx.Svc.publish"]["accesses"].append(_r07_write(R07_READY, 11))
+    called = _r07_called_writer(_ama_reader_chain(3), 31)
+    called["fx.Svc.publish"]["accesses"] = [_r07_write(R07_READY, 11)]
+    for functions in (own, called):
+        got = _r06_answers(facts_mod, tmp_path, functions)["publish-before-assign"]
+        assert got.passed is False, got.evidence
+        assert got.missing == R07_KEX_UNREAD + AMA_READER_CLAUSE + "z's call to r at line 57", got.missing
+
+
+def test_r07_the_raced_field_before_and_another_after_is_the_one_state(tmp_path):
+    """G4's twin with a cut: Amendment A's G9 table, with kex also written by publish at 13, after the registration at
+    12. ready is the one state written before it within the bound, and the sentence says so byte for byte, the bound
+    clause kept; a later write of another state does not make it false."""
+    functions = _p4_raced_before_table()
+    functions["fx.Svc.publish"]["accesses"].append(_r07_write(R07_KEX, 13))
+    functions["fx.Svc.sink"]["accesses"] = [_p3_read(R07_READY, 45)]
+    got = _p4_answer(facts_mod, tmp_path, functions)
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "the one state written before the registration within two calls of publish is ready, the field the fault line "
+        f"reads: the assignment is the window itself, not a state published before it; and {P4_BOUND}a2's call to a3 "
+        "at line 55"), got.missing

@@ -1195,11 +1195,13 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             nothing = (f"nothing these facts place within two calls of {_short(publisher)} is published" if cut else
                        "nothing is published")
             read_to = ", read two calls deep," if cut else ""
-            if raced and any(s == raced for (s, _ln) in before) and cut:
+            # "the one state" and "the only state" claim the raced field is all that is written before the registration,
+            # so they speak only when no other state is (``published``); otherwise ``elif published`` names those
+            if raced and not published and any(s == raced for (s, _ln) in before) and cut:
                 missing = (f"the one state written before the registration within two calls of {_short(publisher)} is "
                            f"{_short(raced)}, the field the fault line reads: the assignment is the window itself, "
                            f"not a state published before it")
-            elif raced and any(s == raced for (s, _ln) in before):
+            elif raced and not published and any(s == raced for (s, _ln) in before):
                 missing = (f"the only state {_short(publisher)}'s region writes before the registration is "
                            f"{_short(raced)}, the field the fault line reads: the assignment is the window itself, "
                            f"not a state published before it")
