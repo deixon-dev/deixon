@@ -62,6 +62,7 @@ from ..refine.questions import (CHOICES_HINT, QuestionLog, QuestionRefused, _one
                                question_form)
 from .text_forms import DISCUSS_REASON, _asks_help, elicit_text, send_form
 from ..gates import OverconstrainedModel, check_alloy, check_tla
+from ..hints import append_hint
 from ..index.concurrency import concurrency_facts as static_concurrency_facts
 from ..index.python import build_index
 
@@ -1759,6 +1760,11 @@ def _refusal(exc: Refusal) -> dict:
     is idempotent, so a run a step already closed (a declared ceiling refuses and closes) reports what that
     close decided. With no run bound (a tool outside ``_needs_run``) the body is the refusal alone."""
     out = {"refused": type(exc).__name__, "reason": str(exc)}
+    # G1-2: append one [deixon-hint] line strictly after the verbatim solver/engine
+    # output block when a covered class matched (silence otherwise). The pre-delimiter
+    # bytes -- ``str(exc)`` -- are untouched; the hint is the response appendage only,
+    # never the run-close reason below.
+    out["reason"] = append_hint(out["reason"])
     if isinstance(exc, OverconstrainedModel):
         out["core"] = {k: [asdict(f) for f in v] for k, v in exc.core.items()}
     if _INNER_CALL.get():
