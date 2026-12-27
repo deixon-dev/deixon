@@ -615,7 +615,7 @@ def _close_sites(handler: str, functions: dict) -> list[tuple]:
     of them. Written against the region directly so the count means the same before and after the repair.
     """
     out = []
-    for f in sorted(facts_mod._region(handler, functions, depth=2)):
+    for f in sorted(facts_mod._region(handler, functions, depth=2, bound=[])):
         for c in functions[f].get("calls", []):
             # the same boundary the fact reads: a word-char-prefixed ``close`` (``disclose(``, ``enclose(``) is
             # not a close, and ``closeNow(`` is one — spelled out here, not read from the fact, so the count
@@ -636,12 +636,12 @@ def _abort_over_orders(root: Path, handler: str = CLOSING_HANDLER) -> list:
     from deixon_engine.index.java import java_inputs
     inputs = java_inputs(root)
     functions = inputs.facts.functions
-    orders = _orders(sorted(facts_mod._region(handler, functions, depth=2)))
+    orders = _orders(sorted(facts_mod._region(handler, functions, depth=2, bound=[])))
     real_region = facts_mod._region
     facts = []
     try:
         for order in orders:
-            facts_mod._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            facts_mod._region = lambda fn, fns, depth=4, bound=None, _o=order: _Pinned(_o)
             facts.append(facts_mod.abort_path(inputs, ACTORS))
     finally:
         facts_mod._region = real_region
@@ -968,14 +968,14 @@ def test_the_pinned_witness_is_stable_whatever_order_the_candidates_arrive_in(tm
     from deixon_engine.index.java import java_inputs
     inputs = java_inputs(root)
     functions = inputs.facts.functions
-    members = sorted(facts_mod._region(DISPATCH_ACTORS["dispatch"], functions, depth=2))
+    members = sorted(facts_mod._region(DISPATCH_ACTORS["dispatch"], functions, depth=2, bound=[]))
     assert len(members) >= 2, members                      # the pinned target's region really offers a choice
     orders = _orders(members)
     real_region = facts_mod._region
     witnesses = []
     try:
         for order in orders:
-            facts_mod._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            facts_mod._region = lambda fn, fns, depth=4, bound=None, _o=order: _Pinned(_o)
             got = facts_mod.abort_path(inputs, DISPATCH_ACTORS, root=root)
             assert got.passed is True, (got.evidence, got.missing)
             witnesses.append(got.evidence)
@@ -1295,16 +1295,17 @@ THE_PIN_VALIDATION_DROPPED = Mutation(
         '        return (None, f"the pinned dispatch {pin} names no function of this tree")\n'
         '    if not pin.endswith(".exceptionCaught"):\n'
         '        return (None, f"the pinned dispatch {pin} is not named exceptionCaught")\n'
-        "    close = _close_call(pin, functions)\n"
-        "    if close is None:\n"
-        '        return (None, f"the pinned dispatch {pin} reaches no close")\n',
+        "    pin_cut: list = []\n"
+        "    close = _close_call(pin, functions, bound=pin_cut)\n"
+        "    if close is None:\n",
     new="    if pin not in functions:\n"
         '        pin = sorted(n for n in functions if n.endswith(".exceptionCaught"))[0]\n'
-        "    close = _close_call(pin, functions)\n"
+        "    pin_cut: list = []\n"
+        "    close = _close_call(pin, functions, bound=pin_cut)\n"
         "    if close is None:\n"
         '        cands = sorted(n for n in functions if n.endswith(".exceptionCaught"))\n'
         "        pin = cands[0]\n"
-        "        close = _close_call(pin, functions)\n"
+        "        close = _close_call(pin, functions, bound=pin_cut)\n"
         "    if close is None:\n"
         '        return (None, f"the pinned dispatch {pin} reaches no close")\n',
     test="test_a_pin_that_reaches_no_close_is_misnamed_or_names_nothing_fails",
@@ -1328,8 +1329,9 @@ THE_ANY_RETHROW_ACCEPTED = Mutation(
 THE_PIN_TARGET_UNCITED = Mutation(
     name="the pinned target uncited (the first same-named function cited instead of the pin)",
     target="facts",
-    old="    close = _close_call(pin, functions)\n",
-    new='    close = _close_call(sorted(n for n in functions if n.endswith(".exceptionCaught"))[0], functions)\n',
+    old="    close = _close_call(pin, functions, bound=pin_cut)\n",
+    new=('    close = _close_call(sorted(n for n in functions if n.endswith(".exceptionCaught"))[0], functions, '
+         'bound=pin_cut)\n'),
     test="test_the_pinned_witness_is_stable_whatever_order_the_candidates_arrive_in",
     probe=_probe_pinned_witness_stable,
 )
@@ -6290,12 +6292,12 @@ def _probe_the_abort_witness_does_not_move(module, context) -> None:
     root = _closing_tree(context.root)
     inputs = java_inputs(root)
     functions = inputs.facts.functions
-    orders = _orders(sorted(module._region(CLOSING_HANDLER, functions, depth=2)))
+    orders = _orders(sorted(module._region(CLOSING_HANDLER, functions, depth=2, bound=[])))
     real_region = module._region
     witnesses = []
     try:
         for order in orders:
-            module._region = lambda fn, fns, depth=4, _o=order: _Pinned(_o)
+            module._region = lambda fn, fns, depth=4, bound=None, _o=order: _Pinned(_o)
             fact = module.abort_path(inputs, ACTORS)
             assert fact.passed is True, fact.evidence
             witnesses.append(fact.evidence)
@@ -6309,12 +6311,12 @@ def _probe_the_abort_witness_does_not_move(module, context) -> None:
 THE_WITNESS_READ_OFF_A_SET = Mutation(
     name="the abort witness taken from the region's set again (a different site per run — the finding)",
     target="facts",
-    old=("    calls = _close_calls(n, functions)\n"
+    old=("    calls = _close_calls(n, functions, bound=bound)\n"
          "    if not calls:\n"
          "        return None\n"
          "    own = [c for c in calls if c[1] == n]\n"
          "    return sorted(own or calls, key=lambda c: _close_order(c, functions))[0]\n"),
-    new=("    for f in _region(n, functions, depth=2):\n"
+    new=("    for f in _region(n, functions, depth=2, bound=[]):\n"
          '        for c in functions[f].get("calls", []):\n'
          '            if (c.get("method") == "close" or _CLOSE.search(c.get("text") or "")\n'
          '                    or c.get("method") == "closeNow"):\n'
@@ -8302,8 +8304,8 @@ def _probe_r06_the_first_registration_is_found_in_both_orders(module, context) -
     for i, order in enumerate(R06_ORDERS):
         got = _r06_answers(module, Path(context.root) / str(i), _r06_two_registrations_table(order))
         assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
-        assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, (order,
-                                                                               got["publish-before-assign"].missing)
+        assert got["publish-before-assign"].missing == R08B_FIRST_REGISTRATION_CALLBACK_CUT, (
+            order, got["publish-before-assign"].missing)
         assert got["async-transport"].passed is False, (order, got["async-transport"].evidence)
         assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
 
@@ -8313,9 +8315,9 @@ def _probe_r06_a_target_without_an_entry_is_left_out(module, context) -> None:
     functions = {"fx.Q.B": {"calls": [{"line": 1, "targets": ["fx.Q.Y"]}, {"line": 2, "targets": ["fx.Q.Gone"]}]},
                  "fx.Q.Y": {"calls": [{"line": 3, "targets": ["fx.Q.Gone"]}]}}
     for depth in (0, 1, 2):
-        assert module._region("fx.Q.B", functions, depth=depth) == ({"fx.Q.B"} if depth == 0
+        assert module._region("fx.Q.B", functions, depth=depth, bound=[]) == ({"fx.Q.B"} if depth == 0
                                                                    else {"fx.Q.B", "fx.Q.Y"}), depth
-    assert module._region("fx.Q.Gone", functions, depth=2) == set()
+    assert module._region("fx.Q.Gone", functions, depth=2, bound=[]) == set()
 
 
 THE_INDEX_GAP_WALKED_IN_REGION = Mutation(
@@ -8326,6 +8328,7 @@ THE_INDEX_GAP_WALKED_IN_REGION = Mutation(
     test="test_r06_a_target_without_an_entry_is_left_out",
     probe=_probe_r06_a_target_without_an_entry_is_left_out,
     note="a target the table has no entry for is recorded, and below the bound its calls are read from no entry",
+    expect=(AssertionError, KeyError),
 )
 
 
@@ -8494,8 +8497,8 @@ A_CALL_ANOTHER_READER_WALK_READ_LISTED = Mutation(
 A_HANDED_BODY_IN_THE_REGION_LISTED_AS_A_CALL = Mutation(
     name="_region's cut marks an argument row as a call (the row's own flag dropped)",
     target="facts",
-    old="        bound.extend((n, c.get(\"line\"), t, c.get(\"status\") == \"arg\", ()) for n in stopped\n",
-    new="        bound.extend((n, c.get(\"line\"), t, False, ()) for n in stopped\n",
+    old="    bound.extend((n, c.get(\"line\"), t, c.get(\"status\") == \"arg\", ()) for n in stopped\n",
+    new="    bound.extend((n, c.get(\"line\"), t, False, ()) for n in stopped\n",
     test="test_ama_the_region_marks_a_body_handed_over_past_its_bound",
     probe=_probe_ama_the_region_marks_a_handed_body,
     note="the lambda handed over at 3 reads as c's call to a lambda's internal name",
@@ -8842,7 +8845,7 @@ T4_A_SECOND_HANDING_COLLAPSED = Mutation(
     name="a second handing of one body dropped again (the body-keyed collapse)",
     target="facts",
     old="            deep = []\n",
-    new=("            if any(h0[\"states\"] == _writes_inside(bodies, functions) for h0 in out):\n"
+    new=("            if any(h0[\"states\"] == _writes_inside(bodies, functions, bound=[]) for h0 in out):\n"
          "                continue\n"
          "            deep = []\n"),
     test="test_t4_every_handing_of_one_body_is_named",
@@ -9071,6 +9074,280 @@ R07_THE_ONE_STATE_COUNTS_ONLY_OWN_WRITES = Mutation(
 )
 
 
+# -- R-08b: every caller of ``_region`` names its cut (fixtures, probes and rows; tests at the end of the file) ----
+
+R08B_ORDERS = (("first", "second"), ("second", "first"))
+R08B_UNDECIDED = (
+    "the registration at line 12 ('future.addListener(f -> { assign(); })') installs a body these facts read only four "
+    "calls deep, without reaching assign there, so whether it installs assign is neither counted nor ruled out; the "
+    "calls past that bound are ")
+R08B_PUBLISH_UNDECIDED = (
+    "kex is written in publish at line 13, before the listener registration at line 14 but not before the registration "
+    "at line 12, which may install assign first: " + R08B_UNDECIDED)
+R08B_ASYNC_UNDECIDED = (
+    "a registration before line 14 may be the one that installs assign, so which registration opens the window is not "
+    "decided by these facts: " + R08B_UNDECIDED)
+R08B_CALLBACK_CLAUSE = (
+    "; and the bodies the registration at line 12 installs are read only two calls deep for the writes listed after "
+    "it, so a write past that bound is neither listed nor ruled out; the calls past it are ")
+R08B_FIRST_REGISTRATION_CALLBACK_CUT = R06_FIRST_REGISTRATION + R08B_CALLBACK_CLAUSE + "cb's call to cc at line 33"
+R08B_NO_HAND = ("no caller of the entry hands the throwable on (no wrapping exception, exceptionCaught or close beside "
+                "the call)")
+R08B_CLOSE_BOUND = ("a close past that bound is neither counted nor ruled out; the calls past it are h1's call to cl at "
+                    "line 6")
+
+
+def _r08b_chain(functions: dict, start: str, names: list, last: str, line: int) -> None:
+    """start calls names[0], each name calls the next, and the last name calls ``last``: a chain from ``line`` on."""
+    seq = [*names, last]
+    functions[start]["calls"] = [*functions[start].get("calls", []), _r06_call(f"fx.Svc.{seq[0]}", line)]
+    for i, name in enumerate(names):
+        functions[f"fx.Svc.{name}"] = _r06_fn(line + 2 * i + 1, [_r06_call(f"fx.Svc.{seq[i + 1]}", line + 2 * i + 2)])
+
+
+def _r08b_two_registrations(depth: int, order: tuple, kex: int = 13) -> dict:
+    """The fail-open: the registration at 12 installs a body that reaches assign ``depth`` calls down (k0 .. assign);
+    a second registration at 14 installs assign directly; publish writes kex at ``kex``. ``order`` is the table's row
+    order of the two registrations, so the earlier line is listed first or second."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": kex, "rw": "write", "state": "fx.Svc.kex"}]
+    functions["fx.Svc.publish$lambda@12:31"]["calls"] = []
+    _r08b_chain(functions, "fx.Svc.publish$lambda@12:31", [f"k{i}" for i in range(depth - 1)], "assign", 20)
+    rows = {"first": functions["fx.Svc.publish"]["calls"],
+            "second": [{"line": 14, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+                       {"line": 14, "text": "lambda", "status": "arg", "targets": ["fx.Svc.publish$lambda@14:31"]}]}
+    functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [_r06_call("fx.Svc.assign", 14)])
+    functions["fx.Svc.publish"]["calls"] = [row for key in order for row in rows[key]]
+    return functions
+
+
+def _r08b_close_table(depth: int) -> dict:
+    """The handler reaches session.close(true) ``depth`` calls down: exceptionCaught -> h0 -> ... -> cl."""
+    names = ["exceptionCaught", *[f"h{i}" for i in range(depth - 1)], "cl"]
+    functions = {f"fx.H.{name}": {"line": 2 * i + 1, "calls": [
+        {"line": 2 * i + 2, "targets": [f"fx.H.{names[i + 1]}"], "text": f"{names[i + 1]}()"}]}
+        for i, name in enumerate(names[:-1])}
+    functions["fx.H.cl"] = {"line": 30, "calls": [{"line": 31, "targets": [], "text": "session.close(true)"}]}
+    return functions
+
+
+def _r08b_abort(module, functions: dict):
+    from types import SimpleNamespace
+
+    return module.abort_path(SimpleNamespace(facts=SimpleNamespace(functions=functions)), {"entry": "fx.H.entry"})
+
+
+def _r08b_callback_write_table(depth: int) -> dict:
+    """The registration at 12 installs a body that calls assign and, ``depth`` calls down, wr, which writes kex."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 13, "rw": "write", "state": "fx.Svc.kex"}]
+    _r08b_chain(functions, "fx.Svc.publish$lambda@12:31", [f"w{i}" for i in range(depth - 1)], "wr", 30)
+    functions["fx.Svc.wr"] = _r06_fn(40, accesses=[{"line": 41, "rw": "write", "state": "fx.Svc.kex"}])
+    return functions
+
+
+def _r08b_registrations(regs: list, kex: int) -> dict:
+    """One registration per ``(line, depth)`` in ``regs``, each installing a body that reaches assign ``depth`` calls
+    down through its own chain (``r<line>_0`` ..); publish writes kex at ``kex``. The table lists them as given."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": kex, "rw": "write", "state": "fx.Svc.kex"}]
+    functions["fx.Svc.publish"]["calls"] = []
+    del functions["fx.Svc.publish$lambda@12:31"]
+    for line, depth in regs:
+        lam = f"fx.Svc.publish$lambda@{line}:31"
+        functions["fx.Svc.publish"]["calls"] += [
+            {"line": line, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+            {"line": line, "text": "lambda", "status": "arg", "targets": [lam]}]
+        functions[lam] = _r06_fn(line, [])
+        _r08b_chain(functions, lam, [f"r{line}_{i}" for i in range(depth - 1)], "assign", 4 * line)
+    return functions
+
+
+def _probe_r08b_a_registration_past_the_bound_refuses_in_both_orders(module, context) -> None:
+    """The fail-open: assign five calls down the registration at 12 and directly at 14, kex at 13, in both row orders:
+    publish-before-assign and async-transport refuse, and each names the registration it could not decide."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r08b_two_registrations(5, order))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == R08B_PUBLISH_UNDECIDED + "k3's call to assign at line 28", (
+            order, got["publish-before-assign"].missing)
+        assert got["async-transport"].passed is False, (order, got["async-transport"].evidence)
+        assert got["async-transport"].missing == R08B_ASYNC_UNDECIDED + "k3's call to assign at line 28", (
+            order, got["async-transport"].missing)
+
+
+def _probe_r08b_the_earliest_registration_by_line_is_the_listener(module, context) -> None:
+    """Nothing cut: assign directly under both registrations, the one at 14 listed first. The listener is 12, the
+    earlier line, as when 12 is listed first, so kex at 13 is after the window opens and nothing passes."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r08b_two_registrations(1, order))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, (
+            order, got["publish-before-assign"].missing)
+        assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
+
+
+def _probe_r08b_the_callback_write_past_the_bound_is_named(module, context) -> None:
+    """kex written in wr, three calls down the registration's body: not listed, and the refusal says the bodies were
+    read two calls deep and names w1's call to wr."""
+    got = _r06_answers(module, Path(context.root), _r08b_callback_write_table(3))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION + R08B_CALLBACK_CLAUSE + "w1's call to wr at line 34", got.missing
+
+
+def _probe_r08b_the_pinned_close_past_the_bound_is_named(module, context) -> None:
+    """The pinned exceptionCaught reaches close three calls down: the refusal names the bound and h1's call to cl."""
+    got = module._pinned_hand("fx.H.entry", _r08b_close_table(3), "fx.H.exceptionCaught", context.root)
+    assert got == (None, "the pinned dispatch fx.H.exceptionCaught reaches no close within two calls: its calls are "
+                         "read only two deep, so " + R08B_CLOSE_BOUND), got
+
+
+def _probe_r08b_the_handler_close_past_the_bound_is_named(module, context) -> None:
+    """No handler reaches close within two calls, the close is three down: abort-path names the bound."""
+    got = _r08b_abort(module, _r08b_close_table(3))
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        f"{R08B_NO_HAND}; no exceptionCaught handler reaches close within two calls, so the fault would be logged, not "
+        "ended, as far as these facts read: a handler's calls are read only two deep, so " + R08B_CLOSE_BOUND), \
+        got.missing
+
+
+def _probe_r08b_a_publication_on_the_undecided_line_refuses(module, context) -> None:
+    """kex written at 12, on the undecided registration's own line, assign five calls down it and direct at 14: the
+    write is not before the registration that may open the window, so publish-before-assign refuses in both orders."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r08b_two_registrations(5, order, kex=12))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == R08B_PUBLISH_UNDECIDED.replace(
+            "at line 13", "at line 12") + "k3's call to assign at line 28", (order, got["publish-before-assign"].missing)
+
+
+R08B_TWO_UNDECIDED = (
+    "the registrations at line 12 ('future.addListener(f -> { assign(); })') and line 14 ('future.addListener(f -> { "
+    "assign(); })') install bodies these facts read only four calls deep, without reaching assign there, so whether one "
+    "of them installs assign is neither counted nor ruled out; the calls past that bound are r12_3's call to r12_4 at "
+    "line 56; r14_3's call to r14_4 at line 64")
+R08B_THREE_REGISTRATIONS = (((12, 6), (14, 7), (15, 3)), ((15, 3), (14, 7), (12, 6)))
+
+
+def _probe_r08b_the_earliest_undecided_registration_is_named(module, context) -> None:
+    """Registrations at 12 (assign six down), 14 (seven down) and 15 (three down), kex at 13, in both table orders: 15
+    is the listener, 12 and 14 are undecided before it, and kex at 13 is not before 12, the earlier of the two, so
+    publish-before-assign refuses naming line 12, and both sentences carry the plural clause."""
+    for i, regs in enumerate(R08B_THREE_REGISTRATIONS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r08b_registrations(list(regs), 13))
+        assert got["publish-before-assign"].passed is False, (regs, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == (
+            "kex is written in publish at line 13, before the listener registration at line 15 but not before the "
+            "registration at line 12, which may install assign first: " + R08B_TWO_UNDECIDED), (
+            regs, got["publish-before-assign"].missing)
+        assert got["async-transport"].passed is False, (regs, got["async-transport"].evidence)
+        assert got["async-transport"].missing == (
+            "a registration before line 15 may be the one that installs assign, so which registration opens the "
+            "window is not decided by these facts: " + R08B_TWO_UNDECIDED), (regs, got["async-transport"].missing)
+
+
+def _probe_r08b_the_no_listener_evidence_names_the_undecided_registration(module, context) -> None:
+    """The registration at 12 alone, assign five calls down: publish-before-assign's evidence, not only its missing
+    text, carries the undecided clause."""
+    got = _r06_answers(module, Path(context.root), _r08b_two_registrations(5, ("first",)))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.evidence == (
+        "publish has no completion-listener registration of assign, so there is no registration for a publication to "
+        "precede; and " + R08B_UNDECIDED + "k3's call to assign at line 28"), got.evidence
+
+
+R08B_THE_LISTENER_TAKEN_BY_ROW_ORDER = Mutation(
+    name="the listener taken by row order again (a later registration listed first opens the window)",
+    target="facts",
+    old='        elif listener is None or (c.get("line") or 0) < (listener.get("line") or 0):\n',
+    new="        elif listener is None:\n",
+    test="test_r08b_the_earliest_registration_by_line_is_the_listener",
+    probe=_probe_r08b_the_earliest_registration_by_line_is_the_listener,
+    note="the registration at 14, listed first, is taken, and kex at 13 passes as published before it",
+)
+
+R08B_THE_UNDECIDED_REGISTRATION_DROPPED = Mutation(
+    name="a registration read to the bound without the writer not held (the fail-open restored)",
+    target="facts",
+    old="            if cut_here:\n                undecided.append(",
+    new="            if False:\n                undecided.append(",
+    test="test_r08b_a_registration_past_the_bound_refuses_in_both_orders",
+    probe=_probe_r08b_a_registration_past_the_bound_refuses_in_both_orders,
+    note="the registration at 12 is not held, so the one at 14 opens the window and kex at 13 passes",
+)
+
+R08B_THE_UNDECIDED_LINE_PLACED_BEFORE = Mutation(
+    name="a publication on the undecided registration's own line placed before it",
+    target="facts",
+    old="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_undecided:\n",
+    new="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) > first_undecided:\n",
+    test="test_r08b_a_publication_on_the_undecided_line_refuses",
+    probe=_probe_r08b_a_publication_on_the_undecided_line_refuses,
+    note="kex at 12, on the line of the registration that may install assign, passes as published before the window",
+)
+
+R08B_THE_LATEST_UNDECIDED_LINE_TAKEN = Mutation(
+    name="the latest undecided registration before the listener taken as the one the publication must precede",
+    target="facts",
+    old="        first_undecided = earlier[0][0] if earlier else None\n",
+    new="        first_undecided = earlier[-1][0] if earlier else None\n",
+    test="test_r08b_the_earliest_undecided_registration_is_named",
+    probe=_probe_r08b_the_earliest_undecided_registration_is_named,
+    note="kex at 13 is before 14, the later undecided registration, and passes though 12 may open the window first",
+)
+
+R08B_THE_NO_LISTENER_EVIDENCE_UNQUALIFIED = Mutation(
+    name="the no-listener publish-before-assign evidence without the undecided clause",
+    target="facts",
+    old='            f"{none_found}; and {undecided_clause}" if undecided_clause else none_found,\n',
+    new="            none_found,\n",
+    test="test_r08b_the_no_listener_evidence_names_the_undecided_registration",
+    probe=_probe_r08b_the_no_listener_evidence_names_the_undecided_registration,
+    note="the evidence says only that no registration was found, as if every registration had been read whole",
+)
+
+R08B_THE_ASYNC_UNDECIDED_BRANCH_DROPPED = Mutation(
+    name="async-transport read off the later registration while an earlier one is undecided",
+    target="facts",
+    old="        if undecided_clause:\n            add(\"async-transport\", False,\n",
+    new="        if False:\n            add(\"async-transport\", False,\n",
+    test="test_r08b_a_registration_past_the_bound_refuses_in_both_orders",
+    probe=_probe_r08b_a_registration_past_the_bound_refuses_in_both_orders,
+    note="the registration at 14 makes nothing after it, so async-transport passes on it",
+)
+
+R08B_THE_CALLBACK_CUT_UNSAID = Mutation(
+    name="the callback bodies' bound unsaid in the writes listed after the registration",
+    target="facts",
+    old="            callback_listed = _past_the_bound(callback_cut)\n",
+    new="            callback_listed = []\n",
+    test="test_r08b_the_callback_write_past_the_bound_is_named",
+    probe=_probe_r08b_the_callback_write_past_the_bound_is_named,
+    note="kex written three calls down the callback is left out of the list and the list reads as whole",
+)
+
+R08B_THE_PINNED_CLOSE_CUT_UNSAID = Mutation(
+    name="the pinned dispatch's close bound unsaid",
+    target="facts",
+    old="        listed = _past_the_bound(pin_cut)\n",
+    new="        listed = []\n",
+    test="test_r08b_the_pinned_close_past_the_bound_is_named",
+    probe=_probe_r08b_the_pinned_close_past_the_bound_is_named,
+    note="a close three calls down the pin reads as no close at all",
+)
+
+R08B_THE_HANDLER_CLOSE_CUT_UNSAID = Mutation(
+    name="the handler's close bound unsaid",
+    target="facts",
+    old="        listed = _past_the_bound(handler_cut)\n",
+    new="        listed = []\n",
+    test="test_r08b_the_handler_close_past_the_bound_is_named",
+    probe=_probe_r08b_the_handler_close_past_the_bound_is_named,
+    note="a close three calls down the handler reads as no close at all",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -9151,6 +9428,15 @@ FACT_MUTATIONS = [
     R07_THE_ONLY_STATE_NEVER_SAID,
     R07_THE_ONLY_STATE_COUNTS_ONLY_OWN_WRITES,
     R07_THE_ONE_STATE_COUNTS_ONLY_OWN_WRITES,
+    R08B_THE_LISTENER_TAKEN_BY_ROW_ORDER,
+    R08B_THE_UNDECIDED_REGISTRATION_DROPPED,
+    R08B_THE_UNDECIDED_LINE_PLACED_BEFORE,
+    R08B_THE_LATEST_UNDECIDED_LINE_TAKEN,
+    R08B_THE_NO_LISTENER_EVIDENCE_UNQUALIFIED,
+    R08B_THE_ASYNC_UNDECIDED_BRANCH_DROPPED,
+    R08B_THE_CALLBACK_CUT_UNSAID,
+    R08B_THE_PINNED_CLOSE_CUT_UNSAID,
+    R08B_THE_HANDLER_CLOSE_CUT_UNSAID,
 ]
 
 
@@ -9472,8 +9758,8 @@ def test_p4_writes_after_or_on_the_registration_line_are_qualified(tmp_path):
 def test_r06_probe_e_reaches_the_write_in_both_orders(order):
     """G1 (probe E): Wr is two calls below B by the row to Y, so it is in the depth-2 region whichever row comes first."""
     functions = _r06_probe_e(order)
-    assert facts_mod._region("fx.Pub.B", functions, depth=2) == {"fx.Pub.B", "fx.Pub.C", "fx.Pub.Y", "fx.Pub.Wr"}
-    assert facts_mod._writes_inside(["fx.Pub.B"], functions) == {"fx.Pub.state"}
+    assert facts_mod._region("fx.Pub.B", functions, depth=2, bound=[]) == {"fx.Pub.B", "fx.Pub.C", "fx.Pub.Y", "fx.Pub.Wr"}
+    assert facts_mod._writes_inside(["fx.Pub.B"], functions, bound=[]) == {"fx.Pub.state"}
 
 
 def _r06_reference_region(fn: str, functions: dict, depth: int) -> set[str]:
@@ -9498,7 +9784,7 @@ def test_r06_the_region_is_the_same_under_every_row_order():
                      for n, rows in zip(names, perms)}
         for depth in (1, 2, 3, 4):
             want = _r06_reference_region("fx.G.B", functions, depth)
-            assert facts_mod._region("fx.G.B", functions, depth=depth) == want, (perms, depth)
+            assert facts_mod._region("fx.G.B", functions, depth=depth, bound=[]) == want, (perms, depth)
 
 
 @pytest.mark.parametrize("order", R06_ORDERS)
@@ -9541,7 +9827,7 @@ def test_r06_a_handed_body_write_is_named_in_both_orders(order, tmp_path):
 @pytest.mark.parametrize("order", R06_ORDERS)
 def test_r06_the_close_call_is_found_in_both_orders(order):
     """G7 (the close calls): cl's close is two calls below the handler, so it is the candidate in both orders."""
-    assert facts_mod._close_call("fx.H.exceptionCaught", _r06_close_table(order)) == (
+    assert facts_mod._close_call("fx.H.exceptionCaught", _r06_close_table(order), bound=[]) == (
         "fx.H.exceptionCaught", "fx.H.cl", 10, "session.close(true)")
 
 
@@ -9551,8 +9837,8 @@ def test_r06_a_cycle_ends_and_keeps_the_shallowest_reach():
                  "fx.K.b": {"calls": [{"line": 3, "targets": ["fx.K.a"]}, {"line": 4, "targets": ["fx.K.c"]}]},
                  "fx.K.c": {"calls": [{"line": 5, "targets": ["fx.K.d"]}]},
                  "fx.K.d": {"calls": [{"line": 6, "targets": ["fx.K.a"]}]}}
-    assert facts_mod._region("fx.K.a", functions, depth=2) == {"fx.K.a", "fx.K.b", "fx.K.c", "fx.K.d"}
-    assert facts_mod._region("fx.K.a", functions, depth=1) == {"fx.K.a", "fx.K.b", "fx.K.c"}
+    assert facts_mod._region("fx.K.a", functions, depth=2, bound=[]) == {"fx.K.a", "fx.K.b", "fx.K.c", "fx.K.d"}
+    assert facts_mod._region("fx.K.a", functions, depth=1, bound=[]) == {"fx.K.a", "fx.K.b", "fx.K.c"}
 
 
 def test_r06_a_target_without_an_entry_is_left_out():
@@ -9865,3 +10151,152 @@ def test_r07_the_raced_field_before_and_another_after_is_the_one_state(tmp_path)
         "the one state written before the registration within two calls of publish is ready, the field the fault line "
         f"reads: the assignment is the window itself, not a state published before it; and {P4_BOUND}a2's call to a3 "
         "at line 55"), got.missing
+
+
+# -- R-08b tests: the fixtures, the controls, and the probes the rows above replay ---------------------------------
+
+def test_r08b_a_registration_past_the_bound_refuses_in_both_orders(tmp_path):
+    """assign five calls down the registration at 12, directly under the one at 14, kex at 13: both refuse."""
+    _probe_r08b_a_registration_past_the_bound_refuses_in_both_orders(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_a_registration_six_calls_down_refuses_in_both_orders(tmp_path):
+    """The same at six calls: the sentence names k3's call to k4, the call past the bound."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(facts_mod, tmp_path / str(i), _r08b_two_registrations(6, order))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert got["publish-before-assign"].missing == R08B_PUBLISH_UNDECIDED + "k3's call to k4 at line 28", (
+            order, got["publish-before-assign"].missing)
+        assert got["async-transport"].missing == R08B_ASYNC_UNDECIDED + "k3's call to k4 at line 28", (
+            order, got["async-transport"].missing)
+
+
+def test_r08b_the_earliest_registration_by_line_is_the_listener(tmp_path):
+    """Nothing cut, the registration at 14 listed first: the listener is 12 in both orders."""
+    _probe_r08b_the_earliest_registration_by_line_is_the_listener(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_a_publication_on_the_undecided_line_refuses(tmp_path):
+    """kex on the undecided registration's own line: not before it, so the refusal names it, in both orders."""
+    _probe_r08b_a_publication_on_the_undecided_line_refuses(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_a_pass_names_the_earliest_registration(tmp_path):
+    """Nothing cut, assign direct at 12 and at 14, kex at 11, before both: publish-before-assign passes in both orders,
+    and its sentence names the registration at 12, the earlier line, whichever row the table lists first. With 14
+    listed first the verdict is the one it had, and the sentence now names 12 where it named 14."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(facts_mod, tmp_path / str(i), _r08b_two_registrations(1, order, kex=11))
+        assert got["publish-before-assign"].passed is True, (order, got["publish-before-assign"].missing)
+        assert got["publish-before-assign"].evidence == (
+            "kex is written in publish at line 11, before the listener registration at line 12, and sink on the path "
+            "to sink reads it before it reaches the fault line"), (order, got["publish-before-assign"].evidence)
+
+
+def test_r08b_a_registration_at_the_bound_is_the_listener(tmp_path):
+    """Control: assign four calls down the registration at 12, at the bound and so read: 12 is the listener in both
+    orders, as at one call, and nothing is undecided."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(facts_mod, tmp_path / str(i), _r08b_two_registrations(4, order))
+        assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
+        assert "registration at line 12" in got["publish-before-assign"].missing, got["publish-before-assign"].missing
+        assert "neither counted nor ruled out" not in got["publish-before-assign"].missing
+        assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
+
+
+def test_r08b_a_publication_before_every_registration_still_passes(tmp_path):
+    """Control: kex written at 11, before both registrations, assign five calls down the one at 12: the publication
+    precedes every registration, so publish-before-assign passes, byte for byte as before. async-transport refuses,
+    because the registration at 12 may be the listener, and publish calls on at 14 after it."""
+    for i, order in enumerate(R08B_ORDERS):
+        got = _r06_answers(facts_mod, tmp_path / str(i), _r08b_two_registrations(5, order, kex=11))
+        assert got["publish-before-assign"].passed is True, (order, got["publish-before-assign"].missing)
+        assert got["publish-before-assign"].evidence == (
+            "kex is written in publish at line 11, before the listener registration at line 14, and sink on the path "
+            "to sink reads it before it reaches the fault line"), got["publish-before-assign"].evidence
+        assert got["async-transport"].passed is False, (order, got["async-transport"].evidence)
+        assert got["async-transport"].missing == R08B_ASYNC_UNDECIDED + "k3's call to assign at line 28", (
+            order, got["async-transport"].missing)
+
+
+def test_r08b_an_undecided_registration_alone_is_named(tmp_path):
+    """The registration at 12 is the only one and reaches assign only five calls down: no listener is found, and both
+    refusals say the search went four calls deep and name the registration."""
+    functions = _r08b_two_registrations(5, ("first",))
+    got = _r06_answers(facts_mod, tmp_path, functions)
+    assert got["publish-before-assign"].passed is False
+    assert got["publish-before-assign"].missing == (
+        "no completion-listener registration for a publication to precede that installs the writer within four calls "
+        "of its body; and " + R08B_UNDECIDED + "k3's call to assign at line 28"), got["publish-before-assign"].missing
+    assert got["async-transport"].passed is False
+    assert got["async-transport"].missing.endswith(
+        " within four calls of the body it installs; and " + R08B_UNDECIDED + "k3's call to assign at line 28"), \
+        got["async-transport"].missing
+
+
+def test_r08b_the_earliest_undecided_registration_is_named(tmp_path):
+    """Two undecided registrations before the listener, in both table orders: the earlier, 12, is the line the
+    publication must precede, and the clause names both."""
+    _probe_r08b_the_earliest_undecided_registration_is_named(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_the_no_listener_evidence_names_the_undecided_registration(tmp_path):
+    """No listener, the registration at 12 undecided: the evidence carries the clause."""
+    _probe_r08b_the_no_listener_evidence_names_the_undecided_registration(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_an_undecided_registration_after_the_listener_changes_nothing(tmp_path):
+    """Control: the registration at 14 is the undecided one and 12 installs assign directly: the listener is 12, and
+    both sentences are the ones the R-06 table gives, byte for byte: nothing undecided comes before the window."""
+    functions = _r08b_two_registrations(1, ("first",))
+    functions["fx.Svc.publish"]["calls"] += [
+        {"line": 14, "text": "future.addListener(f -> { later(); })", "status": "ext"},
+        {"line": 14, "text": "lambda", "status": "arg", "targets": ["fx.Svc.publish$lambda@14:31"]}]
+    functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [])
+    _r08b_chain(functions, "fx.Svc.publish$lambda@14:31", ["m0", "m1", "m2", "m3"], "assign", 50)
+    got = _r06_answers(facts_mod, tmp_path, functions)
+    assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, got["publish-before-assign"].missing
+    assert got["async-transport"].missing == R06_NO_BLOCKING, got["async-transport"].missing
+
+
+def test_r08b_the_callback_write_past_the_bound_is_named(tmp_path):
+    """kex three calls down the callback: the writes listed after the registration name the bound."""
+    _probe_r08b_the_callback_write_past_the_bound_is_named(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_a_callback_write_at_the_bound_is_listed(tmp_path):
+    """Control: kex two calls down the callback is listed, and nothing is said of a bound."""
+    got = _r06_answers(facts_mod, tmp_path, _r08b_callback_write_table(2))["publish-before-assign"]
+    assert got.missing == (
+        "publish writes kex in publish at line 13 or in wr, the callback its registration at line 12 installs; writes "
+        "ready in assign, the callback its registration at line 12 installs, and ready is the field the fault line "
+        "reads, so its assignment is the window itself: every one of those writes is after the registration at line "
+        "12, so nothing is published before the window opens"), got.missing
+
+
+def test_r08b_the_pinned_close_past_the_bound_is_named(tmp_path):
+    """The pinned exceptionCaught's close three calls down: the refusal names the bound."""
+    _probe_r08b_the_pinned_close_past_the_bound_is_named(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_the_handler_close_past_the_bound_is_named(tmp_path):
+    """The handler's close three calls down: abort-path names the bound."""
+    _probe_r08b_the_handler_close_past_the_bound_is_named(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08b_a_close_at_the_bound_is_found(tmp_path):
+    """Control: the close two calls down is found by the pin and by the handler read, and the sentences are as
+    before: the pin goes on to the entry's callers, and abort-path refuses only on the hand."""
+    got = facts_mod._pinned_hand("fx.H.entry", _r08b_close_table(2), "fx.H.exceptionCaught", tmp_path)
+    assert got == (None, "no caller of the entry is in the tree, so no caller region can show the throwable leaving")
+    fact = _r08b_abort(facts_mod, _r08b_close_table(2))
+    assert fact.missing == R08B_NO_HAND, fact.missing
+
+
+def test_r08b_every_region_read_names_its_cut():
+    """``_region`` takes ``bound`` as a required keyword, and so do the three readers built on it."""
+    import inspect
+
+    for fn in (facts_mod._region, facts_mod._writes_inside, facts_mod._close_calls, facts_mod._close_call):
+        param = inspect.signature(fn).parameters["bound"]
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY and param.default is inspect.Parameter.empty, fn

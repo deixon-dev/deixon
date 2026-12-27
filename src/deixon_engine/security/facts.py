@@ -118,7 +118,7 @@ def _two(name: str) -> str:
     return ".".join(name.rsplit(".", 2)[-2:])
 
 
-def _region(fn: str, functions: dict, depth: int = 4, bound: list | None = None) -> set[str]:
+def _region(fn: str, functions: dict, depth: int = 4, *, bound: list) -> set[str]:
     """The function and everything it reaches over resolved project calls (bounded).
 
     Each function is kept at the shallowest depth any path reaches it, and walked again when a later path reaches
@@ -127,11 +127,12 @@ def _region(fn: str, functions: dict, depth: int = 4, bound: list | None = None)
     one. Each function is walked at most once per depth, so the walk ends.
 
     The walk records each function it stops at, where it stops (``stopped``), so its cut is never recomputed by a
-    reader. ``bound``, when given, receives every call those functions make to a function the walk did not reach, as
-    (caller, call line, callee, handed over?, ()): the calls past the bound, an argument row marked as handed over by
-    the row itself, since this walk follows argument rows as calls. They are read once the walk is done, since a
-    function stopped at the bound by a long path is walked after all when a short one reaches it, and then it cuts
-    nothing.
+    reader. ``bound`` is required, and keyword-only: every caller passes the list it names its cut from, so no
+    reader of this set can leave the bound unsaid by leaving the argument out. It receives every call those functions
+    make to a function the walk did not reach, as (caller, call line, callee, handed over?, ()): the calls past the
+    bound, an argument row marked as handed over by the row itself, since this walk follows argument rows as calls.
+    They are read once the walk is done, since a function stopped at the bound by a long path is walked after all when
+    a short one reaches it, and then it cuts nothing.
     """
     shallowest: dict[str, int] = {}
     stopped: list[str] = []
@@ -149,10 +150,9 @@ def _region(fn: str, functions: dict, depth: int = 4, bound: list | None = None)
         for c in functions[name].get("calls", []):
             for t in c.get("targets") or []:
                 queue.append((t, d + 1))
-    if bound is not None:
-        bound.extend((n, c.get("line"), t, c.get("status") == "arg", ()) for n in stopped
-                     for c in functions[n].get("calls", []) if c.get("targets")
-                     for t in c["targets"] if t in functions and t not in shallowest)
+    bound.extend((n, c.get("line"), t, c.get("status") == "arg", ()) for n in stopped
+                 for c in functions[n].get("calls", []) if c.get("targets")
+                 for t in c["targets"] if t in functions and t not in shallowest)
     return set(shallowest)
 
 
@@ -311,13 +311,25 @@ def _bound_clause(publisher: str | None, cut: list[tuple]) -> str:
             f"write past that bound is neither counted nor ruled out; the calls past it are {_cut_list(cut)}")
 
 
-def _writes_inside(bodies: list[str], functions: dict, depth: int = 2, bound: list | None = None) -> set[str]:
+def _undecided_clause(writer: str | None, undecided: list[tuple[int, dict, list]]) -> str:
+    """The registrations whose body the listener walk read to its bound without reaching the writer, named with the
+    calls past that bound: whether one of them installs the writer is neither counted nor ruled out."""
+    regs = " and ".join(f"line {ln} ({(c.get('text') or '')[:70]!r})" for ln, c, _cut in undecided)
+    which = "the registration at" if len(undecided) == 1 else "the registrations at"
+    cut = _past_the_bound([row for _ln, _c, rows in undecided for row in rows])
+    return (f"{which} {regs} {'installs a body' if len(undecided) == 1 else 'install bodies'} these facts read only "
+            f"four calls deep, without reaching {_short(writer or '?')} there, so whether "
+            f"{'it installs' if len(undecided) == 1 else 'one of them installs'} {_short(writer or '?')} is neither "
+            f"counted nor ruled out; the calls past that bound are {_cut_list(cut)}")
+
+
+def _writes_inside(bodies: list[str], functions: dict, depth: int = 2, *, bound: list) -> set[str]:
     """The states written inside these bodies, read at the bound the registration's own callback is read with.
 
     A field's construction is not one of them: an initialiser or a constructor's assignment is the field's starting
-    value, and it publishes nothing, which is the same filter the publisher's own region gets. ``bound``, when
-    given, receives each body region's own cut (``_region``'s record), so a body read to its bound and found to
-    write nothing is told apart from one whose whole region was read.
+    value, and it publishes nothing, which is the same filter the publisher's own region gets. ``bound`` is
+    required, and receives each body region's own cut (``_region``'s record), so a body read to its bound and found
+    to write nothing is told apart from one whose whole region was read.
     """
     return {a.get("state") for body in bodies if body in functions
             for f in _region(body, functions, depth=depth, bound=bound)
@@ -893,6 +905,11 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     publisher_file = (functions.get(publisher) or {}).get("file") or ""
     paired = _registration_pairs(root, publisher_file, calls)
     verb_call = False
+    # Every registration is read, and the one taken is the earliest by line that installs the writer — the row order
+    # the table lists them in decides nothing. A registration whose body is read to the bound without reaching the
+    # writer is undecided: its callback may install the writer past the bound, and when it comes before the one
+    # taken, it may open the window first, so the obligations that date the window refuse and name it.
+    undecided: list[tuple[int, dict, list]] = []
     for ci, c in enumerate(calls):
         text = (c.get("text") or "")
         # The registration table: the seven historic verbs plus the JDK completion-stage family. The long
@@ -908,21 +925,29 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         verb_call = True
         # the callback is an argument paired with the carrier by source span, not by line: the writer is its
         # target, or is reached from it
+        found = None
+        cut_here: list = []
         for ai, arg in enumerate(calls):
             if arg.get("status") != "arg" or (ci, ai) not in paired:
                 continue
             for t in arg.get("targets") or []:
-                if t == writer or (writer or "") in _region(t, functions):
-                    listener = c
-                    listener_idx = ci
+                if t == writer or (writer or "") in _region(t, functions, bound=cut_here):
                     # every body the registration installs: what runs when the future completes, and so not what
                     # the publisher did before the window opened
-                    listener_bodies = [body for body in arg.get("targets") or [] if body in functions]
-                    # the registration's own argument rows, by row: the same body handed to another call is not one
-                    registration_args = tuple(calls[aj] for cj, aj in sorted(paired) if cj == ci)
+                    found = [body for body in arg.get("targets") or [] if body in functions]
                     break
-        if listener is not None:
-            break
+        if found is None:
+            if cut_here:
+                undecided.append((c.get("line") or 0, c, cut_here))
+        elif listener is None or (c.get("line") or 0) < (listener.get("line") or 0):
+            listener = c
+            listener_idx = ci
+            listener_bodies = found
+            # the registration's own argument rows, by row: the same body handed to another call is not one
+            registration_args = tuple(calls[aj] for cj, aj in sorted(paired) if cj == ci)
+    opened = listener.get("line") or 0 if listener is not None else None
+    earlier = sorted((u for u in undecided if opened is None or u[0] < opened), key=lambda u: u[0])
+    undecided_clause = (_undecided_clause(writer, earlier) if earlier else "")
     if listener is None:
         if verb_call:
             missing = (f"no completion-listener call in {_short(publisher or '?')} is paired with an argument "
@@ -930,6 +955,8 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         else:
             missing = (f"no call in {_short(publisher or '?')} registers {_short(writer or '?')} as a completion "
                        f"listener")
+        if undecided_clause:
+            missing = f"{missing} within four calls of the body it installs; and {undecided_clause}"
         add("async-transport", False,
             f"no registration of {_short(writer or '?')} as a completion listener in {_short(publisher or '?')}",
             missing)
@@ -977,7 +1004,13 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                              for b in list((f or {}).get("blocking") or []) + list((f or {}).get("blocks_via") or []))
         blocking_recorded = named_blocking > 0
         where = f"line {registration} ({(listener.get('text') or '')[:70]!r})"
-        if waited:
+        if undecided_clause:
+            add("async-transport", False,
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where}, and an earlier registration "
+                f"may install it: {undecided_clause}",
+                f"a registration before line {registration} may be the one that installs {_short(writer)}, so which "
+                f"registration opens the window is not decided by these facts: {undecided_clause}")
+        elif waited:
             add("async-transport", False,
                 f"{_short(publisher)} registers the callback at {where} but blocks after it "
                 f"({len(waited)} blocking call(s)): the listener may run before the registration returns",
@@ -1130,9 +1163,13 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
               if a.get("rw") == "write" and a.get("line") is not None
               and a.get("via") != "construction"]
     if listener_line is None:
+        none_found = (f"{_short(publisher or '?')} has no completion-listener registration of {_short(writer or '?')}, "
+                      f"so there is no registration for a publication to precede")
         add("publish-before-assign", False,
-            f"{_short(publisher or '?')} has no completion-listener registration of {_short(writer or '?')}, so "
-            f"there is no registration for a publication to precede",
+            f"{none_found}; and {undecided_clause}" if undecided_clause else none_found,
+            f"no completion-listener registration for a publication to precede that installs the writer within four "
+            f"calls of its body; and "
+            f"{undecided_clause}" if undecided_clause else
             "no completion-listener registration for a publication to precede")
     elif focal is None:
         # Without the fault line's read the field whose assignment is the window is not known, so the ``s != raced``
@@ -1150,7 +1187,17 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         published = [(s, ln, hop, f) for (s, ln, hop, f) in writes
                      if s and s != raced and ln < listener_line]
         readers = [(s, ln, hop, f, r) for (s, ln, hop, f) in published if (r := reads_before_the_use(s))]
-        if readers:
+        first_undecided = earlier[0][0] if earlier else None
+        if readers and first_undecided is not None and \
+                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_undecided:
+            # the earliest publication is not before a registration that may open the window first: fail closed
+            s, ln, hop, f, r = sorted(readers, key=lambda h: h[1] or 0)[0]
+            place = _write_place(publisher or "", f, ln, hop, _short(publisher or ""), placed_path.get(f, ()))
+            missing = (f"{_short(s)} is written in {_short(f)}{place}, before the listener registration at line "
+                       f"{listener_line} but not before the registration at line {first_undecided}, which may install "
+                       f"{_short(writer)} first: {undecided_clause}")
+            add("publish-before-assign", False, missing, missing)
+        elif readers:
             s, ln, hop, f, r = sorted(readers, key=lambda h: h[1] or 0)[0]
             place = _write_place(publisher or "", f, ln, hop, _short(publisher or ""), placed_path.get(f, ()))
             add("publish-before-assign", True,
@@ -1175,8 +1222,9 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                         "registration")
                 else:
                     after.setdefault(s, set()).add(place)
+            callback_cut: list = []
             for body in sorted(through):
-                for f in _region(body, functions, depth=2):
+                for f in _region(body, functions, depth=2, bound=callback_cut):
                     for a in (functions.get(f) or {}).get("accesses", []):
                         if a.get("rw") == "write" and a.get("state") and a.get("via") != "construction":
                             after.setdefault(a["state"], set()).add(
@@ -1251,6 +1299,13 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                 missing = f"{missing}; and {_handed_clause(handed, listener_line)}"
             if cut:
                 missing = f"{missing}; and {_bound_clause(publisher, cut)}"
+            # the bodies the registration installs, read two calls deep for the writes listed after it: a write there
+            # past that bound is not listed, and the sentence says so rather than reading as the whole list
+            callback_listed = _past_the_bound(callback_cut)
+            if callback_listed:
+                missing = (f"{missing}; and the bodies the registration at line {listener_line} installs are read only "
+                           f"two calls deep for the writes listed after it, so a write past that bound is neither "
+                           f"listed nor ruled out; the calls past it are {_cut_list(callback_listed)}")
             add("publish-before-assign", False, missing, missing)
 
     # -- null-sink: the fault line's read, and no null test above it --------------------------------
@@ -1294,14 +1349,15 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     return out
 
 
-def _close_calls(n: str, functions: dict) -> list[tuple]:
+def _close_calls(n: str, functions: dict, *, bound: list) -> list[tuple]:
     """Every close call the handler can reach: in its own body and in what its region reaches, in one order.
 
     The list is built from the region **sorted**, so nothing downstream of it can inherit the set's iteration
-    order — which is what made this fact's witness move (see :func:`_close_call`).
+    order — which is what made this fact's witness move (see :func:`_close_call`). ``bound`` is required and
+    receives the region's cut, so a refusal that found no close names the calls past the bound.
     """
     out: list[tuple] = []
-    for f in sorted(_region(n, functions, depth=2)):
+    for f in sorted(_region(n, functions, depth=2, bound=bound)):
         for c in functions[f].get("calls", []):
             if (c.get("method") == "close" or _CLOSE.search(c.get("text") or "")
                     or c.get("method") == "closeNow"):
@@ -1321,7 +1377,7 @@ def _close_order(call: tuple, functions: dict) -> tuple:
     return (str((functions.get(f) or {}).get("file") or ""), line if isinstance(line, int) else -1, text)
 
 
-def _close_call(n: str, functions: dict):
+def _close_call(n: str, functions: dict, *, bound: list):
     """The one close call the abort fact cites for the handler ``n``: a stable choice among the candidates.
 
     **The finding this answers.** The candidate read was ``for f in _region(...)`` — and ``_region`` returns a
@@ -1338,7 +1394,7 @@ def _close_call(n: str, functions: dict):
     ``file:line`` after a stable sort (:func:`_close_order`). Whether the handler reaches a close at all is
     untouched, so the fact's pass/fail — and the gate's — is exactly what it was.
     """
-    calls = _close_calls(n, functions)
+    calls = _close_calls(n, functions, bound=bound)
     if not calls:
         return None
     own = [c for c in calls if c[1] == n]
@@ -1519,8 +1575,14 @@ def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> t
         return (None, f"the pinned dispatch {pin} names no function of this tree")
     if not pin.endswith(".exceptionCaught"):
         return (None, f"the pinned dispatch {pin} is not named exceptionCaught")
-    close = _close_call(pin, functions)
+    pin_cut: list = []
+    close = _close_call(pin, functions, bound=pin_cut)
     if close is None:
+        listed = _past_the_bound(pin_cut)
+        if listed:
+            return (None, f"the pinned dispatch {pin} reaches no close within two calls: its calls are read only two "
+                          f"deep, so a close past that bound is neither counted nor ruled out; the calls past it are "
+                          f"{_cut_list(listed)}")
         return (None, f"the pinned dispatch {pin} reaches no close")
     callers = _callers_of(functions, entry)
     if not callers:
@@ -1570,7 +1632,8 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
     candidates = [n for n in functions if n.endswith(".exceptionCaught")]
 
     # a handler in the session's own package that closes directly, before one that only hands the close on
-    hits = [(0 if package in n else 1, n, _close_call(n, functions)) for n in candidates]
+    handler_cut: list = []
+    hits = [(0 if package in n else 1, n, _close_call(n, functions, bound=handler_cut)) for n in candidates]
     hits = sorted([h for h in hits if h[2] is not None], key=lambda h: (h[0], h[1]))
     if hits:
         handler = hits[0][2]
@@ -1589,7 +1652,12 @@ def abort_path(inputs, actors: dict, *, profile: Profile = PROFILE_PEER_KEX_RACE
             hand_missing = f"{hand_missing}; pinned dispatch refused: {pin_refusal}"
         missing.append(hand_missing)
     if not handler:
-        missing.append("no exceptionCaught handler reaches close: the fault would be logged, not ended")
+        listed = _past_the_bound(handler_cut)
+        missing.append("no exceptionCaught handler reaches close: the fault would be logged, not ended" if not listed
+                       else "no exceptionCaught handler reaches close within two calls, so the fault would be logged, "
+                            "not ended, as far as these facts read: a handler's calls are read only two deep, so a "
+                            "close past that bound is neither counted nor ruled out; the calls past it are "
+                            f"{_cut_list(listed)}")
     return ObligationResult("abort-path", False, "; ".join(missing), "; ".join(missing))
 
 
