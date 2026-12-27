@@ -915,11 +915,26 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     # -- publish-before-assign: a state the peer's path validates, written before the registration ---------
     # The fault line's read is read once, here, because two obligations are about it: the field this line uses is
     # what an assignment may not stand in for as a "publication" below, and what ``null-sink`` tests for a guard.
+    # It is the read at the pinned line or none: a read on another line never stands in for it, because the stand-in
+    # would become the evidence and ``raced`` with no word that it is one. A miss, or no pin, refuses both obligations
+    # with one reason, naming the pin and the lines the facts do record reads at, so the pin can be moved.
     sink_fn = functions.get(sink or "") or {}
     reads = [a for a in sink_fn.get("accesses", []) if a.get("rw") == "read" and a.get("line") is not None]
     focal = next((a for a in reads if sink_line is not None and a.get("line") == sink_line), None)
-    if focal is None and reads:
-        focal = reads[-1]
+    if focal is not None:
+        no_focal = ""
+    elif not reads:
+        no_focal = f"{_short(sink or '?')} reads no field in the facts"
+    else:
+        read_lines = sorted({a["line"] for a in reads})
+        shown = ", ".join(str(n) for n in read_lines[:6])
+        more = f" and {len(read_lines) - 6} more" if len(read_lines) > 6 else ""
+        if sink_line is not None:
+            where = (f"the pinned fault line {sink_fn.get('file') or '?'}:{sink_line} is not a line where the facts "
+                     f"record a read by {_short(sink or '?')}: they record")
+        else:
+            where = f"no fault line is pinned for {_short(sink or '?')}: the facts record"
+        no_focal = f"{where} its reads at line(s) {shown}{more}, and none is taken in its place"
     fault = focal.get("line") if focal else None
     raced = focal.get("state") if focal else None
     listener_line = listener.get("line") if listener else None
@@ -1009,6 +1024,12 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             f"{_short(publisher or '?')} has no completion-listener registration of {_short(writer or '?')}, so "
             f"there is no registration for a publication to precede",
             "no completion-listener registration for a publication to precede")
+    elif focal is None:
+        # Without the fault line's read the field whose assignment is the window is not known, so the ``s != raced``
+        # exclusion below would exclude nothing and that assignment would count as a publication: refuse instead.
+        refusal = (f"{no_focal}, so the field the fault line reads is not known, and no write can be counted as "
+                   f"published before the window")
+        add("publish-before-assign", False, refusal, refusal)
     else:
         # A publication is the publisher's own write, on a line *before* the registration, of a state that is not the
         # field the fault line reads: the assignment to that field is the window itself, and a writer method that
@@ -1101,7 +1122,10 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
             add("publish-before-assign", False, missing, missing)
 
     # -- null-sink: the fault line's read, and no null test above it --------------------------------
-    if focal is None:
+    if focal is None and reads:
+        add("null-sink", False, f"{no_focal}, so no guard scan ran",
+            f"{no_focal}: no read at the fault line to test for a guard")
+    elif focal is None:
         add("null-sink", False, f"{_short(sink or '?')} reads no field in the facts",
             "no guarded read to test")
     else:

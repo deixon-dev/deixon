@@ -4423,7 +4423,7 @@ def test_a_caller_whose_step_the_facts_do_not_place_counts_no_read():
 
     got = {o.id: o for o in facts_mod.from_inputs(
         SimpleNamespace(facts=SimpleNamespace(functions=STEP_NOT_KNOWN)),
-        STEP_NOT_KNOWN_ACTORS, root=".")}["publish-before-assign"]
+        STEP_NOT_KNOWN_ACTORS, root=".", sink_line=31)}["publish-before-assign"]
     assert got.passed is False, (got.evidence, got.missing)
     assert "nothing on the path to sink reads it before the fault line" in got.missing, got.missing
 
@@ -7183,7 +7183,7 @@ def _probe_an_unplaced_step_counts_no_read(module, context) -> None:
 
     got = {o.id: o for o in module.from_inputs(
         SimpleNamespace(facts=SimpleNamespace(functions=STEP_NOT_KNOWN)),
-        STEP_NOT_KNOWN_ACTORS, root=".")}["publish-before-assign"]
+        STEP_NOT_KNOWN_ACTORS, root=".", sink_line=31)}["publish-before-assign"]
     assert got.passed is False, (got.evidence, got.missing)
     assert "nothing on the path to sink reads it before the fault line" in got.missing, got.missing
 
@@ -7761,6 +7761,115 @@ THE_REGISTRATION_FALLBACK_DROPPED = Mutation(
     note="the method reference carries no ``@place``, so without the fallback its owner never pairs",
 )
 
+# -- a sink pin that matches no read refuses: the fault line's read is the pinned one or none (0.8.0 P3) ---------
+# When the pinned sink line matched no recorded read, ``from_inputs`` took the sink's last read in its place and said
+# nothing: null-sink passed naming another line, and publish-before-assign took ``raced`` from another state. The fix
+# refuses both, naming the pin and the lines the facts record reads at. Constructed table P3_TABLE (fx.Svc.* in
+# fx/Svc.java) through from_inputs, no extractor: only the sink's reads, its calls and the pin vary.
+P3_FILE = "fx/Svc.java"
+P3_ACTORS = {"entry": "fx.Svc.entry", "publisher": "fx.Svc.publish", "writer": "fx.Svc.assign",
+             "sink": "fx.Svc.sink"}
+P3_PASS_SHAPE = "with no null test of it between"
+P3_PUBLICATION_SHAPE = "kex is written in"
+
+
+def _p3_read(state: str, line: int) -> dict:
+    return {"rw": "read", "state": state, "line": line}
+
+
+def _p3_functions(reads: list[dict], *, helper: bool = False) -> dict:
+    """The P3 table: ``publish`` writes ``kex`` at 11 and registers the writer at 12; ``assign`` writes ``ready`` at 21.
+
+    ``helper`` gives the sink no read of its own and a call at 39 to ``fx.Svc.helper``, which reads ``kex`` at 51.
+    """
+    functions = {
+        "fx.Svc.entry": {"file": P3_FILE, "line": 2, "accesses": [],
+                         "calls": [{"line": 3, "targets": ["fx.Svc.sink"], "text": "sink()"}]},
+        "fx.Svc.sink": {"file": P3_FILE, "line": 38, "calls": [], "accesses": list(reads)},
+        "fx.Svc.publish": {"file": P3_FILE, "line": 10, "calls": [
+            {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+            {"line": 12, "text": "lambda", "status": "arg", "targets": ["fx.Svc.publish$lambda@12:31"]}],
+            "accesses": [{"line": 11, "rw": "write", "state": "fx.Svc.kex"}]},
+        "fx.Svc.publish$lambda@12:31": {"file": P3_FILE, "line": 12, "accesses": [], "calls": [
+            {"line": 12, "text": "assign()", "status": "proj", "targets": ["fx.Svc.assign"]}]},
+        "fx.Svc.assign": {"file": P3_FILE, "line": 20, "calls": [],
+                          "accesses": [{"line": 21, "rw": "write", "state": "fx.Svc.ready"}]},
+    }
+    if helper:
+        functions["fx.Svc.sink"]["calls"] = [{"line": 39, "targets": ["fx.Svc.helper"], "text": "helper()",
+                                              "status": "proj"}]
+        functions["fx.Svc.helper"] = {"file": P3_FILE, "line": 50, "calls": [],
+                                      "accesses": [_p3_read("fx.Svc.kex", 51)]}
+    return functions
+
+
+def _p3_answer(module, root: Path, reads: list[dict], pin: int | None, *, helper: bool = False) -> dict:
+    """Every obligation's answer on the P3 table, in a tree whose fx/Svc.java is readable (P1's branch is not taken)."""
+    from types import SimpleNamespace
+
+    (root / "fx").mkdir(parents=True, exist_ok=True)
+    (root / P3_FILE).write_text("".join(f"    // line {i}\n" for i in range(1, 61)))
+    inputs = SimpleNamespace(facts=SimpleNamespace(functions=_p3_functions(reads, helper=helper),
+                                                   handoffs=lambda name: []))
+    return {o.id: o for o in module.from_inputs(inputs, P3_ACTORS, root=root, sink_line=pin,
+                                                profile=PROFILE_PEER_KEX_RACE)}
+
+
+def _p3_reason(pin: int | None, lines: str) -> str:
+    if pin is None:
+        return f"no fault line is pinned for sink: the facts record its reads at line(s) {lines}, and none is taken in its place"
+    return (f"the pinned fault line fx/Svc.java:{pin} is not a line where the facts record a read by sink: they record "
+            f"its reads at line(s) {lines}, and none is taken in its place")
+
+
+def _p3_pba_refusal(reason: str) -> str:
+    return (f"{reason}, so the field the fault line reads is not known, and no write can be counted as published "
+            f"before the window")
+
+
+def _probe_p3_two_states_pin_matching_neither(module, context) -> None:
+    """F3's own assertion: two reads of two states, the pin on neither — no ``raced`` taken from the wrong state."""
+    got = _p3_answer(module, Path(context.root), [_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)], 40)
+    pba = got["publish-before-assign"]
+    assert pba.passed is False, pba.evidence
+    assert P3_PUBLICATION_SHAPE not in pba.evidence, pba.evidence
+    assert pba.evidence == _p3_pba_refusal(_p3_reason(40, "44, 45")), pba.evidence
+
+
+def _probe_p3_no_sink_read_with_a_reading_helper(module, context) -> None:
+    """F7b's own assertion: no sink read, a helper reads the published field — refused, by its text, not verdict only."""
+    got = _p3_answer(module, Path(context.root), [], 40, helper=True)
+    pba = got["publish-before-assign"]
+    assert pba.passed is False, pba.evidence
+    assert pba.evidence == _p3_pba_refusal("sink reads no field in the facts"), pba.evidence
+    assert pba.missing == pba.evidence, pba.missing
+
+
+THE_FAULT_READ_RETARGETED_TO_THE_LAST_READ = Mutation(
+    name="the fault line's read re-targeted to the sink's last read (``reads[-1]`` restored)",
+    target="facts",
+    old=("    focal = next((a for a in reads if sink_line is not None and a.get(\"line\") == sink_line), None)\n"
+         "    if focal is not None:\n"),
+    new=("    focal = next((a for a in reads if sink_line is not None and a.get(\"line\") == sink_line), None)\n"
+         "    if focal is None and reads:\n"
+         "        focal = reads[-1]\n"
+         "    if focal is not None:\n"),
+    test="test_p3_two_states_with_the_pin_on_neither_takes_no_raced_field",
+    probe=_probe_p3_two_states_pin_matching_neither,
+    note="the shipped behaviour before P3: a missed pin passed both obligations on a read the manifest never pinned",
+)
+
+THE_NO_READ_RUN_ON_RESTORED = Mutation(
+    name="publish-before-assign runs on with no fault-line read (the ``reads == []`` run-on restored)",
+    target="facts",
+    old="    elif focal is None:\n        # Without the fault line's read",
+    new="    elif focal is None and reads:\n        # Without the fault line's read",
+    test="test_p3_no_sink_read_with_a_reading_helper_refuses_publish_before_assign",
+    probe=_probe_p3_no_sink_read_with_a_reading_helper,
+    note="the fold-in's own bite: F7 refuses for another cause either way, so only F7b can show the run-on passing",
+)
+
+
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
     THE_RACED_FIELDS_OWN_WRITE_ACCEPTED,
@@ -7805,6 +7914,8 @@ FACT_MUTATIONS = [
     THE_REGISTRATION_PAIRED_BY_LINE,
     THE_REGISTRATION_ARG_UNPAIRED,
     THE_REGISTRATION_FALLBACK_DROPPED,
+    THE_FAULT_READ_RETARGETED_TO_THE_LAST_READ,
+    THE_NO_READ_RUN_ON_RESTORED,
 ]
 
 
@@ -7926,3 +8037,81 @@ def test_a_sink_in_an_empty_file_refuses_like_a_missing_one(tmp_path):
     assert got.evidence == NULLSINK_REFUSAL_EVIDENCE, got.evidence
     assert got.missing == NULLSINK_REFUSAL_MISSING, got.missing
 
+
+# -- P3 fixtures (the table and the two mutation rows sit above ``FACT_MUTATIONS``) ------------------------------
+def test_p3_a_pin_on_its_read_passes_byte_identical(tmp_path):
+    """F1 (+): the pin hits the read — the null-sink pass sentence, pinned to the byte."""
+    got = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", 40)], 40)["null-sink"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert got.evidence == "sink reads kex at fx/Svc.java:40 with no null test of it between line 38 and the use"
+    assert got.missing == "", got.missing
+
+
+def test_p3_a_pin_matching_no_read_refuses_naming_the_pin_and_the_reads(tmp_path):
+    """F2 (−): pin 40, the only read at 45 — both obligations refuse, and neither names the :45 site."""
+    got = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", 45)], 40)
+    reason = _p3_reason(40, "45")
+    ns, pba = got["null-sink"], got["publish-before-assign"]
+    assert ns.passed is False and pba.passed is False, (ns.evidence, pba.evidence)
+    assert ns.evidence == f"{reason}, so no guard scan ran", ns.evidence
+    assert ns.missing == f"{reason}: no read at the fault line to test for a guard", ns.missing
+    assert pba.evidence == pba.missing == _p3_pba_refusal(reason), pba.evidence
+    for text in (ns.evidence, ns.missing, pba.evidence, pba.missing):
+        assert "fx/Svc.java:40" in text and "45" in text, text
+        assert "fx/Svc.java:45" not in text and P3_PASS_SHAPE not in text, text
+
+
+def test_p3_two_states_with_the_pin_on_neither_takes_no_raced_field(tmp_path):
+    """F3 (−2): reads of kex at 44 and ready at 45, pin 40 — no publication counted, null-sink refused too."""
+    class _Context:
+        root = tmp_path
+    _probe_p3_two_states_pin_matching_neither(facts_mod, _Context)
+    ns = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)], 40)["null-sink"]
+    assert ns.passed is False and ns.evidence == f"{_p3_reason(40, '44, 45')}, so no guard scan ran", ns.evidence
+
+
+def test_p3_two_states_with_the_pin_on_the_second_pass_byte_identical(tmp_path):
+    """F4 (control): the same two reads, pin 45 — both pass exactly as before the fix."""
+    got = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)], 45)
+    assert got["publish-before-assign"].passed is True, got["publish-before-assign"].missing
+    assert got["publish-before-assign"].evidence == (
+        "kex is written in publish at line 11, before the listener registration at line 12, and sink on the path to "
+        "sink reads it before it reaches the fault line"), got["publish-before-assign"].evidence
+    assert got["null-sink"].passed is True
+    assert got["null-sink"].evidence == ("sink reads ready at fx/Svc.java:45 with no null test of it between line 38 "
+                                         "and the use"), got["null-sink"].evidence
+
+
+def test_p3_no_pin_refuses_naming_the_reads(tmp_path):
+    """F5 (−, unpinned): no pin is not a licence to choose — both refuse."""
+    got = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)], None)
+    reason = _p3_reason(None, "44, 45")
+    assert got["null-sink"].passed is False and got["null-sink"].evidence == f"{reason}, so no guard scan ran"
+    assert got["publish-before-assign"].passed is False
+    assert got["publish-before-assign"].evidence == _p3_pba_refusal(reason), got["publish-before-assign"].evidence
+
+
+def test_p3_the_read_line_list_carries_its_count(tmp_path):
+    """F6 (counter): eight read lines, six listed, the rest counted — the cap is never silent."""
+    got = _p3_answer(facts_mod, tmp_path, [_p3_read("fx.Svc.kex", n) for n in range(41, 49)], 60)["null-sink"]
+    assert got.passed is False, got.evidence
+    assert got.evidence == f"{_p3_reason(60, '41, 42, 43, 44, 45, 46 and 2 more')}, so no guard scan ran", got.evidence
+
+
+def test_p3_a_sink_with_no_read_keeps_its_null_sink_refusal(tmp_path):
+    """F7 (control): no read at all — null-sink byte-identical; publish-before-assign refuses with the fold-in."""
+    got = _p3_answer(facts_mod, tmp_path, [], 40)
+    assert got["null-sink"].passed is False
+    assert got["null-sink"].evidence == "sink reads no field in the facts", got["null-sink"].evidence
+    assert got["null-sink"].missing == "no guarded read to test", got["null-sink"].missing
+    assert got["publish-before-assign"].passed is False
+    assert got["publish-before-assign"].evidence == _p3_pba_refusal("sink reads no field in the facts")
+
+
+def test_p3_no_sink_read_with_a_reading_helper_refuses_publish_before_assign(tmp_path):
+    """F7b (fold-in bite): the sink reads nothing, a helper reads kex — publish-before-assign passed before the fix."""
+    class _Context:
+        root = tmp_path
+    _probe_p3_no_sink_read_with_a_reading_helper(facts_mod, _Context)
+    ns = _p3_answer(facts_mod, tmp_path, [], 40, helper=True)["null-sink"]
+    assert ns.passed is False and ns.evidence == "sink reads no field in the facts", ns.evidence
