@@ -137,8 +137,13 @@ def _impact_lines(manifest: dict, mapping: dict | None = None) -> list[str]:
     lines.append(f"- consequence: {apply(imp['consequence'])}")
     for trigger in imp.get("triggers", []):
         lines.append(f"- trigger: {apply(trigger['condition'])} [{trigger['plausibility']}]")
-    if str(imp.get("reachability", "")).strip():
-        lines.append(f"- reachability: {apply(imp['reachability'])}")
+    # P3: the reachability slot is never silently omitted — a determinable
+    # reachability is printed, and an undetermined one says so explicitly.
+    reachability = str(imp.get("reachability", "")).strip()
+    if reachability:
+        lines.append(f"- reachability: {apply(reachability)}")
+    else:
+        lines.append("- reachability: not checked")
     if str(imp.get("counter_case", "")).strip():
         lines.append(f"- counter-case: {apply(imp['counter_case'])}")
     lines.append("- not established: " + "; ".join(apply(x) for x in imp.get("not_established", [])))
