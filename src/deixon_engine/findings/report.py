@@ -384,8 +384,10 @@ class Report:
             lines.append(f"    consequence: {imp['consequence']}")
             for trigger in imp.get("triggers", []):
                 lines.append(f"    trigger: {trigger['condition']} [{trigger['plausibility']}]")
-            if str(imp.get("reachability", "")).strip():
-                lines.append(f"    reachability: {imp['reachability']}")
+            # P3: the reachability slot is never silently omitted — a determinable
+            # reachability is printed, and an undetermined one says so explicitly.
+            reachability = str(imp.get("reachability", "")).strip()
+            lines.append(f"    reachability: {reachability or 'not checked'}")
             if str(imp.get("counter_case", "")).strip():
                 lines.append(f"    counter-case: {imp['counter_case']}")
             lines.append("    not established: " + "; ".join(imp.get("not_established", [])))
