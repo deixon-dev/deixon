@@ -570,13 +570,14 @@ def _hub_proposal(tmp_path: Path, n_bare: int):
 
 def test_p2_whytext_linked_readers_carry_total_when_access_cap_binds(tmp_path):
     # 25 bare readers: the 20-access cap binds, so the why text names 20 readers and must say
-    # "20 of 30" (20 readers shown of the candidate's 30 pre-cap accesses), matching the
-    # candidate note "20 of 30 accesses shown" (concurrency.py:9351-9352).
+    # "20 of 27" (20 readers shown of the candidate's 27 pre-cap read-side functions: the 25 bare
+    # readers plus ``locked_read`` and ``locked_write`` -- the same read side ``_reader_union`` derives).
     c, p = _hub_proposal(tmp_path, 25)
     assert c.accesses_total == 30
+    assert c.readers_total == 27
     assert len(c.accesses) == 20
     assert len(p.readers["pkg.hub.Hub.value"]) == 20
-    assert p.why.endswith("(20 of 30 linked readers shown)")
+    assert p.why.endswith("(20 of 27 linked readers shown)")
 
 
 def test_p2_whytext_linked_readers_unchanged_when_no_cap_binds(tmp_path):

@@ -3096,13 +3096,13 @@ def _why_top(members, writers, top, runtime: str = "", readers: dict | None = No
             rd = ""
         else:
             names = ", ".join(_short(r) for r in rs)
-            total = getattr(c, "accesses_total", 0)
-            # the reader list is the read side of ``c.accesses`` (capped at 20, concurrency.py ``accs[:20]``);
-            # when that cap binds, disclose the total beside the names the same way the candidate note does
-            # ("N of M ... shown"; concurrency.py:9351-9352). At a non-binding size (<=20) the wording stays
-            # as before: the candidate note is also absent there, so nothing is cut to disclose.
+            total = getattr(c, "readers_total", 0)
+            # ``readers_total`` is the pre-cap distinct read-side function total of the accesses
+            # (concurrency.py ``_candidate``, the same ``.$init``/dead-read filters ``_reader_union`` uses).
+            # Show the total only when the access cap actually cut readers (``readers_total`` > the names
+            # listed); at a non-binding size the wording stays exactly as before.
             rd = (f"; also read by {names} ({len(rs)} of {total} linked readers shown)"
-                  if total > len(c.accesses) else
+                  if total > len(rs) else
                   f"; also read by {names} (linked readers)")
         return (f"`{_short(c.state)}` is written by {n} function{'s' if n != 1 else ''} and reached from {where} "
                 f"with no lock in common{ro}; {gil_txt}{tail}.{cfg}{dem}{rd}")

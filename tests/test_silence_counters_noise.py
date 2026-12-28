@@ -21,8 +21,8 @@ GOLDENS = Path(__file__).parent / "fixtures" / "silence_counters"
 _COUNTER_NOTE = re.compile(r"^(caller-vs-caller: )?(\d+ of \d+ (conflicting pairs|accesses|"
                            r"caller-step pairs|pairs) shown( \(ranked sample\))?; \d+ unlisted)$")
 _D2_MORE = re.compile(r"^\d+ more (kin|claims) not shown ")
-_NEW_FIELDS = {"pairs_total", "caller_pairs_total", "accesses_total", "step_pairs_total",
-               "kin_dropped_ids"}
+_NEW_FIELDS = {"pairs_total", "caller_pairs_total", "accesses_total", "readers_total",
+               "step_pairs_total", "kin_dropped_ids"}
 
 
 # ----------------------------------------------------------------- §5 item 8: no noise
