@@ -6,6 +6,24 @@
 - **Tools:** `read_skill`, `confirm_counterexample`.
 - **Checked by:** `confirm_counterexample` (the tag checks this card names).
 
+### The cfg and the first check (forms)
+
+Write the cfg and the first `tla_check` from these forms only; every `<…>` placeholder is your own text, never a value to copy (**checked**: `read_cfg` and TLC refuse a non-directive token or a literal placeholder).
+
+- `SPECIFICATION <spec-definition-name>`: the value is the name of the `Spec` definition in the module, not the module's file name.
+- Every `INVARIANT <name>` / `PROPERTY <name>` entry is the bare definition name — never `== …`, never a parenthesised formula (**checked**: `read_cfg` and TLC refuse a non-bare entry). A state predicate (no primes, no temporal operators) is listed `INVARIANT`; a temporal claim is listed `PROPERTY`.
+- When a definition is reported orphaned, "declare it" means declare it in the cfg under its kind, or use it — never copy `== …` bodies into the cfg: (**checked**: TLA-ORPHAN refuses a definition neither declared nor used)
+  - a property obligation → `INVARIANT <name>` or `PROPERTY <name>` (the choice rule above);
+  - `Spec` → the `SPECIFICATION` line above;
+  - `Done` names the terminal state; it is declared by being used (in `Next` or `Fairness`), not by listing it as an `INVARIANT`.
+  - genuinely unchecked → tag `@not-checked <reason>`, or delete it.
+- `Spec` is never listed as an `INVARIANT` (it is not a state predicate) (**checked**: TLC refuses a temporal formula as INVARIANT).
+- Write `Init` as one conjunct per `VARIABLE`, joined by `/\`; a per-thread variable is assigned the whole function at once: `<var> = [t \in <Threads> |-> <value>]`.(**checked**: TLC refuses an Init that does not assign each variable)
+- Never write the per-thread conjunct as a bare `\A t \in <Threads> : <var>[t] = <value>` line inside `Init`.(**checked**: TLC refuses the bare per-thread form as an unassigned variable)
+- Value any declared constant the cfg must set: `Threads == <Threads-set>` in the module, or `CONSTANT Threads = <Threads-set>` in the cfg-facing form.(**checked**: TLC refuses an unvalued CONSTANT)
+- `tla_check(module=<path>, cfg=<path>)`: each is the file path the skeleton's result named; a bare module name is not a path, and cfg content is not a cfg path.
+- Actions carry their location as `@at <file>: <fragment> [within <Class.method>] [occurrence N]`, exactly one line per action — the full form is §5 of the model-slice skill.
+
 ## The Go memory model (goroutines and channels)
 
 Go has no interpreter lock: any two statements of different goroutines may
