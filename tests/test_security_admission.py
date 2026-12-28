@@ -9921,6 +9921,18 @@ def _r08_g16_table() -> tuple[dict, str, list]:
     return functions, _r08_source("future.addListener(XFoo::bar); y();"), rows
 
 
+def _r08_g17_table() -> tuple[dict, str, list]:
+    """G17: the registration's own method reference carries no ``line``, so it is not held and the registration is
+    not known, in the order y(), the argument, then the registration — y() sharing line 9."""
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "y()", "status": "proj", "targets": ["fx.Svc.y"]},
+        {"text": "this::u", "status": "arg", "targets": ["fx.Svc.u"]},
+        {"line": 9, "text": "future.addListener(this::u)", "status": "ext", "targets": []}])
+    functions["fx.Svc.y"] = _r06_fn(70, [])
+    functions["fx.Svc.u"] = _r06_fn(70, [])
+    return functions, _r08_source("future.addListener(this::u); y();"), rows
+
+
 def _probe_r08_a_method_reference_is_held_by_its_text(module, context) -> None:
     """G11's own assertion: a registration's own method reference or anonymous class is held, so it is decided."""
     for i, (functions, source, rows) in enumerate(_r08_g11_tables()):
@@ -9984,6 +9996,16 @@ def _probe_r08_a_name_that_ends_another_is_not_held(module, context) -> None:
         got = _r08_source_answer(module, Path(context.root) / str(j), ordered, source, rows)
         assert got.passed is False, (j, got.evidence)
         assert "shares its line with another call" in got.missing, (j, got.missing)
+
+
+def _probe_r08_a_line_less_argument_is_not_held(module, context) -> None:
+    """G17's own assertion: a method-reference argument with no line is not held, so its registration is not known."""
+    functions, source, rows = _r08_g17_table()
+    got = _r08_source_answer(module, Path(context.root), functions, source, rows)
+    assert got.passed is False, got.evidence
+    assert "shares its line with another call" in got.missing, got.missing
+    assert "callback is not known" in got.missing, got.missing
+    assert "future.addListener(this::u)" in got.missing, got.missing
 
 
 R08_THE_PLACED_ARM_REENTRY_PUT_BACK = Mutation(
@@ -10189,6 +10211,22 @@ R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED = Mutation(
     note="Foo::bar inside XFoo::bar holds, so the wrong pairing passes",
 )
 
+R08_THE_NO_LINE_GUARD_DROPPED = Mutation(
+    name="an argument row with no line held by its text (the no-line guard dropped)",
+    target="facts",
+    old="    if not key or not blob or not places:\n"
+        "        return False\n"
+        "    if not arg.get(\"line\"):\n"
+        "        return False\n"
+        "    reg_line = c.get(\"line\") or arg.get(\"line\") or 0\n",
+    new="    if not key or not blob or not places:\n"
+        "        return False\n"
+        "    reg_line = c.get(\"line\") or arg.get(\"line\") or 0\n",
+    test="test_r08_a_line_less_argument_is_not_held",
+    probe=_probe_r08_a_line_less_argument_is_not_held,
+    note="the line-less method reference is held by its text, so the registration reads as decided and passes",
+)
+
 
 FACT_MUTATIONS = [
     ASYNC_TRANSPORT_READS_THE_SILENCE,
@@ -10295,6 +10333,7 @@ FACT_MUTATIONS = [
     R08_THE_RIGHT_WHOLE_NAME_TEST_DROPPED,
     R08_THE_NARROW_COUNT_PUT_BACK,
     R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED,
+    R08_THE_NO_LINE_GUARD_DROPPED,
 ]
 
 
@@ -11096,6 +11135,11 @@ def test_r08_every_row_order_of_a_layout_refuses(tmp_path):
 def test_r08_a_name_that_ends_another_is_not_held(tmp_path):
     """G16: Foo::bar as the end of XFoo::bar is not held, in both orders of G1's rows."""
     _probe_r08_a_name_that_ends_another_is_not_held(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_line_less_argument_is_not_held(tmp_path):
+    """G17: a method-reference argument with no line is not held, so its registration is not known."""
+    _probe_r08_a_line_less_argument_is_not_held(facts_mod, _P4Context(tmp_path))
 
 
 # -- R-08b tests: the fixtures, the controls, and the probes the rows above replay ---------------------------------

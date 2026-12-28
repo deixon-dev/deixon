@@ -723,6 +723,8 @@ def _held_by_span(root: str | Path | None, file: str, calls: list[dict], c: dict
     key = _registration_arg_key(arg)
     if not key or not blob or not places:
         return False
+    if not arg.get("line"):
+        return False
     reg_line = c.get("line") or arg.get("line") or 0
     arg_line = arg.get("line") or 0
     lo_line = min(reg_line, places[c_span[0]][0], arg_line)
