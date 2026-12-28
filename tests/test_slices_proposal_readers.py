@@ -524,6 +524,73 @@ def test_relations_names_a_call_from_a_linked_reader():
     assert ["fxb.mod_b._poll", "fxb.mod_b.emit", 7] in rel["calls"]
 
 
+# ------------------------------------------------------------------ P2: why-text totals
+
+def _hub_src(n_bare: int) -> str:
+    """The P2 shape: one shared field, two locked accessors and ``n_bare`` unlocked readers,
+    plus a thread writer so the engine forms a cross-context candidate (see the P2 report §Fixture)."""
+    bare = "".join(f"    def bare_read_{i}(self):\n        return self.value\n"
+                   for i in range(1, n_bare + 1))
+    return (
+        "import threading\n\n\n"
+        "class Hub:\n"
+        "    def __init__(self):\n"
+        "        self._lock = threading.Lock()\n"
+        "        self.value = 0\n"
+        "        self._t = threading.Thread(target=self._writer)\n"
+        "        self._t.start()\n\n"
+        "    def locked_read(self):\n"
+        "        with self._lock:\n"
+        "            return self.value\n\n"
+        "    def locked_write(self):\n"
+        "        with self._lock:\n"
+        "            self.value = self.value + 1\n\n"
+        "    def _writer(self):\n"
+        "        while True:\n"
+        "            self.locked_write()\n\n"
+        + bare
+    )
+
+
+def _hub_proposal(tmp_path: Path, n_bare: int):
+    from deixon_engine.index.concurrency import concurrency_facts
+    from deixon_engine.index.python import build_index
+    root = tmp_path / "whytext"
+    (root / "pkg").mkdir(parents=True, exist_ok=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "hub.py").write_text(_hub_src(n_bare))
+    index = build_index(root)
+    facts = concurrency_facts(index)
+    cands = [c for c in facts.candidates if c.state == "pkg.hub.Hub.value"]
+    assert len(cands) == 1, f"expected one Hub.value candidate, got {[c.state for c in facts.candidates]}"
+    props = propose_slices(index, root=root, patterns=None, history_root=None, facts=facts)
+    by = {p.state[0]: p for p in props}
+    return cands[0], by["pkg.hub.Hub.value"]
+
+
+def test_p2_whytext_linked_readers_carry_total_when_access_cap_binds(tmp_path):
+    # 25 bare readers: the 20-access cap binds, so the why text names 20 readers and must say
+    # "20 of 30" (20 readers shown of the candidate's 30 pre-cap accesses), matching the
+    # candidate note "20 of 30 accesses shown" (concurrency.py:9351-9352).
+    c, p = _hub_proposal(tmp_path, 25)
+    assert c.accesses_total == 30
+    assert len(c.accesses) == 20
+    assert len(p.readers["pkg.hub.Hub.value"]) == 20
+    assert p.why.endswith("(20 of 30 linked readers shown)")
+
+
+def test_p2_whytext_linked_readers_unchanged_when_no_cap_binds(tmp_path):
+    # 5 bare readers (7 readers with the two locked ones): the cap does not bind, nothing is cut,
+    # so the wording stays exactly as before -- no "N of M" suffix (the candidate note is also
+    # absent at non-binding sizes).
+    c, p = _hub_proposal(tmp_path, 5)
+    assert c.accesses_total == 10
+    assert len(c.accesses) == 10
+    assert len(p.readers["pkg.hub.Hub.value"]) == 7
+    assert p.why.endswith("(linked readers)")
+    assert "linked readers shown" not in p.why
+
+
 # ------------------------------------------------------------------ items 8, 9, 10
 
 

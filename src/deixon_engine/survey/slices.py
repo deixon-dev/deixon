@@ -3092,7 +3092,18 @@ def _why_top(members, writers, top, runtime: str = "", readers: dict | None = No
                    f" `{_short(c.state.rsplit('.', 1)[0], 1)}` shows no thread-safety intent, so it needs sharing"
                    + (f" ({q})" if q else "") + " and ranks well below cross-context races.")
         rs = sorted((readers or {}).get(c.state) or ())
-        rd = f"; also read by {', '.join(_short(r) for r in rs)} (linked readers)" if rs else ""
+        if not rs:
+            rd = ""
+        else:
+            names = ", ".join(_short(r) for r in rs)
+            total = getattr(c, "accesses_total", 0)
+            # the reader list is the read side of ``c.accesses`` (capped at 20, concurrency.py ``accs[:20]``);
+            # when that cap binds, disclose the total beside the names the same way the candidate note does
+            # ("N of M ... shown"; concurrency.py:9351-9352). At a non-binding size (<=20) the wording stays
+            # as before: the candidate note is also absent there, so nothing is cut to disclose.
+            rd = (f"; also read by {names} ({len(rs)} of {total} linked readers shown)"
+                  if total > len(c.accesses) else
+                  f"; also read by {names} (linked readers)")
         return (f"`{_short(c.state)}` is written by {n} function{'s' if n != 1 else ''} and reached from {where} "
                 f"with no lock in common{ro}; {gil_txt}{tail}.{cfg}{dem}{rd}")
     s = top["signal"]
