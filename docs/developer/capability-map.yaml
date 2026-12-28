@@ -374,6 +374,7 @@ capabilities:
     owner: engineer
     code:
       - src/deixon_engine/mcp/**
+      - src/deixon_engine/hints.py
       - src/deixon_engine/driver/**
       - src/deixon_engine/elicitations.py
       - src/deixon_engine/external.py
