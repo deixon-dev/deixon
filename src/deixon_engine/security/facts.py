@@ -202,10 +202,14 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     its placement path), so the calls past the bound are the walk's own record and not a second reading of its
     result. ``bound``, when given, receives them as (caller, call line, callee, handed over?, placement path): each
     call a stopped function makes that the walk's own rule would have followed — its callee new, or reached only at a
-    later publisher line (the ``reached < at[t][0]`` re-entry above) — and that the bound alone stopped. They are read
-    once the walk is done, from the entries that are still each function's own: an entry the walk later re-entered at
-    an earlier line was walked again from there. That filter is defensive: no table measured changes the list without
-    it, and it keeps a stale entry's placement path from standing in for the fresh one's. The publisher's own rows are read at depth 0, so a publisher a cycle
+    later publisher line than the earliest line in ``at`` (the ``reached < at[t][0]`` dating rule above) — and that
+    the bound alone stopped. They are read once the walk is done, from the entries that are still each function's
+    own: an entry the walk later re-entered at an earlier line was walked again from there. That filter is
+    load-bearing: without it the cut changes on about 2% of random table-orders, and it keeps a stale entry's
+    placement path from standing in for the fresh one's. Whether a reach is *walked* is decided apart from ``at``, by
+    ``fresh``: a reach is walked when no reach on record is at an earlier or equal line **and** a shallower or equal
+    depth, so a later, shallower reach (a placed restart) is walked where a later, deeper one is not, and the earliest
+    line that dates a write is never moved later. The publisher's own rows are read at depth 0, so a publisher a cycle
     brings back to the bound adds none. An argument body is a call the walk follows only as the walk does —
     placed, and not the registration's own — and it is marked as handed over, by its row, not by its callee: a plain
     call to a function some other row hands over is a plain call.
@@ -219,6 +223,14 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
     at[fn] = (start, fn)
     paths[fn] = ()
     queue = [(fn, start, fn, 0, ())]
+    walked: dict[str, list[tuple[int, int]]] = {fn: [(start, 0)]}
+
+    def fresh(t: str, line: int, d: int) -> bool:
+        if any(seen_line <= line and seen_d <= d for seen_line, seen_d in walked.get(t, ())):
+            return False
+        walked.setdefault(t, []).append((line, d))
+        return True
+
     while queue:
         name, top, hop, d, path = queue.pop()
         if d >= depth:
@@ -242,6 +254,7 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
                     if t not in at or reached < at[t][0]:
                         at[t] = (reached, hop2)
                         paths[t] = path2
+                    if fresh(t, reached, 0):
                         queue.append((t, reached, hop2, 0, path2))
                 continue
             reached = (c.get("line") or 0) if name == fn else top
@@ -251,6 +264,7 @@ def _region_calls(fn: str, functions: dict, depth: int = 2,
                 if t not in at or reached < at[t][0]:
                     at[t] = (reached, t if name == fn else hop)
                     paths[t] = path
+                if fresh(t, reached, d + 1):
                     queue.append((t, reached, t if name == fn else hop, d + 1, path))
     if bound is not None:
         bound.extend((name, c.get("line"), t, c.get("status") == "arg", path)
@@ -640,6 +654,104 @@ def _registration_pairs(root: str | Path | None, file: str, calls: list[dict]) -
     return pairs
 
 
+def _a_project_handle(functions: dict, c: dict) -> bool:
+    """Is this call the project's own method named ``handle``, rather than a completion registration?"""
+    return c.get("status") == "proj" and any(t in functions and _short(t) == "handle"
+                                             for t in c.get("targets") or [])
+
+
+def _shares_its_line(c: dict, calls: list[dict]) -> bool:
+    """Does another call row share this registration's own line?"""
+    line = c.get("line")
+    return any(o is not c and o.get("status") != "arg" and o.get("line") == line for o in calls)
+
+
+def _name_char(ch: str) -> bool:
+    """Is this one character of a Java name — a letter, a digit, ``_`` or ``$``?"""
+    return bool(ch) and (ch.isalnum() or ch in "_$")
+
+
+def _registration_arg_key(arg: dict) -> str:
+    """The text that places a place-less argument: a method reference as written, or the ``new T(`` of a class."""
+    text = "".join((arg.get("text") or "").split())
+    if "::" in text:
+        return text
+    if text.startswith("new") and "(" in text:
+        return text[:text.find("(") + 1]
+    return ""
+
+
+def _the_one_place(key: str, blob: str, at: int) -> tuple[bool, int]:
+    """Whether ``key`` names exactly one whole name in ``blob`` from ``at`` on, and where that one is.
+
+    A run of the key that continues into a longer name on either side — ``this::log`` inside ``this::logAll``, or
+    ``Foo::bar`` as the end of ``XFoo::bar`` — is not a place of its own, so a key that runs into a longer name is
+    not held where it does.
+    """
+    found = -1
+    count = 0
+    pos = blob.find(key, at)
+    while pos >= 0:
+        before = blob[pos - 1] if pos > 0 else ""
+        after = blob[pos + len(key):pos + len(key) + 1]
+        if not _name_char(before) and not _name_char(after):
+            count += 1
+            found = pos
+        pos = blob.find(key, pos + len(key))
+    return count == 1, found
+
+
+def _held_by_span(root: str | Path | None, file: str, calls: list[dict], c: dict, arg: dict) -> bool:
+    """Is ``arg`` the registration ``c``'s own argument, by the source?
+
+    A lambda is held by the place the extractor stamped into its name; a method reference by its own text, and an
+    anonymous class by the ``new T(`` that opens it, each as one whole name on the whole lines from the
+    registration's first to the last of its span together with the argument's own line, and never inside another
+    call row's span that the registration's span holds.
+    """
+    spans, blob, places = _call_spans(root, file, calls)
+    ci = calls.index(c)
+    c_span = spans.get(ci)
+    if c_span is None:
+        return False
+    inner = [s for j, s in spans.items() if j != ci and s is not None
+             and c_span[0] <= s[0] and s[1] <= c_span[1]]
+    place = _arg_place(arg)
+    if place is not None and blob:
+        at = bisect_left(places, place)
+        return c_span[0] <= at < c_span[1] and not any(s[0] <= at < s[1] for s in inner)
+    key = _registration_arg_key(arg)
+    if not key or not blob or not places:
+        return False
+    reg_line = c.get("line") or arg.get("line") or 0
+    arg_line = arg.get("line") or 0
+    lo_line = min(reg_line, places[c_span[0]][0], arg_line)
+    hi_line = max(places[c_span[1] - 1][0], arg_line)
+    start = bisect_left(places, (lo_line, 0))
+    end = bisect_left(places, (hi_line + 1, 0))
+    one, at = _the_one_place(key, blob, start)
+    if not one or at >= end:
+        return False
+    return c_span[0] <= at < c_span[1] and not any(s[0] <= at < s[1] for s in inner)
+
+
+def _unpaired_clause(writer: str | None, not_known: list[tuple[int, dict, str]]) -> str:
+    """The registrations whose callback these facts cannot name, each with why: whether one of them installs the
+    writer is neither counted nor ruled out."""
+    parts = []
+    for ln, c, kind in not_known:
+        text = (c.get("text") or "")[:70]
+        if kind == "row order":
+            parts.append(f"the registration at line {ln} ({text!r}) shares its line with another call, and these "
+                         f"facts pair its argument by row order alone, so its callback is not known")
+        else:
+            parts.append(f"the registration at line {ln} ({text!r}) is paired with no argument these facts record, "
+                         f"so its callback is not read")
+    regs = " and ".join(parts)
+    return (f"{regs}, and whether {'it installs' if len(not_known) == 1 else 'one of them installs'} "
+            f"{_short(writer or '?')} is neither counted nor ruled out")
+
+
 def _call_targets(functions: dict, fn: str) -> list[dict]:
     return list((functions.get(fn) or {}).get("calls", []))
 
@@ -910,6 +1022,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     # writer is undecided: its callback may install the writer past the bound, and when it comes before the one
     # taken, it may open the window first, so the obligations that date the window refuse and name it.
     undecided: list[tuple[int, dict, list]] = []
+    not_known: list[tuple[int, dict, str]] = []
     for ci, c in enumerate(calls):
         text = (c.get("text") or "")
         # The registration table: the seven historic verbs plus the JDK completion-stage family. The long
@@ -939,6 +1052,14 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         if found is None:
             if cut_here:
                 undecided.append((c.get("line") or 0, c, cut_here))
+            elif not _a_project_handle(functions, c):
+                args = [calls[ai] for (cj, ai) in sorted(paired) if cj == ci
+                        and calls[ai].get("status") == "arg"]
+                if not args:
+                    not_known.append((c.get("line") or 0, c, "no argument"))
+                elif _shares_its_line(c, calls) and not any(
+                        _held_by_span(root, publisher_file, calls, c, arg) for arg in args):
+                    not_known.append((c.get("line") or 0, c, "row order"))
         elif listener is None or (c.get("line") or 0) < (listener.get("line") or 0):
             listener = c
             listener_idx = ci
@@ -948,6 +1069,8 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
     opened = listener.get("line") or 0 if listener is not None else None
     earlier = sorted((u for u in undecided if opened is None or u[0] < opened), key=lambda u: u[0])
     undecided_clause = (_undecided_clause(writer, earlier) if earlier else "")
+    unpaired = sorted((u for u in not_known if opened is None or u[0] < opened), key=lambda u: u[0])
+    unpaired_clause = (_unpaired_clause(writer, unpaired) if unpaired else "")
     if listener is None:
         if verb_call:
             missing = (f"no completion-listener call in {_short(publisher or '?')} is paired with an argument "
@@ -1187,15 +1310,17 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         published = [(s, ln, hop, f) for (s, ln, hop, f) in writes
                      if s and s != raced and ln < listener_line]
         readers = [(s, ln, hop, f, r) for (s, ln, hop, f) in published if (r := reads_before_the_use(s))]
-        first_undecided = earlier[0][0] if earlier else None
-        if readers and first_undecided is not None and \
-                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_undecided:
+        blocking = [u[0] for u in earlier] + [u[0] for u in unpaired]
+        first_blocking = min(blocking) if blocking else None
+        if readers and first_blocking is not None and \
+                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_blocking:
             # the earliest publication is not before a registration that may open the window first: fail closed
             s, ln, hop, f, r = sorted(readers, key=lambda h: h[1] or 0)[0]
             place = _write_place(publisher or "", f, ln, hop, _short(publisher or ""), placed_path.get(f, ()))
+            clauses = " ".join(x for x in (undecided_clause, unpaired_clause) if x)
             missing = (f"{_short(s)} is written in {_short(f)}{place}, before the listener registration at line "
-                       f"{listener_line} but not before the registration at line {first_undecided}, which may install "
-                       f"{_short(writer)} first: {undecided_clause}")
+                       f"{listener_line} but not before the registration at line {first_blocking}, which may install "
+                       f"{_short(writer)} first: {clauses}")
             add("publish-before-assign", False, missing, missing)
         elif readers:
             s, ln, hop, f, r = sorted(readers, key=lambda h: h[1] or 0)[0]
