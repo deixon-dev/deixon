@@ -92,6 +92,12 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   `Next` takes lifts it, as does a generated transition retagged `@origin agent` once it models what the
   property needs; a definition `Next` cannot reach, or a prime in a string, lifts nothing. The scope gate counts
   a slice writer as modelled only by a written action, not by its placeholder's `@code`.
+- **Check cadence (advisory; the skeleton reply's `next` step carries it):** call `tla_check` right after the
+  first complete draft — one whose `Init` is written (not `FALSE` or missing), where at least one action of yours
+  is reached by `Next`, and whose `.cfg` is present — within the first 5 write/edit turns to the spec's
+  `.tla`/`.cfg`; between checks, at most 3 consecutive write/edit turns to `.tla`/`.cfg` may pass (any `tla_check`
+  resets the count, whatever it returns); and each repair edit made in response to a check result (error or
+  verdict) is followed by a re-check before further polish.
 - `Threads` is the number of concurrent callers (threads are `1..Threads`); replace it with your own definition
   (`Threads == {Loop, Caller}`) when threads have roles. `Instances` is the number of copies of the per-instance
   state; for a library where one shared object is the point, keep it 1 and keep the variables scalar.

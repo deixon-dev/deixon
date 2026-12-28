@@ -21,9 +21,9 @@ ROUTER = SKILLS / "model-slice.md"
 PRE_SPLIT_LINES = 833
 #: The measured post-split router: a never-grows ratchet, not the 500-line ceiling — the
 #: split as specified leaves the router past it (547), reported, not hidden. G1-1 adds the
-#: cfg-forms aid block to section 1 and the section 4 C2 pointer (twenty lines), so the
-#: ratchet tracks the settled text.
-ROUTER_LINES = 567
+#: cfg-forms aid block to section 1 and the section 4 C2 pointer (twenty lines), and G1-3 adds
+#: the check-cadence rule to section 1 (six lines), so the ratchet tracks the settled text.
+ROUTER_LINES = 573
 #: Per-card never-grows ratchets, all inside the 250-line judgement bound the policy's
 #: per-kind lengths mirror. G1-1 adds the identical cfg-forms aid block to each card
 #: (eighteen lines each), so the ratchets track the settled text.
@@ -141,10 +141,10 @@ def test_propose_slices_names_the_run_card(node_tree, python_tree, tools):
 
 def test_generate_skeleton_names_the_run_card(node_tree, tools):
     from deixon_engine.index.node import node_inputs
-    from deixon_engine.mcp.server import SKELETON_NEXT_CFG_FORMS
+    from deixon_engine.mcp.server import SKELETON_NEXT_CFG_FORMS, _CADENCE_NEXT
     bundle = "+".join(node_inputs(node_tree).index.bundles[0])
     out = tools["generate_skeleton"].fn(root=node_tree, bundle=bundle,
                                         functions=["loads.Slots.put", "loads.Slots.get"],
                                         module="SlotsSlice")
     assert out["next"] == ('read the run\'s modelling card before refining the skeleton: '
-                            'read_skill("model-slice-node")  ') + SKELETON_NEXT_CFG_FORMS
+                            'read_skill("model-slice-node")  ') + SKELETON_NEXT_CFG_FORMS + " " + _CADENCE_NEXT

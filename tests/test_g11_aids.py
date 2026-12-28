@@ -80,7 +80,8 @@ def _nonblank(text: str) -> int:
 
 def _expected_next(lang: str | None) -> str:
     return ("read the run's modelling card before refining the skeleton: "
-            f"read_skill(\"{srv._model_slice_card(lang)}\")  " + srv.SKELETON_NEXT_CFG_FORMS)
+            f"read_skill(\"{srv._model_slice_card(lang)}\")  " + srv.SKELETON_NEXT_CFG_FORMS
+            + " " + srv._CADENCE_NEXT)
 
 
 def _tools():
