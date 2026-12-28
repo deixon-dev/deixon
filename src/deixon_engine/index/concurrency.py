@@ -936,6 +936,11 @@ class Candidate:
     pairs_total: int = 0
     caller_pairs_total: int = 0
     accesses_total: int = 0
+    # the pre-cap distinct read-side function total of ``accesses``, for the why-text "N of M linked
+    # readers shown" (slices.py ``_why_top``): counted in ``_candidate`` from the uncapped ``accs`` with
+    # the same filters ``_reader_union`` applies (rw == "read", ``.$init`` dropped, ``dead_reason``).
+    # 0 on paths that build the candidate another way (loop candidates and extractor-built records).
+    readers_total: int = 0
     question: str = ""
     score: int = 0
     notes: list[str] = field(default_factory=list)
@@ -9338,6 +9343,16 @@ class _Analysis:
                 a = self._access(x)
                 a.path = []                       # paths are kept on the sample pairs only
                 accs.append(a)
+        # the why-text total: distinct read functions of the uncapped ``accs`` under the same filters
+        # ``_reader_union`` applies (rw == "read", ``.$init`` dropped, deployment-dead reads dropped).
+        # The deployment answers are applied last (``apply_deployment``), so at candidate-build time the
+        # dead-read filter reads the deployment as none -- the no-answer predicate, which is also what the
+        # slice snapshot uses when no answers exist.
+        from ..deploy.effects import dead_reason
+        readers_total = len({a.function for a in accs if a.rw == "read"
+                             and not a.function.endswith(".$init")
+                             and not dead_reason(getattr(self, "deployment", None) or {},
+                                                 a.function, a.file, a.line)})
         notes = []
         if kind != "caller-caller" and all(p[0][2] == p[1][2] and p[0][1].line == p[1][1].line for p in pairs):
             notes.append("every conflicting pair is the same code reached from two contexts")
@@ -9353,7 +9368,7 @@ class _Analysis:
         c = Candidate(state=state, kind=kind, contexts=ctx_ids, pairs=sample, accesses=accs[:20],
                       common_lockset=sorted(common), windows=[], gil="no-window", gil_note="",
                       depends_on_sharing=kind != "cross-context", pairs_total=pairs_total,
-                      caller_pairs_total=0, accesses_total=len(accs),
+                      caller_pairs_total=0, accesses_total=len(accs), readers_total=readers_total,
                       notes=notes, write_lockset=sorted(wcommon))
         self._set_one_loop(c, involved)
         return c
