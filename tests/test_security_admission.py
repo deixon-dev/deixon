@@ -7299,11 +7299,13 @@ THE_ARGUMENT_BODY_COUNTED = Mutation(
          "                    if t not in at or reached < at[t][0]:\n"
          "                        at[t] = (reached, hop2)\n"
          "                        paths[t] = path2\n"
+         "                    if fresh(t, reached, 0):\n"
          "                        queue.append((t, reached, hop2, 0, path2))\n"),
     new=("                    reached = (c.get(\"line\") or 0) if name == fn else top\n"
          "                    if t not in at or reached < at[t][0]:\n"
          "                        at[t] = (reached, t if name == fn else hop)\n"
          "                        paths[t] = path\n"
+         "                    if fresh(t, reached, d + 1):\n"
          "                        queue.append((t, reached, t if name == fn else hop, d + 1, path))\n"),
     test="test_a_body_handed_to_another_call_is_not_a_publication",
     probe=_probe_a_body_handed_over_is_not_a_publication,
@@ -9280,8 +9282,8 @@ R08B_THE_UNDECIDED_REGISTRATION_DROPPED = Mutation(
 R08B_THE_UNDECIDED_LINE_PLACED_BEFORE = Mutation(
     name="a publication on the undecided registration's own line placed before it",
     target="facts",
-    old="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_undecided:\n",
-    new="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) > first_undecided:\n",
+    old="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) >= first_blocking:\n",
+    new="                (sorted(readers, key=lambda h: h[1] or 0)[0][1] or 0) > first_blocking:\n",
     test="test_r08b_a_publication_on_the_undecided_line_refuses",
     probe=_probe_r08b_a_publication_on_the_undecided_line_refuses,
     note="kex at 12, on the line of the registration that may install assign, passes as published before the window",
@@ -9290,8 +9292,8 @@ R08B_THE_UNDECIDED_LINE_PLACED_BEFORE = Mutation(
 R08B_THE_LATEST_UNDECIDED_LINE_TAKEN = Mutation(
     name="the latest undecided registration before the listener taken as the one the publication must precede",
     target="facts",
-    old="        first_undecided = earlier[0][0] if earlier else None\n",
-    new="        first_undecided = earlier[-1][0] if earlier else None\n",
+    old="        first_blocking = min(blocking) if blocking else None\n",
+    new="        first_blocking = max(blocking) if blocking else None\n",
     test="test_r08b_the_earliest_undecided_registration_is_named",
     probe=_probe_r08b_the_earliest_undecided_registration_is_named,
     note="kex at 13 is before 14, the later undecided registration, and passes though 12 may open the window first",
@@ -9345,6 +9347,846 @@ R08B_THE_HANDLER_CLOSE_CUT_UNSAID = Mutation(
     test="test_r08b_the_handler_close_past_the_bound_is_named",
     probe=_probe_r08b_the_handler_close_past_the_bound_is_named,
     note="a close three calls down the handler reads as no close at all",
+)
+
+
+# -- R-08a: the verdict walk re-enters at a shallower reach (fixtures, probes and rows; tests before R-08b's) ----
+
+R08_ORDERS = (("a", "b"), ("b", "a"))
+R08_PASS_TAIL = ("before the listener registration at line 12, and sink on the path to sink reads it before it "
+                 "reaches the fault line")
+R08_G1_PASS = ("kex is written in w, which publish reaches through run at line 11, with the body m placed at "
+               f"Svc.run line 11, {R08_PASS_TAIL}")
+R08_UNPAIRED_PREFIX = ("kex is written in w, which publish reaches through run at line 11, with the body m placed at "
+                       "Svc.run line 11, before the listener registration at line 12 but not before the registration "
+                       "at line 9, which may install assign first: ")
+R08_G7_CLAUSE = ("the registration at line 9 ('future.addListener(f -> { assign(); })') is paired with no argument "
+                 "these facts record, so its callback is not read, and whether it installs assign is neither counted "
+                 "nor ruled out")
+R08_G8_CLAUSE = ("the registration at line 9 ('future.addListener(f -> { assign(); })') shares its line with another "
+                 "call, and these facts pair its argument by row order alone, so its callback is not known, and "
+                 "whether it installs assign is neither counted nor ruled out")
+R08_G9_TAIL = ("the registration at line 9 ('future.addListener(f -> { assign(); })') installs a body these facts "
+               "read only four calls deep, without reaching assign there, so whether it installs assign is neither "
+               "counted nor ruled out; the calls past that bound are u3's call to assign at line 68")
+
+
+def _r08_rows(order: tuple, a: list, b: list) -> list:
+    """The two rows of a G1-shaped table, in the given order."""
+    rows: list = []
+    for key in order:
+        rows.extend(a if key == "a" else b)
+    return rows
+
+
+def _r08_chain(functions: dict, start: str, hop: str, last: str, line: int) -> None:
+    """``start`` calls ``hop``, which calls ``last``: a two-hop chain that reaches ``last`` two calls down."""
+    functions[start]["calls"] = [*functions[start].get("calls", []), _p4_call(line, f"fx.Svc.{hop}")]
+    functions[f"fx.Svc.{hop}"] = _p4_fn(line + 1, [_p4_call(line + 2, f"fx.Svc.{last}")])
+
+
+def _r08_g1_table(order: tuple) -> tuple[dict, list]:
+    """G1: a calls m at 10; b hands m to run at 11, placed; m -> k -> w; w writes kex at 55."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = _r08_rows(
+        order, [_p4_call(10, "fx.Svc.m")],
+        [{"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::m)", "status": "proj"},
+         {"line": 11, "targets": ["fx.Svc.m"], "text": "this::m", "status": "arg"}])
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(51, "fx.Svc.k")])
+    functions["fx.Svc.k"] = _p4_fn(52, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    rows = [{"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.m", "carrier": "fx.Svc.run",
+             "carrier_line": 11}]
+    return functions, rows
+
+
+def _r08_g2_table(order: tuple) -> tuple[dict, list]:
+    """G2: a calls q at 10, q -> m; b hands p to run at 11, placed; p -> m; m -> w; w writes kex."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = _r08_rows(
+        order, [_p4_call(10, "fx.Svc.q")],
+        [{"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::p)", "status": "proj"},
+         {"line": 11, "targets": ["fx.Svc.p"], "text": "this::p", "status": "arg"}])
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.q"] = _p4_fn(50, [_p4_call(51, "fx.Svc.m")])
+    functions["fx.Svc.p"] = _p4_fn(50, [_p4_call(51, "fx.Svc.m")])
+    functions["fx.Svc.m"] = _p4_fn(52, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    rows = [{"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.p", "carrier": "fx.Svc.run",
+             "carrier_line": 11}]
+    return functions, rows
+
+
+def _r08_g3_table(order: tuple) -> tuple[dict, list]:
+    """G3: a calls m at 10; b hands m to run at 13, placed after the registration; m -> w; w writes kex."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = _r08_rows(
+        order, [_p4_call(10, "fx.Svc.m")],
+        [{"line": 13, "targets": ["fx.Svc.run"], "text": "run(this::m)", "status": "proj"},
+         {"line": 13, "targets": ["fx.Svc.m"], "text": "this::m", "status": "arg"}])
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    rows = [{"function": "fx.Svc.publish", "line": 13, "body": "fx.Svc.m", "carrier": "fx.Svc.run",
+             "carrier_line": 13}]
+    return functions, rows
+
+
+def _r08_g4_table(order: tuple) -> dict:
+    """G4: a calls m at 10; b calls n at 11; m -> [n, m], n -> [m, n, w]; w writes kex. A cycle that ends."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = _r08_rows(order, [_p4_call(10, "fx.Svc.m")], [_p4_call(11, "fx.Svc.n")])
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(51, "fx.Svc.n"), _p4_call(52, "fx.Svc.m")])
+    functions["fx.Svc.n"] = _p4_fn(53, [_p4_call(54, "fx.Svc.m"), _p4_call(55, "fx.Svc.n"), _p4_call(56, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(57, writes=[58])
+    return functions
+
+
+def _r08_reference(fn: str, functions: dict, *, through_registration: dict | None = None,
+                   placed: dict | None = None, registration_bodies: frozenset | set = frozenset()
+                   ) -> dict[str, tuple[int, str]]:
+    """Option D, the no-pruning oracle: every (function, attributed line, depth) state within the bound, expanded
+    once each, so a covered reach is never skipped."""
+    at: dict[str, tuple[int, str]] = {}
+    if fn not in functions:
+        return at
+    start = functions[fn].get("line") or 0
+    at[fn] = (start, fn)
+    seen: set[tuple[str, int, int]] = set()
+    queue = [(fn, start, fn, 0)]
+    while queue:
+        name, top, hop, d = queue.pop()
+        if d >= 2:
+            continue
+        for c in functions[name].get("calls", []):
+            if c is through_registration:
+                continue
+            if c.get("status") == "arg":
+                for t in c.get("targets") or []:
+                    if t in registration_bodies or t not in functions:
+                        continue
+                    hit = (placed or {}).get((name, c.get("line"), t))
+                    if hit is None:
+                        continue
+                    reached = (hit["carrier_line"] or 0) if name == fn else top
+                    if t not in at or reached < at[t][0]:
+                        at[t] = (reached, hit["carrier"])
+                    state = (t, reached, 0)
+                    if state not in seen:
+                        seen.add(state)
+                        queue.append((t, reached, hit["carrier"], 0))
+                continue
+            reached = (c.get("line") or 0) if name == fn else top
+            for t in c.get("targets") or []:
+                if t not in functions:
+                    continue
+                if t not in at or reached < at[t][0]:
+                    at[t] = (reached, t if name == fn else hop)
+                state = (t, reached, d + 1)
+                if state not in seen:
+                    seen.add(state)
+                    queue.append((t, reached, t if name == fn else hop, d + 1))
+    return at
+
+
+def _r08_line9(prefix: list, suffix: list) -> list:
+    """Line 9's rows, carrier first: ``prefix``, the registration, its body, then ``suffix``."""
+    lam = "fx.Svc.publish$lambda@9:31"
+    return [*prefix,
+            {"line": 9, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+            {"line": 9, "text": "lambda", "status": "arg", "targets": [lam]},
+            *suffix]
+
+
+def _r08_fold_table(order: tuple, line9_rows: list, lam: str) -> tuple[dict, list]:
+    """G7/G8/G9's frame: line 9's rows first, then G1's m/run rows, the listener at 12, and m -> k -> w."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = line9_rows
+    functions[lam] = _r06_fn(9, [])
+    _r08b_chain(functions, lam, ["u0", "u1", "u2", "u3"], "assign", 60)
+    functions["fx.Svc.publish"]["calls"] += [
+        {"line": 10, "targets": ["fx.Svc.m"], "text": "m()", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::m)", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.m"], "text": "this::m", "status": "arg"}]
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(51, "fx.Svc.k")])
+    functions["fx.Svc.k"] = _p4_fn(52, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    rows = [{"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.m", "carrier": "fx.Svc.run",
+             "carrier_line": 11}]
+    return functions, rows
+
+
+def _r08_g7_table() -> tuple[dict, list]:
+    """G7: line 9 holds the registration, its body (assign five down) and log(), carrier first."""
+    lam = "fx.Svc.publish$lambda@9:31"
+    return _r08_fold_table(("a",), _r08_line9([], [{"line": 9, "targets": [], "text": "log()", "status": "proj"}]), lam)
+
+
+def _r08_g8_table() -> tuple[dict, list]:
+    """G8: line 9 holds run(() -> x1()) and its placed body, the registration and its body, then log()."""
+    x1 = "fx.Svc.publish$lambda@9:13"
+    lam = "fx.Svc.publish$lambda@9:40"
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = [
+        {"line": 9, "targets": ["fx.Svc.run"], "text": "run(() -> x1())", "status": "proj"},
+        {"line": 9, "targets": [x1], "text": "lambda", "status": "arg"},
+        {"line": 9, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+        {"line": 9, "text": "lambda", "status": "arg", "targets": [lam]},
+        {"line": 9, "targets": [], "text": "log()", "status": "proj"}]
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions[x1] = _r06_fn(9, [])
+    functions[lam] = _r06_fn(9, [])
+    _r08b_chain(functions, lam, ["u0", "u1", "u2", "u3"], "assign", 60)
+    functions["fx.Svc.publish"]["calls"] += [
+        {"line": 10, "targets": ["fx.Svc.m"], "text": "m()", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::m)", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.m"], "text": "this::m", "status": "arg"}]
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(51, "fx.Svc.k")])
+    functions["fx.Svc.k"] = _p4_fn(52, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    placed = [{"function": "fx.Svc.publish", "line": 9, "body": x1, "carrier": "fx.Svc.run", "carrier_line": 9},
+              {"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.m", "carrier": "fx.Svc.run",
+               "carrier_line": 11}]
+    return functions, placed
+
+
+def _r08_g9_tables() -> list[tuple[dict, list]]:
+    """G9's controls: four correctly-paired tables, each with the registration's own body paired with it."""
+    lam = "fx.Svc.publish$lambda@9:31"
+    body = {"line": 9, "text": "lambda", "status": "arg", "targets": [lam]}
+    reg = {"line": 9, "text": "future.addListener(f -> { assign(); })", "status": "ext"}
+    log = {"line": 9, "targets": [], "text": "log()", "status": "proj"}
+    tables = [
+        _r08_fold_table(("a",), [reg, body], lam),                                  # no log, carrier first
+        _r08_fold_table(("a",), [body, reg], lam),                                  # no log, argument first
+        _r08_fold_table(("a",), [body, reg, log], lam),                             # log, argument first
+    ]
+    x1 = "fx.Svc.publish$lambda@9:13"
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    functions["fx.Svc.publish"]["calls"][:0] = [
+        {"line": 9, "targets": [x1], "text": "lambda", "status": "arg"},
+        {"line": 9, "targets": ["fx.Svc.run"], "text": "run(() -> x1())", "status": "proj"},
+        {"line": 9, "text": "lambda", "status": "arg", "targets": [lam]},
+        {"line": 9, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
+        {"line": 9, "targets": [], "text": "log()", "status": "proj"}]
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions[x1] = _r06_fn(9, [])
+    functions[lam] = _r06_fn(9, [])
+    _r08b_chain(functions, lam, ["u0", "u1", "u2", "u3"], "assign", 60)
+    functions["fx.Svc.publish"]["calls"] += [
+        {"line": 10, "targets": ["fx.Svc.m"], "text": "m()", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.run"], "text": "run(this::m)", "status": "proj"},
+        {"line": 11, "targets": ["fx.Svc.m"], "text": "this::m", "status": "arg"}]
+    functions["fx.Svc.m"] = _p4_fn(50, [_p4_call(51, "fx.Svc.k")])
+    functions["fx.Svc.k"] = _p4_fn(52, [_p4_call(53, "fx.Svc.w")])
+    functions["fx.Svc.w"] = _p4_fn(54, writes=[55])
+    placed = [{"function": "fx.Svc.publish", "line": 9, "body": x1, "carrier": "fx.Svc.run", "carrier_line": 9},
+              {"function": "fx.Svc.publish", "line": 11, "body": "fx.Svc.m", "carrier": "fx.Svc.run",
+               "carrier_line": 11}]
+    tables.append((functions, placed))
+    return tables
+
+
+def _r08_g10_table() -> tuple[dict, list]:
+    """G10: a4 two down from a call to a2 at 11, and from a body placed at run at 9, which dates it at line 9."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = []
+    body = "fx.Svc.publish$lambda@9:13"
+    functions["fx.Svc.publish"]["calls"][:0] = [
+        {"line": 9, "targets": ["fx.Svc.run"], "text": "run(() -> x())", "status": "proj"},
+        {"line": 9, "targets": [body], "text": "lambda", "status": "arg"},
+        _p4_call(11, "fx.Svc.a2")]
+    functions["fx.Svc.run"] = _p4_fn(58)
+    functions["fx.Svc.a2"] = _p4_fn(40, [_p4_call(42, "fx.Svc.a4")])
+    functions[body] = _p4_fn(9, [_p4_call(9, "fx.Svc.a3")])
+    functions["fx.Svc.a3"] = _p4_fn(41, [_p4_call(9, "fx.Svc.a4")])
+    functions["fx.Svc.a4"] = _p4_fn(43, [_p4_call(43, "fx.Svc.a1")])
+    functions["fx.Svc.a1"] = _p4_fn(60)
+    rows = [{"function": "fx.Svc.publish", "line": 9, "body": body, "carrier": "fx.Svc.run", "carrier_line": 9}]
+    return functions, rows
+
+
+def _probe_r08_the_placed_restart_is_walked(module, context) -> None:
+    """G1's own assertion: the placed restart at 11 is walked at a later line than the plain call at 10, and w is
+    reached two below it, so publish-before-assign passes with the exact sentence, in both orders."""
+    for i, order in enumerate(R08_ORDERS):
+        functions, rows = _r08_g1_table(order)
+        got = _p4_answer(module, Path(context.root) / str(i), functions, rows)
+        assert got.passed is True, (order, got.missing)
+        assert got.evidence == R08_G1_PASS, (order, got.evidence)
+
+
+def _probe_r08_a_call_below_a_restart_is_walked(module, context) -> None:
+    """G2's own assertion: the restart at 11 is walked in both orders, so the verdict is order-independent."""
+    for i, order in enumerate(R08_ORDERS):
+        functions, rows = _r08_g2_table(order)
+        got = _p4_answer(module, Path(context.root) / str(i), functions, rows)
+        assert got.passed is True, (order, got.missing)
+        assert got.evidence == ("kex is written in w, which publish reaches through run at line 11, with the body p "
+                                f"placed at Svc.run line 11, {R08_PASS_TAIL}"), (order, got.evidence)
+
+
+def _probe_r08_the_earlier_deeper_reach_dates_the_write(module, context) -> None:
+    """G3's own assertion: the later restart at 13 does not move the write dated by the plain call at 10."""
+    for i, order in enumerate(R08_ORDERS):
+        functions, rows = _r08_g3_table(order)
+        got = _p4_answer(module, Path(context.root) / str(i), functions, rows)
+        assert got.passed is True, (order, got.missing)
+        assert got.evidence == f"kex is written in w, which publish reaches through m at line 10, {R08_PASS_TAIL}", (
+            order, got.evidence)
+
+
+def _probe_r08_a_cycle_ends(module, context) -> None:
+    """G4's own assertion: the cycle m <-> n ends, and w is reached through n at line 11."""
+    for i, order in enumerate(R08_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r08_g4_table(order))["publish-before-assign"]
+        assert got.passed is True, (order, got.missing)
+        assert got.evidence == f"kex is written in w, which publish reaches through n at line 11, {R08_PASS_TAIL}", (
+            order, got.evidence)
+
+
+def _probe_r08_the_region_matches_the_no_pruning_reference(module, context, tables: int = 160) -> None:
+    """G5's own assertion: on tail 4's random tables, every row order's region and lines equal the no-pruning walk."""
+    import itertools
+    import random
+
+    rng = random.Random(8042)
+    for _ in range(tables):
+        functions, units, (placed, offs) = _t4_random_table(rng)
+        fn = next(iter(functions))
+        orders = [list(itertools.permutations(range(len(units[n])))) for n in functions]
+        for pick in range(24):
+            for n, perms in zip(functions, orders):
+                order = perms[pick % len(perms)] if pick < len(perms) else rng.choice(perms)
+                functions[n]["calls"] = [row for j in order for row in units[n][j]]
+            cut: list = []
+            reached, _paths = module._region_calls(fn, functions, depth=2, placed=placed, bound=cut)
+            reference = _r08_reference(fn, functions, placed=placed)
+            assert set(reached) == set(reference), (functions, placed, offs)
+            assert {k: v[0] for k, v in reached.items() if k in reference} == \
+                   {k: reference[k][0] for k in reference}, (functions, placed, offs)
+
+
+def _probe_r08_the_lost_handing_is_named(module, context) -> None:
+    """G6's own assertion: tail 4's lost handing is now named, and b0's call to b2 stays named past the bound."""
+    functions, rows = _t4_lost_reach_table()
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == (
+        "nothing these facts place within two calls of publish is published before the registration at line 12: the "
+        "one write placed there is ready, in assign, the callback its registration at line 12 installs, and ready is "
+        "the field the fault line reads, so its assignment is the window itself; and nothing here places the write of "
+        "a body handed to 'o.ifPresent(x -> w())' at line 56 in b2: it writes kex, and these facts record no hand-off "
+        "for that call, so nothing here says whether that body runs on the spot, before the registration, or in "
+        "whatever runs it later; and these facts are read only two calls below publish, and two below each body they "
+        "place, so a write past that bound is neither counted nor ruled out; the calls past it are b0's call to b2 at "
+        "line 53"), got.missing
+
+
+def _probe_r08_an_unpaired_registration_dates_the_publication(module, context) -> None:
+    """G7's own assertion: the registration at 9 is paired with no argument, so the publication is not before it."""
+    functions, rows = _r08_g7_table()
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == R08_UNPAIRED_PREFIX + R08_G7_CLAUSE, got.missing
+
+
+def _probe_r08_a_shared_line_registration_dates_the_publication(module, context) -> None:
+    """G8's own assertion: the registration at 9 shares its line and is paired by row order alone."""
+    functions, rows = _r08_g8_table()
+    got = _p4_answer(module, Path(context.root), functions, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == R08_UNPAIRED_PREFIX + R08_G8_CLAUSE, got.missing
+
+
+def _probe_r08_a_paired_registration_stays_undecided(module, context) -> None:
+    """G9's own assertion: a correctly paired registration reads R-08b's undecided sentence, unchanged."""
+    for i, (functions, rows) in enumerate(_r08_g9_tables()):
+        got = _p4_answer(module, Path(context.root) / str(i), functions, rows)
+        assert got.passed is False, (i, got.evidence)
+        assert got.missing == R08_UNPAIRED_PREFIX + R08_G9_TAIL, (i, got.missing)
+
+
+def _probe_r08_the_cut_keeps_the_dated_stop(module, context) -> None:
+    """G10's own assertion: the stop dated by the placed body at line 9 is the one the cut reads, in both orders."""
+    functions, rows = _r08_g10_table()
+    placed = {("fx.Svc.publish", r["line"], r["body"]): r for r in rows}
+    for order in R08_ORDERS:
+        functions["fx.Svc.publish"]["calls"][:0] = _r08_rows(order, [functions["fx.Svc.publish"]["calls"].pop(0)],
+                                                               [functions["fx.Svc.publish"]["calls"].pop(0)])
+        cut: list = []
+        module._region_calls("fx.Svc.publish", functions, depth=2, placed=placed, bound=cut)
+        assert module._past_the_bound(cut) == [
+            ("fx.Svc.a4", 43, "fx.Svc.a1", False, (("fx.Svc.publish$lambda@9:13", "fx.Svc.run", 9),))], cut
+
+
+def _r08_source(line9: str, line8: str = "", line10: str = "") -> str:
+    """fx/Svc.java with line 9 (and, optionally, lines 8 and 10) carrying the registration's source."""
+    lines = [f"// line {i}" for i in range(1, 61)]
+    if line8:
+        lines[7] = line8
+    lines[8] = line9
+    if line10:
+        lines[9] = line10
+    return "\n".join(lines) + "\n"
+
+
+def _r08_source_answer(module, root: Path, functions: dict, source: str, placed_rows: list | None = None):
+    """publish-before-assign through ``from_inputs`` on a tree whose fx/Svc.java reads ``source``."""
+    from types import SimpleNamespace
+
+    (root / "fx").mkdir(parents=True, exist_ok=True)
+    (root / P3_FILE).write_text(source)
+    facts = SimpleNamespace(functions=functions, handoffs=lambda name: [],
+                            _derived={"placed_bodies": list(placed_rows) if placed_rows else []})
+    got = {o.id: o for o in module.from_inputs(SimpleNamespace(facts=facts), P3_ACTORS, root=root, sink_line=45,
+                                                profile=PROFILE_PEER_KEX_RACE)}
+    return got["publish-before-assign"]
+
+
+def _r08_source_base(line9_rows: list) -> tuple[dict, list]:
+    """G1's frame, with ``line9_rows`` prepended to the publisher's own rows."""
+    functions, rows = _r08_g1_table(("a", "b"))
+    functions["fx.Svc.publish"]["calls"][:0] = line9_rows
+    return functions, rows
+
+
+def _r08_g11_tables() -> list[tuple[dict, str, list]]:
+    """G11: three tables whose registration's own argument is held by the source."""
+    out: list[tuple[dict, str, list]] = []
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "this::log", "status": "arg", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": "make().thenAccept(this::log)", "status": "ext", "targets": []}])
+    functions["fx.Svc.log"] = _r06_fn(70, [])
+    out.append((functions, _r08_source("make().thenAccept(this::log);"), rows))
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "new Done() { log(); }", "status": "arg", "targets": ["fx.Svc.Done"]},
+        {"line": 9, "text": "make().whenComplete(new Done() { log(); })", "status": "ext", "targets": []}])
+    functions["fx.Svc.Done"] = _r06_fn(70, [])
+    out.append((functions, _r08_source("make().whenComplete(new Done() { log(); });"), rows))
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "this::log", "status": "arg", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": "make().thenAccept(this::log)", "status": "ext", "targets": []},
+        {"line": 9, "text": "this::logAll", "status": "arg", "targets": ["fx.Svc.logAll"]},
+        {"line": 9, "text": "keep(this::logAll)", "status": "proj", "targets": ["fx.Svc.keep"]}])
+    functions["fx.Svc.log"] = _r06_fn(70, [])
+    functions["fx.Svc.logAll"] = _r06_fn(70, [])
+    functions["fx.Svc.keep"] = _r06_fn(70, [])
+    out.append((functions, _r08_source("make().thenAccept(this::log); keep(this::logAll);"), rows))
+    return out
+
+
+def _r08_g12_table() -> tuple[dict, str, list]:
+    """G12: submit(this::work).thenAccept(listener) — this::work is submit's, inside an inner call's span."""
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "submit(this::work)", "status": "proj", "targets": ["fx.Svc.submit"]},
+        {"line": 9, "text": "this::work", "status": "arg", "targets": ["fx.Svc.work"]},
+        {"line": 9, "text": "submit(this::work).thenAccept(listener)", "status": "ext", "targets": []}])
+    functions["fx.Svc.submit"] = _r06_fn(70, [])
+    functions["fx.Svc.work"] = _r06_fn(70, [])
+    return functions, _r08_source("submit(this::work).thenAccept(listener);"), rows
+
+
+def _r08_g13_table() -> tuple[dict, str, list]:
+    """G13: handle(req), resolved to the project's own fx.Svc.handle — not a registration."""
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "handle(req)", "status": "proj", "targets": ["fx.Svc.handle"]}])
+    functions["fx.Svc.handle"] = _r06_fn(70, [])
+    return functions, _r08_source("handle(req);"), rows
+
+
+def _r08_g14_tables() -> list[tuple[dict, str, list]]:
+    """G14: a text that names two places — two same-type classes, or this::n beside this::nu."""
+    nop = "new Listener() { n(); }"
+    u = "new Listener() { u0(); }"
+    out: list[tuple[dict, str, list]] = []
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": f"log({nop})", "status": "proj", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": nop, "status": "arg", "targets": ["fx.Svc.nop"]},
+        {"line": 9, "text": f"future.addListener({u})", "status": "ext", "targets": []},
+        {"line": 9, "text": u, "status": "arg", "targets": ["fx.Svc.Listener"]},
+        {"line": 9, "text": "y()", "status": "proj", "targets": ["fx.Svc.y"]}])
+    _r08_g14_extra(functions)
+    out.append((functions, _r08_source(f"log({nop}); future.addListener({u}); y();"), rows))
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": f"log({nop})", "status": "proj", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": nop, "status": "arg", "targets": ["fx.Svc.nop"]},
+        {"line": 9, "text": f"future.addListener({u})", "status": "ext", "targets": []},
+        {"line": 9, "text": u, "status": "arg", "targets": ["fx.Svc.Listener"]},
+        {"line": 9, "text": "z()", "status": "proj", "targets": ["fx.Svc.z"]}])
+    _r08_g14_extra(functions)
+    out.append((functions, _r08_source(f"future.addListener({u}); log({nop}); z();"), rows))
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "log(this::n)", "status": "proj", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": "this::n", "status": "arg", "targets": ["fx.Svc.n"]},
+        {"line": 9, "text": "future.addListener(this::nu)", "status": "ext", "targets": []},
+        {"line": 9, "text": "this::nu", "status": "arg", "targets": ["fx.Svc.nu"]},
+        {"line": 9, "text": "y()", "status": "proj", "targets": ["fx.Svc.y"]}])
+    _r08_g14_extra(functions)
+    out.append((functions, _r08_source("log(this::n); future.addListener(this::nu); y();"), rows))
+    return out
+
+
+def _r08_g14_extra(functions: dict) -> None:
+    """The G14 functions: the registration's own callback reaches assign five calls down; the others install nothing."""
+    functions["fx.Svc.nop"] = _r06_fn(70, [])
+    functions["fx.Svc.n"] = _r06_fn(70, [])
+    functions["fx.Svc.nu"] = _r06_fn(70, [])
+    functions["fx.Svc.log"] = _r06_fn(70, [])
+    functions["fx.Svc.y"] = _r06_fn(70, [])
+    functions["fx.Svc.z"] = _r06_fn(70, [])
+    functions["fx.Svc.Listener"] = _r06_fn(9, [])
+    _r08b_chain(functions, "fx.Svc.Listener", ["u0", "u1", "u2", "u3"], "assign", 60)
+
+
+def _r08_g15_row(text: str, status: str, targets: list, line: int = 9) -> dict:
+    return {"line": line, "text": text, "status": status, "targets": targets}
+
+
+def _r08_g15_layouts() -> list[dict]:
+    """G15's eight layouts, each a dict of (head rows, source lines) read in all 120 row orders."""
+    nop = "new Listener() { n(); }"
+    u = "new Listener() { u0(); }"
+    other = "new Listener() { m(); }"
+    callback = "new Callback() { m(); }"
+    layouts = []
+
+    def anon(log_arg: str = nop, log_line: int = 9) -> list:
+        return [
+            _r08_g15_row(f"log({log_arg})", "proj", ["fx.Svc.log"], log_line),
+            _r08_g15_row(log_arg, "arg", ["fx.Svc.nop"], log_line),
+            _r08_g15_row(f"future.addListener({u})", "ext", []),
+            _r08_g15_row(u, "arg", ["fx.Svc.Listener"]),
+            _r08_g15_row("y()", "proj", ["fx.Svc.y"])]
+
+    layouts.append({"label": "one line", "rows": anon(), "line8": "",
+                    "line9": f"log({nop}); future.addListener({u}); y();", "line10": ""})
+    layouts.append({"label": "other class on line 8", "rows": anon(log_arg=other, log_line=8),
+                    "line8": f"log({other});", "line9": f"future.addListener({u}); y();", "line10": ""})
+    layouts.append({"label": "other type on line 8", "rows": anon(log_arg=callback, log_line=8),
+                    "line8": f"log({callback});", "line9": f"future.addListener({u}); y();", "line10": ""})
+    layouts.append({"label": "key in a trailing comment", "rows": anon(), "line8": "",
+                    "line9": f"future.addListener({u}); // {nop}", "line10": ""})
+    layouts.append({"label": "key in a string", "rows": anon(), "line8": "",
+                    "line9": f'future.addListener(new Listener() {{ String s = "{nop}"; u0(); }}); y();',
+                    "line10": ""})
+    layouts.append({"label": "key in a nested class", "rows": anon(), "line8": "",
+                    "line9": f"future.addListener(new Listener() {{ new Listener() {{ m(); }}.go(); u0(); }}); "
+                             f"y();",
+                    "line10": ""})
+    layouts.append({"label": "registration over two lines", "rows": anon(), "line8": "",
+                    "line9": f"y(); future.addListener({u}", "line10": f"log({other});"})
+    prefix = [
+        _r08_g15_row("log(this::n)", "proj", ["fx.Svc.log"]),
+        _r08_g15_row("this::n", "arg", ["fx.Svc.n"]),
+        _r08_g15_row("future.addListener(this::nu)", "ext", []),
+        _r08_g15_row("this::nu", "arg", ["fx.Svc.Listener"]),
+        _r08_g15_row("y()", "proj", ["fx.Svc.y"])]
+    layouts.append({"label": "prefix names on one line", "rows": prefix, "line8": "",
+                    "line9": "log(this::n); future.addListener(this::nu); y();", "line10": ""})
+    return layouts
+
+
+def _r08_g15_table(layout: dict) -> tuple[dict, str, list]:
+    """G15's frame: five rows on line 9 — log(N), N, the registration, its own U and y()."""
+    functions, rows = _r08_source_base(layout["rows"])
+    for name in ("fx.Svc.log", "fx.Svc.nop", "fx.Svc.n", "fx.Svc.nu", "fx.Svc.y"):
+        functions[name] = _r06_fn(70, [])
+    functions["fx.Svc.Listener"] = _r06_fn(9, [])
+    _r08b_chain(functions, "fx.Svc.Listener", ["u0", "u1", "u2", "u3"], "assign", 60)
+    return functions, _r08_source(layout["line9"], layout["line8"], layout["line10"]), rows
+
+
+def _r08_g16_table() -> tuple[dict, str, list]:
+    """G16: Foo::bar appears only as the end of XFoo::bar, the registration's own."""
+    functions, rows = _r08_source_base([
+        {"line": 9, "text": "log(Foo::bar)", "status": "proj", "targets": ["fx.Svc.log"]},
+        {"line": 9, "text": "Foo::bar", "status": "arg", "targets": ["fx.Svc.Foo"]},
+        {"line": 9, "text": "future.addListener(XFoo::bar)", "status": "ext", "targets": []},
+        {"line": 9, "text": "XFoo::bar", "status": "arg", "targets": ["fx.Svc.XFoo"]},
+        {"line": 9, "text": "y()", "status": "proj", "targets": ["fx.Svc.y"]}])
+    functions["fx.Svc.log"] = _r06_fn(70, [])
+    functions["fx.Svc.Foo"] = _r06_fn(70, [])
+    functions["fx.Svc.XFoo"] = _r06_fn(70, [])
+    functions["fx.Svc.y"] = _r06_fn(70, [])
+    return functions, _r08_source("future.addListener(XFoo::bar); y();"), rows
+
+
+def _probe_r08_a_method_reference_is_held_by_its_text(module, context) -> None:
+    """G11's own assertion: a registration's own method reference or anonymous class is held, so it is decided."""
+    for i, (functions, source, rows) in enumerate(_r08_g11_tables()):
+        got = _r08_source_answer(module, Path(context.root) / str(i), functions, source, rows)
+        assert got.passed is True, (i, got.missing)
+        assert got.evidence == R08_G1_PASS, (i, got.evidence)
+
+
+def _probe_r08_an_inner_calls_argument_is_not_held(module, context) -> None:
+    """G12's own assertion: this::work sits inside submit(this::work), so the registration is not known."""
+    functions, source, rows = _r08_g12_table()
+    got = _r08_source_answer(module, Path(context.root), functions, source, rows)
+    assert got.passed is False, got.evidence
+    assert got.missing == R08_UNPAIRED_PREFIX + (
+        "the registration at line 9 ('submit(this::work).thenAccept(listener)') shares its line with another call, "
+        "and these facts pair its argument by row order alone, so its callback is not known, and whether it installs "
+        "assign is neither counted nor ruled out"), got.missing
+
+
+def _probe_r08_a_project_handle_is_not_a_registration(module, context) -> None:
+    """G13's own assertion: the project's own handle is read as a call, not as an unpaired registration."""
+    functions, source, rows = _r08_g13_table()
+    got = _r08_source_answer(module, Path(context.root), functions, source, rows)
+    assert got.passed is True, got.missing
+    assert got.evidence == R08_G1_PASS, got.evidence
+
+
+def _probe_r08_a_text_that_names_two_places_is_not_held(module, context) -> None:
+    """G14's own assertion: a text that names two places is not held, in both orders of G1's rows."""
+    for i, (functions, source, rows) in enumerate(_r08_g14_tables()):
+        for j, order in enumerate(R08_ORDERS):
+            ordered = dict(functions)
+            ordered["fx.Svc.publish"] = dict(functions["fx.Svc.publish"])
+            ordered["fx.Svc.publish"]["calls"] = [row for row in functions["fx.Svc.publish"]["calls"]]
+            got = _r08_source_answer(module, Path(context.root) / str(i) / str(j), ordered, source, rows)
+            assert got.passed is False, (i, j, got.evidence)
+            assert "shares its line with another call" in got.missing, (i, j, got.missing)
+
+
+def _probe_r08_every_row_order_of_a_layout_refuses(module, context) -> None:
+    """G15's own assertion: every one of the 120 orders of line 9's five rows refuses, in every layout."""
+    import itertools
+
+    for i, layout in enumerate(_r08_g15_layouts()):
+        functions, source, rows = _r08_g15_table(layout)
+        head = functions["fx.Svc.publish"]["calls"][:5]
+        tail = functions["fx.Svc.publish"]["calls"][5:]
+        for perm in itertools.permutations(range(5)):
+            functions["fx.Svc.publish"]["calls"] = [head[k] for k in perm] + tail
+            got = _r08_source_answer(module, Path(context.root) / str(i) / str(perm), functions, source, rows)
+            assert got.passed is False, (i, layout["label"], perm, got.evidence)
+
+
+def _probe_r08_a_name_that_ends_another_is_not_held(module, context) -> None:
+    """G16's own assertion: Foo::bar as the end of XFoo::bar is not held, in both orders of G1's rows."""
+    functions, source, rows = _r08_g16_table()
+    for j, order in enumerate(R08_ORDERS):
+        ordered = dict(functions)
+        ordered["fx.Svc.publish"] = dict(functions["fx.Svc.publish"])
+        ordered["fx.Svc.publish"]["calls"] = [row for row in functions["fx.Svc.publish"]["calls"]]
+        got = _r08_source_answer(module, Path(context.root) / str(j), ordered, source, rows)
+        assert got.passed is False, (j, got.evidence)
+        assert "shares its line with another call" in got.missing, (j, got.missing)
+
+
+R08_THE_PLACED_ARM_REENTRY_PUT_BACK = Mutation(
+    name="a placed restart walked only at an earlier line (the placed arm's re-entry put back)",
+    target="facts",
+    old="                    if t not in at or reached < at[t][0]:\n"
+        "                        at[t] = (reached, hop2)\n"
+        "                        paths[t] = path2\n"
+        "                    if fresh(t, reached, 0):\n"
+        "                        queue.append((t, reached, hop2, 0, path2))\n",
+    new="                    if t not in at or reached < at[t][0]:\n"
+        "                        at[t] = (reached, hop2)\n"
+        "                        paths[t] = path2\n"
+        "                        queue.append((t, reached, hop2, 0, path2))\n",
+    test="test_r08_a_placed_restart_is_walked_in_both_orders",
+    probe=_probe_r08_the_placed_restart_is_walked,
+    note="the placed arm's push falls back under the re-entry test, so the restart at 11 is not walked",
+)
+
+R08_THE_CALL_ARM_REENTRY_PUT_BACK = Mutation(
+    name="a call walked only at an earlier line (the call arm's re-entry put back)",
+    target="facts",
+    old="                if t not in at or reached < at[t][0]:\n"
+        "                    at[t] = (reached, t if name == fn else hop)\n"
+        "                    paths[t] = path\n"
+        "                if fresh(t, reached, d + 1):\n"
+        "                    queue.append((t, reached, t if name == fn else hop, d + 1, path))\n",
+    new="                if t not in at or reached < at[t][0]:\n"
+        "                    at[t] = (reached, t if name == fn else hop)\n"
+        "                    paths[t] = path\n"
+        "                    queue.append((t, reached, t if name == fn else hop, d + 1, path))\n",
+    test="test_r08_a_call_below_a_restart_is_walked_in_both_orders",
+    probe=_probe_r08_a_call_below_a_restart_is_walked,
+    note="the call arm's push falls back under the re-entry test, so the later restart is not walked",
+)
+
+R08_THE_DEPTH_TERM_DROPPED = Mutation(
+    name="a reach walked only at an earlier line, whatever its depth (the depth term dropped)",
+    target="facts",
+    old="        if any(seen_line <= line and seen_d <= d for seen_line, seen_d in walked.get(t, ())):\n",
+    new="        if any(seen_line <= line for seen_line, _seen_d in walked.get(t, ())):\n",
+    test="test_r08_a_call_below_a_restart_is_walked_in_both_orders",
+    probe=_probe_r08_a_call_below_a_restart_is_walked,
+    note="fresh tests the line alone, so the shallower restart is dropped and the verdict moves with row order",
+)
+
+R08_THE_LINE_TERM_DROPPED = Mutation(
+    name="a reach walked only when shallower, whatever its line (the line term dropped)",
+    target="facts",
+    old="        if any(seen_line <= line and seen_d <= d for seen_line, seen_d in walked.get(t, ())):\n",
+    new="        if any(seen_d <= d for _seen_line, seen_d in walked.get(t, ())):\n",
+    test="test_r08_the_earlier_deeper_reach_dates_the_write",
+    probe=_probe_r08_the_earlier_deeper_reach_dates_the_write,
+    note="fresh tests the depth alone (option B), so w is dated 13, after the registration",
+)
+
+R08_THE_UNPAIRED_RECORD_DROPPED = Mutation(
+    name="a registration paired with no argument not recorded (its callback taken as not installing the writer)",
+    target="facts",
+    old="                if not args:\n"
+        "                    not_known.append((c.get(\"line\") or 0, c, \"no argument\"))\n",
+    new="                if False:\n"
+        "                    not_known.append((c.get(\"line\") or 0, c, \"no argument\"))\n",
+    test="test_r08_an_unpaired_registration_dates_the_publication",
+    probe=_probe_r08_an_unpaired_registration_dates_the_publication,
+    note="the registration at 9 is not recorded, so the publication passes through R-08b's silent no",
+)
+
+R08_THE_SHARED_LINE_ARM_DROPPED = Mutation(
+    name="a registration paired by row order on a shared line taken as read (its argument may be another call's)",
+    target="facts",
+    old="                elif _shares_its_line(c, calls) and not any(\n"
+        "                        _held_by_span(root, publisher_file, calls, c, arg) for arg in args):\n"
+        "                    not_known.append((c.get(\"line\") or 0, c, \"row order\"))\n",
+    new="                elif False:\n"
+        "                    not_known.append((c.get(\"line\") or 0, c, \"row order\"))\n",
+    test="test_r08_a_shared_line_registration_dates_the_publication",
+    probe=_probe_r08_a_shared_line_registration_dates_the_publication,
+    note="the shared-line arm is dropped, so the wrongly paired registration reads as decided no and passes",
+)
+
+R08_THE_UNPAIRED_TERM_DROPPED = Mutation(
+    name="the publication dated only against undecided registrations, not an unpaired one",
+    target="facts",
+    old="        blocking = [u[0] for u in earlier] + [u[0] for u in unpaired]\n",
+    new="        blocking = [u[0] for u in earlier]\n",
+    test="test_r08_an_unpaired_registration_dates_the_publication",
+    probe=_probe_r08_an_unpaired_registration_dates_the_publication,
+    note="the publication is not dated against the unpaired registration, so it passes",
+)
+
+R08_THE_CUT_FILTER_DROPPED = Mutation(
+    name="the cut recorded from every stop, not only the one that dates the function",
+    target="facts",
+    old="        bound.extend((name, c.get(\"line\"), t, c.get(\"status\") == \"arg\", path)\n"
+        "                     for name, top, path in stopped if name != fn and at[name][0] == top\n",
+    new="        bound.extend((name, c.get(\"line\"), t, c.get(\"status\") == \"arg\", path)\n"
+        "                     for name, top, path in stopped if name != fn\n",
+    test="test_r08_the_cut_keeps_the_dated_stop",
+    probe=_probe_r08_the_cut_keeps_the_dated_stop,
+    note="a stale stop's empty placement path stands in for the fresh one's",
+)
+
+R08_THE_INNER_SPAN_TEST_DROPPED = Mutation(
+    name="an argument inside an inner call's span taken as the registration's own",
+    target="facts",
+    old="\n    return c_span[0] <= at < c_span[1] and not any(s[0] <= at < s[1] for s in inner)\n",
+    new="\n    return c_span[0] <= at < c_span[1]\n",
+    test="test_r08_an_inner_calls_argument_is_not_held",
+    probe=_probe_r08_an_inner_calls_argument_is_not_held,
+    note="this::work sits inside submit(this::work), so the registration reads as its own and passes",
+)
+
+R08_THE_METHOD_REFERENCE_ARM_DROPPED = Mutation(
+    name="a method-reference argument not looked for in the registration's span",
+    target="facts",
+    old="    if \"::\" in text:\n"
+        "        return text\n",
+    new="    if False:\n"
+        "        return text\n",
+    test="test_r08_a_method_reference_is_held_by_its_text",
+    probe=_probe_r08_a_method_reference_is_held_by_its_text,
+    note="the method reference is never held, so its registration reads as not known",
+)
+
+R08_THE_PROJECT_HANDLE_TERM_DROPPED = Mutation(
+    name="a call to the project's own handle taken as a registration with no argument",
+    target="facts",
+    old="            elif not _a_project_handle(functions, c):\n",
+    new="            elif True:\n",
+    test="test_r08_a_project_handle_is_not_a_registration",
+    probe=_probe_r08_a_project_handle_is_not_a_registration,
+    note="handle(req) is recorded as not known, so the publication refuses where the walk reads it as a call",
+)
+
+R08_THE_TEXT_SEARCH_PUT_BACK = Mutation(
+    name="an argument's text looked for in the registration's span alone, not as one whole name on its line",
+    target="facts",
+    old="    start = bisect_left(places, (lo_line, 0))\n"
+        "    end = bisect_left(places, (hi_line + 1, 0))\n"
+        "    one, at = _the_one_place(key, blob, start)\n"
+        "    if not one or at >= end:\n"
+        "        return False\n",
+    new="    at = blob.find(key, c_span[0])\n"
+        "    if at < 0:\n"
+        "        return False\n",
+    test="test_r08_a_text_that_names_two_places_is_not_held",
+    probe=_probe_r08_a_text_that_names_two_places_is_not_held,
+    note="the whole-name rule is dropped, so new Listener( names two places and is taken at the first",
+)
+
+R08_THE_ONE_PLACE_TEST_DROPPED = Mutation(
+    name="an argument's text that names two places on its line taken at the first",
+    target="facts",
+    old="        if not _name_char(before) and not _name_char(after):\n"
+        "            count += 1\n"
+        "            found = pos\n"
+        "        pos = blob.find(key, pos + len(key))\n"
+        "    return count == 1, found\n",
+    new="        if not _name_char(before) and not _name_char(after):\n"
+        "            count += 1\n"
+        "            if found < 0:\n"
+        "                found = pos\n"
+        "        pos = blob.find(key, pos + len(key))\n"
+        "    return count >= 1, found\n",
+    test="test_r08_a_text_that_names_two_places_is_not_held",
+    probe=_probe_r08_a_text_that_names_two_places_is_not_held,
+    note="every run counts, so new Listener( holds at the first place and the registration passes",
+)
+
+R08_THE_RIGHT_WHOLE_NAME_TEST_DROPPED = Mutation(
+    name="a longer name counted as another place of an argument's text",
+    target="facts",
+    old="        if not _name_char(before) and not _name_char(after):\n",
+    new="        if not _name_char(before):\n",
+    test="test_r08_a_method_reference_is_held_by_its_text",
+    probe=_probe_r08_a_method_reference_is_held_by_its_text,
+    note="this::log inside this::logAll is a second place, so the registration reads as not known",
+)
+
+R08_THE_NARROW_COUNT_PUT_BACK = Mutation(
+    name="an argument's text counted on the registration's line and span only, not on the argument's own line",
+    target="facts",
+    old="    reg_line = c.get(\"line\") or arg.get(\"line\") or 0\n"
+        "    arg_line = arg.get(\"line\") or 0\n"
+        "    lo_line = min(reg_line, places[c_span[0]][0], arg_line)\n"
+        "    hi_line = max(places[c_span[1] - 1][0], arg_line)\n",
+    new="    reg_line = c.get(\"line\") or 0\n"
+        "    lo_line = min(reg_line, places[c_span[0]][0])\n"
+        "    hi_line = places[c_span[1] - 1][0]\n",
+    test="test_r08_every_row_order_of_a_layout_refuses",
+    probe=_probe_r08_every_row_order_of_a_layout_refuses,
+    note="the other class on line 8 is not counted, so the wrong pairing holds in some orders",
+)
+
+R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED = Mutation(
+    name="a run of an argument's text that ends a longer name taken as a whole name",
+    target="facts",
+    old="        if not _name_char(before) and not _name_char(after):\n",
+    new="        if not _name_char(after):\n",
+    test="test_r08_a_name_that_ends_another_is_not_held",
+    probe=_probe_r08_a_name_that_ends_another_is_not_held,
+    note="Foo::bar inside XFoo::bar holds, so the wrong pairing passes",
 )
 
 
@@ -9437,6 +10279,22 @@ FACT_MUTATIONS = [
     R08B_THE_CALLBACK_CUT_UNSAID,
     R08B_THE_PINNED_CLOSE_CUT_UNSAID,
     R08B_THE_HANDLER_CLOSE_CUT_UNSAID,
+    R08_THE_PLACED_ARM_REENTRY_PUT_BACK,
+    R08_THE_CALL_ARM_REENTRY_PUT_BACK,
+    R08_THE_DEPTH_TERM_DROPPED,
+    R08_THE_LINE_TERM_DROPPED,
+    R08_THE_UNPAIRED_RECORD_DROPPED,
+    R08_THE_SHARED_LINE_ARM_DROPPED,
+    R08_THE_UNPAIRED_TERM_DROPPED,
+    R08_THE_CUT_FILTER_DROPPED,
+    R08_THE_INNER_SPAN_TEST_DROPPED,
+    R08_THE_METHOD_REFERENCE_ARM_DROPPED,
+    R08_THE_PROJECT_HANDLE_TERM_DROPPED,
+    R08_THE_TEXT_SEARCH_PUT_BACK,
+    R08_THE_ONE_PLACE_TEST_DROPPED,
+    R08_THE_RIGHT_WHOLE_NAME_TEST_DROPPED,
+    R08_THE_NARROW_COUNT_PUT_BACK,
+    R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED,
 ]
 
 
@@ -10068,18 +10926,10 @@ def _t4_lost_reach_table() -> tuple[dict, list]:
                         "carrier_line": 11}]
 
 
-def test_t4_a_handing_behind_the_cut_is_covered_by_the_bound_clause(tmp_path):
-    """A handing in a function the verdict region does not reach is not named in the handed clause; the bound clause
-    names the call it lies behind, so its write is still neither counted nor ruled out."""
-    functions, rows = _t4_lost_reach_table()
-    got = _p4_answer(facts_mod, tmp_path, functions, rows)
-    assert got.passed is False, got.evidence
-    assert got.missing == (
-        "nothing these facts place within two calls of publish is published before the registration at line 12: the "
-        "one write placed there is ready, in assign, the callback its registration at line 12 installs, and ready is "
-        "the field the fault line reads, so its assignment is the window itself; and these facts are read only two "
-        "calls below publish, and two below each body they place, so a write past that bound is neither counted nor "
-        "ruled out; the calls past it are b0's call to b2 at line 53"), got.missing
+def test_r08_a_handing_behind_an_earlier_deeper_reach_is_named(tmp_path):
+    """G6: a handing in a function the verdict region reaches by the shallower restart is now named in the handed
+    clause, while b0's call to b2 stays named past the bound."""
+    _probe_r08_the_lost_handing_is_named(facts_mod, _P4Context(tmp_path))
 
 
 def test_t4_a_placed_registration_body_is_named(tmp_path):
@@ -10151,6 +11001,101 @@ def test_r07_the_raced_field_before_and_another_after_is_the_one_state(tmp_path)
         "the one state written before the registration within two calls of publish is ready, the field the fault line "
         f"reads: the assignment is the window itself, not a state published before it; and {P4_BOUND}a2's call to a3 "
         "at line 55"), got.missing
+
+
+# -- R-08a tests: the fixtures, the controls, and the probes the rows above replay ----------------------------------
+
+@pytest.mark.parametrize("order", R08_ORDERS)
+def test_r08_a_placed_restart_is_walked_in_both_orders(order, tmp_path):
+    """G1: the placed restart at 11 is walked though the plain call at 10 met the same function first."""
+    functions, rows = _r08_g1_table(order)
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is True, got.missing
+    assert got.evidence == R08_G1_PASS, got.evidence
+
+
+@pytest.mark.parametrize("order", R08_ORDERS)
+def test_r08_a_call_below_a_restart_is_walked_in_both_orders(order, tmp_path):
+    """G2: a call below a restart is walked in both orders, so the verdict no longer moves with row order."""
+    functions, rows = _r08_g2_table(order)
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is True, got.missing
+    assert got.evidence == ("kex is written in w, which publish reaches through run at line 11, with the body p "
+                            f"placed at Svc.run line 11, {R08_PASS_TAIL}"), got.evidence
+
+
+@pytest.mark.parametrize("order", R08_ORDERS)
+def test_r08_the_earlier_deeper_reach_dates_the_write(order, tmp_path):
+    """G3 (control): the later restart at 13 does not move the write dated by the plain call at 10."""
+    functions, rows = _r08_g3_table(order)
+    got = _p4_answer(facts_mod, tmp_path, functions, rows)
+    assert got.passed is True, got.missing
+    assert got.evidence == f"kex is written in w, which publish reaches through m at line 10, {R08_PASS_TAIL}", \
+        got.evidence
+
+
+@pytest.mark.parametrize("order", R08_ORDERS)
+def test_r08_a_cycle_ends(order, tmp_path):
+    """G4 (control): the cycle m <-> n ends, and w is reached through n at line 11."""
+    got = _r06_answers(facts_mod, tmp_path, _r08_g4_table(order))["publish-before-assign"]
+    assert got.passed is True, got.missing
+    assert got.evidence == f"kex is written in w, which publish reaches through n at line 11, {R08_PASS_TAIL}", \
+        got.evidence
+
+
+def test_r08_the_region_matches_the_no_pruning_reference():
+    """G5: on tail 4's random tables, every row order's region and lines equal the no-pruning walk."""
+    _probe_r08_the_region_matches_the_no_pruning_reference(facts_mod, _P4Context(Path(".")))
+
+
+def test_r08_an_unpaired_registration_dates_the_publication(tmp_path):
+    """G7: the registration at 9 is paired with no argument, so the publication is not before it."""
+    _probe_r08_an_unpaired_registration_dates_the_publication(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_shared_line_registration_dates_the_publication(tmp_path):
+    """G8: the registration at 9 shares its line and is paired by row order alone, so it is not known."""
+    _probe_r08_a_shared_line_registration_dates_the_publication(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_paired_registration_stays_undecided(tmp_path):
+    """G9 (controls): a correctly paired registration reads R-08b's undecided sentence, unchanged."""
+    _probe_r08_a_paired_registration_stays_undecided(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_the_cut_keeps_the_dated_stop(tmp_path):
+    """G10: the stop dated by the placed body at line 9 is the one the cut reads, in both orders."""
+    _probe_r08_the_cut_keeps_the_dated_stop(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_method_reference_is_held_by_its_text(tmp_path):
+    """G11: a registration's own method reference or anonymous class is held, so it is decided as today."""
+    _probe_r08_a_method_reference_is_held_by_its_text(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_an_inner_calls_argument_is_not_held(tmp_path):
+    """G12: this::work sits inside submit(this::work), so the registration is not known."""
+    _probe_r08_an_inner_calls_argument_is_not_held(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_project_handle_is_not_a_registration(tmp_path):
+    """G13: the project's own handle is read as a call, not as an unpaired registration."""
+    _probe_r08_a_project_handle_is_not_a_registration(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_text_that_names_two_places_is_not_held(tmp_path):
+    """G14: a text that names two places is not held, in both orders of G1's rows."""
+    _probe_r08_a_text_that_names_two_places_is_not_held(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_every_row_order_of_a_layout_refuses(tmp_path):
+    """G15: every one of the 120 orders of line 9's five rows refuses, in every layout."""
+    _probe_r08_every_row_order_of_a_layout_refuses(facts_mod, _P4Context(tmp_path))
+
+
+def test_r08_a_name_that_ends_another_is_not_held(tmp_path):
+    """G16: Foo::bar as the end of XFoo::bar is not held, in both orders of G1's rows."""
+    _probe_r08_a_name_that_ends_another_is_not_held(facts_mod, _P4Context(tmp_path))
 
 
 # -- R-08b tests: the fixtures, the controls, and the probes the rows above replay ---------------------------------
