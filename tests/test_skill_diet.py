@@ -21,9 +21,12 @@ ROUTER = SKILLS / "model-slice.md"
 PRE_SPLIT_LINES = 833
 #: The measured post-split router: a never-grows ratchet, not the 500-line ceiling — the
 #: split as specified leaves the router past it (547), reported, not hidden. G1-1 adds the
-#: cfg-forms aid block to section 1 and the section 4 C2 pointer (twenty lines), and G1-3 adds
-#: the check-cadence rule to section 1 (six lines), so the ratchet tracks the settled text.
-ROUTER_LINES = 573
+#: cfg-forms aid block to section 1 and the section 4 C2 pointer (twenty lines), G1-3 adds
+#: the check-cadence rule to section 1 (six lines), R-04 adds two lines the ratchet never
+#: tracked (landed at 575 against a 573 ratchet), and S5 adds the Java-only refusal pointer
+#: to the admission block (four lines), so the ratchet tracks the settled text.
+#: FM S5-ratchet ruling 2026-12-29, filing in flight.
+ROUTER_LINES = 579
 #: Per-card never-grows ratchets, all inside the 250-line judgement bound the policy's
 #: per-kind lengths mirror. G1-1 adds the identical cfg-forms aid block to each card
 #: (eighteen lines each), so the ratchets track the settled text.

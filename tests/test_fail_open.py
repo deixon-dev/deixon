@@ -1192,17 +1192,14 @@ MUTATIONS: dict[str, Row] = {
         name="manifest-order-read-refused",
         module="deixon_engine.security.admission",
         old='''        manifests.append((p, data))
-    for p, data in manifests:
+    return manifests
 ''',
-        new='''        manifests.append((p, data))
-        if (data.get("model") or {}).get("module") == stem:
-            return run(root, p.stem, spec=spec, cfg=cfg, actor="confirm_counterexample")
-    for p, data in manifests:
+        new='''        yield (p, data)                              # the fail-open branch: matched as read, so for_module's first pin returns early
 ''',
         case=case_manifest_seen_before_one_pins,
         test="test_a_manifest_sorted_after_the_one_that_pins_still_refuses",
         direction="reinstates-skip",
-        note="the early return: the first manifest that pins returns, so a malformed one later is unread",
+        note="the read-all as yield-as-read: for_module returns at the first manifest that pins, so a malformed one later is unread",
     ),
     "manifest-oserror-skip-refused": Row(
         name="manifest-oserror-skip-refused",
