@@ -273,7 +273,7 @@ def partial_updates(q) -> list[Pattern]:
         sections = [(a["lock"], a["line"], a["end"]) for a in g["acquires"] if a.get("end")]
         if not sections:
             continue
-        points = [(t, "throws") for t in g.get("throw_lines", [])]
+        points = [(t["line"], "throws") for t in g.get("throw_lines", [])]
         points += [(c["line"], f"calls {t}, which can throw") for c in g["calls"] if c["status"] == "proj"
                    for t in c["targets"] if t in throwing]
         writes = [a for a in g["accesses"] if a["rw"] == "write" and not a.get("construction")]
@@ -302,12 +302,13 @@ def partial_updates(q) -> list[Pattern]:
 def _handled(g: dict, t: int, state: str, b: int, writes: list) -> bool:
     """A ``try`` covering throw point ``t`` restores ``state`` in a handler, or catches and falls through to ``b``."""
     for tr in g.get("tries", []):
-        for hs, he in list(tr["catches"]) + ([tr["finally"]] if tr["finally"] else []):
+        spans = [(h["line"], h["end"]) for h in tr["catches"]] + (
+            [tuple(tr["finally"])] if tr["finally"] else [])
+        for hs, he in spans:
             if hs <= t <= he and any(w["state"] == state and hs <= w["line"] < t for w in writes):
                 return True       # a throw in a handler, after the handler rewrote the field (restore, rethrow)
         if not tr["line"] <= t <= tr["end"]:
             continue
-        spans = list(tr["catches"]) + ([tr["finally"]] if tr["finally"] else [])
         if any(w["state"] == state and s <= w["line"] <= e for s, e in spans for w in writes):
             return True
         if tr["catches"] and tr["end"] < b:
@@ -659,7 +660,7 @@ def _reach(q) -> dict[str, set[str]]:
 
 def _catch_spans(g: dict) -> list[tuple[int, int]]:
     """Every ``catch``-handler span of ``g`` (``finally`` is normal flow: it always runs)."""
-    return [(s, e) for tr in g.get("tries", []) for s, e in tr.get("catches", [])]
+    return [(h["line"], h["end"]) for tr in g.get("tries", []) for h in tr.get("catches", [])]
 
 
 def _reach_normal(q) -> dict[str, set[str]]:

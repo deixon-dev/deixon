@@ -419,8 +419,8 @@ final class Walker {
             Map<String, Object> tr = new LinkedHashMap<>();
             tr.put("line", line(ts.getTryBlock()));
             tr.put("end", endLine(ts.getTryBlock()));
-            List<List<Integer>> handlers = new ArrayList<>();
-            for (CatchClause cc : ts.getCatchClauses()) handlers.add(List.of(line(cc.getBody()), endLine(cc.getBody())));
+            List<Object> handlers = new ArrayList<>();
+            for (CatchClause cc : ts.getCatchClauses()) handlers.add(catchRow(cc, c));
             tr.put("catches", handlers);
             tr.put("finally", ts.getFinallyBlock().map(fb -> List.of(line(fb), endLine(fb))).orElse(null));
             c.fn.tries.add(tr);
@@ -485,7 +485,7 @@ final class Walker {
         }
         if (s instanceof LabeledStmt ls) return walkStmt(ls.getStatement(), c, held);
         if (s instanceof com.github.javaparser.ast.stmt.ThrowStmt th) {
-            c.fn.throwLines.add(line(th));
+            c.fn.throwLines.add(throwRow(th, c));
             walkExpr(th.getExpression(), c, held, READ);
             return held;
         }
@@ -1364,6 +1364,82 @@ final class Walker {
         r.put("api", api);
         r.put("executor", executor);
         m.starts.add(r);
+    }
+
+    // -- throws rows --------------------------------------------------------------------------------------
+    /** A catch handler's row: its span and its caught type, qualified at emission. A type that does not
+     *  resolve keeps its as-written spelling with resolved false; a clause the walker cannot parse keeps
+     *  today's bare span — omit, don't guess. */
+    private Object catchRow(CatchClause cc, Ctx c) {
+        int hs = line(cc.getBody()), he = endLine(cc.getBody());
+        String spelling = safe(() -> cc.getParameter().getType().asString());
+        if (spelling == null || spelling.isEmpty()) return List.of(hs, he);
+        String q = m.qualifyName(spelling, file, c.cls);
+        boolean resolved = !q.equals(spelling) || m.classes.containsKey(q) || loadJdk(q) != null;
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", hs);
+        r.put("end", he);
+        r.put("type", q);
+        r.put("resolved", resolved);
+        return r;
+    }
+
+    /** A throw's row: its line and what it throws — a constructed throwable (new, with its type where
+     *  resolved), a rethrown caught parameter (param, with the handler's span), or anything else (other). */
+    private Map<String, Object> throwRow(com.github.javaparser.ast.stmt.ThrowStmt th, Ctx c) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", line(th));
+        Expression e = th.getExpression();
+        while (e instanceof com.github.javaparser.ast.expr.EnclosedExpr en) e = en.getInner();
+        if (e instanceof ObjectCreationExpr oc) {
+            r.put("kind", "new");
+            r.put("type", thrownType(oc, c));
+        } else if (e instanceof NameExpr n) {
+            List<Integer> handler = caughtParam(n, th);
+            if (handler != null) {
+                r.put("kind", "param");
+                r.put("handler", handler);
+            } else {
+                r.put("kind", "other");
+            }
+        } else {
+            r.put("kind", "other");
+        }
+        return r;
+    }
+
+    /** The constructed throwable's type, qualified where it resolves, else null. */
+    private String thrownType(ObjectCreationExpr oc, Ctx c) {
+        String spelling = safe(() -> oc.getType().getNameWithScope());
+        if (spelling == null || spelling.isEmpty()) return null;
+        String q = m.qualifyName(spelling, file, c.cls);
+        if (q.equals(spelling) && !m.classes.containsKey(q) && loadJdk(q) == null) return null;
+        return q;
+    }
+
+    /** The enclosing catch's span when {@code n} is the parameter it catches, else null. The nearest
+     *  enclosing clause with the name wins (a nested clause with the same name shadows, as Java scoping says);
+     *  the name must then resolve to a parameter: the solver honours shadowing, so a shadowing local, loop
+     *  variable or pattern variable resolves to a non-parameter and is not a rethrow, while a method or lambda
+     *  parameter with the name is either illegal (a catch parameter cannot share its enclosing callable's
+     *  parameter name) or behind a boundary below. A boundary crossed first — a lambda, a nested callable or
+     *  class — is a deferred throw, not the handler rethrowing. Unresolvable is not param. */
+    private List<Integer> caughtParam(NameExpr n, com.github.javaparser.ast.stmt.ThrowStmt th) {
+        String name = n.getNameAsString();
+        Node cur = th.getParentNode().orElse(null);
+        while (cur != null) {
+            if (cur instanceof LambdaExpr || cur instanceof MethodDeclaration || cur instanceof ConstructorDeclaration
+                    || cur instanceof InitializerDeclaration || cur instanceof ClassOrInterfaceDeclaration
+                    || cur instanceof EnumConstantDeclaration || cur instanceof EnumDeclaration) return null;
+            if (cur instanceof ObjectCreationExpr oc && oc.getAnonymousClassBody().isPresent()) return null;
+            if (cur instanceof CatchClause cc && cc.getParameter().getNameAsString().equals(name)) {
+                ResolvedValueDeclaration rv = safe(n::resolve);
+                if (rv == null || !Boolean.TRUE.equals(safe(rv::isParameter))) return null;
+                return List.of(line(cc.getBody()), endLine(cc.getBody()));
+            }
+            cur = cur.getParentNode().orElse(null);
+        }
+        return null;
     }
 
     // -- blocking waits -------------------------------------------------------------------------------------

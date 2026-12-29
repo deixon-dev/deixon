@@ -1319,10 +1319,15 @@ class _Build:
         bf = {t: {b.get("op") for b in (ff.get("blocking") or [])}
               for t, ff in self.r.fns.items() if ff.get("blocking")}
         for q, f in sorted(self.r.fns.items()):
-            out[q] = {"file": f["file"], "line": f["start"], "async": False, "entry_locks": [],
+            out[q] = {"file": f["file"], "line": f["start"], "end": f.get("end"), "async": False,
+                      "entry_locks": [],
+                      "throws": f.get("throws", False), "throw_lines": f.get("throw_lines", []),
+                      "tries": f.get("tries", []),
                       "calls": [{"line": c["line"], "targets": self.r.call_targets(c),
                                  "status": "proj" if c["status"] == "ext" and self.r.call_targets(c) else c["status"],
-                                 "text": c["text"], "locks": c["held"]} for c in f["calls"]],
+                                 "text": c["text"], "locks": c["held"],
+                                 **({"method": c["method"]} if "method" in c else {})}
+                                for c in f["calls"]],
                       "accesses": [{"state": a["state"], "rw": a["rw"], "line": a["line"], "locks": a["held"],
                                     "locks_with_entry": a["held"], "final": a.get("final", False),
                                     "static": a.get("static", False),
