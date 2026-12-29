@@ -4326,6 +4326,28 @@ public class Svc {
 }
 """
 
+#: a façade plus an invoking leaf on one carrier: ``mid`` forwards to ``Inner.leaf`` (the chain leg) while
+#: ``leaf`` invokes its parameter itself (the direct leg) — the direct-stands-over-chain contest shape (tails B2
+#: C1, review F1: with CHAIN_INNER, one line carrying both calls with the same method-ref body)
+CHAIN_DIRECT_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Inner inner = new Inner();
+    public void mid(Consumer c) {
+        inner.leaf(c);
+    }
+    public void leaf(Consumer c) {
+        c.accept(new Object());
+    }
+}
+"""
+#: the one-argument writer the C1 contest tests hand to both legs as ``this::publishRun`` (``Consumer`` needs a
+#: one-parameter target, where the B1 method-ref test's ``HELPER`` takes none)
+CONSUMER_HELPER = """    private void publishRun(String s) {
+        kexState.compareAndSet("DONE", "RUN");
+    }
+
+"""
 #: a subclass override of the carrier that defers: the dispatch veto (§5.5)
 SUB_DEFERS = """package {pkg};
 import java.util.function.Supplier;
@@ -5044,6 +5066,42 @@ def test_a_chain_inside_a_placed_body_places_both(tmp_path):
     assert ("with the body at line 35 placed at Svc.supply line 35, "
             "with the body at line 36 placed at Svc.mid line 36, "
             "before the listener registration at line 39") in got.evidence, got.evidence
+
+
+def test_a_direct_entry_stands_over_a_chain_entry_when_direct_is_first(tmp_path):
+    """Tails B2 C1 (review F1): ``leaf`` then ``mid`` on one line with the same method-ref body — the chain leg
+    never unplaces the standing direct entry, so the body is placed once, at the leaf."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.leaf(this::publishRun); svc.mid(this::publishRun);\n" + REGISTER).replace(
+        "    public void close() {", CONSUMER_HELPER + "    public void close() {"),
+        "Svc.java": CHAIN_DIRECT_SVC, "Inner.java": CHAIN_INNER})
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.leaf" and entry["carrier_line"] == 35, entry
+    assert entry["body"] == "fx.KexSession.publishRun" and "chain" not in entry, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRun, "
+            "which doKexNegotiation reaches through leaf at line 35, "
+            "with the body publishRun placed at Svc.leaf line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_direct_entry_stands_over_a_chain_entry_when_chain_is_first(tmp_path):
+    """Tails B2 C1 (review F1): ``mid`` then ``leaf`` on one line with the same method-ref body — the standing
+    chain entry yields to the direct entry (no contest to neither), so the body is placed once, at the leaf."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.mid(this::publishRun); svc.leaf(this::publishRun);\n" + REGISTER).replace(
+        "    public void close() {", CONSUMER_HELPER + "    public void close() {"),
+        "Svc.java": CHAIN_DIRECT_SVC, "Inner.java": CHAIN_INNER})
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.leaf" and entry["carrier_line"] == 35, entry
+    assert entry["body"] == "fx.KexSession.publishRun" and "chain" not in entry, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRun, "
+            "which doKexNegotiation reaches through leaf at line 35, "
+            "with the body publishRun placed at Svc.leaf line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
 
 
 def test_a_body_nested_inside_a_placed_body_is_named_and_not_counted(tmp_path):
