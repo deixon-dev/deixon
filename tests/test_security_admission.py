@@ -1407,7 +1407,10 @@ def test_every_mutation_of_the_pinned_dispatch_fails_the_named_test(row, tmp_pat
 #    sentence read was empty for a reason that has nothing to do with the code being read. A publisher that awaited
 #    a future and slept straight after registering the listener answered "passes" on every Java tree there is. The
 #    obligation now reads what the facts can decide — the calls the publisher makes once the registration is on
-#    record — and refuses with "the extractor records no blocking facts" when it makes any.
+#    record — and refuses with "the extractor records no blocking facts" when it makes any. S0-a (2026-12-29)
+#    re-derives the pin: the extractor now records the static ``Thread.sleep`` (typed), so ``WAITING`` and the
+#    sleeps tree refuse on the waited rung instead of the silence rung — the verdict stands, decided rather than
+#    undecided — and the silence bite moves to a project helper call, which still records nothing.
 # 2. ``publish-before-assign`` accepted any state the sink's *region* read, written at or before the registration,
 #    with no guard check and no exclusion of the field the fault line reads. A writer method merely sitting above
 #    the registration in the file therefore "published" the very field whose assignment the window is: a tree with
@@ -1454,6 +1457,22 @@ SLEEPS_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -
     }""")
 assert "Thread.sleep(10);" in SLEEPS_AFTER_REGISTRATION and "kexFuture.await" not in SLEEPS_AFTER_REGISTRATION
 
+#: ``SESSION`` with one *project* call after the registration and nothing else: the call resolves into the
+#: project, so S0-a records no blocking row for it (or anywhere else in the tree), and the silence rung still
+#: fires here. This is the tree the re-aimed ``ASYNC_TRANSPORT_READS_THE_SILENCE`` probe shares.
+HELPER_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        helper();
+    }
+
+    private void helper() {
+    }""")
+assert "helper();" in HELPER_AFTER_REGISTRATION and "Thread.sleep" not in HELPER_AFTER_REGISTRATION
+
 WRITER = """    protected void performKexNegotiation() {
         kex = new Object();
         kex.toString();
@@ -1479,28 +1498,35 @@ assert UNPUBLISHED.index("performKexNegotiation() {") < UNPUBLISHED.index("doKex
 
 
 def test_a_publisher_that_calls_after_the_registration_is_not_shown_not_to_wait(tmp_path):
-    """The first finding's bite: awaiting and sleeping after the registration used to pass, on every Java tree.
+    """The first finding's bite, re-derived for S0-a: the waits are recorded now, so the refusal moved rungs.
 
-    The facts here are the extractor's own, and they record two calls after the registration line and no blocking
-    facts anywhere — the second of which is not that the publisher does not wait, but that this extractor never
-    says whether anything waits. The obligation is refused, and the refusal says which of the two it is. The second
-    tree makes the same point with nothing else to lean on: one static call, no call receiver, therefore no state
-    access after the registration either, so the refusal here is the only thing between this tree and a pass."""
+    Before S0-a the Java extractor named no blocking calls, and both trees below refused on the silence rung. S0-a
+    records the static ``Thread.sleep`` (a typed row), so both now refuse on the waited rung instead — the verdict
+    stands, decided rather than undecided. The project ``Deferred.await()`` in the first tree stays silent (a
+    project type is affirmatively not a v0 wait), which the single blocking call pins. The silence rung itself
+    still bites, on the helper tree below: a tree that records nothing still refuses."""
     root = tree(tmp_path, WAITING)
     got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["async-transport"].passed is False, got["async-transport"].evidence
-    assert "the extractor records no blocking facts" in got["async-transport"].missing, \
+    assert "blocks after it (1 blocking call(s))" in got["async-transport"].evidence, \
+        got["async-transport"].evidence
+    assert got["async-transport"].missing == "the publisher waits, so the completion is not a later event", \
         got["async-transport"].missing
-    assert "kexFuture.await()" in got["async-transport"].evidence, got["async-transport"].evidence
     # the rest of the tree is unchanged by the repair: the other three obligations still answer as they did
     assert [got[o].passed for o in ("peer-origin", "publish-before-assign", "null-sink")] == [True] * 3, \
         [(o, got[o].evidence) for o in ("peer-origin", "publish-before-assign", "null-sink")]
 
     slept = _obligations(tree(tmp_path / "sleeps", SLEEPS_AFTER_REGISTRATION))
     assert slept["async-transport"].passed is False, slept["async-transport"].evidence
-    assert "the extractor records no blocking facts" in slept["async-transport"].missing, \
+    assert "blocks after it (1 blocking call(s))" in slept["async-transport"].evidence, \
+        slept["async-transport"].evidence
+    assert slept["async-transport"].missing == "the publisher waits, so the completion is not a later event", \
         slept["async-transport"].missing
-    assert "Thread.sleep(10)" in slept["async-transport"].evidence, slept["async-transport"].evidence
+
+    helped = _obligations(tree(tmp_path / "helped", HELPER_AFTER_REGISTRATION))
+    assert helped["async-transport"].passed is False, helped["async-transport"].evidence
+    assert "the extractor records no blocking facts" in helped["async-transport"].missing, \
+        helped["async-transport"].missing
 
 
 def test_a_tree_with_no_publication_is_not_a_publish_before_the_assign(tmp_path):
@@ -1561,6 +1587,334 @@ def test_async_transport_decides_the_question_where_the_facts_name_blocking_call
                                    actors, root=".")
     got = {o.id: o for o in waited}["async-transport"]
     assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
+
+
+# -- S0-a: the Java extractor names blocking waits (0.8.0) ------------------------------------------
+# The first ``blocking`` rows land: a typed wait from the JDK op table (``Future.get``, ``Thread.sleep``,
+# ``Semaphore.acquire``, the ``Condition``/``Phaser``/``Exchanger``/``LockSupport``/``BlockingQueue`` waits,
+# ``awaitTermination``), a verb-named call on an unresolvable receiver (``confidence: "name"``), and the lock
+# verbs on the lockKey path. ``raw`` threads the rows into each Java function row and builds ``blocks_via``
+# over one call edge; ``security`` is untouched — the obligation already reads both keys.
+#
+# Fixture contract (B7): the ``blocking_recorded`` gate is tree-wide, so every passing fixture below carries
+# the pinning second function (``bg``, with its own typed wait) and asserts the tree-wide count — without the
+# pin a pass is vacuous, since a log-only tree refuses as before — and every passing call uses a local
+# receiver, so no access row trips the after-accesses rung.
+
+_S0A_TAIL_ANCHOR = """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+
+#: The pinning second function every S0-a fixture carries: a tree with no blocking row anywhere refuses via
+#: the silence rung no matter what the publisher does. Fully qualified, so fixtures need no import for it.
+_S0A_BG = """    public void bg() throws Exception {
+        java.util.concurrent.CompletableFuture<String> g = new java.util.concurrent.CompletableFuture<>();
+        g.get();
+    }
+"""
+
+
+def _s0a(after, imports=(), bg=True):
+    """SESSION with extra imports, extra lines after the registration, and the pinning second function."""
+    assert SESSION.count(_S0A_TAIL_ANCHOR) == 1
+    src = SESSION
+    for imp in imports:
+        anchor = "import java.util.concurrent.atomic.AtomicReference;"
+        assert src.count(anchor) == 1
+        src = src.replace(anchor, anchor + "\n" + imp)
+    src = src.replace(_S0A_TAIL_ANCHOR, _S0A_TAIL_ANCHOR[:-len("    }")] + after + "\n    }")
+    if bg:
+        assert src.count("    public void close() {") == 1
+        src = src.replace("    public void close() {", _S0A_BG + "\n    public void close() {")
+    return src
+
+
+def _s0a_line(source, fragment):
+    """The 1-based line of a fixture fragment."""
+    for i, line in enumerate(source.splitlines(), 1):
+        if fragment in line:
+            return i
+    raise AssertionError(f"{fragment!r} is not in the fixture")
+
+
+def _s0a_named_blocking(root):
+    """The tree-wide blocking count the obligation gates decidability on, with the functions table."""
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    return (sum(len(f.get("blocking") or []) + len(f.get("blocks_via") or []) for f in functions.values()),
+            functions)
+
+
+#: S0-a (+): the publisher registers, then waits on a CompletableFuture (local receiver).
+S0A_POSITIVE = _s0a("        CompletableFuture<String> fut = new CompletableFuture<>();\n        fut.get();",
+                    ["import java.util.concurrent.CompletableFuture;"])
+assert "fut.get();" in S0A_POSITIVE
+
+#: S0-a (−): the publisher only logs after the registration (local receiver, non-verb name).
+_S0A_LOG_AFTER = "        Logger log = Logger.getLogger(\"fx\");\n        log.info(\"registered\");"
+_S0A_LOG_IMPORTS = ["import java.util.logging.Logger;"]
+S0A_NEGATIVE_LOG = _s0a(_S0A_LOG_AFTER, _S0A_LOG_IMPORTS)
+assert "log.info(\"registered\");" in S0A_NEGATIVE_LOG
+
+#: S0-a (−) control: typed ``Map.get``/``Optional.get`` after the registration (outside the table).
+S0A_NEGATIVE_MAP = _s0a("        Map<String, String> m = Map.of();\n        m.get(\"k\");\n"
+                         "        Optional<String> o = Optional.of(\"v\");\n        o.get();",
+                         ["import java.util.Map;", "import java.util.Optional;"])
+assert "m.get(\"k\");" in S0A_NEGATIVE_MAP and "o.get();" in S0A_NEGATIVE_MAP
+
+#: S0-a (−2): ``map.get(k)`` where ``map`` is untyped (no import: the receiver does not resolve).
+S0A_FALLBACK_GET = _s0a("        Map map = null;\n        Object k = new Object();\n        map.get(k);")
+assert "map.get(k);" in S0A_FALLBACK_GET and "import java.util.Map;" not in S0A_FALLBACK_GET
+
+#: S0-a (+2): the publisher takes a lock after the registration (local ReentrantLock).
+S0A_LOCK = _s0a("        ReentrantLock lk = new ReentrantLock();\n        lk.lock();",
+                ["import java.util.concurrent.locks.ReentrantLock;"])
+assert "lk.lock();" in S0A_LOCK
+
+#: S0-a (+2) control: bare ``tryLock()`` is silent, timed ``tryLock`` waits.
+S0A_LOCK_CONTROL = _s0a("        ReentrantLock lk = new ReentrantLock();\n"
+                         "        boolean bare = lk.tryLock();\n"
+                         "        boolean timed = lk.tryLock(1, TimeUnit.SECONDS);",
+                         ["import java.util.concurrent.locks.ReentrantLock;",
+                          "import java.util.concurrent.TimeUnit;"])
+assert "lk.tryLock();" in S0A_LOCK_CONTROL and "lk.tryLock(1, TimeUnit.SECONDS);" in S0A_LOCK_CONTROL
+
+#: S0-a (+3): a Condition await, a Semaphore acquire and a LockSupport park after the registration.
+S0A_TABLE = _s0a("        ReentrantLock lk = new ReentrantLock();\n"
+                 "        Condition cond = lk.newCondition();\n"
+                 "        cond.await();\n"
+                 "        Semaphore sem = new Semaphore(1);\n"
+                 "        sem.acquire();\n"
+                 "        LockSupport.park();",
+                 ["import java.util.concurrent.locks.ReentrantLock;",
+                  "import java.util.concurrent.locks.Condition;",
+                  "import java.util.concurrent.Semaphore;",
+                  "import java.util.concurrent.locks.LockSupport;"])
+assert "cond.await();" in S0A_TABLE and "sem.acquire();" in S0A_TABLE and "LockSupport.park();" in S0A_TABLE
+
+#: S0-a (+3) control: ``acquire`` is outside the verb list, so an untyped ``sem.acquire()`` stays silent.
+_S0A_ACQUIRE_AFTER = "        Semaphore sem = null;\n        sem.acquire();"
+S0A_ACQUIRE_CONTROL = _s0a(_S0A_ACQUIRE_AFTER)
+assert "sem.acquire();" in S0A_ACQUIRE_CONTROL and "import java.util.concurrent.Semaphore;" \
+    not in S0A_ACQUIRE_CONTROL
+
+
+def test_s0a_a_typed_future_get_after_the_registration_is_a_named_wait(tmp_path):
+    """S0-a (+): the publisher waits on a CompletableFuture after registering — refused, naming the wait."""
+    root = tree(tmp_path, S0A_POSITIVE)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    assert got.missing == "the publisher waits, so the completion is not a later event", got.missing
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_POSITIVE, "fut.get();"), "call": "fut.get()", "op": "get", "on": "Future",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_logging_after_the_registration_passes_where_it_refused(tmp_path):
+    """S0-a (−): the publisher only logs after registering — passes, where today it refuses."""
+    root = tree(tmp_path, S0A_NEGATIVE_LOG)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def test_s0a_typed_map_and_optional_gets_are_not_waits(tmp_path):
+    """S0-a (−) control: typed ``Map.get``/``Optional.get`` after the registration pass (outside the table)."""
+    root = tree(tmp_path, S0A_NEGATIVE_MAP)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def test_s0a_an_untyped_get_refuses_on_the_name_fallback(tmp_path):
+    """S0-a (−2): ``map.get(k)`` on an unresolvable receiver refuses, with ``confidence: "name"`` in the row."""
+    root = tree(tmp_path, S0A_FALLBACK_GET)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_FALLBACK_GET, "map.get(k);"), "call": "map.get(k)", "op": "get", "on": "?",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "name"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_a_lock_after_the_registration_is_a_named_wait(tmp_path):
+    """S0-a (+2): the publisher takes a lock after registering — refuses, naming the ``lock`` wait."""
+    root = tree(tmp_path, S0A_LOCK)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_LOCK, "lk.lock();"), "call": "lk.lock()", "op": "lock", "on": "Lock",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_bare_trylock_is_silent_and_timed_trylock_waits(tmp_path):
+    """S0-a (+2) control: bare ``tryLock()`` emits no row; timed ``tryLock`` emits with ``timeout: true``."""
+    root = tree(tmp_path, S0A_LOCK_CONTROL)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_LOCK_CONTROL, "lk.tryLock(1, TimeUnit.SECONDS);"),
+        "call": "lk.tryLock(1, TimeUnit.SECONDS)", "op": "tryLock", "on": "Lock",
+        "timeout": True, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_the_table_names_awaits_acquires_and_parks(tmp_path):
+    """S0-a (+3): a Condition await, a Semaphore acquire and a park after registering — refused, all named."""
+    root = tree(tmp_path, S0A_TABLE)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (3 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 4, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [
+        {"line": _s0a_line(S0A_TABLE, "cond.await();"), "call": "cond.await()", "op": "await",
+         "on": "Condition", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"},
+        {"line": _s0a_line(S0A_TABLE, "sem.acquire();"), "call": "sem.acquire()", "op": "acquire",
+         "on": "Semaphore", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"},
+        {"line": _s0a_line(S0A_TABLE, "LockSupport.park();"), "call": "LockSupport.park()", "op": "park",
+         "on": "LockSupport", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_an_untyped_acquire_is_outside_the_verb_list(tmp_path):
+    """S0-a (+3) control: ``acquire`` is outside the verb list, so the untyped call passes with the pin."""
+    root = tree(tmp_path, S0A_ACQUIRE_CONTROL)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def _s0a_answers(module, root):
+    """The obligations through a (possibly mutant) ``raw`` module: extract, build inputs, decide."""
+    from deixon_engine.index.java import JAR, extract
+
+    inputs = module.inputs_from_raw(extract(root, JAR), root)
+    return {o.id: o for o in facts_mod.from_inputs(inputs, ACTORS, root=root, sink_line=sink_line(root))}
+
+
+def _probe_s0a_positive_names_the_wait(module, context) -> None:
+    """The (+) test's own assertion: the typed wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_POSITIVE))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_lock_names_the_wait(module, context) -> None:
+    """The (+2) test's own assertion: the lock wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_LOCK))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_table_names_the_waits(module, context) -> None:
+    """The (+3) test's own assertion: the three table waits refuse on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_TABLE))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (3 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_fallback_get_names_the_wait(module, context) -> None:
+    """The (−2) test's own assertion: the name-fallback wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_FALLBACK_GET))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_log_passes_without_the_pin(module, context) -> None:
+    """The (−) test's pass without the pinning function: it must fail, so the pin is load-bearing."""
+    root = tree(context.root, _s0a(_S0A_LOG_AFTER, _S0A_LOG_IMPORTS, bg=False))
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_s0a_acquire_control_passes_without_the_pin(module, context) -> None:
+    """The (+3) control's pass without the pinning function: it must fail, so the pin is load-bearing."""
+    root = tree(context.root, _s0a(_S0A_ACQUIRE_AFTER, bg=False))
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+_S0A_THREADING_OLD = "                      \"blocking\": [dict(x) for x in f.get(\"blocking\", [])],\n"
+
+S0A_POSITIVE_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a positive undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_a_typed_future_get_after_the_registration_is_a_named_wait",
+    probe=_probe_s0a_positive_names_the_wait,
+)
+
+S0A_LOCK_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a lock wait undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_a_lock_after_the_registration_is_a_named_wait",
+    probe=_probe_s0a_lock_names_the_wait,
+)
+
+S0A_TABLE_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a table waits undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_the_table_names_awaits_acquires_and_parks",
+    probe=_probe_s0a_table_names_the_waits,
+)
+
+S0A_FALLBACK_NAMING = Mutation(
+    name="the name-confidence rows dropped (the S0-a fallback undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [dict(x) for x in f.get(\"blocking\", [])"
+        " if x.get(\"confidence\") != \"name\"],\n",
+    test="test_s0a_an_untyped_get_refuses_on_the_name_fallback",
+    probe=_probe_s0a_fallback_get_names_the_wait,
+)
+
+S0A_LOG_PIN = Mutation(
+    name="the log-only pass without the pinning function",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0a_logging_after_the_registration_passes_where_it_refused",
+    probe=_probe_s0a_log_passes_without_the_pin,
+    kind="weakening",
+)
+
+S0A_ACQUIRE_PIN = Mutation(
+    name="the untyped-acquire pass without the pinning function",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0a_an_untyped_acquire_is_outside_the_verb_list",
+    probe=_probe_s0a_acquire_control_passes_without_the_pin,
+    kind="weakening",
+)
 
 
 # -- a line means nothing across functions ---------------------------------------------------------
@@ -6835,8 +7189,9 @@ def test_every_mutation_of_the_actor_contract_fails_the_named_test(row, tmp_path
 def _probe_async_transport_refuses_an_undecidable_wait(module, context) -> None:
     """The named test's own assertion against ``security.facts``: the publisher that calls after is refused.
 
-    The tree is the one static call: under the mutant that reading passes, which is what makes the row a gate."""
-    root = tree(context.root, SLEEPS_AFTER_REGISTRATION)
+    The tree is the one project call (re-aimed for S0-a: the static sleep is recorded now, so the sleeps tree no
+    longer reaches the silence rung): under the mutant that reading passes, which is what makes the row a gate."""
+    root = tree(context.root, HELPER_AFTER_REGISTRATION)
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["async-transport"].passed is False, got["async-transport"].evidence
     assert "the extractor records no blocking facts" in got["async-transport"].missing, \
@@ -10345,6 +10700,12 @@ FACT_MUTATIONS = [
     R08_THE_NARROW_COUNT_PUT_BACK,
     R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED,
     R08_THE_NO_LINE_GUARD_DROPPED,
+    S0A_POSITIVE_THREADING,
+    S0A_LOCK_THREADING,
+    S0A_TABLE_THREADING,
+    S0A_FALLBACK_NAMING,
+    S0A_LOG_PIN,
+    S0A_ACQUIRE_PIN,
 ]
 
 

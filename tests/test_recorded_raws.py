@@ -343,6 +343,7 @@ RECORDED = {
    ],
    "acquires": [],
    "anon_type": null,
+   "blocking": [],
    "calls": [],
    "class": "quarry.Book",
    "digest": "86c5a10a9f03b5f9",
@@ -405,6 +406,7 @@ RECORDED = {
     }
    ],
    "anon_type": null,
+   "blocking": [],
    "calls": [],
    "class": "quarry.Book",
    "digest": "7ac353324b94c038",
@@ -483,6 +485,7 @@ RECORDED = {
     }
    ],
    "anon_type": null,
+   "blocking": [],
    "calls": [],
    "class": "quarry.Book",
    "digest": "66f5000e3eb573e2",
@@ -508,6 +511,7 @@ RECORDED = {
    "accesses": [],
    "acquires": [],
    "anon_type": null,
+   "blocking": [],
    "calls": [
     {
      "arg": false,

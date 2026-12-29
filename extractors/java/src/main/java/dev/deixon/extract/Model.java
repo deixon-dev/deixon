@@ -89,6 +89,7 @@ final class Model {
         boolean declaresThrows;                                           // a ``throws`` clause
         final List<Integer> throwLines = new ArrayList<>();               // its own ``throw`` statements
         final List<Map<String, Object>> tries = new ArrayList<>();        // try blocks and their handlers
+        final List<Map<String, Object>> blocking = new ArrayList<>();     // its own blocking waits
     }
 
     void declare(String rel, CompilationUnit cu, String text) {
@@ -464,6 +465,7 @@ final class Model {
             r.put("throws", f.declaresThrows);
             r.put("throw_lines", f.throwLines);
             r.put("tries", f.tries);
+            r.put("blocking", f.blocking);
             out.add(r);
         }
         return out;
