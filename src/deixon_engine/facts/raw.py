@@ -638,8 +638,9 @@ class _Raw:
         every hop call read through the rule above (multi-argument hops qtarget-bound or single-overload), every
         dispatch member proving (a storing override vetoes), at most 2 hops, no repeats. The entry keeps the
         placed shape with the origin carrier and an additive ``"chain"`` field naming the hops (merged keys,
-        level by level); the sentence is the direct rule's. A chain never unplaces a direct entry, and two chain
-        origins claiming one body contest to neither — a contested body is named unplaced, never double-placed.
+        level by level); the sentence is the direct rule's. A chain never unplaces a direct entry — a standing
+        chain entry yields to a direct entry instead — and two chain origins claiming one body contest to
+        neither — a contested body is named unplaced, never double-placed.
 
         The pairing is the consumer's own (``security.facts._pairs_with_their_call``): the call whose span of
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
@@ -739,7 +740,11 @@ class _Raw:
                              "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
                              "sam": sam_method, "type": sam_type}
                     if key in seen and seen[key] != entry:
-                        seen[key] = None      # two carriers claim one row: placed by neither
+                        prev = seen[key]
+                        if prev is not None and "chain" in prev:
+                            seen[key] = entry     # a standing chain entry yields to the direct entry
+                        else:
+                            seen[key] = None      # two carriers claim one row: placed by neither
                     else:
                         seen[key] = entry
             claimed: set[int] = set()
