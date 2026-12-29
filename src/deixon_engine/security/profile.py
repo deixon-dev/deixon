@@ -7,11 +7,13 @@ about the pinned code that a person can check one by one â€” and as *controls* â
 the property must distinguish. A slice that meets them all is admitted for its category; one that meets
 some is reported temporal-only.
 
-The claim a 6/6 admission allows is one exact sentence, with the tree pin and the fault site filled in.
-It is deliberately narrow: it names the repository tree, the pipeline, the weakness chain and the
-evidence level, and it claims no CVE identifier either way rather than saying "no CVE exists". Everything the sentence
-does not say is in ``limits`` and must survive into any public restatement, so the admission hands the two
-out as one value (``gates.ClaimWithLimits``) rather than as a sentence a caller could print alone.
+The sentence the profile mints is one exact text, with the tree pin and the fault site filled in.
+Since the 2026-12-29 downgrade it is not a category claim (C-SEC-1 is Experimental): it says the
+pipeline can re-confirm the temporal defect, cites the confirmation, and says the category admission
+is refused, so no CWE category is attributed. It claims no CVE identifier either way rather than saying
+"no CVE exists". Everything the sentence does not say is in ``limits`` and must survive into any public
+restatement, so the admission hands the two out as one value (``gates.ClaimWithLimits``) rather than as
+a sentence a caller could print alone.
 """
 from __future__ import annotations
 
@@ -60,7 +62,9 @@ class Profile:
     #: the abort fact G3 needs beside the confirmation: the fault leaves the handler and the session closes
     abort: Obligation
     controls: tuple[Control, ...]
-    #: the exact sentence an admitted slice may print; {tree}, {sha} and {sink} are filled from the manifest
+    #: the exact sentence the profile mints; {tree}, {sha} and {sink} are filled from the manifest.
+    #: Since the 2026-12-29 downgrade it is not a category claim: it re-confirms the temporal defect
+    #: and says the category admission is refused.
     claim: str
     #: what the sentence does not say, and what no public restatement may add
     limits: tuple[str, ...]
@@ -154,8 +158,9 @@ PROFILE_PEER_KEX_RACE = Profile(
                 "dropped or an action is dead"),
     ),
     claim=("On this pinned {tree} tree ({sha}), this temporal pipeline, extended with explicit remote-peer and "
-           "readiness semantics, found a {cwe} key-exchange race to a null exchange ({resultant}), confirmed "
-           "statically at {sink}."),
+           "readiness semantics, can re-confirm the {cwe} key-exchange race to a null exchange ({resultant}) "
+           "statically at {sink} (confirmation cd1743ebe68e); the category admission is refused under the "
+           "hardened G4, so no CWE category is attributed."),
     limits=(
         "not a general CWE-362 detector: one tree, one slice, one property",
         "not a claim either way about authentication bypass, or about exposure of a secret or key: the admission "

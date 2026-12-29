@@ -75,5 +75,5 @@ def test_c_sec_1_wording_is_the_profile_claim_with_six_limits():
 
 def test_c_sec_1_grade_and_evidence():
     row = _row()
-    assert row["grade"] == "Demonstrated (thin)", row["grade"]
+    assert row["grade"] == "Experimental", row["grade"]
     assert "tests/test_security_admission.py" in row["public evidence"], row["public evidence"]
