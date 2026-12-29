@@ -7342,8 +7342,10 @@ THE_BODY_PAIRED_BY_LINE = Mutation(
 THE_REGISTRATIONS_OWN_BODY_NAMED = Mutation(
     name="a body the registration installs named as another call's again (the body that was passed through one)",
     target="facts",
-    old="            if name == fn and (any(arg is r for r in registration_args) or owner is through_registration):\n",
-    new="            if name == fn and owner is through_registration:\n",
+    old=("            if name == fn and any(arg is r for r in registration_args):\n"
+         "                continue        # the registration's own row: the callback it installs, named as that\n"),
+    new=("            if False:\n"
+         "                continue        # the registration's own row: the callback it installs, named as that\n"),
     test="test_the_body_is_paired_with_its_own_call_not_with_its_line",
     probe=_probe_the_registrations_own_body_is_not_named,
     note="M1: ``addListener(wrap(f -> ..))`` hands the body to ``wrap``, and the body is also the registration's own "
@@ -8302,11 +8304,15 @@ R06_NO_BLOCKING = ("the extractor records no blocking facts, so whether the publ
 
 
 def _probe_r06_the_first_registration_is_found_in_both_orders(module, context) -> None:
-    """G4's own assertion: in both row orders the registration at 12 is the listener, and nothing passes."""
+    """G4's own assertion: in both row orders the registration at 12 is the listener, and nothing passes.
+
+    R-09 re-aims the sentence at the ruled text: the second installation, the row at 14, is named with the
+    placing the line order gives it. ``R06_FIRST_REGISTRATION`` stays the base substring it still is."""
+    assert R06_FIRST_REGISTRATION in R09_G4_SENTENCE
     for i, order in enumerate(R06_ORDERS):
         got = _r06_answers(module, Path(context.root) / str(i), _r06_two_registrations_table(order))
         assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
-        assert got["publish-before-assign"].missing == R08B_FIRST_REGISTRATION_CALLBACK_CUT, (
+        assert got["publish-before-assign"].missing == R09_G4_SENTENCE, (
             order, got["publish-before-assign"].missing)
         assert got["async-transport"].passed is False, (order, got["async-transport"].evidence)
         assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
@@ -9180,11 +9186,16 @@ def _probe_r08b_a_registration_past_the_bound_refuses_in_both_orders(module, con
 
 def _probe_r08b_the_earliest_registration_by_line_is_the_listener(module, context) -> None:
     """Nothing cut: assign directly under both registrations, the one at 14 listed first. The listener is 12, the
-    earlier line, as when 12 is listed first, so kex at 13 is after the window opens and nothing passes."""
+    earlier line, as when 12 is listed first, so kex at 13 is after the window opens and nothing passes.
+
+    R-09 owns this pin in both orders: in ``("first", "second")`` the line-14 rows are listed last, so the
+    argument row at 14 is unpaired and named with the ruled sentence; in ``("second", "first")`` the row is
+    paired, so the sentence keeps ``R06_FIRST_REGISTRATION`` unchanged."""
     for i, order in enumerate(R08B_ORDERS):
         got = _r06_answers(module, Path(context.root) / str(i), _r08b_two_registrations(1, order))
         assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
-        assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, (
+        expected = R09_EARLIEST_LISTENER_SENTENCE if order == ("first", "second") else R06_FIRST_REGISTRATION
+        assert got["publish-before-assign"].missing == expected, (
             order, got["publish-before-assign"].missing)
         assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
 
@@ -10351,6 +10362,211 @@ def test_every_mutation_of_a_fact_obligation_fails_the_named_test(row, tmp_path)
     assert verdict.bit, verdict.detail
 
 
+# -- R-09: an argument row the pairing finds no call for is named (fixtures, probes and rows; tests at the end of the file) ----
+# The two sentences as the FM ruled them pre-settle (2026-12-28), byte-exact: the second installation, the
+# row at 14, is named with the placing the line order gives it, instead of dying in silence.
+R09_G4_SENTENCE = (
+    "publish writes kex in publish at line 13; writes ready in assign, the callback its registration at "
+    "line 12 installs, and ready is the field the fault line reads, so its assignment is the window "
+    "itself: every one of those writes is after the registration at line 12, so nothing is published "
+    "before the window opens; and nothing here places the write of a body handed to no call these facts "
+    "pair with its argument row at line 14: it writes ready, and these facts pair that argument row with "
+    "no call, and the row is at line 14, after the registration at line 12, so nothing the body writes is "
+    "a write before the window; and the bodies the registration at line 12 installs are read only two "
+    "calls deep for the writes listed after it, so a write past that bound is neither listed nor ruled "
+    "out; the calls past it are cb's call to cc at line 33"
+)
+R09_EARLIEST_LISTENER_SENTENCE = (
+    "publish writes kex in publish at line 13; writes ready in assign, the callback its registration at "
+    "line 12 installs, and ready is the field the fault line reads, so its assignment is the window "
+    "itself: every one of those writes is after the registration at line 12, so nothing is published "
+    "before the window opens; and nothing here places the write of a body handed to no call these facts "
+    "pair with its argument row at line 14: it writes ready, and these facts pair that argument row with "
+    "no call, and the row is at line 14, after the registration at line 12, so nothing the body writes is "
+    "a write before the window"
+)
+# The two further movers as the FM ruled them 2026-12-29 (decisions/2026-12-29-fm-r09-mover-sentences.md),
+# byte-exact: M1 is the undecided-after-the-listener sentence, M2 the at-the-bound first-second sentence.
+R09_M1_SENTENCE = (
+    "publish writes kex in publish at line 13; writes ready in assign, the callback its registration at "
+    "line 12 installs, and ready is the field the fault line reads, so its assignment is the window "
+    "itself: every one of those writes is after the registration at line 12, so nothing is published "
+    "before the window opens; and nothing here places any write of a body handed to no call these facts "
+    "pair with its argument row at line 14: it writes no state within two calls of it, and these facts "
+    "read it no further (past that bound: m1's call to m2 at line 54), and these facts pair that argument "
+    "row with no call, and the row is at line 14, after the registration at line 12, so nothing the body "
+    "writes is a write before the window"
+)
+R09_M2_SENTENCE = (
+    "publish writes kex in publish at line 13: every one of those writes is after the registration at line "
+    "12, so nothing is published before the window opens; and nothing here places the write of a body handed "
+    "to no call these facts pair with its argument row at line 14: it writes ready, and these facts pair that "
+    "argument row with no call, and the row is at line 14, after the registration at line 12, so nothing the "
+    "body writes is a write before the window; and the bodies the registration at line 12 installs are read "
+    "only two calls deep for the writes listed after it, so a write past that bound is neither listed nor "
+    "ruled out; the calls past it are k1's call to k2 at line 24"
+)
+# M2's test in order ("second","first") does not move: the row pairs there, so the sentence stays the 376-char
+# text the R-08b table gave, pinned here so the ruling's "second-first stays 376" is load-bearing.
+R09_M2_UNMOVED_SENTENCE = (
+    "publish writes kex in publish at line 13: every one of those writes is after the registration at line "
+    "12, so nothing is published before the window opens; and the bodies the registration at line 12 installs "
+    "are read only two calls deep for the writes listed after it, so a write past that bound is neither listed "
+    "nor ruled out; the calls past it are k1's call to k2 at line 24"
+)
+R09_ZZZ_AFTER_CLAUSE = (
+    "nothing here places the write of a body handed to no call these facts pair with its argument row at "
+    "line 14: it writes zzz, and these facts pair that argument row with no call, and the row is at line "
+    "14, after the registration at line 12, so nothing the body writes is a write before the window")
+R09_CALLEE_CLAUSE = (
+    "nothing here places the write of a body handed to no call these facts pair with its argument row at "
+    "line 22 in X: it writes zzz, and these facts pair that argument row with no call, so nothing here "
+    "says which call it was handed to, or whether that body runs on the spot, before the registration, or "
+    "in whatever runs it later")
+R09_NOLINE_CLAUSE = (
+    "nothing here places the write of a body handed to no call these facts pair with its argument row at "
+    "no line these facts record: it writes zzz, and these facts pair that argument row with no call, so "
+    "nothing here says which call it was handed to, or whether that body runs on the spot, before the "
+    "registration, or in whatever runs it later")
+R09_BOUND_CLAUSE = (
+    "nothing here places any write of a body handed to no call these facts pair with its argument row at "
+    "line 14: it writes no state within two calls of it, and these facts read it no further (past that "
+    "bound: b's call to c at line 53), and these facts pair that argument row with no call, and the row is "
+    "at line 14, after the registration at line 12, so nothing the body writes is a write before the window")
+R09_DEFERRED_CLAUSE = (
+    "nothing here places the write of a body handed to execute on Pool at line 5: it writes state, and "
+    "these facts record the hand-off, so the body is deferred — it runs in another context after the call "
+    "returns, not on the spot in the publisher's own body")
+
+
+def _r09_zzz_table(order: tuple) -> dict:
+    """F2: G4's table with the line-14 carrier removed and the orphaned row's body writing ``zzz``, a state
+    nothing else writes. Both argument rows are unpaired; the listener's own is its callback, the row at 14
+    is named through the after leg."""
+    functions = _r06_two_registrations_table(order)
+    functions["fx.Svc.publish"]["calls"] = [
+        c for c in functions["fx.Svc.publish"]["calls"]
+        if not (c.get("line") == 14 and c.get("status") == "ext")]
+    functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [_r06_call("fx.Svc.assignZ", 14)])
+    functions["fx.Svc.assignZ"] = _r06_fn(40, accesses=[{"line": 41, "rw": "write", "state": "fx.Svc.zzz"}])
+    return functions
+
+
+def _r09_callee_table() -> dict:
+    """F3: the R-08b table in ``("second", "first")`` — its own rows paired and quiet — and publish also calls
+    X at 15; X calls Y at 21 and hands W, which writes ``zzz``, to a trailing argument row at 22. The callee's
+    row is named through the unplaced leg, with the callee's name."""
+    functions = _r08b_two_registrations(1, ("second", "first"))
+    functions["fx.Svc.publish"]["calls"] += [_r06_call("fx.Svc.X", 15)]
+    functions["fx.Svc.X"] = _r06_fn(20, [_r06_call("fx.Svc.Y", 21),
+                                         {"line": 22, "targets": ["fx.Svc.W"], "status": "arg", "text": "lambda"}])
+    functions["fx.Svc.Y"] = _r06_fn(30)
+    functions["fx.Svc.W"] = _r06_fn(40, accesses=[{"line": 41, "rw": "write", "state": "fx.Svc.zzz"}])
+    return functions
+
+
+def _r09_lineless_table() -> dict:
+    """F4: the R-08b table in ``("second", "first")``, and a line-less argument row with a place-less target
+    trailing publish's rows. Its body writes ``zzz``; the placing is the unplaced leg, never "line 0"."""
+    functions = _r08b_two_registrations(1, ("second", "first"))
+    functions["fx.Svc.publish"]["calls"] += [{"targets": ["fx.Svc.W"], "status": "arg", "text": "lambda"}]
+    functions["fx.Svc.W"] = _r06_fn(40, accesses=[{"line": 41, "rw": "write", "state": "fx.Svc.zzz"}])
+    return functions
+
+
+def _r09_bound_table(order: tuple) -> dict:
+    """F5: G4's table with the line-14 carrier removed and the orphaned row's body calling a at 14, a calling b
+    at 51, b calling c at 53, and c writing ``zzz`` at 55: the write is past the body's bound, so the row is
+    named with the cut, through the after leg."""
+    functions = _r06_two_registrations_table(order)
+    functions["fx.Svc.publish"]["calls"] = [
+        c for c in functions["fx.Svc.publish"]["calls"]
+        if not (c.get("line") == 14 and c.get("status") == "ext")]
+    functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [_r06_call("fx.Svc.a", 14)])
+    functions["fx.Svc.a"] = _r06_fn(50, [_r06_call("fx.Svc.b", 51)])
+    functions["fx.Svc.b"] = _r06_fn(52, [_r06_call("fx.Svc.c", 53)])
+    functions["fx.Svc.c"] = _r06_fn(54, accesses=[{"line": 55, "rw": "write", "state": "fx.Svc.zzz"}])
+    return functions
+
+
+def _r09_last_row_table() -> dict:
+    """C2: the registration as the publisher's last row — carrier at 12, its argument row at 12, nothing after
+    it. The listener's own row is unpaired, and it skips as the callback the registration installs: no handed
+    clause, and the sentence is the R-06 base."""
+    functions = _p3_functions([_p3_read("fx.Svc.kex", 44), _p3_read("fx.Svc.ready", 45)])
+    functions["fx.Svc.publish"]["accesses"] = [{"line": 13, "rw": "write", "state": "fx.Svc.kex"}]
+    return functions
+
+
+def _probe_r09_a_trailing_write_is_named_through_the_after_leg(module, context) -> None:
+    """F2's own assertion: in both row orders the refusal names ``zzz`` through the after leg, and refuses."""
+    for i, order in enumerate(R06_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r09_zzz_table(order))["publish-before-assign"]
+        assert got.passed is False, (order, got.evidence)
+        assert got.missing == R06_FIRST_REGISTRATION + "; and " + R09_ZZZ_AFTER_CLAUSE + R08B_CALLBACK_CLAUSE + \
+            "cb's call to cc at line 33", (order, got.missing)
+
+
+def _probe_r09_a_callee_row_is_named_through_the_unplaced_leg(module, context) -> None:
+    """F3's own assertion: the callee's trailing row names its write through the unplaced leg, with the callee."""
+    got = _r06_answers(module, Path(context.root), _r09_callee_table())["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION + "; and " + R09_CALLEE_CLAUSE, got.missing
+
+
+def _probe_r09_a_lineless_row_is_named_without_a_line(module, context) -> None:
+    """F4's own assertion: the line-less row takes the no-line ``took`` and the unplaced leg, never "line 0"."""
+    got = _r06_answers(module, Path(context.root), _r09_lineless_table())["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION + "; and " + R09_NOLINE_CLAUSE, got.missing
+    assert "line 0" not in got.missing, got.missing
+
+
+def _probe_r09_a_row_read_to_its_bound_is_named_with_its_cut(module, context) -> None:
+    """F5's own assertion: in both row orders the bound-cut row reads the past-bound leg, with the cut named."""
+    for i, order in enumerate(R06_ORDERS):
+        got = _r06_answers(module, Path(context.root) / str(i), _r09_bound_table(order))["publish-before-assign"]
+        assert got.passed is False, (order, got.evidence)
+        assert got.missing == R06_FIRST_REGISTRATION + "; and " + R09_BOUND_CLAUSE + R08B_CALLBACK_CLAUSE + \
+            "cb's call to cc at line 33", (order, got.missing)
+
+
+def _probe_r09_the_last_row_registration_names_no_handing(module, context) -> None:
+    """C2's own assertion: the listener's own unpaired row is its callback, so no handed clause is named."""
+    got = _r06_answers(module, Path(context.root), _r09_last_row_table())["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing == R06_FIRST_REGISTRATION, got.missing
+
+
+def _probe_r09_paired_handings_read_as_before(module, context) -> None:
+    """C3's own assertion: tail-4's probe-C/D paired handings re-run byte-identical — ``took``/``states``/``deep``."""
+    _probe_t4_the_registration_body_handed_elsewhere_is_named(module, context)
+    _probe_t4_every_handing_of_one_body_is_named(module, context)
+    got = module._handed_bodies("fx.Pub.run", _t4_twice_handed_table())
+    assert [(h["took"], sorted(h["states"]), h["deep"]) for h in got] == [
+        ("'a.ifPresent(this::w)' at line 20", ["fx.Pub.state"], []),
+        ("'b.ifPresent(this::w)' at line 50 in X", ["fx.Pub.state"], [])], got
+
+
+def _probe_r09_rows_with_nothing_to_name_are_dropped(module, context) -> None:
+    """C4's own assertion: an unpaired row with no body in the tree, and one whose whole region reads quiet,
+    are both dropped — the nothing-to-name drop holds on the unpaired path."""
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg("fx.Nope.gone", 5), _t4_arg("fx.Pub.Q", 6)]),
+                 "fx.Pub.Q": _t4_fn()}
+    assert module._handed_bodies("fx.Pub.run", functions) == []
+
+
+def _probe_r09_a_recorded_handing_is_named_once_as_deferred(module, context) -> None:
+    """C5's own assertion: a hand-off record plus an unpaired argument row for the same body on the same line
+    is named once, as the deferred hand-off — and the entry reads through the clause."""
+    functions = {"fx.Pub.run": _t4_fn([_t4_arg("fx.Pub.W", 5)]), "fx.Pub.W": _t4_fn([], [T4_W])}
+    off = (lambda name: [{"targets": ["fx.Pub.W"], "api": "execute", "executor": "fx.Pool", "line": 5}]
+           if name == "fx.Pub.run" else [])
+    got = module._handed_bodies("fx.Pub.run", functions, handoffs=off)
+    assert [(h["took"], h["deferred"]) for h in got] == [("execute on Pool at line 5", True)], got
+    assert module._handed_clause(got) == R09_DEFERRED_CLAUSE, module._handed_clause(got)
+
+
 # -- an unreadable sink source refuses: the null-sink fail-open (0.8.0 P1) --------------------------------
 # ``_lines`` answers [] on OSError, and the null-sink call site joined that into "" and scanned it for guard
 # tests — over an empty string none is found, so a missing sink file passed byte-identical to a verified
@@ -11183,13 +11399,17 @@ def test_r08b_a_pass_names_the_earliest_registration(tmp_path):
 
 
 def test_r08b_a_registration_at_the_bound_is_the_listener(tmp_path):
-    """Control: assign four calls down the registration at 12, at the bound and so read: 12 is the listener in both
-    orders, as at one call, and nothing is undecided."""
+    """Assign four calls down the registration at 12, at the bound and so read: 12 is the listener in both orders,
+    as at one call, and nothing is undecided. In order ("first","second") the trailing row is unpaired and the
+    sentence is the FM's ruled M2 text (2026-12-29), byte for byte; in ("second","first") it pairs and the
+    sentence stays the R-08b text, byte for byte."""
     for i, order in enumerate(R08B_ORDERS):
         got = _r06_answers(facts_mod, tmp_path / str(i), _r08b_two_registrations(4, order))
         assert got["publish-before-assign"].passed is False, (order, got["publish-before-assign"].evidence)
-        assert "registration at line 12" in got["publish-before-assign"].missing, got["publish-before-assign"].missing
-        assert "neither counted nor ruled out" not in got["publish-before-assign"].missing
+        if order == ("first", "second"):
+            assert got["publish-before-assign"].missing == R09_M2_SENTENCE, got["publish-before-assign"].missing
+        else:
+            assert got["publish-before-assign"].missing == R09_M2_UNMOVED_SENTENCE, got["publish-before-assign"].missing
         assert got["async-transport"].missing == R06_NO_BLOCKING, (order, got["async-transport"].missing)
 
 
@@ -11235,8 +11455,9 @@ def test_r08b_the_no_listener_evidence_names_the_undecided_registration(tmp_path
 
 
 def test_r08b_an_undecided_registration_after_the_listener_changes_nothing(tmp_path):
-    """Control: the registration at 14 is the undecided one and 12 installs assign directly: the listener is 12, and
-    both sentences are the ones the R-06 table gives, byte for byte: nothing undecided comes before the window."""
+    """The registration at 14 is the undecided one and 12 installs assign directly: the listener is 12, and the
+    publish-before-assign sentence is the FM's ruled M1 text (2026-12-29), byte for byte: the trailing row is
+    unpaired, its body read to its bound, and nothing it writes is a write before the window."""
     functions = _r08b_two_registrations(1, ("first",))
     functions["fx.Svc.publish"]["calls"] += [
         {"line": 14, "text": "future.addListener(f -> { later(); })", "status": "ext"},
@@ -11244,7 +11465,7 @@ def test_r08b_an_undecided_registration_after_the_listener_changes_nothing(tmp_p
     functions["fx.Svc.publish$lambda@14:31"] = _r06_fn(14, [])
     _r08b_chain(functions, "fx.Svc.publish$lambda@14:31", ["m0", "m1", "m2", "m3"], "assign", 50)
     got = _r06_answers(facts_mod, tmp_path, functions)
-    assert got["publish-before-assign"].missing == R06_FIRST_REGISTRATION, got["publish-before-assign"].missing
+    assert got["publish-before-assign"].missing == R09_M1_SENTENCE, got["publish-before-assign"].missing
     assert got["async-transport"].missing == R06_NO_BLOCKING, got["async-transport"].missing
 
 
@@ -11289,3 +11510,61 @@ def test_r08b_every_region_read_names_its_cut():
     for fn in (facts_mod._region, facts_mod._writes_inside, facts_mod._close_calls, facts_mod._close_call):
         param = inspect.signature(fn).parameters["bound"]
         assert param.kind is inspect.Parameter.KEYWORD_ONLY and param.default is inspect.Parameter.empty, fn
+
+
+# -- R-09 tests: the row the pairing finds no call for is named, never dropped -----------------------------------
+# F1 is the re-aimed G4 probe (``test_r06_the_first_registration_is_the_listener_in_both_orders``) and F1b the
+# re-aimed earliest-listener probe (``test_r08b_the_earliest_registration_by_line_is_the_listener``), each in both
+# orders. C1 is the rest of this file, byte-identical: any sentence move outside {F1, F1b, M1, M2} goes red there.
+
+
+def test_r09_a_trailing_write_is_named_through_the_after_leg(tmp_path):
+    """F2: the orphaned row's ``zzz`` is named through the after leg, in both row orders, and refuses."""
+    _probe_r09_a_trailing_write_is_named_through_the_after_leg(facts_mod, _P4Context(tmp_path))
+
+
+def test_r09_a_callee_row_is_named_through_the_unplaced_leg(tmp_path):
+    """F3: the callee's trailing row names its write through the unplaced leg, with the callee's name."""
+    _probe_r09_a_callee_row_is_named_through_the_unplaced_leg(facts_mod, _P4Context(tmp_path))
+
+
+def test_r09_a_lineless_row_is_named_without_a_line(tmp_path):
+    """F4: the line-less row takes the no-line ``took`` and the unplaced leg, never "line 0"."""
+    _probe_r09_a_lineless_row_is_named_without_a_line(facts_mod, _P4Context(tmp_path))
+
+
+def test_r09_a_row_read_to_its_bound_is_named_with_its_cut(tmp_path):
+    """F5: the bound-cut row reads the past-bound leg with the unpaired placing, the cut named."""
+    _probe_r09_a_row_read_to_its_bound_is_named_with_its_cut(facts_mod, _P4Context(tmp_path))
+
+
+def test_r09_the_last_row_registration_names_no_handing(tmp_path):
+    """C2: the listener's own unpaired row is its callback — no handed clause for it."""
+    _probe_r09_the_last_row_registration_names_no_handing(facts_mod, _P4Context(tmp_path))
+
+
+def test_r09_paired_handings_read_as_before():
+    """C3: tail-4's probe-C/D paired handings re-run byte-identical."""
+    _probe_r09_paired_handings_read_as_before(facts_mod, None)
+
+
+def test_r09_rows_with_nothing_to_name_are_dropped():
+    """C4: an unpaired row with no body in the tree, and one read quiet, are both dropped."""
+    _probe_r09_rows_with_nothing_to_name_are_dropped(facts_mod, None)
+
+
+def test_r09_a_recorded_handing_is_named_once_as_deferred():
+    """C5: a hand-off record plus an unpaired row for one handing is named once, deferred."""
+    _probe_r09_a_recorded_handing_is_named_once_as_deferred(facts_mod, None)
+
+
+def test_r09_fix_tables_refuse_as_before(tmp_path):
+    """C6: every fix table refuses, exactly as on the base — R-09 moves no verdict."""
+    tables = [("g4", _r06_two_registrations_table(order)) for order in R06_ORDERS]
+    tables += [(f"r08b-{''.join(order)}", _r08b_two_registrations(1, order)) for order in R08B_ORDERS]
+    tables += [(f"f2-{''.join(order)}", _r09_zzz_table(order)) for order in R06_ORDERS]
+    tables += [("f3", _r09_callee_table()), ("f4", _r09_lineless_table())]
+    tables += [(f"f5-{''.join(order)}", _r09_bound_table(order)) for order in R06_ORDERS]
+    for name, functions in tables:
+        got = _r06_answers(facts_mod, tmp_path / name, functions)["publish-before-assign"]
+        assert got.passed is False, (name, got.evidence)

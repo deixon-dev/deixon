@@ -381,10 +381,14 @@ def _handed_bodies(fn: str, functions: dict, through_registration: dict | None =
     the registration scan pairs with it, and the row whose innermost call is the registration) are the callback that
     registration installs, whatever carrier they were passed through, and they are not here: the refusal names that
     callback as what it installs. That is a row, not a body: the same body handed to another call is that call's.
+    The identity half of that check fires before the pairing is consulted, so the listener's own row skips as the
+    callback it installs even where the pairing finds it no call.
 
-    A handing is left out only where the facts say it holds no write: its body is no function of this tree, or the
-    body's whole region was read (``_writes_inside`` cut nothing) and writes no state. A body read to its bound and
-    found to write nothing there is named, with the calls past that bound (``deep``). Nothing collected here changes
+    An argument row the pairing finds no call for is named, not dropped: its line is the row's own, and ``took``
+    says no call these facts pair with it. A handing is left out only where the facts say it holds no write: its
+    body is no function of this tree, or the body's whole region was read (``_writes_inside`` cut nothing) and
+    writes no state. A body read to its bound and found to write nothing there is named, with the calls past that
+    bound (``deep``). Nothing collected here changes
     a verdict — it is read only to write the sentence. The entries are returned sorted — the publisher's own first, then each function's,
     and in each the hand-offs before the argument rows, as the old walk gave them — so no row order moves them.
     """
@@ -411,17 +415,20 @@ def _handed_bodies(fn: str, functions: dict, through_registration: dict | None =
             took = f"{api or 'an api these facts name'}" + (f" on {executor}" if executor else "") + \
                    f" at line {h.get('line') or 0}" + (f" in {_short(callee)}" if callee else "")
             out.append({"deferred": True, "line": h.get("line") or 0, "callee": callee, "took": took,
-                        "states": states, "deep": _past_the_bound(deep)})
+                        "states": states, "deep": _past_the_bound(deep), "unpaired": False})
         owners = {id(arg): owner for arg, owner in _pairs_with_their_call(root, entry.get("file") or "", calls)}
         for arg in calls:
             if arg.get("status") != "arg":
                 continue
+            if name == fn and any(arg is r for r in registration_args):
+                continue        # the registration's own row: the callback it installs, named as that
             owner = owners.get(id(arg))
             if owner is None:
-                continue        # no call the pairing finds for it: dropped as before this change (§9 of its page)
-            if name == fn and (any(arg is r for r in registration_args) or owner is through_registration):
-                continue        # the registration's own row: the callback it installs, named as that
-            line = owner.get("line") or 0
+                line = arg.get("line") or 0
+            else:
+                if name == fn and owner is through_registration:
+                    continue        # the registration's own row: the callback it installs, named as that
+                line = owner.get("line") or 0
             bodies = [t for t in arg.get("targets") or [] if t in functions
                       and not ((name, arg.get("line"), t) in (placed or {}) and t not in registration_bodies)
                       and (arg.get("line") or 0, t) not in recorded]
@@ -429,9 +436,20 @@ def _handed_bodies(fn: str, functions: dict, through_registration: dict | None =
             states = _writes_inside(bodies, functions, bound=deep)
             if not states and not deep:
                 continue        # counted by the verdict walk, recorded above, or holding no write the facts can see
+            if owner is None:
+                # no call the pairing finds for it: named with the no-pair placing, not dropped
+                if line:
+                    took = f"no call these facts pair with its argument row at line {line}"
+                else:
+                    took = "no call these facts pair with its argument row at no line these facts record"
+                out.append({"deferred": False, "line": line, "callee": callee, "states": states,
+                            "deep": _past_the_bound(deep),
+                            "took": took + (f" in {_short(callee)}" if callee else ""), "unpaired": True})
+                continue
             took = f"{_call_text(owner.get('text') or '')} at line {line}"
             out.append({"deferred": False, "line": line, "callee": callee, "states": states,
-                        "deep": _past_the_bound(deep), "took": took + (f" in {_short(callee)}" if callee else "")})
+                        "deep": _past_the_bound(deep), "took": took + (f" in {_short(callee)}" if callee else ""),
+                        "unpaired": False})
     return sorted(out, key=lambda h: (h["callee"] != "", h["callee"], not h["deferred"], h["line"], h["took"],
                                       sorted(h["states"]), h["deep"]))
 
@@ -445,7 +463,9 @@ def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
     one ``handoffs`` records as a hand-off is deferred by that fact, one with no hand-off entry is placed by nothing
     here. A carrier the publisher calls after the registration is not told it may run before the registration: the
     call is at a line after it, so nothing the body writes is a write before the window. A body read to its bound
-    with no write found there is named too, with the calls past the bound: a write there is not ruled out.
+    with no write found there is named too, with the calls past the bound: a write there is not ruled out. A publisher
+    row past the listener's line that the pairing finds no call for keeps the after leg with the no-pair placing: the
+    row's own line places it after the window opens, and for any other unpaired row which call took it is not said here.
     """
     out = []
     for h in handed:
@@ -455,6 +475,15 @@ def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
         if h.get("deferred"):
             placed = ("these facts record the hand-off, so the body is deferred — it runs in another context after "
                       "the call returns, not on the spot in the publisher's own body")
+        elif h.get("unpaired"):
+            if after:
+                placed = (f"these facts pair that argument row with no call, and the row is at line {h.get('line')}, "
+                          f"after the registration at line {listener_line}, so nothing the body writes is a write "
+                          f"before the window")
+            else:
+                placed = ("these facts pair that argument row with no call, so nothing here says which call it was "
+                          "handed to, or whether that body runs on the spot, before the registration, or in whatever "
+                          "runs it later")
         elif after:
             placed = (f"these facts record no hand-off for that call, and the call is at line {h.get('line')}, after "
                       f"the registration at line {listener_line}, so nothing the body writes is a write before the "
