@@ -2038,10 +2038,9 @@ assert EARLIER_LISTENER_BEFORE.count("kexFuture.addListener") == 2
 assert "whenComplete((a, b) ->" in EARLIER_WHEN_COMPLETE_BEFORE
 
 #: the same write handed to a call that runs its argument **on the spot**: ``Optional.ifPresent`` runs the body before it
-#: returns, so this tree has published the readiness state before the window opened and the obligation describes it as
-#: passing. These facts cannot tell it from ``kexFuture.execute(..)`` above, so it is refused with them — and the
-#: refusal has to say so: it names the body it did not count and says it cannot place it, rather than reporting that
-#: nothing is published. Same write, same line, the one call that differs.
+#: returns, so this tree has published the readiness state before the window opened and the obligation passes with the
+#: placement naming it. The pinned ext row is what places it; ``kexFuture.execute(..)`` above is still refused with the
+#: body named as unplaced. Same write, same line, the one call that differs.
 INLINE_BODY_BEFORE = (SESSION
                       .replace("import java.util.concurrent.atomic.AtomicReference;",
                                "import java.util.Optional;\nimport java.util.concurrent.atomic.AtomicReference;")
@@ -2143,19 +2142,22 @@ assert "opt.ifPresent(\n            x ->" in BODY_SPLIT_OVER_LINES
 assert "opt\n            .ifPresent(x ->" in CHAINED_BODY_BEFORE
 
 #: the carrier the publisher calls *after* the registration: a call at line 35 cannot run its argument before a
-#: registration at line 32, so the clause may not tell the reader it may run before it
+#: registration at line 32, so the clause may not tell the reader it may run before it. The call is chained so the
+#: ext arity join misses and the after leg still has an unplaced body to place.
 CARRIER_AFTER_THE_REGISTRATION = INLINE_BODY_BEFORE.replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
         kexFuture.addListener(f -> {
             performKexNegotiation();
         });""", """        kexFuture.addListener(f -> {
             performKexNegotiation();
         });
-        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""")
+        opt
+            .ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""")
 assert (CARRIER_AFTER_THE_REGISTRATION.index("addListener")
-        < CARRIER_AFTER_THE_REGISTRATION.index("opt.ifPresent"))
+        < CARRIER_AFTER_THE_REGISTRATION.index(".ifPresent"))
 
 #: the body handed over in a **callee** of the publisher: the walk from the publisher is what reaches it, so a
-#: refusal that reads the publisher's own table alone leaves it out
+#: refusal that reads the publisher's own table alone leaves it out. The call is chained so the ext arity join misses
+#: (a same-line pinned call would place now); the call's text reads the same.
 BODY_IN_A_CALLEE = (INLINE_BODY_BEFORE
                     .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
         kexFuture.addListener(f -> {
@@ -2165,18 +2167,20 @@ BODY_IN_A_CALLEE = (INLINE_BODY_BEFORE
             performKexNegotiation();
         });""")
                     .replace("    protected void performKexNegotiation()", """    private void negotiate() {
-        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        opt
+            .ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
     }
 
     protected void performKexNegotiation()"""))
-assert "negotiate();" in BODY_IN_A_CALLEE and "opt.ifPresent" in BODY_IN_A_CALLEE
+assert "negotiate();" in BODY_IN_A_CALLEE and ".ifPresent(x -> kexState.compareAndSet" in BODY_IN_A_CALLEE
 
 #: the body handed over writes nothing but a field's construction: the lambda builds a ``Holder`` and the write is the
 #: holder's constructor's, which is the starting value of a field and publishes nothing — the same filter the
-#: publisher's own region gets
+#: publisher's own region gets. The call is chained so the ext arity join misses and the body stays unplaced.
 BODY_THAT_ONLY_CONSTRUCTS = (INLINE_BODY_BEFORE
                              .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));""",
-                                      """        opt.ifPresent(x -> new Holder());""")
+                                      """        opt
+            .ifPresent(x -> new Holder());""")
                              .replace("    public void exceptionCaught", """    static final class Holder {
         private Object held;
 
@@ -2186,7 +2190,7 @@ BODY_THAT_ONLY_CONSTRUCTS = (INLINE_BODY_BEFORE
     }
 
     public void exceptionCaught"""))
-assert "opt.ifPresent(x -> new Holder());" in BODY_THAT_ONLY_CONSTRUCTS
+assert ".ifPresent(x -> new Holder());" in BODY_THAT_ONLY_CONSTRUCTS
 
 #: the text of that carrier as a refusal quotes it: longer than the 50 characters it prints, so it is cut at a
 #: boundary and marked as cut
@@ -2256,18 +2260,20 @@ assert "kexFuture -> { };" in LAMBDA_PARAMETER_RECEIVER
 
 #: the carrier **on the registration's own line**: its call's line equals the registration's line, so "after the
 #: registration" (`>` in ``_handed_clause``) is false and the clause may not tell the reader it is after. A `>=`
-#: prints a placement the facts do not make: the two statements are on one line, with no order between them.
+#: prints a placement the facts do not make: the two statements are on one line, with no order between them. The
+#: carrier is ``kexFuture.execute``, unplaced — a same-line pinned call would place now, and only a one-line call
+#: keeps the shape.
 CARRIER_ON_THE_REGISTRATION_LINE = (INLINE_BODY_BEFORE
                                     .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
         kexFuture.addListener(f -> {
             performKexNegotiation();
-        });""", """        opt.ifPresent(x -> kexState.set(null)); kexFuture.addListener(f -> performKexNegotiation());"""))
-assert "opt.ifPresent(x -> kexState.set(null)); kexFuture.addListener" in CARRIER_ON_THE_REGISTRATION_LINE
+        });""", """        kexFuture.execute(() -> kexState.set(null)); kexFuture.addListener(f -> performKexNegotiation());"""))
+assert "kexFuture.execute(() -> kexState.set(null)); kexFuture.addListener" in CARRIER_ON_THE_REGISTRATION_LINE
 
 #: the carrier handed over inside a **callee declared below the registration**: the body's line is the callee's, not
 #: the publisher's, and a line in another function means nothing against the registration's line. Dropping the
 #: ``not h.get("callee")`` guard reads that line as the publisher's and tells a reader the body runs after the
-#: registration, which nothing here says.
+#: registration, which nothing here says. The call is chained so the ext arity join misses and the body stays unplaced.
 CARRIER_IN_A_CALLEE_BELOW = (INLINE_BODY_BEFORE
                              .replace("""        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
         kexFuture.addListener(f -> {
@@ -2277,9 +2283,10 @@ CARRIER_IN_A_CALLEE_BELOW = (INLINE_BODY_BEFORE
     }
 
     private void negotiate() {
-        opt.ifPresent(x -> kexState.set(null));"""))
+        opt
+            .ifPresent(x -> kexState.set(null));"""))
 assert "negotiate();" in CARRIER_IN_A_CALLEE_BELOW
-assert CARRIER_IN_A_CALLEE_BELOW.index("addListener") < CARRIER_IN_A_CALLEE_BELOW.index("opt.ifPresent")
+assert CARRIER_IN_A_CALLEE_BELOW.index("addListener") < CARRIER_IN_A_CALLEE_BELOW.index(".ifPresent")
 
 #: the registration is the tree's own method: ``addListener`` is a project function that publishes and *then* installs
 #: the listener, so its body is the installation. The registration's own call row is out of the publisher's region
@@ -2579,7 +2586,8 @@ def test_a_body_handed_to_another_call_is_not_a_publication(tmp_path):
     a start — so the facts place none of them, and the sentence says exactly that: it names the body it dropped and
     the call it was handed to, and says these facts record no hand-off for it. ``opt.ifPresent(x -> kexState.cas(..))``
     is the same shape from the other side: it runs its body on the spot, before the registration, so that tree really
-    has published and is refused all the same. The deferred bodies — a pool, a thread, ``runAsync`` — are the other
+    has published — and the pinned ext row places it now, so it passes with the placement sentence below. The deferred
+    bodies — a pool, a thread, ``runAsync`` — are the other
     column of the same table, and they are told apart now
     (``test_a_deferred_body_and_a_body_nothing_places_read_differently``); the verdict does not move either way."""
     # one read of the facts per tree, and the executor tree's answer kept rather than read again below
@@ -2597,17 +2605,264 @@ def test_a_body_handed_to_another_call_is_not_a_publication(tmp_path):
         assert "the write of a body handed to" in got.missing, (name, got.missing)
         assert "these facts record no hand-off for that call" in got.missing, (name, got.missing)
 
-    # the inline carrier: the same write, the call that runs its argument on the spot. Refused like the others, and
-    # refused in words that name it and say nothing in these facts places it.
+    # the inline carrier: the same write, the call that runs its argument on the spot. Placed by the pinned ext
+    # row, so this tree passes with the placement sentence naming the carrier, the line and the body.
     inline = _obligations(tree(tmp_path / "inline", INLINE_BODY_BEFORE))["publish-before-assign"]
-    assert inline.passed is False, inline.evidence
-    assert "opt.ifPresent" in inline.missing, inline.missing
-    assert "it writes kexState, and these facts record no hand-off for that call" in inline.missing, inline.missing
-    # and the deferred body of the same table is *not* read as one of these: it names its own call and says deferred
+    assert inline.passed is True, inline.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@33:23, "
+            "which doKexNegotiation reaches through ifPresent at line 33, "
+            "with the body at line 33 placed at Optional.ifPresent line 33, "
+            "before the listener registration at line 34") in inline.evidence, inline.evidence
+    # and the deferred body of the same table is *not* read as one of these: it names its own call and stays
+    # refused, while the inline carrier above passes
     deferred = refused["executor lambda"]
-    assert deferred.passed is inline.passed is False
+    assert deferred.passed is False and inline.passed is True
     assert "kexFuture.execute" in deferred.missing, deferred.missing
     assert "deferred" not in deferred.missing, deferred.missing
+
+
+#: the ``orElseGet`` row: absent, the call returns the supplier's result, produced on the spot — so the write
+#: before the registration is published and the obligation passes with the placement sentence.
+ORELSEGET_BODY_BEFORE = INLINE_BODY_BEFORE.replace(
+    '        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));',
+    '        opt.orElseGet(() -> { kexState.compareAndSet("DONE", "RUN"); return null; });')
+assert "opt.orElseGet(() -> {" in ORELSEGET_BODY_BEFORE
+
+#: the ``orElseThrow`` row: absent, the call throws the supplier's exception, produced on the spot.
+ORELSETHROW_BODY_BEFORE = INLINE_BODY_BEFORE.replace(
+    '        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));',
+    '        opt.orElseThrow(() -> { kexState.compareAndSet("DONE", "RUN"); '
+    'return new IllegalStateException("empty"); });')
+assert "opt.orElseThrow(() -> {" in ORELSETHROW_BODY_BEFORE
+
+#: the ``ifPresent`` row with a method reference: the rule binds bodies, not lambda spellings.
+IFPRESENT_METHOD_REFERENCE_BEFORE = (INLINE_BODY_BEFORE
+                                     .replace("    public void exceptionCaught",
+                                              HELPER + "    public void exceptionCaught")
+                                     .replace('        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));',
+                                              "        opt.ifPresent(this::publishRunState);"))
+assert "opt.ifPresent(this::publishRunState);" in IFPRESENT_METHOD_REFERENCE_BEFORE
+
+#: the no-arg ``orElseThrow()`` overload beside an unrelated write: no body is handed over, so no pair and no
+#: entry — the row's arity gate separates the overloads.
+ORELSETHROW_NOARG_BESIDE_A_WRITE = INLINE_BODY_BEFORE.replace(
+    '        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));\n'
+    "        kexFuture.addListener(f -> {\n"
+    "            performKexNegotiation();\n"
+    "        });",
+    "        opt.orElseThrow();\n"
+    "        kexFuture.addListener(f -> {\n"
+    "            performKexNegotiation();\n"
+    "        });\n"
+    '        kexState.set("RUN");')
+assert "opt.orElseThrow();" in ORELSETHROW_NOARG_BESIDE_A_WRITE
+
+#: the same-name call on another ``Optional`` shape: the row pins (``rtype``, ``method``), not the method name.
+OPTIONALINT_BODY_BEFORE = (SESSION
+                           .replace("import java.util.concurrent.atomic.AtomicReference;",
+                                    "import java.util.OptionalInt;\n"
+                                    "import java.util.concurrent.atomic.AtomicReference;")
+                           .replace("    private Object kexFuture = new Object();",
+                                    "    private Object kexFuture = new Object();\n"
+                                    "    private OptionalInt optInt = OptionalInt.of(1);")
+                           .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        optInt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "optInt.ifPresent(x -> kexState.compareAndSet" in OPTIONALINT_BODY_BEFORE
+
+#: a parallel-capable iteration: sequential and parallel are indistinguishable in the rows, and parallel is
+#: deferral — excluded, not deferred.
+FOREACH_BODY_BEFORE = (SESSION
+                       .replace("    private Object kexFuture = new Object();",
+                                "    private Object kexFuture = new Object();\n"
+                                "    private java.util.stream.Stream<Object> stream =\n"
+                                "        java.util.stream.Stream.of(new Object());")
+                       .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        stream.forEach(x -> kexState.compareAndSet("DONE", "RUN"));
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "stream.forEach(x -> kexState.compareAndSet" in FOREACH_BODY_BEFORE
+
+#: an async library combinator: deferral-shaped by contract, refused with the no-hand-off clause.
+THENAPPLY_BODY_BEFORE = (SESSION
+                         .replace("import java.util.concurrent.atomic.AtomicReference;",
+                                  "import java.util.concurrent.CompletableFuture;\n"
+                                  "import java.util.concurrent.atomic.AtomicReference;")
+                         .replace("    private Object kexFuture = new Object();",
+                                  "    private Object kexFuture = new Object();\n"
+                                  "    private CompletableFuture<Object> future = new CompletableFuture<>();")
+                         .replace(PUBLISHER, """    public void doKexNegotiation() throws Exception {
+        future.thenApply(x -> { kexState.compareAndSet("DONE", "RUN"); return null; });
+        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""))
+assert "future.thenApply(x -> {" in THENAPPLY_BODY_BEFORE
+
+#: the two-body carrier: a write in each body, and no rule splits one knowledge row across two bodies.
+IFPRESENTORELSE_BODIES_BEFORE = INLINE_BODY_BEFORE.replace(
+    '        opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"));',
+    '        opt.ifPresentOrElse(x -> kexState.compareAndSet("DONE", "RUN"), () -> kexState.set("EMPTY"));')
+assert "opt.ifPresentOrElse(x -> " in IFPRESENTORELSE_BODIES_BEFORE
+
+#: a project class with an ``ifPresent``-shaped method invoking its ``Consumer``: ``status`` routes it down the
+#: project proof, never the ext table.
+WIDGET_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Widget {
+    public void ifPresent(Consumer<Object> action) {
+        action.accept(new Object());
+    }
+}
+"""
+
+
+def test_an_orelseget_carrier_invoked_inline_is_published(tmp_path):
+    """Tails A1: the ``orElseGet`` row places its supplier body — the obligation passes with the placement sentence."""
+    got = _obligations(tree(tmp_path, ORELSEGET_BODY_BEFORE))["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through orElseGet at line 33, "
+            "with the body at line 33 placed at Optional.orElseGet line 33, "
+            "before the listener registration at line 34") in got.evidence, got.evidence
+
+
+def test_an_orelsethrow_carrier_invoked_inline_is_published(tmp_path):
+    """Tails A1: the ``orElseThrow`` row places its supplier body — once per row."""
+    got = _obligations(tree(tmp_path, ORELSETHROW_BODY_BEFORE))["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through orElseThrow at line 33, "
+            "with the body at line 33 placed at Optional.orElseThrow line 33, "
+            "before the listener registration at line 34") in got.evidence, got.evidence
+
+
+def test_an_ifpresent_method_reference_is_placed_like_a_lambda(tmp_path):
+    """Tails A1: the ``ifPresent`` row with a method reference — the rule binds bodies, not lambda spellings."""
+    got = _obligations(tree(tmp_path, IFPRESENT_METHOD_REFERENCE_BEFORE))["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRunState, "
+            "which doKexNegotiation reaches through ifPresent at line 33, "
+            "with the body publishRunState placed at Optional.ifPresent line 33, "
+            "before the listener registration at line 34") in got.evidence, got.evidence
+
+
+def test_the_ifpresent_placement_entry_carries_the_row_shape(tmp_path):
+    """Tails A1: direct ``placed_bodies()`` read-back — the carrier qualified, ``dispatch`` empty, ``sam``/``type``
+    from the row."""
+    from deixon_engine.facts import raw as raw_mod
+    from deixon_engine.index.java import extract
+    root = tree(tmp_path, INLINE_BODY_BEFORE)
+    assert raw_mod._Raw(extract(root), root).placed_bodies() == [{
+        "function": "fx.KexSession.doKexNegotiation", "line": 33,
+        "body": "fx.KexSession.doKexNegotiation$lambda@33:23", "carrier_line": 33,
+        "carrier": "java.util.Optional.ifPresent", "dispatch": [],
+        "sam": "accept", "type": "java.util.function.Consumer"}]
+
+
+def test_the_no_arg_orelsethrow_pairs_no_body(tmp_path):
+    """Tails A1: the no-arg ``orElseThrow()`` overload beside an unrelated write — no body is handed over, so the
+    row's arity gate never fires and the tree is refused exactly as today."""
+    got = _obligations(tree(tmp_path, ORELSETHROW_NOARG_BESIDE_A_WRITE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the window opens" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_project_ifpresent_shaped_carrier_places_by_the_project_proof(tmp_path):
+    """Tails A1: a project ``Widget.ifPresent`` invoking its ``Consumer`` — ``status`` routes it down the project
+    proof, with today's project sentence, never the ext table."""
+    body = ("        Widget widget = new Widget();\n"
+            '        widget.ifPresent(x -> kexState.set("RUN"));\n' + REGISTER)
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(body), "Widget.java": WIDGET_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through ifPresent at line 36, "
+            "with the body at line 36 placed at Widget.ifPresent line 36, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+
+
+def test_an_optionalint_ifpresent_places_nothing(tmp_path):
+    """Tails A1: ``OptionalInt.ifPresent`` — the row pins (``rtype``, ``method``), not the method name."""
+    got = _obligations(tree(tmp_path, OPTIONALINT_BODY_BEFORE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "optInt.ifPresent" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_stream_foreach_places_nothing(tmp_path):
+    """Tails A1: ``stream.forEach`` — parallel-indistinguishable, refused as today."""
+    got = _obligations(tree(tmp_path, FOREACH_BODY_BEFORE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "stream.forEach" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_thenapply_places_nothing(tmp_path):
+    """Tails A1: ``future.thenApply`` — deferral-shaped, refused as today."""
+    got = _obligations(tree(tmp_path, THENAPPLY_BODY_BEFORE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "future.thenApply" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_an_ifpresentorelse_places_nothing(tmp_path):
+    """Tails A1: ``ifPresentOrElse`` with writes in both bodies — two bodies, no rule; any placement flips the
+    verdict, so the verdict is the assertion."""
+    got = _obligations(tree(tmp_path, IFPRESENTORELSE_BODIES_BEFORE))["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "opt.ifPresentOrElse" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_an_ext_call_split_across_lines_places_nothing(tmp_path):
+    """Tails A1: a pinned-name ext call split so the join finds no entry — the call's line is the chain's first,
+    the name's line is not, so the arity join misses and fails closed."""
+    from deixon_engine.facts import raw as raw_mod
+    from deixon_engine.index.java import extract
+    root = tree(tmp_path, CHAINED_BODY_BEFORE)
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert raw_mod._Raw(extract(root), root).placed_bodies() == []
+
+
+def test_two_ext_carriers_on_one_line_place_nothing(tmp_path):
+    """Tails A1: two pinned-name ext calls on one line — the join finds two entries for one call, ambiguous, so
+    both fail closed."""
+    from deixon_engine.facts import raw as raw_mod
+    from deixon_engine.index.java import extract
+    root = tree(tmp_path, TWO_CARRIERS_ONE_LINE)
+    got = _obligations(root)["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert got.missing.count("these facts record no hand-off for that call") == 2, got.missing
+    assert raw_mod._Raw(extract(root), root).placed_bodies() == []
+
+
+def test_the_pinned_ext_rows_name_no_callback_or_fill_shape():
+    """Tails A1 §10: no pinned carrier appears in ``CALLBACK_TYPES`` or the extractor's ``FILLS``."""
+    from deixon_engine.facts.raw import CALLBACK_TYPES, PINNED_EXT_CARRIERS
+    for rtype, _method in PINNED_EXT_CARRIERS:
+        assert not any(rtype == k or (k.endswith(".") and rtype.startswith(k))
+                       for k in CALLBACK_TYPES), rtype
+    root = Path(__file__).resolve().parent.parent
+    walker = (root / "extractors" / "java" / "src" / "main" / "java"
+              / "dev" / "deixon" / "extract" / "Walker.java").read_text(encoding="utf-8")
+    fills = walker.split("Map.Entry<Set<String>, Integer>> FILLS = Map.of(")[1].split("));")[0]
+    assert '"getChars"' in fills and '"arraycopy"' in fills, "the FILLS block moved; re-aim this read"
+    for _rtype, method in PINNED_EXT_CARRIERS:
+        assert f'"{method}"' not in fills, method
 
 
 def test_the_body_is_paired_with_its_own_call_not_with_its_line(tmp_path):
@@ -2647,14 +2902,22 @@ def test_a_body_on_another_line_than_its_call_is_named(tmp_path):
 
     ``opt.ifPresent(`` ends one line and ``x -> ...`` starts the next; a chained ``opt`` then ``.ifPresent(x -> ..)``
     is the same shape one indent further. Pairing by line number found no argument on the call's line, so the body
-    the region dropped was dropped from the sentence too, and the refusal said only "nothing is published". The
-    fixture reads the sentence, since the verdict is a refusal either way — and it names the line the facts give the
-    call, which for a chained call is the line the chain starts on."""
+    the region dropped was dropped from the sentence too, and the refusal said only "nothing is published". The split
+    leg passes now — the name sits on the call's line, so the ext arity join hits and the placement names the body at
+    its own line — while the chained leg is still refused, since the join misses across the chain's lines; both name
+    the line the facts give the call, which for a chained call is the line the chain starts on."""
     for name, source, fragment, offset in (("split", BODY_SPLIT_OVER_LINES, "opt.ifPresent(", 0),
                                            ("chained", CHAINED_BODY_BEFORE, ".ifPresent(", -1)):
         root = tree(tmp_path / name, source)
         carrier = sink_line(root, fragment) + offset
         got = _obligations(root)["publish-before-assign"]
+        if name == "split":
+            assert got.passed is True, (name, got.evidence)
+            assert ("kexState is written in doKexNegotiation$lambda@34:13, "
+                    "which doKexNegotiation reaches through ifPresent at line 33, "
+                    "with the body at line 34 placed at Optional.ifPresent line 33, "
+                    "before the listener registration at line 35") in got.evidence, (name, got.evidence)
+            continue
         assert got.passed is False, (name, got.evidence)
         assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier}" in got.missing, \
             (name, got.missing)
@@ -2694,7 +2957,7 @@ def test_a_body_handed_over_in_a_callee_is_named(tmp_path):
     ``_region_calls`` reads the publisher and the project functions its calls name, so the refusal's subject is that
     region; a body handed over one call in is in it, and is named with the function it is named in."""
     root = tree(tmp_path, BODY_IN_A_CALLEE)
-    carrier = sink_line(root, "opt.ifPresent(x ->")
+    carrier = sink_line(root, ".ifPresent(x ->") - 1
     got = _obligations(root)["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier} in negotiate" in got.missing, \
@@ -2723,7 +2986,7 @@ def test_a_carrier_after_the_registration_is_not_told_it_may_run_before_it(tmp_p
     the window — and the clause now says where the call is against the registration."""
     root = tree(tmp_path, CARRIER_AFTER_THE_REGISTRATION)
     registration = sink_line(root, "kexFuture.addListener(f -> {")
-    carrier = sink_line(root, "opt.ifPresent(x ->")
+    carrier = sink_line(root, ".ifPresent(x ->") - 1
     got = _obligations(root)["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert f"the call is at line {carrier}, after the registration at line {registration}" in got.missing, \
@@ -2736,8 +2999,9 @@ def test_a_call_text_the_sentence_cuts_says_it_was_cut(tmp_path):
 
     ``opt.ifPresent(x -> kexState.compareAndSet("DONE", "RUN"))`` is longer than the 50 characters a refusal quotes,
     and the first version cut it mid-expression — ``'opt.ifPresent(x -> kexState.compareAndSet("DONE", '`` — which a
-    reader cannot tell from a call that ends there."""
-    got = _obligations(tree(tmp_path, INLINE_BODY_BEFORE))["publish-before-assign"]
+    reader cannot tell from a call that ends there. The fixture is the chained shape, whose call text reads the same
+    and whose arity join misses, since the same-line carrier places now."""
+    got = _obligations(tree(tmp_path, CHAINED_BODY_BEFORE))["publish-before-assign"]
     assert INLINE_CALL_QUOTE in got.missing, got.missing
     assert '(the call\'s text cut at 50 characters)' in got.missing, got.missing
     assert '"RUN"))' not in got.missing, got.missing      # the quote stops before the end of the call, and says so
@@ -2848,9 +3112,10 @@ def test_a_lambda_parameter_of_the_receivers_name_is_a_shadow(tmp_path):
 def test_a_carrier_on_the_registration_line_is_not_told_it_is_after_it(tmp_path):
     """``_handed_clause``'s post-registration edge: ``> listener_line``, not ``>=``.
 
-    ``opt.ifPresent(..); kexFuture.addListener(..)`` is one line, so the carrier's line equals the registration's. The
-    facts record no order within a line (the same rule the write check reads), so the clause may not tell a reader the
-    call is *after* the registration: with ``>=`` it does, and prints a placement nothing here makes."""
+    ``kexFuture.execute(..); kexFuture.addListener(..)`` is one line, so the carrier's line equals the
+    registration's. The facts record no order within a line (the same rule the write check reads), so the clause may
+    not tell a reader the call is *after* the registration: with ``>=`` it does, and prints a placement nothing here
+    makes."""
     got = _obligations(tree(tmp_path, CARRIER_ON_THE_REGISTRATION_LINE))["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert "nothing here says whether that body runs on the spot" in got.missing, got.missing
@@ -6982,7 +7247,7 @@ def _probe_a_body_handed_over_is_not_a_publication(module, context) -> None:
 
 def _probe_a_skipped_body_is_named(module, context) -> None:
     """The named test's own assertion on the inline carrier: the body the region dropped is named in the refusal."""
-    root = tree(context.root, INLINE_BODY_BEFORE)
+    root = tree(context.root, CHAINED_BODY_BEFORE)
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
     missing = got["publish-before-assign"].missing
     assert got["publish-before-assign"].passed is False, got["publish-before-assign"].evidence
@@ -7011,7 +7276,7 @@ def _probe_the_registrations_own_body_is_not_named(module, context) -> None:
 def _probe_a_body_in_a_callee_is_named(module, context) -> None:
     """The named test's own assertion on the body handed over in the publisher's callee."""
     root = tree(context.root, BODY_IN_A_CALLEE)
-    carrier = sink_line(root, "opt.ifPresent(x ->")
+    carrier = sink_line(root, ".ifPresent(x ->") - 1
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert f"the write of a body handed to {INLINE_CALL_QUOTE} at line {carrier} in negotiate" in got.missing, \
@@ -7037,7 +7302,7 @@ def _probe_a_deferred_body_is_named_as_deferred(module, context) -> None:
 def _probe_a_carrier_after_the_registration(module, context) -> None:
     """The named test's own assertion: a carrier below the registration is not told it may run before it."""
     root = tree(context.root, CARRIER_AFTER_THE_REGISTRATION)
-    carrier = sink_line(root, "opt.ifPresent(x ->")
+    carrier = sink_line(root, ".ifPresent(x ->") - 1
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert f"the call is at line {carrier}, after the registration at line" in got.missing, got.missing
@@ -7045,7 +7310,7 @@ def _probe_a_carrier_after_the_registration(module, context) -> None:
 
 def _probe_a_cut_call_text_says_so(module, context) -> None:
     """The named test's own assertion: the quoted call says it was cut at 50 characters."""
-    root = tree(context.root, INLINE_BODY_BEFORE)
+    root = tree(context.root, CHAINED_BODY_BEFORE)
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert INLINE_CALL_QUOTE in got.missing, got.missing
