@@ -57,7 +57,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-/** Pass 2 over one compilation unit: functions, accesses with the locks held, calls, lock acquisitions, starts. */
+/** Pass 2 over one compilation unit: functions, accesses with the locks held, calls, lock acquisitions, starts,
+ *  blocking waits. */
 final class Walker {
     private static final int READ = 0, WRITE = 1, RW = 2;
     private static final Set<String> WRITE_OPS = Set.of("add", "addAll", "addFirst", "addLast", "put", "putAll",
@@ -84,6 +85,28 @@ final class Walker {
     private static final Set<String> SYNC_UTIL = Set.of("Vector", "Hashtable", "Stack");
     private static final Set<String> EXECUTOR_OPS = Set.of("submit", "execute", "invokeAll", "invokeAny",
             "schedule", "scheduleAtFixedRate", "scheduleWithFixedDelay");
+    /** Blocking waits, by declaring type: a call of one of these methods on a receiver of the type, or a subtype
+     *  of it, is a wait the async-transport obligation reads. JDK-only in v0. Starts and waits are different
+     *  questions, so this sits beside EXECUTOR_OPS, not inside it. */
+    private static final Map<String, Set<String>> BLOCKING_OPS = Map.ofEntries(
+            Map.entry("java.util.concurrent.Future", Set.of("get", "join")),
+            Map.entry("java.util.concurrent.CountDownLatch", Set.of("await")),
+            Map.entry("java.util.concurrent.CyclicBarrier", Set.of("await")),
+            Map.entry("java.util.concurrent.locks.Condition",
+                    Set.of("await", "awaitUninterruptibly", "awaitNanos", "awaitUntil")),
+            Map.entry("java.util.concurrent.Semaphore", Set.of("acquire", "acquireUninterruptibly", "tryAcquire")),
+            Map.entry("java.util.concurrent.Phaser",
+                    Set.of("arriveAndAwaitAdvance", "awaitAdvance", "awaitAdvanceInterruptibly")),
+            Map.entry("java.util.concurrent.Exchanger", Set.of("exchange")),
+            Map.entry("java.util.concurrent.locks.LockSupport", Set.of("park", "parkNanos", "parkUntil")),
+            Map.entry("java.lang.Thread", Set.of("join", "sleep")),
+            Map.entry("java.lang.Object", Set.of("wait")),
+            Map.entry("java.util.concurrent.BlockingQueue", Set.of("take", "put")),
+            Map.entry("java.util.concurrent.ExecutorService", Set.of("awaitTermination")));
+    /** Wait verbs for the name fallback: a call of one of these on a receiver that does not resolve is a wait
+     *  with confidence "name", in the Python precedent's direction. FROZEN for v0. */
+    private static final Set<String> WAIT_VERBS = Set.of("get", "join", "await", "sleep", "wait", "take",
+            "lockInterruptibly");
 
     private final Model m;
     private final String file;
@@ -356,6 +379,7 @@ final class Walker {
                     if (n.equals("lock") || n.equals("lockInterruptibly")) {
                         Set<String> h = new TreeSet<>(held);
                         h.add(k);
+                        blockingLock(mc, c, line(mc), held);   // the wait, before the lock is held
                         Map<String, Object> ar = acquire(c, k, line(mc), 0);
                         if (base != null) {
                             String bt = localType(base, c);
@@ -614,7 +638,11 @@ final class Walker {
         int fnBefore = c.fn.calls.size();
         for (Expression a : mc.getArguments()) walkExpr(a, c, held, READ);
         typedArgs(mc, c, fnBefore);
-        if (lockKey(mc, c) != null) return;           // lock(), unlock(), tryLock(): not a call into the project
+        // lock(), unlock(), tryLock(): not a call into the project; the wait, if any, is recorded on this path
+        if (lockKey(mc, c) != null) {
+            blockingLock(mc, c, ln, held);
+            return;
+        }
         List<String> targets = new ArrayList<>();
         String[] rtype = new String[1];
         String status = resolveCall(mc, c, scope, targets, rtype);
@@ -625,6 +653,7 @@ final class Walker {
             c.fn.calls.get(c.fn.calls.size() - 1).put("args", mc.getArguments().stream().map(a -> argKind(a, c)).toList());
         }
         if ("ext".equals(status)) jdkFill(mc, name, rtype[0], c, ln, held);
+        blockingCall(mc, c, scope, ln, held);
     }
 
     /** Library methods that write into an array argument -> (declaring types, destination argument index). */
@@ -1335,6 +1364,109 @@ final class Walker {
         r.put("api", api);
         r.put("executor", executor);
         m.starts.add(r);
+    }
+
+    // -- blocking waits -------------------------------------------------------------------------------------
+    /** A blocking row for a call on the call path, or none. The solver's declaring type first: a resolved
+     *  non-table type is omitted, fail-open — the verb list never backstops a resolution. Else the receiver's
+     *  declared type; else, on a receiver that does not resolve, the name fallback. */
+    private void blockingCall(MethodCallExpr mc, Ctx c, Expression scope, int ln, Set<String> held) {
+        String name = mc.getNameAsString();
+        int arity = mc.getArguments().size();
+        ResolvedMethodDeclaration rm = safe(mc::resolve);
+        String decl = rm == null ? null : safe(() -> qname(rm.declaringType()));
+        if (decl != null) {
+            blockingTyped(c, ln, mc, name, arity, decl, held);
+            return;
+        }
+        String t = (scope == null || scope instanceof ThisExpr || scope instanceof SuperExpr) ? c.cls
+                : typeOf(scope, c);
+        if (t == null || (!m.classes.containsKey(t) && !t.contains("."))) {
+            if (WAIT_VERBS.contains(name)) blockingRow(c, ln, mc, name, "?", false, "name", held);
+            return;
+        }
+        if (m.classes.containsKey(t)) return;   // a project type: affirmatively not a v0 wait
+        blockingTyped(c, ln, mc, name, arity, t, held);
+    }
+
+    /** A blocking row where the receiver's type, or a supertype of it, is a table type with the method
+     *  (a {@code CompletableFuture.get} is a {@code Future.get}); otherwise omitted. */
+    private void blockingTyped(Ctx c, int ln, MethodCallExpr mc, String name, int arity, String type,
+                               Set<String> held) {
+        for (String cand : withSupertypes(type)) {
+            if (!BLOCKING_OPS.getOrDefault(cand, Set.of()).contains(name)) continue;
+            Boolean timeout = blockingTimeout(cand, name, arity);
+            if (timeout == null) return;   // a never-waiting arity (bare tryAcquire): no row
+            String op = cand.equals("java.util.concurrent.BlockingQueue") ? "queue-" + name : name;
+            blockingRow(c, ln, mc, op, cand.substring(cand.lastIndexOf('.') + 1), timeout, "type", held);
+            return;
+        }
+    }
+
+    /** Whether the matched overload takes a timeout; null when the arity never waits (no row). */
+    private static Boolean blockingTimeout(String type, String name, int arity) {
+        return switch (name) {
+            case "tryAcquire" -> arity == 2 ? Boolean.TRUE : null;
+            case "awaitTermination", "sleep", "awaitNanos", "awaitUntil", "parkNanos", "parkUntil" -> Boolean.TRUE;
+            case "get", "await" -> arity == 2 ? Boolean.TRUE : Boolean.FALSE;
+            case "join" -> "java.lang.Thread".equals(type) && arity > 0 ? Boolean.TRUE : Boolean.FALSE;
+            case "wait" -> arity > 0 ? Boolean.TRUE : Boolean.FALSE;
+            case "exchange" -> arity > 1 ? Boolean.TRUE : Boolean.FALSE;
+            default -> Boolean.FALSE;
+        };
+    }
+
+    /** A blocking row on the lock path: lock verbs emit no call row, so the wait is recorded here, at the
+     *  early-return site. {@code lock} and {@code lockInterruptibly} always wait; timed {@code tryLock} waits;
+     *  bare {@code tryLock} and {@code unlock} never do. */
+    private void blockingLock(MethodCallExpr mc, Ctx c, int ln, Set<String> held) {
+        String name = mc.getNameAsString();
+        Boolean timeout = switch (name) {
+            case "lock", "lockInterruptibly" -> Boolean.FALSE;
+            case "tryLock" -> mc.getArguments().size() == 2 ? Boolean.TRUE : null;
+            default -> null;
+        };
+        if (timeout == null) return;
+        Expression scope = mc.getScope().orElse(null);
+        ResolvedMethodDeclaration rm = safe(mc::resolve);
+        String decl = rm == null ? null : safe(() -> qname(rm.declaringType()));
+        String t = decl != null ? decl : (scope == null ? null : typeOf(scope, c));
+        boolean typed = t != null && t.startsWith("java.util.concurrent.locks.");
+        blockingRow(c, ln, mc, name, typed ? "Lock" : "?", timeout, typed ? "type" : "name", held);
+    }
+
+    private void blockingRow(Ctx c, int ln, MethodCallExpr mc, String op, String on, boolean timeout,
+                             String confidence, Set<String> held) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", ln);
+        String t = mc.toString().replaceAll("\\s+", " ");
+        r.put("call", t.length() > 120 ? t.substring(0, 120) : t);
+        r.put("op", op);
+        r.put("on", on);
+        r.put("timeout", timeout);
+        r.put("waits_on", new ArrayList<>());
+        r.put("locks", new ArrayList<>(new TreeSet<>(held)));
+        r.put("confidence", confidence);
+        c.fn.blocking.add(r);
+    }
+
+    /** The type and its supertypes, superclass chain first (deterministic: reflection declaration order). */
+    private static List<String> withSupertypes(String type) {
+        List<String> out = new ArrayList<>(List.of(type));
+        Class<?> k = loadJdk(type);
+        if (k == null) return out;
+        Set<String> seen = new HashSet<>(Set.of(type));
+        List<Class<?>> work = new ArrayList<>();
+        if (k.getSuperclass() != null) work.add(k.getSuperclass());
+        work.addAll(List.of(k.getInterfaces()));
+        while (!work.isEmpty()) {
+            Class<?> x = work.remove(0);
+            if (!seen.add(x.getName().replace('$', '.'))) continue;
+            out.add(x.getName().replace('$', '.'));
+            if (x.getSuperclass() != null) work.add(x.getSuperclass());
+            work.addAll(List.of(x.getInterfaces()));
+        }
+        return out;
     }
 
     // -- locks ------------------------------------------------------------------------------------------------

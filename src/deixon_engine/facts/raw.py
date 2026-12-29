@@ -38,8 +38,8 @@ subclasses, containers, handoffs and the index are populated for Java as for Pyt
 with no consumer outside one Python calibration script; ``asyncio`` / ``ctypes`` / process fields are Python-only
 concepts. Two gaps are closable follow-ups, each a behavior change to be measured on its own: ``docstring_claims`` is
 always empty (the extractor emits no doc comments, while ``claims_thread_safety`` would apply to them as-is) and
-``blocking`` / ``blocking_transitive`` are always empty (the extractor names no blocking calls), so the waits
-ranking signal and caller-claim evidence are Python-only today.
+``blocking_transitive`` is always empty (no transitive closure over the Java ``blocking`` rows yet), so the
+waits ranking signal beyond one call edge and caller-claim evidence are Python-only today.
 """
 from __future__ import annotations
 
@@ -1313,6 +1313,11 @@ class _Build:
                     det["process_shared"] = [dict(x) for x in f["process_shared"]]
                 out[q] = det
             return out
+        # Java names its own blocking waits; through callees (every call edge) they are blocks_via, the
+        # Python rule: one row per callee and call line with the callee's own blocking ops. No transitive closure:
+        # blocking beyond one call edge is a follow-up.
+        bf = {t: {b.get("op") for b in (ff.get("blocking") or [])}
+              for t, ff in self.r.fns.items() if ff.get("blocking")}
         for q, f in sorted(self.r.fns.items()):
             out[q] = {"file": f["file"], "line": f["start"], "async": False, "entry_locks": [],
                       "calls": [{"line": c["line"], "targets": self.r.call_targets(c),
@@ -1322,7 +1327,12 @@ class _Build:
                                     "locks_with_entry": a["held"], "final": a.get("final", False),
                                     "static": a.get("static", False),
                                     "via": "construction" if a["construction"] else a["via"]} for a in f["accesses"]],
-                      "acquires": f["acquires"], "switch_points": [], "handoffs": [], "blocking": [], "blocks_via": []}
+                      "acquires": f["acquires"], "switch_points": [], "handoffs": [],
+                      "blocking": [dict(x) for x in f.get("blocking", [])],
+                      "blocks_via": [{"line": line, "callee": t, "ops": sorted(bf[t])}
+                                     for t, line in sorted({(t, c["line"]) for c in f["calls"]
+                                                            for t in self.r.call_targets(c) if t in bf and t != q},
+                                                           key=lambda x: (x[1], x[0]))]}
         return out
 
     def handoffs(self) -> dict:
