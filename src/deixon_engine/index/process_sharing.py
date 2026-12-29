@@ -1618,9 +1618,8 @@ def process_sharing(an, ctxs: list) -> dict:
                                "copy-on-write under fork), never shared" if v or lit
                                else "an object of unknown kind: no shared-memory object the engine sees, so a copy")
                         out["not_shared"].append({"start": where, "object": _text(a), "parameter": p, "why": why})
-                sc0 = var["scope"]
-                nested = gf.outer == sc0.q
-                gpt = _PPT(e, gf, w.sites, seeds, outer=w.pt(sc0) if nested else None, world=w)
+                outer = w.pt(e.fns[gf.outer]) if gf.outer in e.fns else None
+                gpt = _PPT(e, gf, w.sites, seeds, outer=outer, world=w)
                 gpt.run()
                 reach: set[str] = set()
                 todo = list(reach_seeds)
@@ -1634,7 +1633,7 @@ def process_sharing(an, ctxs: list) -> dict:
                 for x in sorted(passed):
                     item(x, w.sites.kind[x], cid, f"passed to {gf.q} at {where} (shared under every start method)")
                 # inherited: module globals and closure cells the child uses, shared-memory objects only, fork only
-                inh = _inherited(e, w, an, gf, w.pt(sc0) if nested else None)
+                inh = _inherited(e, w, an, gf, outer)
                 for name, x, via in sorted(inh):
                     k = w.sites.kind.get(x)
                     if k not in SHARE_KINDS:
@@ -1673,7 +1672,7 @@ def process_sharing(an, ctxs: list) -> dict:
                         accs.append((fn.q, a, "parent", cid))
                 for q in sorted(e.fns):
                     h = e.fns[q]
-                    if h.outer == fn.q and h is not gf:
+                    if h is not fn and h is not gf and _under(e, h, fn.q):
                         for a in _accesses(w.pt(h), pair_items, procs):
                             accs.append((q, a, "parent", cid))
                 if pair_items:
@@ -1858,6 +1857,16 @@ def _site_line(sid: str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def _under(e, h, q) -> bool:
+    """Whether ``h`` is nested in the function ``q`` names, at any depth (strict: ``h`` itself never counts)."""
+    g = e.fns.get(h.outer) if h.outer else None
+    while g is not None:
+        if g.q == q:
+            return True
+        g = e.fns.get(g.outer) if g.outer else None
+    return False
+
+
 def _inherited(e, w, an, gf, outer) -> set[tuple]:
     """(name, site, how) of the module globals and closure cells the target ``gf`` (and its callees, two levels) uses
     that hold a process-level object or a module-level mutable object."""
@@ -1886,9 +1895,10 @@ def _inherited(e, w, an, gf, outer) -> set[tuple]:
     if outer is not None:
         loaded = {n.id for n in _own(gf.node) if isinstance(n, ast.Name)}
         for x in sorted(loaded):
-            if e.binder(gf, x) is outer.fn:
-                for s in outer.name(x):
-                    out.add((f"{outer.fn.q}.{x}", s, f"closure cell {x} of {gf.q}"))
+            b = e.binder(gf, x)
+            if b is not None and b is not gf:
+                for s in w.pt(b).name(x):
+                    out.add((f"{b.q}.{x}", s, f"closure cell {x} of {gf.q}"))
     return out
 
 
