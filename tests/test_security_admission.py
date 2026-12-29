@@ -11515,7 +11515,7 @@ def test_r08b_every_region_read_names_its_cut():
 # -- R-09 tests: the row the pairing finds no call for is named, never dropped -----------------------------------
 # F1 is the re-aimed G4 probe (``test_r06_the_first_registration_is_the_listener_in_both_orders``) and F1b the
 # re-aimed earliest-listener probe (``test_r08b_the_earliest_registration_by_line_is_the_listener``), each in both
-# orders. C1 is the rest of this file, byte-identical: any sentence move outside {F1, F1b} goes red there.
+# orders. C1 is the rest of this file, byte-identical: any sentence move outside {F1, F1b, M1, M2} goes red there.
 
 
 def test_r09_a_trailing_write_is_named_through_the_after_leg(tmp_path):

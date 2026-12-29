@@ -463,9 +463,9 @@ def _handed_clause(handed: list[dict], listener_line: int | None = None) -> str:
     one ``handoffs`` records as a hand-off is deferred by that fact, one with no hand-off entry is placed by nothing
     here. A carrier the publisher calls after the registration is not told it may run before the registration: the
     call is at a line after it, so nothing the body writes is a write before the window. A body read to its bound
-    with no write found there is named too, with the calls past the bound: a write there is not ruled out. A row the
-    pairing finds no call for keeps the same legs with the no-pair placing: past the listener's line the row's own
-    line places it after the window opens, and anywhere else the clause says which call took it is not said here.
+    with no write found there is named too, with the calls past the bound: a write there is not ruled out. A publisher
+    row past the listener's line that the pairing finds no call for keeps the after leg with the no-pair placing: the
+    row's own line places it after the window opens, and for any other unpaired row which call took it is not said here.
     """
     out = []
     for h in handed:
