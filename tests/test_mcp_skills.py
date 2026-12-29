@@ -128,13 +128,13 @@ def test_read_skill_stays_when_checkers_are_missing():
 # ---------------------------------------------------------------- the literal skill pins and replay
 
 SKILL_PINS = {
-    "alloy-authoring": "a489e1d35059d889cf60e4a72985f05f9a44645039b4f4bc39c4f74c8aca17a5",
+    "alloy-authoring": "436d32fe8e3a96678edac9a9646e06f62f0196cb46645a4f2cc86957e35f0728",
     "bot-team": "073d5c46ed9285a99a1a9918881daabca7b9d31a17872bf94db8d34b2ba408a8",
     "change-guard": "f0343ec7b5021360ff38244074e5009e862d0f840642c62d841ea534314c51a2",
     "first-look": "6fcb20b95938adbcd2a3c5ef46fa1d5f8f4fc23a680823a4cabdb4d08637d2e4",
     "issue-triage": "0822f8be0b8c762c934478755ad53e7212e628ccf75b53527251d55ed1f58760",
     "judge-setup": "b54bc74450488639041a9c8c5534fb257d0ddcef75560e18f28b63c6809c45ea",
-    "model-slice": "b2f55d320e8d8ef0da362d123630896db710ce654e737ee136d46f2222471bf7",
+    "model-slice": "3007911342bdaa5e4b535a662f3671a89f47d30ea9c23586bb0cd1c41b0862e9",
     "model-slice-go": "e3ae56a0b05408eee8c15babccbe2709cf37eb6941e1ba611ff1afb48cddca56",
     "model-slice-java": "4f663340fb26bc8b1949011da326c98ee26b4374d95942e5669e27d8126495c9",
     "model-slice-node": "f63fc487cab127732cf4c7cb3a3d08b8ef57a7675d2f0d249ecdd0b8051d350c",
