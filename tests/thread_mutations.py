@@ -54,6 +54,7 @@ MODULES = {
     "profile": "deixon_engine.security.profile",
     "facts": "deixon_engine.security.facts",
     "raw": "deixon_engine.facts.raw",
+    "jpatterns": "deixon_engine.facts.java_patterns",
 }
 
 _SERIAL = itertools.count()

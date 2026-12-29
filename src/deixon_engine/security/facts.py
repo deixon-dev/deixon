@@ -1991,6 +1991,178 @@ def _callers_of(functions: dict, target: str) -> list[str]:
                   if any(target in (c.get("targets") or []) for c in functions[n].get("calls", [])))
 
 
+def _rows_no_swallow(functions: dict, fn: str, call_line: int | None) -> tuple[str, str]:
+    """The no-swallow reading of ``fn``'s caller region from the extractor's rows.
+
+    Returns ``(verdict, detail)``. ``"clean"``/``"swallow"`` decide from facts; ``"abstain"`` leaves the
+    H2/H3 text rule to decide exactly as today. The region runs from the entry call to the function's end
+    (the rows' ``end``, mirroring the text rule's), and the rows must be COMPLETE for it: every handler in
+    the region typed and resolved, every throw in the region's try and handler spans kinded ``new``/``param``
+    with its type known, no call or lock acquisition inside a region try (an unkinded potential throw), and
+    no throw escaping the region opaquely. Anything the rows' vocabulary does not cover — an unparsed
+    handler, an ``other`` throw, a fault leaving a handler as a new construction, a rethrow caught by a
+    nested handler — abstains: the fallback decides, and no record is made.
+    """
+    g = functions.get(fn) or {}
+    if "tries" not in g or "throw_lines" not in g:
+        return ("abstain", "no row data")
+    end = g.get("end")
+    if not isinstance(call_line, int) or not isinstance(end, int):
+        return ("abstain", "the region cannot be bounded from facts")
+    tries = g.get("tries") or []
+    for tr in tries:
+        if not isinstance(tr, dict) or not isinstance(tr.get("line"), int) \
+                or not isinstance(tr.get("end"), int):
+            return ("abstain", "an unparsed try")
+    handlers = []       # (try, handler) with the handler's line in the region
+    for tr in tries:
+        if tr["line"] > end:
+            continue                    # the whole statement is past the region
+        for h in tr.get("catches") or []:
+            if not isinstance(h, dict) or not isinstance(h.get("line"), int) \
+                    or not isinstance(h.get("end"), int):
+                return ("abstain", "an unparsed handler")
+            if call_line <= h["line"] <= end:
+                handlers.append((tr, h))
+    for _tr, h in handlers:
+        if h.get("resolved") is not True or not h.get("type"):
+            return ("abstain", f"the catch at line {h['line']} has no resolved caught type")
+    region_tries = [tr for tr in tries if tr["line"] <= end and tr["end"] >= call_line]
+    inits = {}          # (line, class) -> constructions in a region try: the ones throws throw
+    for c in g.get("calls", []):
+        if c.get("status") == "arg" or not isinstance(c.get("line"), int):
+            continue
+        if not (call_line <= c["line"] <= end):
+            continue
+        hit = next((tr for tr in region_tries if tr["line"] <= c["line"] <= tr["end"]), None)
+        if hit is None:
+            continue
+        text = c.get("text") or ""
+        if text.startswith("new "):
+            # a construction: its short name (assembled <init> rows carry no targets to read)
+            cls = text[4:].split("(")[0].split("<")[0].strip().rsplit(".", 1)[-1]
+            if cls:
+                key = (c["line"], cls)
+                inits[key] = inits.get(key, 0) + 1
+                continue                # matched against the try's new-throws below, or abstained
+        return ("abstain", f"the try at line {hit['line']} holds a call the rows do not kind")
+    for a in g.get("acquires", []):
+        if not isinstance(a.get("line"), int):
+            continue
+        hit = next((tr for tr in region_tries if tr["line"] <= a["line"] <= tr["end"]), None)
+        if hit is not None and call_line <= a["line"] <= end:
+            return ("abstain", f"the try at line {hit['line']} holds a lock acquisition the rows do not kind")
+    throws = []
+    for t in g.get("throw_lines") or []:
+        if not isinstance(t, dict) or not isinstance(t.get("line"), int):
+            return ("abstain", "an unparsed throw")
+        if not (call_line <= t["line"] <= end):
+            continue
+        if t.get("kind") not in ("new", "param"):
+            return ("abstain", f"the throw at line {t['line']} is not kinded")
+        if t["kind"] == "new" and not t.get("type"):
+            return ("abstain", f"the throw at line {t['line']} has no resolved type")
+        throws.append(t)
+    try_spans = [(tr["line"], tr["end"]) for tr in region_tries]
+    handler_spans = [(h["line"], h["end"]) for _tr, h in handlers]
+    for (line, cls), count in sorted(inits.items()):
+        matching = [t for t in throws if t["kind"] == "new" and t["line"] == line
+                    and (t["type"] or "").rsplit(".", 1)[-1] == cls
+                    and any(s <= line <= e for s, e in try_spans)]
+        if count != 1 or len(matching) != 1:
+            return ("abstain", f"the construction at line {line} is not the try's own throw")
+    for t in throws:
+        if not any(s <= t["line"] <= e for s, e in try_spans + handler_spans):
+            return ("abstain", f"the throw at line {t['line']} leaves the region")
+
+    def linked(t):
+        """The region handler a param rethrow belongs to, when exactly one fits its span."""
+        link = t.get("handler")
+        if not (isinstance(link, list) and len(link) == 2 and all(isinstance(x, int) for x in link)):
+            return None
+        fits = [h for _tr, h in handlers if [h["line"], h["end"]] == link]
+        return fits[0] if len(fits) == 1 else None
+
+    for t in throws:
+        if t["kind"] == "param" and linked(t) is None:
+            return ("abstain", f"the rethrow at line {t['line']} names no single handler")
+
+    def nested_caught(t, tr, h):
+        """A handler nested strictly inside ``h`` catches the throw first (None when unknowable).
+
+        Same-line equality of a nested candidate's span proves neither nesting nor its absence, so it is
+        opaque; the handler's own try (itself and its siblings, which never catch the handler's own throws)
+        is not a nested catcher.
+        """
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        for tr2, h2 in handlers:
+            if tr2 is tr:
+                continue
+            if not (h["line"] <= tr2["line"] and tr2["end"] <= h["end"]):
+                continue
+            if tr2["line"] <= t["line"] <= tr2["end"] and h2["type"] == thrown:
+                if (tr2["line"], tr2["end"]) == (h["line"], h["end"]):
+                    return None
+                return True
+        return False
+
+    for t in throws:
+        owners = [(tr, h) for tr, h in handlers if h["line"] <= t["line"] <= h["end"]]
+        if t["kind"] == "param":
+            h = linked(t)
+            if not any(h2 is h for _tr2, h2 in owners):
+                return ("abstain", f"the rethrow at line {t['line']} is outside its handler")
+            tr = next(tr2 for tr2, h2 in handlers if h2 is h)
+            caught = nested_caught(t, tr, h)
+            if caught is None or caught is True:
+                return ("abstain", f"the rethrow at line {t['line']} is caught by a nested handler")
+        else:
+            for tr, h in owners:
+                caught = nested_caught(t, tr, h)
+                if caught is None:
+                    return ("abstain", f"the throw at line {t['line']} cannot be placed")
+                if caught is False:
+                    return ("abstain", f"the throw at line {t['line']} leaves the handler "
+                                       "in a shape the rows do not kind")
+    for t in throws:
+        if not any(s <= t["line"] <= e for s, e in try_spans):
+            continue                    # a handler-span throw: rethrow evidence, not an escape
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        if not any(h["type"] == thrown and tr["line"] <= t["line"] <= tr["end"] for tr, h in handlers):
+            return ("abstain", f"the throw at line {t['line']} is caught by no handler in the region")
+
+    def caught_by(t, tr, h):
+        """A try-span throw the handler catches: exact type match within the handler's try."""
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        return thrown == h["type"] and tr["line"] <= t["line"] <= tr["end"]
+
+    def rethrows(_tr, h):
+        return any(t["kind"] == "param" and linked(t) is h for t in throws)
+
+    def closes(_tr, h):
+        return any(isinstance(c.get("line"), int) and h["line"] <= c["line"] <= h["end"]
+                   and isinstance(c.get("method"), str) and _CLOSE.search(c["method"] + "(")
+                   for c in g.get("calls", []))
+
+    for tr, h in handlers:
+        caught = [t for t in throws if caught_by(t, tr, h)]
+        if caught and not rethrows(tr, h) and not closes(tr, h):
+            return ("swallow", f"the catch at line {h['line']} ({h['type']}) neither rethrows nor closes; "
+                               f"the throw at line {caught[0]['line']}")
+    if not handlers:
+        return ("clean", "no catch in region")
+    tr0, h0 = handlers[0]
+    return ("clean", f"the try at line {tr0['line']} holds no throw the catch at line {h0['line']} "
+                     f"({h0['type']}) swallows")
+
+
+def _rows_note(rows_verdict: str, rows_detail: str, text_verdict: str) -> str:
+    """The §3.2.2 record: nothing when rows abstain or agree; the rows side when they decide apart."""
+    if rows_verdict == "abstain" or rows_verdict == text_verdict:
+        return ""
+    return f"; rows: {rows_detail} (rows-FIX candidate: the verdict follows the text rule)"
+
+
 def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> tuple[str | None, str]:
     """The H2/H3 hand: ``(evidence, "")`` when the pinned dispatch shape holds, else ``(None, reason)``.
 
@@ -2035,11 +2207,13 @@ def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> t
     for fn in callers:
         cline = _call_line(functions, fn, entry)
         verdict, text, found = _no_swallow(root, functions, fn, cline)
+        rows_verdict, rows_detail = _rows_no_swallow(functions, fn, cline)
+        note = _rows_note(rows_verdict, rows_detail, verdict)
         if verdict == "swallow":
-            return (None, f"{_two(fn)} swallows the throwable ({text})")
+            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)
         if verdict != "clean":
-            return (None, f"{_two(fn)} cannot be read ({text})")
-        frames.append((fn, functions[fn].get("file") or "?", cline, text))
+            return (None, f"{_two(fn)} cannot be read ({text})" + note)
+        frames.append((fn, functions[fn].get("file") or "?", cline, text + note))
         catches += found
     shape = "H3" if catches else "H2"
     fn, file, cline, text = frames[0]

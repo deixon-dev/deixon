@@ -87,7 +87,7 @@ final class Model {
         final List<Map<String, Object>> accesses = new ArrayList<>();
         final List<Map<String, Object>> acquires = new ArrayList<>();
         boolean declaresThrows;                                           // a ``throws`` clause
-        final List<Integer> throwLines = new ArrayList<>();               // its own ``throw`` statements
+        final List<Map<String, Object>> throwLines = new ArrayList<>();  // its own ``throw`` rows (line, kind)
         final List<Map<String, Object>> tries = new ArrayList<>();        // try blocks and their handlers
         final List<Map<String, Object>> blocking = new ArrayList<>();     // its own blocking waits
     }

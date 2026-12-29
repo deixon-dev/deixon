@@ -1264,13 +1264,13 @@ THE_REGION_RULE_DROPPED = Mutation(
     name="the region rule dropped (a swallow, or an unreadable region, read as clean)",
     target="facts",
     old='        if verdict == "swallow":\n'
-        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)\n'
         '        if verdict != "clean":\n'
-        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+        '            return (None, f"{_two(fn)} cannot be read ({text})" + note)\n',
     new='        if False:\n'
-        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)\n'
         '        if False:\n'
-        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+        '            return (None, f"{_two(fn)} cannot be read ({text})" + note)\n',
     test="test_a_caller_that_catches_and_returns_fails_even_with_a_valid_pin",
     probe=_probe_swallow_fails_with_a_pin,
 )
@@ -1369,6 +1369,340 @@ THE_MALFORMED_DISPATCH_ACCEPTED = Mutation(
     probe=_probe_the_contract_refuses_a_malformed_dispatch,
 )
 
+# -- S0-b: no-swallow from facts, with the text rule as fallback (0.8.0) -----------------------------
+# The `tries` handlers carry their caught types (qualified at emission) and `throw_lines` carry kinds
+# (`new`/`param`/`other`); the three java_patterns readers migrate to the new shapes, ignoring the new
+# fields. Beside H1/H2/H3, a facts-side check decides no-swallow from the rows where they are COMPLETE
+# for the entry's caller region — and abstains everywhere else, leaving H2/H3's text rule to decide
+# exactly as today. Migration-with-fallback, text wins ties: the verdict still follows text, and only a
+# rows-decide/text-disagree pair with complete rows is recorded (a rows-FIX candidate for the §11.5 ruling).
+#
+# Pair contract: each pair below asserts the ROWS side (the check's decision, through `_s0b_rows`) and reads
+# the text side off H2/H3 at the base without asserting it (the text rule's per-shape behaviour is specified
+# elsewhere); the build record carries both sides. H1 preempts the pinned path wherever a `new XException`
+# or `close(` sits beside a call, so the (+) and (−close) pairs pin the rows side directly and read an
+# H1 verdict — the close branch was already pinned below H1's level before S0-b.
+
+#: The project exception the S0-b pairs throw and catch (an extra compilation unit, so it resolves).
+S0B_EXCEPTION = ("SshException.java",
+                 "package fx;\n"
+                 "public class SshException extends Exception {\n"
+                 "}\n")
+
+
+def _s0b_handler(after):
+    """A DISPATCH-shaped caller: the entry call first, then the pair's try/catch after it."""
+    return ("package fx;\n"
+            "public class KexHandler {\n"
+            "    public void messageReceived(Object ioSession, Object message) throws Exception {\n"
+            "        KexSession session = new KexSession();\n"
+            "        session.messageReceived(message);\n"
+            + after +
+            "    }\n"
+            "    private void log(Object e) {\n"
+            "    }\n"
+            "}\n")
+
+
+#: S0-b (+): the try throws new SshException; the handler logs and returns (no rethrow, no close).
+S0B_POSITIVE = _s0b_handler("        try {\n"
+                            "            throw new SshException();\n"
+                            "        } catch (SshException e) {\n"
+                            "            log(e);\n"
+                            "            return;\n"
+                            "        }\n")
+assert "throw new SshException();" in S0B_POSITIVE
+
+#: S0-b (−): the handler rethrows the caught parameter.
+S0B_PARAM = _s0b_handler("        try {\n"
+                         "            throw new SshException();\n"
+                         "        } catch (SshException e) {\n"
+                         "            throw e;\n"
+                         "        }\n")
+assert "throw e;" in S0B_PARAM
+
+#: S0-b (−): the handler closes (a facts-close: the close call's method, in the handler's span).
+S0B_CLOSE = _s0b_handler("        Object conn = new Object();\n"
+                         "        try {\n"
+                         "            throw new SshException();\n"
+                         "        } catch (SshException e) {\n"
+                         "            conn.close();\n"
+                         "        }\n")
+assert "conn.close();" in S0B_CLOSE
+
+#: S0-b (−): the handler catches SshException but the try holds no throw (and no call).
+S0B_DEAD_CATCH = _s0b_handler("        try {\n"
+                              "            int x = 1 + 2;\n"
+                              "        } catch (SshException e) {\n"
+                              "            log(e);\n"
+                              "        }\n")
+assert "int x = 1 + 2;" in S0B_DEAD_CATCH
+
+#: S0-b control: an `other` throw (a local, not the caught parameter) — the rows abstain.
+S0B_OTHER_THROW = _s0b_handler("        try {\n"
+                               "            Object e2 = null;\n"
+                               "            throw e2;\n"
+                               "        } catch (Exception e) {\n"
+                               "            log(e);\n"
+                               "        }\n")
+assert "throw e2;" in S0B_OTHER_THROW
+
+#: S0-b control: an unresolvable handler type — the rows abstain.
+S0B_UNRESOLVED_HANDLER = _s0b_handler("        try {\n"
+                                      "            throw new SshException();\n"
+                                      "        } catch (Unresolvable e) {\n"
+                                      "            log(e);\n"
+                                      "        }\n")
+assert "catch (Unresolvable e)" in S0B_UNRESOLVED_HANDLER
+
+
+def _s0b_tree(root, handler):
+    """The pair's tree: the dispatch session, the handler, and the project exception."""
+    return _dispatch_tree(root, handler, S0B_EXCEPTION)
+
+
+def _s0b_rows(root, caller="fx.KexHandler.messageReceived"):
+    """The rows-side no-swallow decision for the pair's caller region."""
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = facts_mod._call_line(functions, caller, DISPATCH_ACTORS["entry"])
+    return facts_mod._rows_no_swallow(functions, caller, cline)
+
+
+@requires_java
+def test_s0b_a_logged_rethrowless_catch_is_a_rows_swallow_by_name(tmp_path):
+    """S0-b (+): the typed catch with neither rethrow nor facts-close refuses, naming all three."""
+    root = _s0b_tree(tmp_path, S0B_POSITIVE)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "swallow", (verdict, detail)
+    assert f"line {_s0a_line(S0B_POSITIVE, 'catch (SshException e)')}" in detail, detail
+    assert "fx.SshException" in detail, detail
+    assert f"line {_s0a_line(S0B_POSITIVE, 'throw new SshException();')}" in detail, detail
+    # the verdict follows text: H1 passes on the `new SshException` beside the call (read, not pinned here)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "hands the throwable" in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_a_param_rethrow_is_rows_clean(tmp_path):
+    """S0-b (−): the handler rethrows — rows-clean, agreeing with the H3 text pass, silently."""
+    root = _s0b_tree(tmp_path, S0B_PARAM)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "; rows:" not in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_a_facts_close_is_rows_clean(tmp_path):
+    """S0-b (−): the handler closes — rows-clean from the close call's method (no text read)."""
+    root = _s0b_tree(tmp_path, S0B_CLOSE)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    # the verdict follows text: H1 passes on the `close(` beside the call (read, not pinned here)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+@requires_java
+def test_s0b_a_throw_free_try_is_a_rows_fix_candidate(tmp_path):
+    """S0-b (−): a throw-free try — rows-clean where text refuses; the pair is recorded, text wins."""
+    root = _s0b_tree(tmp_path, S0B_DEAD_CATCH)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    got = _abort(root)
+    assert got.passed is False, got.evidence
+    assert "swallows the throwable" in got.evidence, got.evidence
+    record = (f"; rows: the try at line {_s0a_line(S0B_DEAD_CATCH, 'try {')} holds no throw "
+              f"the catch at line {_s0a_line(S0B_DEAD_CATCH, 'catch (SshException e)')} "
+              "(fx.SshException) swallows (rows-FIX candidate: the verdict follows the text rule)")
+    assert record in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_other_throws_and_unresolved_handlers_abstain(tmp_path):
+    """S0-b control: an `other` throw and an unresolvable handler abstain — no record, text decides."""
+    # the `other` tree refuses on the pinned text path (abstaining silently); the unresolved tree's
+    # `new SshException` passes it on H1 before the pinned path runs — either way text decides, unrecorded
+    cases = (("other", S0B_OTHER_THROW, "is not kinded", False),
+               ("unresolved", S0B_UNRESOLVED_HANDLER, "has no resolved caught type", True))
+    for name, source, reason, passed in cases:
+        root = _s0b_tree(tmp_path / name, source)
+        verdict, detail = _s0b_rows(root)
+        assert verdict == "abstain", (name, verdict, detail)
+        assert reason in detail, (name, detail)
+        got = _abort(root)
+        assert got.passed is passed, (name, got.evidence, got.missing)
+        assert "; rows:" not in got.evidence, (name, got.evidence)
+
+
+def test_s0b_migrated_readers_parse_the_reshaped_rows():
+    """The three migrated readers parse dict-shaped rows, ignoring the new fields (no jar needed)."""
+    from types import SimpleNamespace
+
+    from deixon_engine.facts import java_patterns as jpatterns
+
+    throwing = {"file": "F", "acquires": [{"lock": "L", "line": 1, "end": 10}],
+                "throw_lines": [{"line": 5, "kind": "new", "type": "E"}],
+                "calls": [], "tries": [],
+                "accesses": [{"rw": "write", "state": "S", "line": 2, "held": ["L"], "construction": False},
+                             {"rw": "write", "state": "S", "line": 8, "held": ["L"], "construction": False}]}
+    got = jpatterns.partial_updates(SimpleNamespace(r=SimpleNamespace(fns={"q": throwing})))
+    assert len(got) == 1 and got[0].kind == "partial-update-on-throw" and got[0].line == 5, got
+    handled = {"tries": [{"line": 1, "end": 10,
+                           "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                           "finally": None}]}
+    assert jpatterns._handled(handled, 3, "S", 12, []) is True
+    assert jpatterns._catch_spans(handled) == [(5, 9)]
+
+
+def _probe_s0b_throw_points_read_lines(module, context) -> None:
+    """partial_updates over dict-shaped throw_lines: healthy runs, int-iteration raises TypeError."""
+    from types import SimpleNamespace
+
+    g = {"file": "F", "acquires": [{"lock": "L", "line": 1, "end": 10}],
+         "throw_lines": [{"line": 5, "kind": "new", "type": "E"}],
+         "calls": [], "tries": [],
+         "accesses": [{"rw": "write", "state": "S", "line": 2, "held": ["L"], "construction": False},
+                      {"rw": "write", "state": "S", "line": 8, "held": ["L"], "construction": False}]}
+    got = module.partial_updates(SimpleNamespace(r=SimpleNamespace(fns={"q": g})))
+    assert len(got) == 1 and got[0].kind == "partial-update-on-throw" and got[0].line == 5, got
+
+
+def _probe_s0b_handled_reads_spans(module, context) -> None:
+    """_handled over dict-shaped catches: healthy runs, pair-unpacking raises ValueError."""
+    g = {"tries": [{"line": 1, "end": 10,
+                    "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                    "finally": None}]}
+    assert module._handled(g, 3, "S", 12, []) is True
+
+
+def _probe_s0b_catch_spans_read_lines(module, context) -> None:
+    """_catch_spans over dict-shaped catches: healthy runs, pair-unpacking raises ValueError."""
+    g = {"tries": [{"line": 1, "end": 10,
+                    "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                    "finally": None}]}
+    assert module._catch_spans(g) == [(5, 9)]
+
+
+def _probe_s0b_positive_refuses_by_name(module, context) -> None:
+    """The (+) pair's rows side: the typed catch with neither rethrow nor close is a named swallow."""
+    root = _s0b_tree(context.root, S0B_POSITIVE)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "swallow", (verdict, detail)
+    assert "fx.SshException" in detail, detail
+
+
+def _probe_s0b_param_rethrow_is_clean(module, context) -> None:
+    """The (−param) pair's rows side: the rethrowing handler is clean."""
+    root = _s0b_tree(context.root, S0B_PARAM)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+def _probe_s0b_close_is_clean(module, context) -> None:
+    """The (−close) pair's rows side: the closing handler is clean."""
+    root = _s0b_tree(context.root, S0B_CLOSE)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+def _probe_s0b_dead_catch_is_clean(module, context) -> None:
+    """The (−dead) pair's rows side: the throw-free try is clean."""
+    root = _s0b_tree(context.root, S0B_DEAD_CATCH)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+S0B_POINTS_MIGRATION = Mutation(
+    name="the throw-points reader reverted to int iteration (S0-b migration)",
+    target="jpatterns",
+    old='        points = [(t["line"], "throws") for t in g.get("throw_lines", [])]\n',
+    new='        points = [(t, "throws") for t in g.get("throw_lines", [])]\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_throw_points_read_lines,
+    expect=(AssertionError, TypeError),
+)
+
+S0B_HANDLED_MIGRATION = Mutation(
+    name="the handler reader reverted to pair iteration (S0-b migration)",
+    target="jpatterns",
+    old='        spans = [(h["line"], h["end"]) for h in tr["catches"]] + (\n'
+        '            [tuple(tr["finally"])] if tr["finally"] else [])\n',
+    new='        spans = list(tr["catches"]) + ([tr["finally"]] if tr["finally"] else [])\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_handled_reads_spans,
+    expect=(AssertionError, ValueError),
+)
+
+S0B_CATCH_SPANS_MIGRATION = Mutation(
+    name="the catch-spans reader reverted to pair iteration (S0-b migration)",
+    target="jpatterns",
+    old='    return [(h["line"], h["end"]) for tr in g.get("tries", []) for h in tr.get("catches", [])]\n',
+    new='    return [(s, e) for tr in g.get("tries", []) for s, e in tr.get("catches", [])]\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_catch_spans_read_lines,
+    expect=(AssertionError, ValueError),
+)
+
+_S0B_ABSTAIN_OLD = '    if "tries" not in g or "throw_lines" not in g:\n        return ("abstain", "no row data")\n'
+
+S0B_POSITIVE_ROWS = Mutation(
+    name="the rows check dropped (the S0-b positive undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_logged_rethrowless_catch_is_a_rows_swallow_by_name",
+    probe=_probe_s0b_positive_refuses_by_name,
+)
+
+S0B_PARAM_ROWS = Mutation(
+    name="the rows check dropped (the S0-b param pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_param_rethrow_is_rows_clean",
+    probe=_probe_s0b_param_rethrow_is_clean,
+)
+
+S0B_CLOSE_ROWS = Mutation(
+    name="the rows check dropped (the S0-b close pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_facts_close_is_rows_clean",
+    probe=_probe_s0b_close_is_clean,
+)
+
+S0B_DEAD_ROWS = Mutation(
+    name="the rows check dropped (the S0-b dead-catch pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_throw_free_try_is_a_rows_fix_candidate",
+    probe=_probe_s0b_dead_catch_is_clean,
+)
+
+
 ABORT_MUTATIONS = [
     THE_PINNED_DISPATCH_SHAPE_REMOVED,
     THE_CATCH_COUNTED_AS_A_SWALLOW,
@@ -1381,6 +1715,13 @@ ABORT_MUTATIONS = [
     THE_SIBLING_CALLER_UNREAD,
     THE_COMMENT_READ_AS_A_RETHROW,
     THE_MALFORMED_DISPATCH_ACCEPTED,
+    S0B_POINTS_MIGRATION,
+    S0B_HANDLED_MIGRATION,
+    S0B_CATCH_SPANS_MIGRATION,
+    S0B_POSITIVE_ROWS,
+    S0B_PARAM_ROWS,
+    S0B_CLOSE_ROWS,
+    S0B_DEAD_ROWS,
 ]
 
 
