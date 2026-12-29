@@ -137,6 +137,19 @@ CALLBACK_SUFFIXES = ("Listener", "Callback", "Watcher")      # by name, confiden
 PINNED_SAMS = {"java.lang.Runnable": "run", "java.util.function.Supplier": "get",
                "java.util.concurrent.Callable": "call", "java.util.function.Consumer": "accept",
                "java.util.function.Function": "apply", "java.util.function.Predicate": "test"}
+#: The pinned ext-carrier table (tails A1): a library (``rtype``, ``method``) the JDK contract proves runs its
+#: argument synchronously, on the spot, before returning -> (arity, body index, SAM type, SAM method). All rows
+#: are arity 1 with the body at index 0; each row carries its contract sentence verbatim, and its placing
+#: fixture. Anything this table does not name fails closed to today's refusal.
+PINNED_EXT_CARRIERS = {
+    # "If a value is present, performs the given action with the value, otherwise does nothing."
+    ("java.util.Optional", "ifPresent"): (1, 0, "java.util.function.Consumer", "accept"),
+    # "If a value is present, returns the value, otherwise returns the result produced by the supplying function."
+    ("java.util.Optional", "orElseGet"): (1, 0, "java.util.function.Supplier", "get"),
+    # "If a value is present, returns the value, otherwise throws an exception produced by the exception
+    # supplying function."
+    ("java.util.Optional", "orElseThrow"): (1, 0, "java.util.function.Supplier", "get"),
+}
 
 
 def _resolve_sam_type(t: str, imports: list) -> str | None:
@@ -556,18 +569,28 @@ class _Raw:
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
         imported where it is used — this module cannot take it at the top, since the security reader sits above
         the facts layer, not below it.
+
+        A library carrier call takes a separate branch, never the numbered rule above: where C's ``status`` is
+        ``"ext"`` and (``rtype``, ``method``) names a ``PINNED_EXT_CARRIERS`` row, B is placed at C's line iff the
+        Guards ``args`` join proves the row's arity — exactly one per-file entry for (file, line, method) with a
+        one-element list — and the pairing binds exactly one body naming a function row. The entry keeps the
+        placed shape with ``carrier`` the qualified ``rtype.method`` and ``dispatch`` empty: no project targets
+        exist. Anything the join cannot prove — no entry, two entries for one call, a second paired body —
+        fails closed to today's refusal.
         """
         if self.lang != "java":
             return []
         from ..security.facts import _pairs_with_their_call
         typed = self.raw.get("typed_args", [])
+        guard_args = self.raw.get("args", {}) or {}
         imports = self.raw.get("imports", {}) or {}
         seen: dict[tuple, dict | None] = {}
         for q, f in sorted(self.fns.items()):
             calls = f.get("calls", [])
             if not any(c.get("status") == "arg" for c in calls):
                 continue
-            for arg, owner in _pairs_with_their_call(self.root, f.get("file") or "", calls):
+            pairs = list(_pairs_with_their_call(self.root, f.get("file") or "", calls))
+            for arg, owner in pairs:
                 if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
                         or not owner.get("targets")):
                     continue
@@ -610,6 +633,33 @@ class _Raw:
                         seen[key] = None      # two carriers claim one row: placed by neither
                     else:
                         seen[key] = entry
+            claimed: set[int] = set()
+            for _, owner in pairs:
+                if owner.get("status") != "ext" or id(owner) in claimed:
+                    continue
+                claimed.add(id(owner))
+                row = PINNED_EXT_CARRIERS.get((owner.get("rtype"), owner.get("method")))
+                if row is None:
+                    continue
+                arity, _index, sam_type, sam_method = row
+                owned = [(a, b) for a, o in pairs if o is owner
+                         for b in (a.get("targets") or []) if b in self.fns]
+                if len(owned) != 1:
+                    continue      # no body, or a second paired body: today's refusal
+                entries = [e for e in guard_args.get(f.get("file") or "", [])
+                           if e.get("line") == owner.get("line") and e.get("method") == owner.get("method")]
+                if len(entries) != 1 or len(entries[0].get("args") or []) != arity:
+                    continue      # the join miss or ambiguity fails closed
+                arg0, body = owned[0]
+                entry = {"function": q, "line": arg0.get("line"), "body": body,
+                         "carrier_line": owner.get("line"),
+                         "carrier": f"{owner['rtype']}.{owner['method']}", "dispatch": [],
+                         "sam": sam_method, "type": sam_type}
+                key = (q, arg0.get("line"), body)
+                if key in seen and seen[key] != entry:
+                    seen[key] = None      # two carriers claim one row: placed by neither
+                else:
+                    seen[key] = entry
         return sorted((e for e in seen.values() if e is not None),
                       key=lambda e: (e["function"], e["line"], e["body"]))
 
