@@ -237,6 +237,12 @@ class Tracker:
                 self.stages[i] = (stage, float(predictions[stage]))
         self._send(force=True)
 
+    def elapsed(self) -> float | None:
+        """Seconds since :meth:`begin`, or None when never begun (cost reporting reads this)."""
+        if self.t0 is None:
+            return None
+        return self.clock() - self.t0
+
     def complete(self) -> None:
         """Emit the final event (pct 100), unless the last event already said 100."""
         self.stage_idx = len(self.stages)
@@ -277,10 +283,15 @@ class Tracker:
 
 
 class _NullTracker:
-    """A tracker that stays silent (predictions below the noise floor). Same API, no events."""
+    """A tracker that stays silent (predictions below the noise floor). Same API, no events.
+    It still times, so cost reporting works on fast calls."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.t0 = None
 
     def begin(self) -> None:
-        pass
+        self.t0 = self.clock()
 
     def complete_stage(self, name: str) -> None:
         pass
@@ -290,6 +301,12 @@ class _NullTracker:
 
     def restage(self, predictions: dict[str, float]) -> None:
         pass
+
+    def elapsed(self) -> float | None:
+        """Seconds since :meth:`begin`, or None when never begun (cost reporting reads this)."""
+        if self.t0 is None:
+            return None
+        return self.clock() - self.t0
 
     def complete(self) -> None:
         pass
@@ -312,7 +329,7 @@ def track(tool: str, stages: list, sink=None, min_predicted_s: float = MIN_PREDI
     final event but still resets the variable and stops the thread."""
     total = sum(p for _, p in stages)
     tr = Tracker(tool, stages, sink=sink, clock=clock, min_interval_s=min_interval_s) \
-        if total >= min_predicted_s else _NullTracker()
+        if total >= min_predicted_s else _NullTracker(clock=clock)
     token = current_tracker.set(tr)
     try:
         tr.begin()

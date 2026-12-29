@@ -48,7 +48,7 @@ def _scrub(x, root=""):
 
     def drop(v):
         if isinstance(v, dict):
-            return {k: drop(u) for k, u in v.items() if k not in ("seconds", "elapsed", "saved")}
+            return {k: drop(u) for k, u in v.items() if k not in ("seconds", "elapsed", "saved", "cost")}
         if isinstance(v, list):
             return [drop(u) for u in v]
         return v

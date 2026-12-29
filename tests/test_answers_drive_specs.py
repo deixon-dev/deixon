@@ -249,7 +249,7 @@ def _tool(name):
 
 def _norm(d):
     if isinstance(d, dict):
-        return {k: _norm(v) for k, v in d.items() if k not in ("seconds", "saved")}
+        return {k: _norm(v) for k, v in d.items() if k not in ("seconds", "saved", "cost")}
     if isinstance(d, list):
         return [_norm(x) for x in d]
     return d

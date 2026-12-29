@@ -24,12 +24,42 @@ source, and every channel serves identical bytes.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from ..errors import Refusal
 
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 URI = "skill://deixon/{name}"
+
+_served_bytes = 0
+_served_lock = threading.Lock()
+
+
+def note_served(n_bytes: int) -> int:
+    """Add ``n_bytes`` served to the agent to the process counter; returns the new total.
+
+    Callers are the serving points in ``mcp/server.py``: the skill resource/prompt handlers
+    (the skill's UTF-8 bytes), ``read_skill`` (the skill's bytes, or the list payload's JSON
+    bytes), and the server build (the startup instructions, once per server). Cost reporting
+    reads the total; it never resets it outside tests."""
+    global _served_bytes
+    with _served_lock:
+        _served_bytes += max(0, int(n_bytes))
+        return _served_bytes
+
+
+def served_bytes() -> int:
+    """Skill text, skill lists and startup instructions served to agents so far (this process)."""
+    with _served_lock:
+        return _served_bytes
+
+
+def reset_served() -> None:
+    """Zero the served-bytes counter (tests)."""
+    global _served_bytes
+    with _served_lock:
+        _served_bytes = 0
 
 INSTRUCTIONS = (
     "deixon checks software with TLA+ and Alloy models. It ships agent skills: the rules for using its tools. "

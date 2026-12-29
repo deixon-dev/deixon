@@ -445,6 +445,7 @@ capabilities:
       - src/deixon_engine/rundir.py
       - src/deixon_engine/memguard.py
       - src/deixon_engine/progress.py
+      - src/deixon_engine/cost.py
       - src/deixon_engine/survey/policy.py
       - src/deixon_engine/survey/slices.py
       - src/deixon_engine/deploy/temporal.py

@@ -126,6 +126,8 @@ before implementing, and keep the spec as the regression artifact. Flow:
   (screening, triage, fresh readers); answering no — the default — changes nothing, and
   you can turn it on later.
 - Every finding names your functions and the interleaving or configuration that breaks.
+- Long results carry a `cost` block saying what the run spent — time, judge tokens,
+  memory and served context ([costs and limits](costs-and-limits.md)).
 - A first greenfield run takes about 30–60 minutes; a first-look bug hunt, less.
   Code-mode timing depends on size and language: a scoped module root (under ~400 files) takes seconds to
   ~2 minutes for the first look, a mid-size tree minutes; trees over ~2,000 files are refused at the default

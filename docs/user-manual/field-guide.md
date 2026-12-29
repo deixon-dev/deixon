@@ -177,7 +177,9 @@ Percent is plan progress (stages done over stages planned); the ETA
 carries the news when the run is slower or faster than predicted, so a
 pushed-out ETA means "still working", not "stuck". Piped output stays a
 single JSON document: set `DX_PROGRESS=1` to force the lines on when
-stderr is redirected, `DX_PROGRESS=0` to silence them.
+stderr is redirected, `DX_PROGRESS=0` to silence them. When the call lands, its
+result carries a `cost` block — wall time, judge tokens, peak memory and served
+context ([what each number means](costs-and-limits.md)).
 
 ## Recovery recipes
 
