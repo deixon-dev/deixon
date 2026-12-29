@@ -28,7 +28,7 @@ REG_TEXT = "future.addListener(f -> { assign(); })"
 THIS_REG_TEXT = "this.future.addListener(f -> { assign(); })"
 
 #: The suspect default on this tree (design §1.1, re-anchored from :941-942).
-GUARD_FIRST = 969
+GUARD_FIRST = 1201
 GUARD_TEXT = (
     '    lines = _lines(root, publisher_fn.get("file") or "")\n'
     "    if not lines or not 0 < registration <= len(lines):\n"

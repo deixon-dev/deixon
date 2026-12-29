@@ -45,37 +45,37 @@ CODES = {RUN_CODE, PL_CODE, SL_CODE}
 #: Deciding lines (design §1.2, verified on this tree) with their pinned
 #: source text: a moved overlay fails the pin instead of tracing blind.
 PIN = {
-    8775: "        r48_states = {(c.state, _lc_cls(c)) for c in facts.loop_candidates}",
-    8776: "        sched_cands = [c for c in sched_cands if (c.state, _lc_cls(c)) not in r48_states]",
-    8777: "        facts.loop_candidates = list(facts.loop_candidates) + sched_cands",
-    11721: "        if not sites and not registry:",
-    11722: "            return {}, []",
-    11735: "        if not drains and not registry:",
-    11736: "            return {}, []",
-    11831: "        if not filled and not registry:",
-    11832: "            return {}, []",
-    12139: "                cands.append(LoopCandidate(",
-    12200: "        if bundle is not None:",
-    12201: "            mods = set(bundle)",
-    12202: "            cands = [c for c in cands if e.index.module_of_file(self._file_of(c.state)) in mods]",
-    12203: "        return out_loops, cands",
-    12270: "        if not setters:",
-    12271: "            return {}, []",
-    12364: "        if not units:",
-    12365: "            return {}, []",
-    12404: '            if set(_u["disps"]) & treach:',
-    12405: "                del units[_key]     # the dispatch runs on a Thread subclass's thread",
-    12421: "            if _consumed:",
-    12422: "                del units[_key]     # the dispatch nulls or deletes its slot: it fires once",
-    12425: '            if not any(lo <= ln <= hi for d in _u["disps"] for lo, hi in _iter_ranges(fns[d])',
-    12427: "                del units[_key]     # one-shot take: no dispatch call iterates the slot",
-    12428: "        if not units:",
-    12429: "            return {}, []",
-    12796: "                cands.append(LoopCandidate(",
-    12830: "        if bundle is not None:",
-    12831: "            mods = set(bundle)",
-    12832: "            cands = [c for c in cands if e.index.module_of_file(self._file_of(c.state)) in mods]",
-    12833: "        return out_loops, cands",
+    8824: "        r48_states = {(c.state, _lc_cls(c)) for c in facts.loop_candidates}",
+    8825: "        sched_cands = [c for c in sched_cands if (c.state, _lc_cls(c)) not in r48_states]",
+    8826: "        facts.loop_candidates = list(facts.loop_candidates) + sched_cands",
+    11809: "        if not sites and not registry:",
+    11810: "            return {}, []",
+    11823: "        if not drains and not registry:",
+    11824: "            return {}, []",
+    11919: "        if not filled and not registry:",
+    11920: "            return {}, []",
+    12227: "                cands.append(LoopCandidate(",
+    12288: "        if bundle is not None:",
+    12289: "            mods = set(bundle)",
+    12290: "            cands = [c for c in cands if e.index.module_of_file(self._file_of(c.state)) in mods]",
+    12291: "        return out_loops, cands",
+    12358: "        if not setters:",
+    12359: "            return {}, []",
+    12452: "        if not units:",
+    12453: "            return {}, []",
+    12492: '            if set(_u["disps"]) & treach:',
+    12493: "                del units[_key]     # the dispatch runs on a Thread subclass's thread",
+    12509: "            if _consumed:",
+    12510: "                del units[_key]     # the dispatch nulls or deletes its slot: it fires once",
+    12513: '            if not any(lo <= ln <= hi for d in _u["disps"] for lo, hi in _iter_ranges(fns[d])',
+    12515: "                del units[_key]     # one-shot take: no dispatch call iterates the slot",
+    12516: "        if not units:",
+    12517: "            return {}, []",
+    12884: "                cands.append(LoopCandidate(",
+    12918: "        if bundle is not None:",
+    12919: "            mods = set(bundle)",
+    12920: "            cands = [c for c in cands if e.index.module_of_file(self._file_of(c.state)) in mods]",
+    12921: "        return out_loops, cands",
 }
 WANT = set(PIN)
 
@@ -117,46 +117,46 @@ class Tracer:
         return self
 
     def note(self, ln, loc):
-        if ln == 11721:
+        if ln == 11809:
             self.snap["sites"] = len(loc["sites"])
             self.snap["registry"] = sorted(loc["registry"])
-        elif ln == 11735:
+        elif ln == 11823:
             self.snap["sites"] = len(loc["sites"])
             self.snap["drains"] = sorted(loc["drains"])
-        elif ln == 11831:
+        elif ln == 11919:
             self.snap["drains"] = sorted(loc["drains"])
             self.snap["filled"] = sorted(loc["filled"])
-        elif ln == 12139:
+        elif ln == 12227:
             self.pl_emit.append([loc["st"], loc["cid"]])
-        elif ln == 12201:
+        elif ln == 12289:
             self.snap["p_before"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 12200 and loc.get("bundle") is None:
+        elif ln == 12288 and loc.get("bundle") is None:
             self.snap["p_before"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 12203:
+        elif ln == 12291:
             self.snap["p_after"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 12270:
+        elif ln == 12358:
             self.snap["setters"] = sorted(loc["setters"])
-        elif ln == 12364:
+        elif ln == 12452:
             self.snap["setters"] = sorted(loc["setters"])
             self.snap["units"] = sorted(map(unit_key, loc["units"]))
-        elif ln in (12405, 12422, 12427):
+        elif ln in (12493, 12510, 12515):
             self.snap.setdefault("pruned", []).append(
                 [ln, unit_key(loc["_key"])])
-        elif ln == 12428:
+        elif ln == 12516:
             self.snap["units_after"] = sorted(map(unit_key, loc["units"]))
-        elif ln == 12796:
+        elif ln == 12884:
             self.sl_emit.append([loc["st"], loc["cid"]])
-        elif ln == 12831:
+        elif ln == 12919:
             self.snap["s_before"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 12830 and loc.get("bundle") is None:
+        elif ln == 12918 and loc.get("bundle") is None:
             self.snap["s_before"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 12833:
+        elif ln == 12921:
             self.snap["s_after"] = sorted(map(cand_key, loc["cands"]))
-        elif ln == 8776:
+        elif ln == 8825:
             self.snap["covered"] = sorted(map(unit_key, loc["r48_states"]))
             self.snap["sched_before"] = sorted(map(cand_key,
                                                   loc["sched_cands"]))
-        elif ln == 8777:
+        elif ln == 8826:
             self.snap["sched_after"] = sorted(map(cand_key,
                                                  loc["sched_cands"]))
 
@@ -174,8 +174,8 @@ def run_bundle(bundle_key: str, bundle=None, tag="b") -> dict:
         "bundle_arg": bundle,
         "loops": sorted(facts.project_loops),
         "cands": sorted(map(cand_key, facts.loop_candidates)),
-        "pl_hits": sorted(h for h in tr.hits if 11721 <= h <= 12203),
-        "sl_hits": sorted(h for h in tr.hits if 12270 <= h <= 12833),
+        "pl_hits": sorted(h for h in tr.hits if 11809 <= h <= 12291),
+        "sl_hits": sorted(h for h in tr.hits if 12358 <= h <= 12921),
         "merge_hits": sorted(h for h in tr.hits if h < 10000),
         "pl_emit_n": len(tr.pl_emit),
         "pl_emit": sorted([list(e) for e in {tuple(x) for x in tr.pl_emit}]),
@@ -203,87 +203,87 @@ def main() -> int:
     bad = 0
 
     r = run_bundle("plain", tag="b-p-e1")
-    ok = (r["pl_hits"] == [11721, 11722] and r["snap"].get("sites") == 0
+    ok = (r["pl_hits"] == [11809, 11810] and r["snap"].get("sites") == 0
           and r["snap"].get("registry") == [] and r["loops"] == []
           and r["cands"] == [])
-    check(r, "P-E1", ok, deciding=[11721, 11722])
+    check(r, "P-E1", ok, deciding=[11809, 11810])
     bad += 0 if ok else 1
 
     r = run_bundle("backlog", tag="b-p-e2")
-    ok = (11735 in r["pl_hits"] and 11736 in r["pl_hits"]
-          and 11722 not in r["pl_hits"] and r["snap"].get("sites", 0) >= 1
+    ok = (11823 in r["pl_hits"] and 11824 in r["pl_hits"]
+          and 11810 not in r["pl_hits"] and r["snap"].get("sites", 0) >= 1
           and r["snap"].get("drains") == [])
-    check(r, "P-E2", ok, deciding=[11735, 11736])
+    check(r, "P-E2", ok, deciding=[11823, 11824])
     bad += 0 if ok else 1
 
     r = run_bundle("nofill", tag="b-p-e3")
-    ok = (11831 in r["pl_hits"] and 11832 in r["pl_hits"]
-          and 11736 not in r["pl_hits"]
+    ok = (11919 in r["pl_hits"] and 11920 in r["pl_hits"]
+          and 11824 not in r["pl_hits"]
           and r["snap"].get("drains") != [] and r["snap"].get("filled") == [])
-    check(r, "P-E3", ok, deciding=[11831, 11832])
+    check(r, "P-E3", ok, deciding=[11919, 11920])
     bad += 0 if ok else 1
 
     r = run_bundle("plain", tag="b-s-e1")
-    ok = (r["sl_hits"] == [12270, 12271]
+    ok = (r["sl_hits"] == [12358, 12359]
           and r["snap"].get("setters") == [])
-    check(r, "S-E1", ok, deciding=[12270, 12271])
+    check(r, "S-E1", ok, deciding=[12358, 12359])
     bad += 0 if ok else 1
 
     r = run_bundle("nodisp", tag="b-s-e2")
-    ok = (12364 in r["sl_hits"] and 12365 in r["sl_hits"]
-          and 12271 not in r["sl_hits"]
+    ok = (12452 in r["sl_hits"] and 12453 in r["sl_hits"]
+          and 12359 not in r["sl_hits"]
           and r["snap"].get("setters") != []
           and r["snap"].get("units") == [])
-    check(r, "S-E2", ok, deciding=[12364, 12365])
+    check(r, "S-E2", ok, deciding=[12452, 12453])
     bad += 0 if ok else 1
 
-    for name, bundle, prune in (("S-E3-thread", "thread", 12405),
-                                ("S-E3-once", "once", 12422),
-                                ("S-E3-shot", "shot", 12427)):
+    for name, bundle, prune in (("S-E3-thread", "thread", 12493),
+                                ("S-E3-once", "once", 12510),
+                                ("S-E3-shot", "shot", 12515)):
         r = run_bundle(bundle, tag="b-" + name.lower())
         pruned = r["snap"].get("pruned", [])
-        ok = (prune in r["sl_hits"] and 12428 in r["sl_hits"]
-              and 12429 in r["sl_hits"]
+        ok = (prune in r["sl_hits"] and 12516 in r["sl_hits"]
+              and 12517 in r["sl_hits"]
               and [p for p in pruned if p[0] == prune] != []
               and r["snap"].get("units_after") == [] and r["cands"] == [])
-        check(r, name, ok, deciding=[prune, 12428, 12429])
+        check(r, name, ok, deciding=[prune, 12516, 12517])
         bad += 0 if ok else 1
 
     r = run_bundle("pkg2hub", bundle="fxa", tag="b-pbo")
-    ok = (12200 in r["pl_hits"] and 12201 in r["pl_hits"]
-          and 12202 in r["pl_hits"] and 12203 in r["pl_hits"]
+    ok = (12288 in r["pl_hits"] and 12289 in r["pl_hits"]
+          and 12290 in r["pl_hits"] and 12291 in r["pl_hits"]
           and r["snap"].get("p_before") != []
           and r["snap"].get("p_after") == [])
-    check(r, "P-BUNDLE-out", ok, deciding=[12200, 12201, 12202, 12203])
+    check(r, "P-BUNDLE-out", ok, deciding=[12288, 12289, 12290, 12291])
     bad += 0 if ok else 1
 
     r = run_bundle("pkg2hub", bundle="fxb", tag="b-pbi")
     ok = (r["snap"].get("p_before") != []
           and r["snap"].get("p_after") == r["snap"].get("p_before"))
-    check(r, "P-BUNDLE-in", ok, deciding=[12200, 12201, 12202, 12203])
+    check(r, "P-BUNDLE-in", ok, deciding=[12288, 12289, 12290, 12291])
     bad += 0 if ok else 1
 
     r = run_bundle("pkg2pump", bundle="pxa", tag="b-sbo")
-    ok = (12830 in r["sl_hits"] and 12831 in r["sl_hits"]
-          and 12832 in r["sl_hits"] and 12833 in r["sl_hits"]
+    ok = (12918 in r["sl_hits"] and 12919 in r["sl_hits"]
+          and 12920 in r["sl_hits"] and 12921 in r["sl_hits"]
           and r["snap"].get("s_before") != []
           and r["snap"].get("s_after") == [])
-    check(r, "S-BUNDLE-out", ok, deciding=[12830, 12831, 12832, 12833])
+    check(r, "S-BUNDLE-out", ok, deciding=[12918, 12919, 12920, 12921])
     bad += 0 if ok else 1
 
     r = run_bundle("pkg2pump", bundle="pxb", tag="b-sbi")
     ok = (r["snap"].get("s_before") != []
           and r["snap"].get("s_after") == r["snap"].get("s_before"))
-    check(r, "S-BUNDLE-in", ok, deciding=[12830, 12831, 12832, 12833])
+    check(r, "S-BUNDLE-in", ok, deciding=[12918, 12919, 12920, 12921])
     bad += 0 if ok else 1
 
     r = run_bundle("hub2", tag="b-msub")
     sched_twin = [c for c in r["snap"].get("sched_before", [])
                   if c[1].startswith("sched:")]
-    ok = (r["merge_hits"] == [8775, 8776, 8777] and sched_twin != []
+    ok = (r["merge_hits"] == [8824, 8825, 8826] and sched_twin != []
           and r["snap"].get("sched_after") == []
           and [c for c in r["cands"] if c[1].startswith("loop:")] != [])
-    check(r, "M-SUB", ok, deciding=[8775, 8776, 8777])
+    check(r, "M-SUB", ok, deciding=[8824, 8825, 8826])
     bad += 0 if ok else 1
 
     # §11.4-B: the three controls, twice each, byte-identical.

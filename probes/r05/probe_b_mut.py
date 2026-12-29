@@ -4,7 +4,7 @@
 Each §6.1-B row copies the engine to scratch, applies one text patch
 (asserted unique — the build tree is never touched), and runs the row's
 bundle on the copy in a subprocess. The P-E1 row is taken in its
-FM-stop-trace form: guard removed → the bundle proceeds past :11722
+FM-stop-trace form: guard removed → the bundle proceeds past :11810
 (the outcome form is unreproducible: P-E2 returns the identical empty
 pair, so both outcomes are recorded to show it). The structure rows
 re-run the B controls with their loop/dispatch structure deleted.
@@ -53,14 +53,14 @@ CONC = Path("index") / "concurrency.py"
 #: The bundle-filter block, built from the verified PIN lines (never retyped):
 #: both overlays carry it identically, so the following def line — read from
 #: the file, never retyped — selects which copy a patch takes.
-_BUNDLE_FILTER = "\n".join(probe_b.PIN[n] for n in (12200, 12201, 12202,
-                                                    12203)) + "\n"
+_BUNDLE_FILTER = "\n".join(probe_b.PIN[n] for n in (12288, 12289, 12290,
+                                                    12291)) + "\n"
 
 
 def _bundle_patch(next_def: str):
     old = _BUNDLE_FILTER + "\n" + next_def
     new = ("        pass  # R-05 probe: bundle filter removed\n"
-           + probe_b.PIN[12203] + "\n\n" + next_def)
+           + probe_b.PIN[12291] + "\n\n" + next_def)
     assert old != new
     return old, new
 
@@ -70,8 +70,8 @@ def _shipped_def_line(n: int) -> str:
         ).splitlines()[n - 1]
 
 
-PATCHES["bm-p-bundle"] = _bundle_patch(_shipped_def_line(12205))
-PATCHES["bm-s-bundle"] = _bundle_patch(_shipped_def_line(12835))
+PATCHES["bm-p-bundle"] = _bundle_patch(_shipped_def_line(12293))
+PATCHES["bm-s-bundle"] = _bundle_patch(_shipped_def_line(12923))
 
 
 def patched_tree(tag: str) -> Path:
@@ -111,14 +111,14 @@ def emit(row: dict, bad: int) -> int:
 def main() -> int:
     bad = 0
 
-    # P-E1, trace form: shipped exits at :11722, the guardless copy runs on.
+    # P-E1, trace form: shipped exits at :11810, the guardless copy runs on.
     shipped = probe_b.run_bundle("plain", tag="mbm-p-e1-ship")
     mutdir = patched_tree("bm-p-e1")
     mutant = on_tree(mutdir, "bm-p-e1", "plain", None)
     assert mutant["copied_tree"] is True
-    ok = (shipped["pl_hits"] == [11721, 11722]
-          and 11722 not in mutant["pl_hits"]
-          and 11735 in mutant["pl_hits"])
+    ok = (shipped["pl_hits"] == [11809, 11810]
+          and 11810 not in mutant["pl_hits"]
+          and 11823 in mutant["pl_hits"])
     bad = emit({"row": "P-E1-guard-removed",
                 "shipped_pl_hits": shipped["pl_hits"],
                 "shipped_outcome": [shipped["loops"], shipped["cands"]],
@@ -127,20 +127,20 @@ def main() -> int:
                 "mutant_snap": mutant["snap"],
                 "outcomes_identical": ([shipped["loops"], shipped["cands"]]
                                        == [mutant["loops"], mutant["cands"]]),
-                "signal": "proceeds past :11722",
+                "signal": "proceeds past :11810",
                 "verdict_ok": ok}, bad)
 
-    # S-E1: guard removed → past :12271.
+    # S-E1: guard removed → past :12359.
     shipped = probe_b.run_bundle("plain", tag="mbm-s-e1-ship")
     mutant = on_tree(patched_tree("bm-s-e1"), "bm-s-e1", "plain", None)
-    ok = (shipped["sl_hits"] == [12270, 12271]
-          and 12271 not in mutant["sl_hits"]
-          and any(h > 12271 for h in mutant["sl_hits"]))
+    ok = (shipped["sl_hits"] == [12358, 12359]
+          and 12359 not in mutant["sl_hits"]
+          and any(h > 12359 for h in mutant["sl_hits"]))
     bad = emit({"row": "S-E1-guard-removed",
                 "shipped_sl_hits": shipped["sl_hits"],
                 "mutant_sl_hits": mutant["sl_hits"],
                 "mutant_outcome": [mutant["loops"], mutant["cands"]],
-                "signal": "proceeds past :12271",
+                "signal": "proceeds past :12359",
                 "verdict_ok": ok}, bad)
 
     # S-E3: fires-once pruning deleted → the once-bundle keeps its unit.
@@ -149,7 +149,7 @@ def main() -> int:
                      "once", None)
     ok = (shipped["snap"].get("units_after") == []
           and mutant["snap"].get("units_after") != []
-          and all(p[0] != 12422
+          and all(p[0] != 12510
                   for p in mutant["snap"].get("pruned", [])))
     bad = emit({"row": "S-E3-pruning-deleted",
                 "shipped_units_after": shipped["snap"].get("units_after"),
