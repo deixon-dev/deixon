@@ -70,6 +70,10 @@ READ_VERSIONS = (1, 2, 3)
 #: them; past this many values the answer degrades to "?" (unknown), the direction that misses nothing,
 #: and the call is counted in ``_Raw.resolve_caps`` (reported, never silent).
 MAX_RESOLVE_VALUES = 5000
+#: call rows one chain walk may visit before it fails closed (tails B2, §3.2 clause 4: the step budget beside
+#: the bound — a fixed constant, never an environment knob; fixtures visit dozens, so exhaustion means a hostile
+#: shape, and the walk refuses it rather than running on).
+_CHAIN_BUDGET = 100000
 GIL_NOTE = {"java": "Java has no interpreter lock: the memory model allows any interleaving between the two "
                     "accesses unless a lock, a volatile or another happens-before edge orders them",
              "go": "Go has no interpreter lock: the memory model allows any interleaving between the two accesses "
@@ -608,21 +612,35 @@ class _Raw:
         argument's own), "body", "carrier_line", "carrier", "dispatch", "sam", "type"}``, sorted.
 
         A handed body B, paired to carrier call C in function F, is placed at C's line iff every resolved target
-        T of C satisfies INLINE: (1) C has exactly one argument; (2) the ``typed_args`` row for (F, the argument's
-        line, B) names a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM
-        whose receiver is the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)``
-        satisfy it. A proved-single project interface is an interface whose closure holds exactly one abstract
-        member name, ``Object`` signatures aside, with each abstract member's own span holding exactly one
-        declaration row (``_resolve_project_sam``). A missing
+        T of C satisfies INLINE: (1) exactly one argument position of C carries a handed body — C may take N
+        arguments, and the ``typed_args`` rows for (F, the argument's line, B) agree on one index; (2) those rows
+        name a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM method whose
+        receiver is the receiving parameter alone at the bound index (``param:<T>#<i>``); (4) all of
+        ``dispatch(C.targets)`` satisfy it. A proved-single project interface is an interface whose closure holds
+        exactly one abstract member name, ``Object`` signatures aside, with each abstract member's own span holding
+        exactly one declaration row (``_resolve_project_sam``). A missing
         ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
-        ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
-        no other language models a lambda target as a function with ``typed_args`` rows.
+        ``typed_args`` rows do not settle to one type or one index, and two carriers claiming one row all fail
+        closed. Java only: no other language models a lambda target as a function with ``typed_args`` rows.
 
         At a site whose call row carries a ``qtarget`` the join reads the side table only: the dispatch carries
         the qualifier (an override without this signature's row still vetoes, on its merged row), the type comes
         from the side-table ``typed_args`` copies, and the entry's ``dispatch`` names the qualified rows read.
         The entry's ``carrier`` stays merged, so the sentence is unchanged. A null ``qtarget`` reads merged, as
-        before.
+        before. A multi-argument call whose row carries a ``qtarget`` reads that overload's side-table rows; a
+        merged-only multi-argument call proceeds on the merged rows only when exactly one side-table row carries
+        the key, and fails closed on two or more (the merged union cannot attribute the index) or on none.
+        Single-argument calls read exactly as before.
+
+        Where the origin proves everything but invocation, a forwarding chain from its resolved set may prove the
+        rest (tails B2): the body is placed at the origin's line iff a chain C=T0 → … → Tn (n ≥ 1) proves
+        synchronous forwarding end to end — every hop a ``proj`` call forwarding the received parameter itself,
+        every hop call read through the rule above (multi-argument hops qtarget-bound or single-overload), every
+        dispatch member proving (a storing override vetoes), at most 2 hops, no repeats. The entry keeps the
+        placed shape with the origin carrier and an additive ``"chain"`` field naming the hops (merged keys,
+        level by level); the sentence is the direct rule's. A chain never unplaces a direct entry — a standing
+        chain entry yields to a direct entry instead — and two chain origins claiming one body contest to
+        neither — a contested body is named unplaced, never double-placed.
 
         The pairing is the consumer's own (``security.facts._pairs_with_their_call``): the call whose span of
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
@@ -650,7 +668,7 @@ class _Raw:
                 continue
             pairs = list(_pairs_with_their_call(self.root, f.get("file") or "", calls))
             for arg, owner in pairs:
-                if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
+                if (owner.get("status") != "proj" or not owner.get("args")
                         or not owner.get("targets")):
                     continue
                 qt = owner.get("qtarget")
@@ -662,6 +680,11 @@ class _Raw:
                     typed_here = [t for row in self.overload_rows.values()
                                   for t in row.get("typed_args", [])]
                 else:
+                    if len(owner.get("args") or []) != 1:
+                        merged = owner["targets"][0] if len(owner["targets"]) == 1 else None
+                        if merged is None or sum(1 for k in self.overload_rows
+                                                 if _split_qualified(k)[0] == merged) != 1:
+                            continue      # two or more side-table rows (or none): the union cannot attribute
                     targets = self.dispatch(owner["targets"])
                     typed_here = typed
                 if not targets:
@@ -677,7 +700,12 @@ class _Raw:
                              and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
                     if len(types) != 1:
                         continue
+                    indexes = {t.get("index") for t in typed_here if t.get("function") == q
+                               and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
+                    if len(indexes) != 1:
+                        continue      # one body at two positions: the proof binds neither
                     type0 = next(iter(types)) or ""
+                    index = next(iter(indexes))
                     sam = _resolve_sam_type(type0, timps)
                     if sam is not None:
                         sam_type, sam_method = sam, PINNED_SAMS[sam]
@@ -686,16 +714,37 @@ class _Raw:
                         if pair is None:
                             continue
                         sam_type, sam_method = pair
+                    key = (q, arg.get("line"), body)
                     if not all(any(c.get("method") == sam_method
-                                   and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#0")
+                                   and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#{index}")
                                    for c in self._join_calls(t, qualified)) for t in targets):
+                        # B2 (§3.2): the origin proves everything but invocation — a forwarding chain
+                        # from its resolved set may prove the rest. A direct entry stands (B2 never
+                        # unplaces); two chain origins claiming one body contest to neither.
+                        hit = seen.get(key)
+                        if hit is None or "chain" in hit:
+                            levels = self._prove_chain(targets, index, qualified, sam_method)
+                            if levels is not None:
+                                hops = [m for level in levels for m in level]
+                                entry = {"function": q, "line": arg.get("line"), "body": body,
+                                         "carrier_line": owner.get("line"), "carrier": carrier,
+                                         "dispatch": sorted({u for level in [targets, *levels] for u in level}),
+                                         "sam": sam_method, "type": sam_type,
+                                         "chain": [_split_qualified(m)[0] for m in hops]}
+                                if key in seen and seen[key] != entry:
+                                    seen[key] = None
+                                else:
+                                    seen[key] = entry
                         continue
                     entry = {"function": q, "line": arg.get("line"), "body": body,
                              "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
                              "sam": sam_method, "type": sam_type}
-                    key = (q, arg.get("line"), body)
                     if key in seen and seen[key] != entry:
-                        seen[key] = None      # two carriers claim one row: placed by neither
+                        prev = seen[key]
+                        if prev is not None and "chain" in prev:
+                            seen[key] = entry     # a standing chain entry yields to the direct entry
+                        else:
+                            seen[key] = None      # two carriers claim one row: placed by neither
                     else:
                         seen[key] = entry
             claimed: set[int] = set()
@@ -727,6 +776,94 @@ class _Raw:
                     seen[key] = entry
         return sorted((e for e in seen.values() if e is not None),
                       key=lambda e: (e["function"], e["line"], e["body"]))
+
+    def _prove_chain(self, start: list[str], index: int, qualified: bool, sam_method: str) -> list | None:
+        """The chain levels [S1] or [S1, S2] a body threads from its origin's resolved set, or None.
+
+        Tails-B design §3.2, breadth-first (the first placement is the shortest proof): every member of
+        each level forwards through a gate-passing hop row (clauses 1, 5, 6); a level whose every member
+        terminally proves the threaded SAM on its arrived parameter (clause 2) places the chain iff it is
+        S1 or S2 (clause 3: the bound gates placement, not exploration). A repeat anywhere ends the chain
+        unplaced, and a step budget backstops hostile shapes (clause 4: the guard and the budget are the
+        walk's two terminators — ``_chain_guard`` carries both, so dropping it strands cyclic walks).
+        Arrival/qualifier disagreements fail closed.
+        """
+        seen = set(start)
+        arrival = {t: index for t in start}
+        qual_at = {t: qualified for t in start}
+        budget = [_CHAIN_BUDGET]
+        levels: list[list[str]] = []
+        cur = sorted(start)
+        depth = 0
+        while True:
+            nxt: dict[str, tuple] = {}
+            for t in cur:
+                links = self._chain_links(t, arrival[t], qual_at[t], budget)
+                if not links:
+                    return None
+                for (j, targets, nq) in links:
+                    for u in targets:
+                        if u in nxt and nxt[u] != (j, nq):
+                            return None      # two arrivals disagree: fail closed
+                        nxt[u] = (j, nq)
+            if self._chain_guard(set(nxt), seen, budget):
+                return None
+            depth += 1
+            cur = sorted(nxt)
+            for u, (j, nq) in nxt.items():
+                arrival[u] = j
+                qual_at[u] = nq
+            seen |= set(nxt)
+            levels.append(cur)
+            if depth <= 2 and all(self._chain_terminal(t, arrival[t], qual_at[t], sam_method) for t in cur):
+                return levels
+
+    @staticmethod
+    def _chain_guard(nxt: set[str], seen: set[str], budget: list[int]) -> bool:
+        """Whether the walk ends unplaced here: a target repeats, or the step budget is spent (§3.2
+        clause 4 — the guard and the budget are one check, the walk's terminator pair)."""
+        return budget[0] <= 0 or not nxt.isdisjoint(seen)
+
+    def _chain_links(self, t: str, k: int, qualified: bool, budget: list[int]) -> list:
+        """(position, targets, qualified) per forwarding row of ``t``: a ``proj`` call whose ``args[j]``
+        is the received parameter itself (``param:<t>#<k>``, exactly — clause 1). Each row passes the B1
+        read gate (clause 5: multi-argument hops qtarget-bound or single-overload; single-argument hops
+        read as the direct rule does); rows the gate refuses are not links."""
+        want = f"param:{_split_qualified(t)[0]}#{k}"
+        out = []
+        for c in self._join_calls(t, qualified):
+            budget[0] -= 1
+            if c.get("status") != "proj" or not c.get("args") or not c.get("targets"):
+                continue
+            for j, a in enumerate(c["args"]):
+                if a == want:
+                    break
+            else:
+                continue
+            qt = c.get("qtarget")
+            merged_qt, qualifier = _split_qualified(qt) if qt is not None else (None, None)
+            c_qualified = (qualifier is not None and len(c["targets"]) == 1
+                           and merged_qt == c["targets"][0])
+            if c_qualified:
+                targets = self._dispatch_qualified(c["targets"][0], qualifier)
+            else:
+                if len(c.get("args") or []) != 1:
+                    merged = c["targets"][0] if len(c["targets"]) == 1 else None
+                    if merged is None or sum(1 for kk in self.overload_rows
+                                             if _split_qualified(kk)[0] == merged) != 1:
+                        continue
+                targets = self.dispatch(c["targets"])
+            if not targets:
+                continue
+            out.append((j, targets, c_qualified))
+        return out
+
+    def _chain_terminal(self, t: str, j: int, qualified: bool, sam_method: str) -> bool:
+        """Whether ``t`` terminally proves the threaded SAM on its arrived parameter (clause 2): B1's
+        per-parameter invocation proof, with the threaded method."""
+        want = f"param:{_split_qualified(t)[0]}#{j}"
+        return any(c.get("method") == sam_method and _recv_is_param(c.get("recv"), want)
+                   for c in self._join_calls(t, qualified))
 
     def closure(self, ctx: Context) -> tuple[dict, dict]:
         entry = {q: frozenset() for q in ctx.entries if q in self.fns}

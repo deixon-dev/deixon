@@ -4033,7 +4033,321 @@ public class Svc {
     }
 }
 """
+#: a two-argument carrier invoking its second parameter (tails B1: the index-1 fix)
+HANDLE2_SECOND_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object handle2b(Object first, Supplier<Object> second) {
+        return second.get();
+    }
+}
+"""
+#: a two-argument carrier taking the SAM at both positions but invoking only the first (tails B1: the
+#: precision control — the row at parameter 1 resolves, so only the invocation index refuses it)
+HANDLE2_BOTH_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object handle2s(Supplier<Object> first, Supplier<Object> second) {
+        return first.get();
+    }
+}
+"""
+#: a two-argument Runnable carrier invoking its second parameter (tails B1: the method-reference fix — a void
+#: method reference binds Runnable, not Supplier)
+HANDLE2_RUN_SVC = """package {pkg};
+public class Svc {
+    public void handle2r(Object first, Runnable second) {
+        second.run();
+    }
+}
+"""
+#: a three-argument carrier invoking its middle parameter (tails B1: the index generalises past 2)
+HANDLE3_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object handle3(Object first, Supplier<Object> second, Object third) {
+        return second.get();
+    }
+}
+"""
+#: a two-body carrier invoking both parameters (tails B1: two independent proofs, one call)
+BOTH_SVC = """package {pkg};
+public class Svc {
+    public void both(Runnable a, Runnable b) {
+        a.run();
+        b.run();
+    }
+}
+"""
+#: the same carrier invoking only its first parameter (tails B1: per-body keys — the second body stays unplaced)
+BOTH_FIRST_SVC = """package {pkg};
+public class Svc {
+    public void both(Runnable a, Runnable b) {
+        a.run();
+    }
+}
+"""
+#: the B1 overload carrier: overload I (``run2(Runnable, boolean)``) invokes its parameter, overload S
+#: (``run2(Supplier, boolean)``) stores it — the multi-argument S0-d join (§5 fix)
+RUN2_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public void run2(Runnable update, boolean flag) {
+        update.run();
+    }
+    public void run2(Supplier<Object> sup, boolean flag) {
+        held = sup;
+    }
+}
+"""
+#: the same SAM type under both overloads, one invoking and one storing (tails B1: the build-added
+#: storing-overload twin under the solver layout, and the merged-only control under the mismatch layout)
+RUN2_SAME_SVC = """package {pkg};
+public class Svc {
+    private Object held;
+    public void run2(Runnable update, boolean flag) {
+        update.run();
+    }
+    public void run2(Runnable other, Object box) {
+        held = other;
+    }
+}
+"""
+#: the stack-fidelity carrier: an overloaded ``serve`` keeping A2's ``serve``/``Handler`` spelling — overload I
+#: (``serve(Handler, boolean)``) invokes ``handle``, overload S (``serve(Supplier, boolean)``) stores (§5 stack fix)
+SERVE_OV_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public void serve(Handler handler, boolean flag) {
+        handler.handle("v");
+    }
+    public void serve(Supplier<Object> sup, boolean flag) {
+        held = sup;
+    }
+}
+"""
+#: a varargs carrier invoking through its tail element (tails B1: the tail binds the array parameter, which
+#: proves nothing — refused even though the carrier invokes through it)
+SERVEALL_SVC = """package {pkg};
+import java.util.function.Supplier;
+public class Svc {
+    public Object serveAll(String head, Supplier<Object>... fns) {
+        return fns[0].get();
+    }
+}
+"""
+#: a façade forwarding its parameter to an invoking leaf (tails B2: the §1.2 chain shape)
+CHAIN_MID_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Inner inner = new Inner();
+    public void mid(Consumer c) {
+        inner.leaf(c);
+    }
+}
+"""
+#: the invoking leaf every B2 chain ends at (tails B2)
+CHAIN_INNER = """package {pkg};
+import java.util.function.Consumer;
+public class Inner {
+    public void leaf(Consumer c) {
+        c.accept(new Object());
+    }
+}
+"""
+#: a façade of a façade: two hops to the invoking leaf (tails B2)
+CHAIN_FACADE_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Inner inner = new Inner();
+    public void facade(Consumer c) {
+        mid(c);
+    }
+    public void mid(Consumer c) {
+        inner.leaf(c);
+    }
+}
+"""
+#: a forwarder threading a project SAM pair into a serve/Handler terminal (tails B2: with HANDLER_IFACE, and
+#: with HANDLER_DEFAULT_IFACE for the dispatch-argument control)
+CHAIN_FWD_SVC = """package {pkg};
+public class Svc {
+    public void fwd(Handler h) {
+        serve(h);
+    }
+    public void serve(Handler handler) {
+        handler.handle("v");
+    }
+}
+"""
+#: a façade forwarding through a qtarget-bound multi-argument hop: overload I (``hop(Consumer, boolean)``)
+#: invokes, overload S (``hop(Supplier, boolean)``) stores (tails B2: per-hop overload binding)
+CHAIN_HOP_SVC = """package {pkg};
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+public class Svc {
+    private Object held;
+    public void mid(Consumer c) {
+        hop(c, true);
+    }
+    public void hop(Consumer c, boolean flag) {
+        c.accept(new Object());
+    }
+    public void hop(Supplier s, boolean flag) {
+        held = s;
+    }
+}
+"""
+#: a storing override beside the invoking leaf (tails B2: the chain dispatch veto — with CHAIN_MID_SVC)
+CHAIN_SUB_STORES = """package {pkg};
+import java.util.function.Consumer;
+public class Sub extends Inner {
+    private Object held;
+    @Override
+    public void leaf(Consumer c) {
+        held = c;
+    }
+}
+"""
+#: a leaf that never invokes (tails B2: the classic, one hop down — with CHAIN_MID_DEAD_SVC)
+CHAIN_DEAD = """package {pkg};
+import java.util.function.Consumer;
+public class Dead {
+    private Object held;
+    public void leaf(Consumer c) {
+        held = c;
+    }
+}
+"""
+#: a façade forwarding to the never-invoking leaf (tails B2)
+CHAIN_MID_DEAD_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Dead dead = new Dead();
+    public void mid(Consumer c) {
+        dead.leaf(c);
+    }
+}
+"""
+#: a façade forwarding a field instead of its parameter (tails B2: the link is the parameter itself or nothing)
+CHAIN_MID_OTHER_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Inner inner = new Inner();
+    private Consumer helper;
+    public void mid(Consumer c) {
+        inner.leaf(helper);
+    }
+}
+"""
+#: a self-forwarding carrier (tails B2: the cycle guard)
+CHAIN_SELF_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    public void mid(Consumer c) {
+        mid(c);
+    }
+}
+"""
+#: three proven hops to an invoking terminal (tails B2: the bound — with CHAIN_TERM)
+CHAIN_THREE_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Term term = new Term();
+    public void a(Consumer c) {
+        b(c);
+    }
+    public void b(Consumer c) {
+        c3(c);
+    }
+    public void c3(Consumer c) {
+        term.d(c);
+    }
+}
+"""
+#: the invoking terminal of the three-hop chain (tails B2)
+CHAIN_TERM = """package {pkg};
+import java.util.function.Consumer;
+public class Term {
+    public void d(Consumer c) {
+        c.accept(new Object());
+    }
+}
+"""
+#: a façade forwarding through a merged-only multi-overload multi-arg hop, both overloads invoking (tails B2:
+#: §3.1's rule per hop — used under the mismatch layout, so the refusal is the gate's alone; the hop lives on a
+#: second class, since a same-file hop binds even without a source root)
+CHAIN_MHOP_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Helper helper = new Helper();
+    public void fwd(Consumer c) {
+        helper.hop(c, true);
+    }
+}
+"""
+CHAIN_MHOP_HELPER = """package {pkg};
+import java.util.function.Consumer;
+public class Helper {
+    public void hop(Consumer c, boolean flag) {
+        c.accept(new Object());
+    }
+    public void hop(Consumer c, Object box) {
+        c.accept(new Object());
+    }
+}
+"""
+#: a façade handing its parameter to a recognised executor (tails B2: the hand-off ends the chain — the
+#: handing records no start row and no call row)
+CHAIN_EXEC_SVC = """package {pkg};
+import java.util.concurrent.ExecutorService;
+import java.util.function.Consumer;
+public class Svc {
+    private ExecutorService pool;
+    public void mid(Consumer c) {
+        pool.execute(c);
+    }
+}
+"""
+#: supply plus a mid→leaf chain for the nesting × chaining composition (tails B2: with CHAIN_INNER)
+CHAIN_NEST_SVC = """package {pkg};
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+public class Svc {
+    private Inner inner = new Inner();
+    public Object supply(Supplier<Object> update) {
+        return update.get();
+    }
+    public void mid(Consumer c) {
+        inner.leaf(c);
+    }
+}
+"""
 
+#: a façade plus an invoking leaf on one carrier: ``mid`` forwards to ``Inner.leaf`` (the chain leg) while
+#: ``leaf`` invokes its parameter itself (the direct leg) — the direct-stands-over-chain contest shape (tails B2
+#: C1, review F1: with CHAIN_INNER, one line carrying both calls with the same method-ref body)
+CHAIN_DIRECT_SVC = """package {pkg};
+import java.util.function.Consumer;
+public class Svc {
+    private Inner inner = new Inner();
+    public void mid(Consumer c) {
+        inner.leaf(c);
+    }
+    public void leaf(Consumer c) {
+        c.accept(new Object());
+    }
+}
+"""
+#: the one-argument writer the C1 contest tests hand to both legs as ``this::publishRun`` (``Consumer`` needs a
+#: one-parameter target, where the B1 method-ref test's ``HELPER`` takes none)
+CONSUMER_HELPER = """    private void publishRun(String s) {
+        kexState.compareAndSet("DONE", "RUN");
+    }
+
+"""
 #: a subclass override of the carrier that defers: the dispatch veto (§5.5)
 SUB_DEFERS = """package {pkg};
 import java.util.function.Supplier;
@@ -4297,19 +4611,497 @@ def test_a_subclass_override_that_defers_vetoes_placement(tmp_path):
     assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
 
 
-def test_a_multi_argument_carrier_places_nothing(tmp_path):
-    """§5.6: a two-argument carrier invoking one parameter is unplaced — the v0 single-argument boundary, with §5.1
-    as the positive control beside it. Delete condition (1) and it passes."""
+def test_a_multi_argument_carrier_invoking_the_bodys_parameter_places(tmp_path):
+    """Tails B1 (§5): §5.6 flipped — the same two-argument tree, now placed through the indexed proof: the row
+    binds the body to parameter 0 and the carrier invokes parameter 0."""
     root = ftree(tmp_path, {"KexSession.java": _handed_session(
         "        svc.handle2(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; }, null);\n" + REGISTER),
         "Svc.java": HANDLE2_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Supplier", 0)], rows
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.handle2" and entry["carrier_line"] == 35, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.handle2 line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def _b1_owner(root, package: str, line: int, method: str) -> dict:
+    """The publisher's carrier call row at ``line`` invoking ``method``: the owner ``placed_bodies`` pairs."""
+    from deixon_engine.index.java import extract
+    fn = f"{package}.KexSession.doKexNegotiation"
+    calls = [c for f in extract(root)["functions"] if f["q"] == fn for c in f["calls"]]
+    owners = [c for c in calls if c.get("line") == line and c.get("status") == "proj"
+              and c.get("method") == method]
+    assert len(owners) == 1, [(c.get("line"), c.get("method"), c.get("status")) for c in calls]
+    return owners[0]
+
+
+def _b1_sigs(root, package: str, method: str, cls: str = "Svc") -> list:
+    """The carrier's overload signatures as qualified keys, in side-table order."""
+    from deixon_engine.index.java import extract
+    return sorted(r["q"] for r in extract(root).get("overload_rows", [])
+                  if r["q"].startswith(f"{package}.{cls}.{method}/"))
+
+
+def test_a_body_at_index_1_is_placed_through_its_own_parameter(tmp_path):
+    """Tails B1 (§5): the body passed as parameter 1 of a two-argument carrier invoking parameter 1 — the proof
+    follows the body's own parameter, not parameter 0."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle2b(null, () -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": HANDLE2_SECOND_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Supplier", 1)], rows
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.handle2b" and entry["carrier_line"] == 35, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.handle2b line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_three_argument_carrier_places_through_the_middle_parameter(tmp_path):
+    """Tails B1 (§5): the index generalises past 2 — the body at index 1 of three, invoked."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle3(null, () -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; }, null);\n"
+        + REGISTER), "Svc.java": HANDLE3_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Supplier", 1)], rows
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.handle3" and entry["carrier_line"] == 35, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.handle3 line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_method_reference_at_index_1_is_placed_like_a_lambda(tmp_path):
+    """Tails B1 (§5): references bind indexes like lambdas — ``this::publishRunState`` at parameter 1, invoked."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle2r(null, this::publishRunState);\n" + REGISTER).replace(
+        "    public void close() {", HELPER + "    public void close() {"),
+        "Svc.java": HANDLE2_RUN_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.lang.Runnable", 1)], rows
+    (entry,) = _s0d_placed(root)
+    assert entry["body"] == "fx.KexSession.publishRunState", entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRunState, "
+            "which doKexNegotiation reaches through handle2r at line 35, "
+            "with the body publishRunState placed at Svc.handle2r line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_carrier_invoking_both_parameters_places_both_bodies(tmp_path):
+    """Tails B1 (§5): two bodies at two indexes of one call are two independent proofs — the carrier invoking
+    both places both."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.both(() -> kexState.set(\"RUN\"), () -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": BOTH_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert sorted((t["type"], t["index"]) for t in rows) == [
+        ("java.lang.Runnable", 0), ("java.lang.Runnable", 1)], rows
+    entries = _s0d_placed(root)
+    assert len(entries) == 2, entries
+    assert {e["body"] for e in entries} == {t for r in rows for t in r["targets"]}, entries
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert "with the body at line 35 placed at Svc.both line 35, " in got.evidence, got.evidence
+
+
+def test_a_carrier_invoking_one_of_two_places_only_it(tmp_path):
+    """Tails B1 (§5): per-body keys, no smearing — the carrier invoking ``a`` only places ``a``; ``b`` stays
+    unplaced."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.both(() -> kexState.set(\"RUN\"), () -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": BOTH_FIRST_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert sorted((t["type"], t["index"]) for t in rows) == [
+        ("java.lang.Runnable", 0), ("java.lang.Runnable", 1)], rows
+    (entry,) = _s0d_placed(root)
+    by_index = {t["index"]: t["targets"] for t in rows}
+    assert entry["body"] in by_index[0] and entry["body"] not in by_index[1], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert "with the body at line 35 placed at Svc.both line 35, " in got.evidence, got.evidence
+
+
+def test_a_body_at_index_1_with_invocation_at_index_0_is_unplaced(tmp_path):
+    """Tails B1 (§5): the precision control — the body passed as parameter 1 to a carrier invoking parameter 0
+    is refused: a carrier invoking parameter 0 never places a body passed as parameter 1. The carrier takes the
+    SAM at both positions, so the row resolves and only the invocation index refuses it."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.handle2s(null, () -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; });\n" + REGISTER),
+        "Svc.java": HANDLE2_BOTH_SVC})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Supplier", 1)], rows
+    assert _s0d_placed(root) == []
     got = _fobligations(root, "fx")["publish-before-assign"]
     assert got.passed is False, got.evidence
     assert "nothing is published before the registration" in got.missing, got.missing
-    assert "handle2" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "handle2s" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
     assert "placed at" not in got.missing, got.missing
+
+
+def test_a_multi_argument_site_binding_the_invoking_overload_is_placed(tmp_path):
+    """Tails B1 (§5): the S0-d join attributes — a two-argument site binding the invoking ``run2(Runnable,
+    boolean)`` overload beside the storing ``run2(Supplier, boolean)`` one places. The body is a void block: a
+    void-expression lambda does not bind here (the CANARY shape — the JavaParser gap CANARY_SITE records)."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run2(() -> { kexState.set(\"RUN\"); }, true);\n" + REGISTER),
+        "Svc.java": RUN2_SVC})
+    assert _b1_sigs(root, "fx", "run2") == ["fx.Svc.run2/2:java.lang.Runnable,boolean",
+                                            "fx.Svc.run2/2:java.util.function.Supplier,boolean"]
+    assert _b1_owner(root, "fx", 35, "run2")["qtarget"] == "fx.Svc.run2/2:java.lang.Runnable,boolean"
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run2/2:java.lang.Runnable,boolean"], entry
+    assert entry["carrier"] == "fx.Svc.run2", entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.run2 line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_project_sam_site_binding_the_invoking_overload_is_placed(tmp_path):
+    """Tails B1 (§5 stack fix): A2's resolution flows through S0-d's qualified read — a project SAM body at a
+    ``qtarget``-bound multi-argument site into the invoking ``serve(Handler, boolean)`` overload places."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"), true);\n' + REGISTER),
+        "Svc.java": SERVE_OV_SVC, "Handler.java": HANDLER_IFACE})
+    assert _b1_sigs(root, "fx", "serve") == ["fx.Svc.serve/2:fx.Handler,boolean",
+                                             "fx.Svc.serve/2:java.util.function.Supplier,boolean"]
+    assert _b1_owner(root, "fx", 35, "serve")["qtarget"] == "fx.Svc.serve/2:fx.Handler,boolean"
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.serve/2:fx.Handler,boolean"], entry
+    assert (entry["sam"], entry["type"]) == ("handle", "fx.Handler"), entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.serve line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_multi_argument_site_binding_the_storing_overload_is_unplaced(tmp_path):
+    """Tails B1 (§5, build-added for §6.1): the storing-overload twin — the same SAM type under both overloads,
+    the site binding the storing ``run2(Runnable, Object)`` one, is refused; the S0-d-join-dropped mutant places
+    it through the merged union."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.run2(() -> kexState.set("RUN"), "box");\n' + REGISTER),
+        "Svc.java": RUN2_SAME_SVC})
+    assert _b1_sigs(root, "fx", "run2") == ["fx.Svc.run2/2:java.lang.Runnable,boolean",
+                                            "fx.Svc.run2/2:java.lang.Runnable,java.lang.Object"]
+    assert _b1_owner(root, "fx", 35, "run2")["qtarget"] == "fx.Svc.run2/2:java.lang.Runnable,java.lang.Object"
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_merged_only_multi_argument_site_over_two_overloads_is_unplaced(tmp_path):
+    """Tails B1 (§5): the union cannot attribute — under the mismatch layout the solver binds nothing (the
+    canary's row is absent, proving it), the fallback proves the row, but two side-table rows share the key, so
+    the merged-only site is refused."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run2(() -> { kexState.set(\"RUN\"); }, true);\n" + CANARY_SITE + REGISTER),
+        "Svc.java": RUN2_SAME_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    assert _b1_owner(root, "fx.sub", 35, "run2")["qtarget"] is None
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.lang.Runnable", 0)], rows
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    assert _b1_sigs(root, "fx.sub", "run2") == ["fx.sub.Svc.run2/2:java.lang.Runnable,boolean",
+                                                "fx.sub.Svc.run2/2:java.lang.Runnable,java.lang.Object"]
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_body_in_the_varargs_tail_is_unplaced(tmp_path):
+    """Tails B1 (§5): the tail binds the array parameter, which proves nothing — the body in the varargs tail is
+    refused even though the carrier invokes through the tail element."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serveAll("h", () -> { kexState.compareAndSet("DONE", "RUN"); return null; });\n' + REGISTER),
+        "Svc.java": SERVEALL_SVC})
     rows = _typed_at(root, "fx", 35)
-    assert [t["type"] for t in rows] == ["java.util.function.Supplier"], rows
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Supplier", 1)], rows
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_every_typed_args_row_carries_its_parameter_index(tmp_path):
+    """Tails B1 (§11.1): the row-shape assertion — every ``typed_args`` row the rebuilt jar emits carries an
+    integer ``index``: merged and side-table copies, solver and fallback paths alike."""
+    from deixon_engine.index.java import extract
+    solver = ftree(tmp_path / "a", {"KexSession.java": _handed_session(
+        "        svc.handle2(() -> { kexState.compareAndSet(\"DONE\", \"RUN\"); return null; }, null);\n" + REGISTER),
+        "Svc.java": HANDLE2_SVC})
+    fallback = ftree(tmp_path / "b", {"KexSession.java": _handed_session(
+        "        svc.run2(() -> { kexState.set(\"RUN\"); }, true);\n" + CANARY_SITE + REGISTER),
+        "Svc.java": RUN2_SAME_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    for root in (solver, fallback):
+        raw = extract(root)
+        rows = list(raw["typed_args"]) + [t for r in raw.get("overload_rows", [])
+                                          for t in r.get("typed_args", [])]
+        assert rows, f"no typed_args rows under {root}"
+        assert all(isinstance(t.get("index"), int) for t in rows), rows
+
+
+def test_a_mid_chain_to_an_invoking_leaf_is_placed_at_the_origin(tmp_path):
+    """Tails B2 (§5): the §1.2 chain shape — the body forwarded down ``mid`` → ``leaf`` is placed at the
+    origin carrier, with the hops riding the debug field."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_MID_SVC, "Inner.java": CHAIN_INNER})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("java.util.function.Consumer", 0)], rows
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.mid" and entry["carrier_line"] == 35, entry
+    assert entry["chain"] == ["fx.Inner.leaf"], entry
+    assert entry["dispatch"] == ["fx.Inner.leaf/1:java.util.function.Consumer",
+                                 "fx.Svc.mid/1:java.util.function.Consumer"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@35:17, "
+            "which doKexNegotiation reaches through mid at line 35, "
+            "with the body at line 35 placed at Svc.mid line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_two_hop_chain_places_at_the_origin(tmp_path):
+    """Tails B2 (§5): the bound admits 2 — ``facade`` → ``mid`` → ``leaf`` places at the facade."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.facade(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_FACADE_SVC, "Inner.java": CHAIN_INNER})
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.facade" and entry["carrier_line"] == 35, entry
+    assert entry["chain"] == ["fx.Svc.mid", "fx.Inner.leaf"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.facade line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_chain_threading_a_project_sam_pair_is_placed(tmp_path):
+    """Tails B2 (§5): the A2 composition — the resolved ``(Handler, handle)`` pair threads the chain to the
+    invoking ``serve`` terminal."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.fwd(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_FWD_SVC, "Handler.java": HANDLER_IFACE})
+    rows = _typed_at(root, "fx", 35)
+    assert [(t["type"], t["index"]) for t in rows] == [("fx.Handler", 0)], rows
+    (entry,) = _s0d_placed(root)
+    assert (entry["sam"], entry["type"]) == ("handle", "fx.Handler"), entry
+    assert entry["chain"] == ["fx.Svc.serve"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.fwd line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_chain_whose_hop_binds_the_invoking_overload_is_placed(tmp_path):
+    """Tails B2 (§5): per-hop overload binding — the hop ``qtarget``-binds the invoking ``hop(Consumer,
+    boolean)`` overload beside the storing one, and the chain places through it."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_HOP_SVC})
+    assert _b1_sigs(root, "fx", "hop") == ["fx.Svc.hop/2:java.util.function.Consumer,boolean",
+                                           "fx.Svc.hop/2:java.util.function.Supplier,boolean"]
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.hop/2:java.util.function.Consumer,boolean",
+                                 "fx.Svc.mid/1:java.util.function.Consumer"], entry
+    assert entry["chain"] == ["fx.Svc.hop"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.mid line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_chain_whose_hop_set_holds_a_storing_override_is_unplaced(tmp_path):
+    """Tails B2 (§5): the chain dispatch veto — the hop target's dispatch set holds the storing ``Sub.leaf``
+    override beside the invoking ``Inner.leaf``, so every member cannot prove and the chain is refused. The
+    only delta from the placing mid→leaf tree is the subclass."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_MID_SVC, "Inner.java": CHAIN_INNER, "Sub.java": CHAIN_SUB_STORES})
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "mid" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_chain_whose_terminal_never_invokes_is_unplaced(tmp_path):
+    """Tails B2 (§5): the classic, one hop down — the forwarded-to leaf never invokes, so the chain is refused."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_MID_DEAD_SVC, "Dead.java": CHAIN_DEAD})
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "mid" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_chain_forwarding_a_different_value_is_unplaced(tmp_path):
+    """Tails B2 (§5): the link is the parameter itself or nothing — the façade forwards a field, so no hop
+    links and the chain is refused."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_MID_OTHER_SVC, "Inner.java": CHAIN_INNER})
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "mid" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_self_forwarding_chain_is_unplaced(tmp_path):
+    """Tails B2 (§5): the cycle guard — ``mid`` calling ``mid`` with its parameter repeats the target, so the
+    chain is refused. Completing is the termination pin: no timeout."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_SELF_SVC})
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "mid" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_three_hop_chain_is_unplaced(tmp_path):
+    """Tails B2 (§5): the bound, pinned as a number — three proven hops refuse where two place. The region
+    bound cuts past the second hop, and the refusal names the cut."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.a(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_THREE_SVC, "Term.java": CHAIN_TERM})
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing these facts place within two calls of doKexNegotiation is published" in got.missing, got.missing
+    assert "the calls past it are b's call to c3 at line 9" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_chain_through_a_merged_only_multi_arg_hop_is_unplaced(tmp_path):
+    """Tails B2 (§5): §3.1's rule per hop — under the mismatch layout the hop binds nothing (the canary's row
+    is absent, proving it) while two side-table rows share its key, so the hop gate refuses and the chain is
+    refused. Both overloads invoke, so the refusal is the gate's alone."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.fwd(x -> kexState.set("RUN"));\n' + CANARY_SITE + REGISTER),
+        "Svc.java": CHAIN_MHOP_SVC, "Helper.java": CHAIN_MHOP_HELPER, "Canary.java": CANARY},
+        package="fx.sub", under=MISMATCH_DIR)
+    hops = [c for f in extract(root)["functions"] if f["q"] == "fx.sub.Svc.fwd" for c in f["calls"]
+            if c.get("method") == "hop"]
+    assert len(hops) == 1 and hops[0]["qtarget"] is None, hops
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    assert _b1_sigs(root, "fx.sub", "hop", cls="Helper") == [
+        "fx.sub.Helper.hop/2:java.util.function.Consumer,boolean",
+        "fx.sub.Helper.hop/2:java.util.function.Consumer,java.lang.Object"]
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_chain_threading_a_default_carrying_sam_is_placed(tmp_path):
+    """Tails B2 (§5): the dispatch-argument control — the project SAM carrying a default of another name still
+    proves single, so the threaded terminal places."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.fwd(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_FWD_SVC, "Handler.java": HANDLER_DEFAULT_IFACE})
+    (entry,) = _s0d_placed(root)
+    assert (entry["sam"], entry["type"]) == ("handle", "fx.Handler"), entry
+    assert entry["chain"] == ["fx.Svc.serve"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.fwd line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_chain_through_an_executor_handoff_is_unplaced_and_named(tmp_path):
+    """Tails B2 (§5): the hand-off ends the chain — ``pool.execute(c)`` records no start row and no call row,
+    no chain crosses it, and the unplaced clause names the body."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.mid(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": CHAIN_EXEC_SVC})
+    assert extract(root).get("starts", []) == []
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "mid" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_chain_inside_a_placed_body_places_both(tmp_path):
+    """Tails B2 (§5, Q4): nesting × chaining composed — the chain places the inner body, the nesting unit walks
+    the outer one, and both placements read on the path."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.supply(() -> {\n"
+        '            svc.mid(x -> kexState.set("RUN"));\n'
+        "            return null;\n"
+        "        });\n" + REGISTER),
+        "Svc.java": CHAIN_NEST_SVC, "Inner.java": CHAIN_INNER})
+    entries = _s0d_placed(root)
+    assert len(entries) == 2, entries
+    outer, inner = entries
+    assert outer["carrier"] == "fx.Svc.supply" and "chain" not in outer, outer
+    assert inner["carrier"] == "fx.Svc.mid" and inner["chain"] == ["fx.Inner.leaf"], inner
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.supply line 35, "
+            "with the body at line 36 placed at Svc.mid line 36, "
+            "before the listener registration at line 39") in got.evidence, got.evidence
+
+
+def test_a_direct_entry_stands_over_a_chain_entry_when_direct_is_first(tmp_path):
+    """Tails B2 C1 (review F1): ``leaf`` then ``mid`` on one line with the same method-ref body — the chain leg
+    never unplaces the standing direct entry, so the body is placed once, at the leaf."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.leaf(this::publishRun); svc.mid(this::publishRun);\n" + REGISTER).replace(
+        "    public void close() {", CONSUMER_HELPER + "    public void close() {"),
+        "Svc.java": CHAIN_DIRECT_SVC, "Inner.java": CHAIN_INNER})
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.leaf" and entry["carrier_line"] == 35, entry
+    assert entry["body"] == "fx.KexSession.publishRun" and "chain" not in entry, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRun, "
+            "which doKexNegotiation reaches through leaf at line 35, "
+            "with the body publishRun placed at Svc.leaf line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_direct_entry_stands_over_a_chain_entry_when_chain_is_first(tmp_path):
+    """Tails B2 C1 (review F1): ``mid`` then ``leaf`` on one line with the same method-ref body — the standing
+    chain entry yields to the direct entry (no contest to neither), so the body is placed once, at the leaf."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.mid(this::publishRun); svc.leaf(this::publishRun);\n" + REGISTER).replace(
+        "    public void close() {", CONSUMER_HELPER + "    public void close() {"),
+        "Svc.java": CHAIN_DIRECT_SVC, "Inner.java": CHAIN_INNER})
+    (entry,) = _s0d_placed(root)
+    assert entry["carrier"] == "fx.Svc.leaf" and entry["carrier_line"] == 35, entry
+    assert entry["body"] == "fx.KexSession.publishRun" and "chain" not in entry, entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in publishRun, "
+            "which doKexNegotiation reaches through leaf at line 35, "
+            "with the body publishRun placed at Svc.leaf line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
 
 
 def test_a_body_nested_inside_a_placed_body_is_named_and_not_counted(tmp_path):
@@ -4954,9 +5746,10 @@ def test_s0d_a_site_binding_the_invoking_overload_is_placed(tmp_path):
 def test_s0d_a_site_binding_the_storing_overload_is_unplaced(tmp_path):
     """S0-d (−): all five hold and the site binds overload S — unplaced and refused.
 
-    The two-argument site never reaches the join (condition (1), as §5.6); the S row is recorded holding
-    the store and no invoke. The refusal names the call (the merged sentence, as §5.3) while the test names
-    the overload through the ``qtarget``."""
+    The two-argument site reaches the join under tails B1's condition (1) and is refused by the invocation
+    proof (the S row holds the store and no invoke), where before B1 condition (1) refused it (as §5.6). The
+    refusal names the call (the merged sentence, as §5.3) while the test names the overload through the
+    ``qtarget``."""
     root = ftree(tmp_path, {"KexSession.java": _handed_session(
         "        svc.run(() -> kexState.set(\"RUN\"), true);\n" + REGISTER),
         "Svc.java": S0D_SVC})
