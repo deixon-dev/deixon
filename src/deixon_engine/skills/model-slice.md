@@ -84,8 +84,10 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - You MAY delete any generated element the property does not need: a variable, a constant, a placeholder action.
   A regeneration merged onto your spec (write=True) does not add back a variable or constant your spec does not
   declare, nor one whose `@code` target your own variable already models; it lists each under `skipped`. A
-  deleted placeholder action comes back on such a merge (`FALSE`, `@not-checked`), modelling nothing and
-  changing no verdict once one action is yours; delete it again or leave it.
+  deleted placeholder action stays deleted on such a merge — and is listed under `skipped` too — when your spec
+  holds elements of yours and the last generation is on record (it is, from the first write on); otherwise the
+  placeholder comes back (`FALSE`, `@not-checked`), modelling nothing and changing no verdict once one action is
+  yours.
 - `PlaceholderRefused`: `module_check`, `review_diff`, interface rechecks, `verify_external_finding` and
   `verify_fix` refuse a clean verdict on a skeleton with no action of yours (each still a `FALSE` placeholder or
   a generated transition, a split of one included); `tla_check` only reports the count. An action you write that

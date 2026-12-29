@@ -2299,7 +2299,8 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
     checker's word, and ``confirmation`` carries the schedule a static confirmation recorded (or
     ``None``). Nothing is run against the user's code: these are model/static checks only.
     With ``require_written`` (``verify_external_finding`` and ``verify_fix`` pass it), a clean TLA+ run on an
-    unwritten skeleton is refused (``require_agent_action``) on both routes, never read as "refuted".
+    unwritten skeleton is refused (``require_agent_action``) on both routes, never read as "refuted"; a clean
+    Alloy run on an unwritten model is refused the same way.
     """
     if problems:
         raise Refusal(f"checkers unavailable: {'; '.join(problems[:3])}")
@@ -2312,6 +2313,9 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
             return {"evidence": P.evidence(level="model-level"),
                     "verdict": "violated", "confirmation": None,
                     "reasons": ["an Alloy counterexample exists (model-level)"]}
+        if require_written:
+            from ..skeleton.tla import require_agent_action
+            require_agent_action(mpath, "clean")
         return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
                 "confirmation": None, "reasons": ["no Alloy counterexample found"]}
     if spec and cfg:
@@ -2339,7 +2343,10 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
                 if require_written and verdict == "clean":
                     from ..skeleton.tla import require_agent_action
                     require_agent_action(module, "clean")
-                return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                if verdict == "clean":
+                    return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                            "confirmation": conf, "reasons": conf.get("reasons") or []}
+                return {"evidence": P.evidence(level="uncertain"), "verdict": verdict or "unknown",
                         "confirmation": conf, "reasons": conf.get("reasons") or []}
         v, run = check_tla(str(module), str(cpath), profile="none", neighbours={})
         outcome = str(getattr(v, "outcome", ""))
@@ -5136,7 +5143,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             out["note"] = ("one skeleton for the whole bundle; for a slice pass slice= (or functions= and module=): "
                            "one spec per slice")
         if write:
-            from ..skeleton.regen import pending_revisits, require_preserved, write_snapshot
+            from ..skeleton.regen import pending_revisits, read_last_gen, require_preserved, write_last_gen
+            from ..skeleton.regen import write_snapshot
             path = module_spec_dir(index, b) / f"{sk.name}.tla"
             # Read the revisit store before anything is written: a store nothing can read is a refusal
             # body, and a refusal that came after the spec was rewritten would leave this regen's output
@@ -5153,9 +5161,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     mp = path.parent / "mapping.json"
                     old_mapping = json.loads(mp.read_text()) if mp.exists() else None
                     res = merge(path.read_text(), sk.text, index, old_mapping,
-                                canonical=facts.canonical if facts is not None else None)
+                                canonical=facts.canonical if facts is not None else None,
+                                last_gen=read_last_gen(root, path))
                     path.write_text(res.text)
                     write_snapshot(root, path, res.text)
+                    write_last_gen(root, path, sk.text)
                     from ..skeleton.regen import update_pending_revisits
                     pending = update_pending_revisits(path, res.text, res.revisit, old_mapping, index)
                     from ..skeleton.tla import refresh_mapping
@@ -5167,6 +5177,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 else:
                     path.write_text(sk.text)
                     write_snapshot(root, path, sk.text)
+                    write_last_gen(root, path, sk.text)
                     from ..skeleton.tla import record_mapping
                     (path.parent / "mapping.json").write_text(
                         json.dumps(record_mapping(sk.text, index), indent=1, sort_keys=True))

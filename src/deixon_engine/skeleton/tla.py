@@ -2854,7 +2854,8 @@ class PlaceholderRefused(Refusal):
 def require_agent_action(module: str | Path, outcome: str) -> None:
     """Refuse a clean verdict on an unwritten skeleton (``survey.coverage.is_unwritten``): a spec tagged
     ``@origin generated`` with no agent action. A violation flows (a found bug reports); a spec written by hand
-    (no ``@origin generated``) is exempt, as ``require_classified`` exempts specs without the TODO marker."""
+    (no ``@origin generated``) is exempt, as ``require_classified`` exempts specs without the TODO marker. An
+    unwritten Alloy model (``survey.coverage.is_unwritten_alloy``) is refused the same way."""
     if outcome != "clean":
         return
     from ..survey.coverage import is_unwritten, placeholder_census
@@ -2862,6 +2863,21 @@ def require_agent_action(module: str | Path, outcome: str) -> None:
         text = Path(module).read_text()
     except OSError:
         return                          # unreadable paths are the caller's error
+    if Path(module).suffix == ".als":
+        from ..survey.coverage import alloy_generated_count, is_unwritten_alloy
+        if not is_unwritten_alloy(text):
+            return
+        name = Path(module).name
+        count = alloy_generated_count(text)
+        if count:
+            raise PlaceholderRefused(
+                f"cannot claim clean: {name} descends from a generator and no element in it is the agent's "
+                f"({count} generated elements): add an element of yours, or retag a generated one `@origin "
+                "agent` once it models what the property needs")
+        raise PlaceholderRefused(
+            f"cannot claim clean: {name} descends from a skeleton (its header line) and no element in it is "
+            "the agent's (no `@origin` tags: it was generated before element tagging): add an element of "
+            "yours, or retag a generated one `@origin agent` once it models what the property needs")
     c = placeholder_census(text)
     if not c.generated or not is_unwritten(text):
         return
@@ -2907,13 +2923,17 @@ def unmarked_deltas(existing: str, snapshot: str) -> list[str]:
 
 
 def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | None = None,
-          canonical=None) -> MergeResult:
+          canonical=None, last_gen: str | None = None) -> MergeResult:
     """``generated`` merged onto ``existing`` (see the module docstring). Once the agent owns elements of the spec
     (any ``@origin agent``), a generated VARIABLE or CONSTANT the spec does not declare is not added (the agent
     deleted it, or modelled the state another way; TLC would refuse a variable Init leaves unset), nor is a
     generated variable whose ``@code`` target a variable of the agent's already models (``canonical`` maps a
     resolved symbol to the one object it names, e.g. the concurrency facts' ``canonical`` for aliases); each is
-    listed in ``skipped``. A generated definition that uses a declaration left out goes with it."""
+    listed in ``skipped``. A generated definition that uses a declaration left out goes with it. With
+    ``last_gen`` (the bytes the previous generation produced), a generated placeholder the last generation held
+    and the spec no longer defines is not re-added when the spec has agent elements — the agent deleted it —
+    and is listed in ``skipped``; without the record, or when the name is new to this generation, the
+    fail-safe direction is to add."""
     old = read_module(existing)
     gen = read_module(generated)
     skipped: list[str] = []
@@ -2977,6 +2997,25 @@ def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | N
             if done:
                 skipped.append(f"{n}: a placeholder for {', '.join(d.tags.code)}, which an agent definition "
                                "already models")
+    if last_gen is not None and (agent_defs or agent_decls):
+        from ..survey.coverage import is_placeholder
+        try:
+            had = set(read_module(last_gen).definitions)
+        except Exception:  # noqa: BLE001 - a corrupt record grandfathers: the fail-safe direction is to add
+            had = set()
+        have = set(old.variables) | set(old.constants) | set(old.definitions)
+        for n, d in gen.definitions.items():
+            if n in agent_defs or not is_placeholder(d.body or "", d.tags):
+                continue
+            if d.tags.origin == "agent":
+                continue              # the generation's own agent element: never a generated placeholder
+            if d.tags.code and set(d.tags.code) <= modelled:
+                continue              # the modelled rule above owns it, with its sentence
+            if n not in had or n in have:
+                continue
+            text, done = _drop_definition(text, n)
+            if done:
+                skipped.append(f"{n}: a placeholder your spec no longer defines (deleted); not added back")
     for n in sorted(set(gen.definitions) & agent_decls):
         text, done = _drop_definition(text, n)
         if done:
