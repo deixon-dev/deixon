@@ -1,0 +1,48 @@
+{
+  "sha": "d936ba6",
+  "gates": {
+    "11.1": {
+      "rows": 7,
+      "green": 7,
+      "missing": [],
+      "red": [],
+      "ok": true
+    },
+    "11.2": {
+      "rows": 14,
+      "green": 14,
+      "missing": [],
+      "red": [],
+      "ok": true
+    },
+    "11.4-A": {
+      "rows": 3,
+      "green": 3,
+      "missing": [],
+      "red": [],
+      "ok": true
+    },
+    "11.4-B": {
+      "rows": 3,
+      "green": 3,
+      "missing": [],
+      "red": [],
+      "ok": true
+    },
+    "11.6-A": {
+      "rows": 11,
+      "green": 11,
+      "missing": [],
+      "red": [],
+      "ok": true
+    },
+    "11.6-B": {
+      "rows": 8,
+      "green": 8,
+      "missing": [],
+      "red": [],
+      "ok": true
+    }
+  },
+  "all_green": true
+}
