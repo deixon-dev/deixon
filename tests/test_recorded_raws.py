@@ -520,6 +520,7 @@ RECORDED = {
      "held": [],
      "line": 26,
      "method": "stow",
+     "qtarget": "quarry.Book.stow/0:",
      "recv": "self",
      "rtype": null,
      "status": "proj",
@@ -534,6 +535,7 @@ RECORDED = {
      "held": [],
      "line": 27,
      "method": "size",
+     "qtarget": null,
      "recv": {
       "escapes": false,
       "local": "quarry.Book.viaList#xs",
@@ -576,6 +578,181 @@ RECORDED = {
   ]
  },
  "language": "java",
+ "overload_rows": [
+  {
+   "accesses": [
+    {
+     "construction": true,
+     "final": false,
+     "held": [],
+     "line": 10,
+     "recv": "self",
+     "rw": "write",
+     "state": "quarry.Book.tally",
+     "static": false,
+     "sync": false,
+     "value": "null",
+     "via": "attribute",
+     "volatile": false
+    }
+   ],
+   "calls": [],
+   "class": "quarry.Book",
+   "end": 11,
+   "file": "src/quarry/Book.java",
+   "kind": "constructor",
+   "module": "quarry.Book",
+   "q": "quarry.Book.<init>/0:",
+   "start": 9,
+   "typed_args": []
+  },
+  {
+   "accesses": [
+    {
+     "construction": false,
+     "final": true,
+     "held": [],
+     "line": 20,
+     "recv": "self",
+     "rw": "read",
+     "state": "quarry.Book.seal",
+     "static": false,
+     "sync": false,
+     "via": "attribute",
+     "volatile": false
+    },
+    {
+     "construction": false,
+     "final": false,
+     "held": [
+      "quarry.Book.seal"
+     ],
+     "line": 21,
+     "recv": "self",
+     "rw": "read",
+     "state": "quarry.Book.tally",
+     "static": false,
+     "sync": false,
+     "via": "attribute",
+     "volatile": false
+    }
+   ],
+   "calls": [],
+   "class": "quarry.Book",
+   "end": 23,
+   "file": "src/quarry/Book.java",
+   "kind": "method",
+   "module": "quarry.Book",
+   "q": "quarry.Book.peek/0:",
+   "start": 19,
+   "typed_args": []
+  },
+  {
+   "accesses": [
+    {
+     "construction": false,
+     "final": true,
+     "held": [],
+     "line": 14,
+     "recv": "self",
+     "rw": "read",
+     "state": "quarry.Book.seal",
+     "static": false,
+     "sync": false,
+     "via": "attribute",
+     "volatile": false
+    },
+    {
+     "construction": false,
+     "final": false,
+     "held": [
+      "quarry.Book.seal"
+     ],
+     "line": 15,
+     "recv": "self",
+     "rw": "read",
+     "state": "quarry.Book.tally",
+     "static": false,
+     "sync": false,
+     "via": "attribute",
+     "volatile": false
+    },
+    {
+     "construction": false,
+     "final": false,
+     "held": [
+      "quarry.Book.seal"
+     ],
+     "line": 15,
+     "recv": "self",
+     "rw": "write",
+     "state": "quarry.Book.tally",
+     "static": false,
+     "sync": false,
+     "value": "?",
+     "via": "attribute",
+     "volatile": false
+    }
+   ],
+   "calls": [],
+   "class": "quarry.Book",
+   "end": 17,
+   "file": "src/quarry/Book.java",
+   "kind": "method",
+   "module": "quarry.Book",
+   "q": "quarry.Book.stow/0:",
+   "start": 13,
+   "typed_args": []
+  },
+  {
+   "accesses": [],
+   "calls": [
+    {
+     "arg": false,
+     "args": [],
+     "at": "26:9",
+     "held": [],
+     "line": 26,
+     "method": "stow",
+     "qtarget": "quarry.Book.stow/0:",
+     "recv": "self",
+     "rtype": null,
+     "status": "proj",
+     "targets": [
+      "quarry.Book.stow"
+     ],
+     "text": "stow()"
+    },
+    {
+     "arg": false,
+     "at": "27:19",
+     "held": [],
+     "line": 27,
+     "method": "size",
+     "qtarget": null,
+     "recv": {
+      "escapes": false,
+      "local": "quarry.Book.viaList#xs",
+      "values": [
+       "param:quarry.Book.viaList#0"
+      ]
+     },
+     "rtype": "java.util.List",
+     "status": "ext",
+     "targets": [],
+     "text": "xs.size()"
+    }
+   ],
+   "class": "quarry.Book",
+   "end": 28,
+   "file": "src/quarry/Book.java",
+   "kind": "method",
+   "module": "quarry.Book",
+   "q": "quarry.Book.viaList/1:java.util.List",
+   "start": 25,
+   "typed_args": []
+  }
+ ],
  "params": {
   "src/quarry/Book.java": [
    {

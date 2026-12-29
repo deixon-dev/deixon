@@ -4245,6 +4245,405 @@ def test_a_predicate_carrier_invoked_inline_is_published(tmp_path):
             "before the listener registration at line 36") in got.evidence, got.evidence
 
 
+# -- S0-d: per-overload rows, qualified end to end (0.8.0) -------------------------------------------
+#: the S0-d carrier: overload I (``run(Runnable)``) invokes its parameter, overload S
+#: (``run(Runnable, boolean)``) stores it. ``Runnable`` is ``java.lang``: no import, both qualify.
+S0D_SVC = """package {pkg};
+public class Svc {
+    private Object held;
+    public void run(Runnable update) {
+        update.run();
+    }
+    public void run(Runnable update, boolean flag) {
+        held = update;
+    }
+}
+"""
+
+#: C1 (no split): both overloads invoke — the site binds either, placement is the shared behaviour.
+S0D_C1_SVC = """package {pkg};
+public class Svc {
+    public void run(Runnable update) {
+        update.run();
+    }
+    public void run(Runnable update, boolean flag) {
+        update.run();
+    }
+}
+"""
+
+
+def _s0d_unread_session(body: str) -> str:
+    """The handed session with a second state nothing reads (C5): the field shifts the publisher body to 36."""
+    out = _handed_session(body).replace(
+        'private final AtomicReference<String> kexState = new AtomicReference<>("DONE");',
+        'private final AtomicReference<String> kexState = new AtomicReference<>("DONE");\n'
+        '    private final AtomicReference<String> unread = new AtomicReference<>("DONE");')
+    assert out.splitlines()[35].strip() == body.splitlines()[0].strip(), "the C5 body starts at line 36"
+    return out
+
+
+def _s0d_owner(root, package: str, line: int) -> dict:
+    """The publisher's carrier call row at ``line``: the owner ``placed_bodies`` pairs."""
+    from deixon_engine.index.java import extract
+    fn = f"{package}.KexSession.doKexNegotiation"
+    calls = [c for f in extract(root)["functions"] if f["q"] == fn for c in f["calls"]]
+    owners = [c for c in calls if c.get("line") == line and c.get("status") == "proj"
+              and c.get("method") == "run"]
+    assert len(owners) == 1, [(c.get("line"), c.get("method"), c.get("status")) for c in calls]
+    return owners[0]
+
+
+def _s0d_sigs(root, package: str) -> list:
+    """The carrier's overload signatures as qualified keys, in side-table order."""
+    from deixon_engine.index.java import extract
+    return sorted(r["q"] for r in extract(root).get("overload_rows", [])
+                  if r["q"].startswith(f"{package}.Svc.run/"))
+
+
+def _s0d_row(root, key: str) -> dict:
+    """One side-table row by qualified key."""
+    from deixon_engine.index.java import extract
+    (row,) = [r for r in extract(root).get("overload_rows", []) if r["q"] == key]
+    return row
+
+
+def _s0d_placed(root) -> list:
+    """The ``placed_bodies`` entries, read off the extractor's output through the facts join."""
+    from deixon_engine.index.java import extract
+    from deixon_engine.facts import raw as raw_mod
+    return raw_mod._Raw(extract(root), root).placed_bodies()
+
+
+def _s0d_answers(module, root, package: str):
+    """The obligations through a (possibly mutant) ``raw`` module: extract, build inputs, decide."""
+    from deixon_engine.index.java import JAR, extract
+    inputs = module.inputs_from_raw(extract(root, JAR), root)
+    actors = {k: f"{package}.KexSession.{v}" for k, v in
+              (("entry", "messageReceived"), ("publisher", "doKexNegotiation"),
+               ("writer", "performKexNegotiation"), ("sink", "handleKexMessage"))}
+    return {o.id: o for o in facts_mod.from_inputs(inputs, actors, root=root,
+                                                   sink_line=_fsink_line(root, package))}
+
+
+def test_s0d_a_site_binding_the_invoking_overload_is_placed(tmp_path):
+    """S0-d (+): all five hold and the site binds overload I — placement follows the overload called.
+
+    Records the two signatures, the site's ``qtarget``, the side-table row read (the entry's dispatch)
+    and the verdict. The carrier sentence stays merged: the qualified bind is in the rows, not the words."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/1:java.lang.Runnable")["calls"]] == ["run"]
+    assert _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"] == []
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    assert entry["carrier"] == "fx.Svc.run", entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through run at line 35, "
+            "with the body at line 35 placed at Svc.run line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_s0d_a_site_binding_the_storing_overload_is_unplaced(tmp_path):
+    """S0-d (−): all five hold and the site binds overload S — unplaced and refused.
+
+    The two-argument site never reaches the join (condition (1), as §5.6); the S row is recorded holding
+    the store and no invoke. The refusal names the call (the merged sentence, as §5.3) while the test names
+    the overload through the ``qtarget``."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    assert _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"] == []
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_s0d_c1_unanimous_overloads_place_through_the_bound_row(tmp_path):
+    """C1 (no split): both overloads invoke — the site binds I and placement is the shared behaviour."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_C1_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/1:java.lang.Runnable")["calls"]] == ["run"]
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"]] == ["run"]
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.run line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_s0d_c2_an_unproven_bind_reads_merged(tmp_path):
+    """C2 (solver fails): the site's target overload is unproven — ``qtarget`` null, merged behaviour.
+
+    Under the mismatch layout the solver fires nothing (the canary's row is absent, proving it); the split
+    arities prove no fallback row either, so the merged path finds no type and refuses. The residual stays
+    open for this site in the merged sense only — disclosed here, not closed."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + CANARY_SITE + REGISTER),
+        "Svc.java": S0D_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    assert _s0d_owner(root, "fx.sub", 35)["qtarget"] is None
+    assert _typed_at(root, "fx.sub", 35) == []
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_s0d_c3_binding_the_invoker_again_places(tmp_path):
+    """C3 (site binds the invoker): the (+)-shaped control — the C3 negation IS the (+)-shape, kept so every
+    conjunct has its skeleton. Same tree as (+), asserted through the bind it records."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+
+
+def test_s0d_c4_a_body_publishing_nothing_passes_without_placement(tmp_path):
+    """C4 (no publication): the body publishes nothing — the direct write passes, placement irrelevant."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        kexState.set(\"RUN\");\n"
+        "        svc.run(() -> {}, true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 36)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation at line 35, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+    assert "placed at" not in got.evidence, got.evidence
+
+
+def test_s0d_c5_an_unread_publication_is_unplaced(tmp_path):
+    """C5 (read side misaligns): the body publishes a state nothing reads — unplaced and refused.
+
+    The S-bind already unplaces the site (condition (1)), so the misaligned read cannot move the verdict;
+    it is recorded structurally instead — nothing outside the publication line reads the state."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _s0d_unread_session(
+        "        svc.run(() -> unread.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 36)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    raw = extract(root)
+    other_reads = [a["line"] for f in raw["functions"] for a in f["accesses"]
+                   if a["rw"] == "read" and a["state"] == "fx.KexSession.unread" and a["line"] != 36]
+    assert other_reads == [], other_reads
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def _probe_s0d_positive_places_through_the_qualified_row(module, context) -> None:
+    """The (+) test's own assertion: placed, through the I row, with the pass verdict."""
+    from deixon_engine.index.java import JAR, extract
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    entries = module.inputs_from_raw(extract(root, JAR), root).facts._derived["placed_bodies"]
+    assert len(entries) == 1, entries
+    assert entries[0]["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entries[0]
+    got = _s0d_answers(module, root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+
+
+def _probe_s0d_negative_refuses_unbound(module, context) -> None:
+    """The (−) verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c1_places_unbound(module, context) -> None:
+    """The C1 verdict without the I-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_C1_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c2_refuses_bound(module, context) -> None:
+    """The C2 verdict with a bound site: it must fail, so the null bind is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + CANARY_SITE + REGISTER),
+        "Svc.java": S0D_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx.sub", 35)["qtarget"] is not None
+
+
+def _probe_s0d_c3_places_unbound(module, context) -> None:
+    """The C3 verdict without the I-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c4_passes_unbound(module, context) -> None:
+    """The C4 verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        kexState.set(\"RUN\");\n"
+        "        svc.run(() -> {}, true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 36)["qtarget"] is None
+
+
+def _probe_s0d_c5_refuses_unbound(module, context) -> None:
+    """The C5 verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _s0d_unread_session(
+        "        svc.run(() -> unread.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx", 36)["qtarget"] is None
+
+
+S0D_QTARGET_IGNORED = Mutation(
+    name="the qualified bind unread (the S0-d positive merged again)",
+    target="raw",
+    old='                qt = owner.get("qtarget")\n',
+    new='                qt = None\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_DISPATCH_MERGED = Mutation(
+    name="the qualified dispatch dropped (merged dispatch at a bound site)",
+    target="raw",
+    old='                    targets = self._dispatch_qualified(owner["targets"][0], qualifier)\n',
+    new='                    targets = self.dispatch(owner["targets"])\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_SIDETABLE_TYPED_DROPPED = Mutation(
+    name="the side-table typed rows dropped (the S0-d positive unplaced)",
+    target="raw",
+    old=('                    typed_here = [t for row in self.overload_rows.values()\n'
+         '                                  for t in row.get("typed_args", [])]\n'),
+    new='                    typed_here = []\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_NEGATIVE_BIND = Mutation(
+    name="the storing bind unrecorded (the S0-d negative refuses unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_a_site_binding_the_storing_overload_is_unplaced",
+    probe=_probe_s0d_negative_refuses_unbound,
+    kind="weakening",
+)
+
+S0D_C1_BIND = Mutation(
+    name="the invoking bind unrecorded (C1 places unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c1_unanimous_overloads_place_through_the_bound_row",
+    probe=_probe_s0d_c1_places_unbound,
+    kind="weakening",
+)
+
+S0D_C2_BIND = Mutation(
+    name="the unproven bind bound (C2 refuses bound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c2_an_unproven_bind_reads_merged",
+    probe=_probe_s0d_c2_refuses_bound,
+    kind="weakening",
+)
+
+S0D_C3_BIND = Mutation(
+    name="the invoking bind unrecorded (C3 places unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c3_binding_the_invoker_again_places",
+    probe=_probe_s0d_c3_places_unbound,
+    kind="weakening",
+)
+
+S0D_C4_BIND = Mutation(
+    name="the storing bind unrecorded (C4 passes unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c4_a_body_publishing_nothing_passes_without_placement",
+    probe=_probe_s0d_c4_passes_unbound,
+    kind="weakening",
+)
+
+S0D_C5_BIND = Mutation(
+    name="the storing bind unrecorded (C5 refuses unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c5_an_unread_publication_is_unplaced",
+    probe=_probe_s0d_c5_refuses_unbound,
+    kind="weakening",
+)
+
+S0D_MUTATIONS = [
+    S0D_QTARGET_IGNORED,
+    S0D_DISPATCH_MERGED,
+    S0D_SIDETABLE_TYPED_DROPPED,
+    S0D_NEGATIVE_BIND,
+    S0D_C1_BIND,
+    S0D_C2_BIND,
+    S0D_C3_BIND,
+    S0D_C4_BIND,
+    S0D_C5_BIND,
+]
+
+
+@pytest.mark.parametrize("row", S0D_MUTATIONS, ids=[row.name for row in S0D_MUTATIONS])
+def test_every_mutation_of_the_overload_rows_fails_the_named_test(row, tmp_path):
+    """Rule 12, for the overload joins: one qualified read removed, and the named test must go red under it.
+
+    The probe is the named test's own assertion, and it runs twice: it must pass on the shipped module, so a probe
+    that fails whatever the code says cannot stand in for a mutation, and it must raise under the mutant. ``measure``
+    refuses a row whose patch no longer matches exactly once."""
+    assert row.test in _definitions(_this_modules_source()), \
+        f"{row.name} names no test in this module: {row.test}"
+    verdict = measure(row, tmp_path / "mutation", {})
+    assert verdict.bit, verdict.detail
+
+
 def test_async_transport_reads_a_call_into_a_callee_that_blocks():
     """F4: a wait reached through a helper is a wait the publisher makes.
 

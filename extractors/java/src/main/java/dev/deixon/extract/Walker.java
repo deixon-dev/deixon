@@ -127,6 +127,8 @@ final class Walker {
         String cls;
         boolean ctor, clinit, startArg;
         String storing;                         // how the value an assignment stores is made
+        String overload;                        // the side-table key this walk's rows land on, null when merged-only
+        boolean ownBody = true;                 // false inside a nested lambda or class: its rows are its own rows
         Set<String> locals = new HashSet<>();
         final Map<String, Map<String, Object>> pendingLocks = new java.util.HashMap<>();   // lock() awaiting its unlock()
     }
@@ -161,6 +163,7 @@ final class Walker {
         for (BodyDeclaration<?> b : t.getMembers()) {
             if (b instanceof MethodDeclaration md) {
                 Ctx c = ctx(cls, cls + "." + md.getNameAsString(), "method", md, false, false);
+                c.overload = claimOverload(cls, md.getNameAsString(), md.getParameters(), md, "method");
                 c.fn.isPublic |= (md.isPublic() || (iface && !md.isPrivate())) && ci != null && ci.isPublic;
                 c.fn.isStatic = md.isStatic();
                 c.fn.declaresThrows = !md.getThrownExceptions().isEmpty();
@@ -182,6 +185,7 @@ final class Walker {
                 c.fn.publishesSelf = publishesSelf(md);
             } else if (b instanceof ConstructorDeclaration cd) {
                 Ctx c = ctx(cls, cls + ".<init>", "constructor", cd, true, false);
+                c.overload = claimOverload(cls, "<init>", cd.getParameters(), cd, "constructor");
                 c.fn.isPublic |= cd.isPublic() && ci != null && ci.isPublic;
                 c.fn.declaresThrows = !cd.getThrownExceptions().isEmpty();
                 cd.getParameters().forEach(p -> c.locals.add(p.getNameAsString()));
@@ -329,6 +333,44 @@ final class Walker {
         c.fn.end = Math.max(c.fn.end, n.getEnd().map(p -> p.line).orElse(0));
         if (clinit) c.fn.isStatic = true;
         return c;
+    }
+
+    private static final Set<String> PRIMITIVES =
+            Set.of("boolean", "byte", "char", "short", "int", "long", "float", "double", "void");
+
+    /** The side-table key this overload's walk claims ({@code cls.name/arity:params}), or null when a parameter
+     *  type cannot be qualified (merged-only) or a second span claims the key (poisoned, both merged-only). */
+    private String claimOverload(String cls, String name, List<Parameter> params, Node n, String kind) {
+        List<String> ps = new ArrayList<>();
+        for (Parameter p : params) {
+            String spelling = p.getType().asString();
+            if (p.isVarArgs() && !spelling.endsWith("[]")) spelling += "[]";
+            String t = overloadParam(spelling, file, cls);
+            if (t == null) return null;
+            ps.add(t);
+        }
+        String q = cls + "." + name + "/" + ps.size() + ":" + String.join(",", ps);
+        return m.overload(q, cls, file, kind, module, line(n), endLine(n)) == null ? null : q;
+    }
+
+    /** One parameter's key spelling: generics stripped (overloads differ by erasure), arrays kept (a scalar and an
+     *  array are different overloads), varargs as the array they are; null when the spelling cannot be qualified
+     *  (ambiguous or unknown: it could collide, so the overload stays merged-only). */
+    private String overloadParam(String spelling, String inFile, String using) {
+        String s = spelling.replaceAll("<.*", "").trim();
+        if (s.endsWith("...")) s = s.substring(0, s.length() - 3) + "[]";
+        int dims = 0;
+        while (s.endsWith("[]")) {
+            s = s.substring(0, s.length() - 2);
+            dims++;
+        }
+        if (PRIMITIVES.contains(s)) return s + "[]".repeat(dims);
+        if (s.contains(".") && (m.classes.containsKey(s) || s.startsWith("java."))) {
+            return s + "[]".repeat(dims);
+        }
+        String q = m.qualifyName(s, inFile, using);
+        if (q.equals(s) && !m.classes.containsKey(q)) return null;
+        return q + "[]".repeat(dims);
     }
 
     private static void collectLocals(Node n, Set<String> out) {
@@ -645,8 +687,9 @@ final class Walker {
         }
         List<String> targets = new ArrayList<>();
         String[] rtype = new String[1];
-        String status = resolveCall(mc, c, scope, targets, rtype);
-        call(c, ln, targets, status, mc.toString(), held, recv, false, rtype[0]);
+        String[] qt = new String[1];
+        String status = resolveCall(mc, c, scope, targets, rtype, qt);
+        call(c, ln, targets, status, mc.toString(), held, recv, false, rtype[0], qt[0]);
         c.fn.calls.get(c.fn.calls.size() - 1).put("method", name);
         c.fn.calls.get(c.fn.calls.size() - 1).put("at", at(mc));
         if ("proj".equals(status)) {                      // what each argument is, for the callee's parameters
@@ -711,12 +754,14 @@ final class Walker {
         if (args.stream().noneMatch(a -> a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) return;
         ResolvedMethodDeclaration rm = safe(mc::resolve);
         List<Model.Overload> candidates = null;   // the fallback's provable overloads, when the solver fails
+        String targetQ = null;                    // their merged target, whose rows the copies key on
         String targetCls = null, targetFile = null;   // the class and file their types are written in
         if (rm == null) {
             List<String> ts = new ArrayList<>();
-            if ("proj".equals(resolveCall(mc, c, mc.getScope().orElse(null), ts, new String[1])) && ts.size() == 1) {
+            if ("proj".equals(resolveCall(mc, c, mc.getScope().orElse(null), ts, new String[1], null)) && ts.size() == 1) {
                 candidates = provableOverloads(mc, c, ts.get(0));
                 if (candidates != null) {
+                    targetQ = ts.get(0);
                     targetCls = ts.get(0).substring(0, ts.get(0).lastIndexOf('.'));
                     targetFile = m.classes.get(targetCls).file;
                 }
@@ -753,6 +798,35 @@ final class Walker {
             r.put("function", c.fn.q);
             r.put("line", line(a));
             m.typedArgs.add(r);
+            if (rm != null) {
+                if (c.overload != null) {   // the caller's own row carries its rows
+                    Model.Fn o = m.overloadRows.get(c.overload);
+                    if (o != null) o.typedArgs.add(r);
+                }
+            } else {
+                copyFallback(r, targetQ, candidates, targetCls, targetFile);
+            }
+        }
+    }
+
+    /** The fallback row under each candidate overload's own key: the union proof holds for each member, so each
+     *  member carries the copy. A candidate whose parameters cannot be spelled is skipped (merged-only). */
+    private void copyFallback(Map<String, Object> r, String targetQ, List<Model.Overload> candidates,
+                              String targetCls, String targetFile) {
+        for (Model.Overload o : candidates) {
+            List<String> ps = new ArrayList<>();
+            for (String p : o.params) {
+                String t = overloadParam(p, targetFile, targetCls);
+                if (t == null) {
+                    ps = null;
+                    break;
+                }
+                ps.add(t);
+            }
+            if (ps == null) continue;
+            Model.Fn f = m.overloadForCopy(targetQ + "/" + ps.size() + ":" + String.join(",", ps), targetCls,
+                    targetFile);
+            if (f != null) f.typedArgs.add(r);
         }
     }
 
@@ -935,13 +1009,15 @@ final class Walker {
         return q;
     }
 
-    private String resolveCall(MethodCallExpr mc, Ctx c, Expression scope, List<String> targets, String[] rtype) {
+    private String resolveCall(MethodCallExpr mc, Ctx c, Expression scope, List<String> targets, String[] rtype,
+                               String[] qt) {
         String name = mc.getNameAsString();
         ResolvedMethodDeclaration rm = safe(mc::resolve);
         if (rm != null) {
             String decl = safe(() -> qname(rm.declaringType()));
             if (decl != null && m.classes.containsKey(decl)) {
                 targets.add(decl + "." + name);
+                if (qt != null) qt[0] = qualifiedBind(rm, decl, name);
                 return "proj";
             }
             if (decl != null) {
@@ -989,6 +1065,26 @@ final class Walker {
         return "unresolved";
     }
 
+    /** The overload the solver proved, as a side-table key ({@code decl.name/arity:params}), or null when a
+     *  parameter type cannot be spelled the way emission spells it. A candidate until
+     *  {@link Model#sealQualified} keeps it: the target's walk may not have arrived yet. */
+    private String qualifiedBind(ResolvedMethodDeclaration rm, String decl, String name) {
+        Integer n = safe(rm::getNumberOfParams);
+        if (n == null) return null;
+        Model.ClassInfo ci = m.classes.get(decl);
+        String inFile = ci == null ? file : ci.file;
+        List<String> ps = new ArrayList<>();
+        for (int k = 0; k < n; k++) {
+            final int i = k;
+            String t = safe(() -> rm.getParam(i).getType().describe());
+            if (t == null) return null;
+            String p = overloadParam(t, inFile, decl);
+            if (p == null) return null;
+            ps.add(p);
+        }
+        return decl + "." + name + "/" + n + ":" + String.join(",", ps);
+    }
+
     private String findMethod(String cls, String name, boolean skipSelf) {
         Set<String> seen = new HashSet<>();
         List<String> work = new ArrayList<>(List.of(cls));
@@ -1030,6 +1126,8 @@ final class Walker {
                 if (b instanceof MethodDeclaration md && md.getBody().isPresent()) {
                     Ctx a = new Ctx();
                     a.cls = c.cls;
+                    a.overload = c.overload;   // a typed-args row inside still attributes to the enclosing overload
+                    a.ownBody = false;         // its calls are its own rows, never the enclosing overload's
                     a.fn = m.fn(anon + "." + md.getNameAsString(), c.cls, file, "anonymous", module);
                     a.fn.anonType = m.classes.containsKey(type) ? type : m.qualifyName(oc.getType().getNameWithScope(), file, c.cls);
                     a.fn.start = Math.min(a.fn.start, line(md));
@@ -1168,6 +1266,8 @@ final class Walker {
         if (m.functions.containsKey(q)) return q;
         Ctx a = new Ctx();
         a.cls = c.cls;
+        a.overload = c.overload;   // a typed-args row inside still attributes to the enclosing overload
+        a.ownBody = false;         // its calls are its own rows, never the enclosing overload's
         a.fn = m.fn(q, c.cls, file, "lambda", module);
         a.fn.start = line(le);
         a.fn.end = le.getEnd().map(p -> p.line).orElse(a.fn.start);
@@ -1610,7 +1710,7 @@ final class Walker {
         if (e instanceof MethodCallExpr mc) {
             List<String> ts = new ArrayList<>();
             String[] rt = new String[1];
-            String status = resolveCall(mc, c, mc.getScope().orElse(null), ts, rt);
+            String status = resolveCall(mc, c, mc.getScope().orElse(null), ts, rt, null);
             if ("proj".equals(status) && ts.size() == 1) return "call:" + ts.get(0);
             if ("ext".equals(status) && rt[0] != null) {
                 // a library-typed call, with what its receiver is, so a view of a library object
@@ -2028,19 +2128,24 @@ final class Walker {
         r.put("construction", construction);
         if (rw.equals("write") && via.equals("attribute")) r.put("value", c.storing == null ? "?" : c.storing);
         c.fn.accesses.add(r);
+        if (c.overload != null && c.ownBody) {
+            Model.Fn o = m.overloadRows.get(c.overload);
+            if (o != null) o.accesses.add(r);
+        }
     }
 
     private void call(Ctx c, int line, List<String> targets, String status, String text, Set<String> held,
                       Object recv, boolean arg) {
-        call(c, line, targets, status, text, held, recv, arg, null);
+        call(c, line, targets, status, text, held, recv, arg, null, null);
     }
 
     private void call(Ctx c, int line, List<String> targets, String status, String text, Set<String> held,
-                      Object recv, boolean arg, String rtype) {
+                      Object recv, boolean arg, String rtype, String qtarget) {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("rtype", rtype);
         r.put("line", line);
         r.put("targets", new ArrayList<>(new TreeSet<>(targets)));
+        r.put("qtarget", qtarget);
         r.put("status", status);
         String t = text.replaceAll("\\s+", " ");
         r.put("text", t.length() > 120 ? t.substring(0, 120) : t);
@@ -2048,6 +2153,10 @@ final class Walker {
         r.put("recv", recv);
         r.put("arg", arg);
         c.fn.calls.add(r);
+        if (c.overload != null && c.ownBody) {
+            Model.Fn o = m.overloadRows.get(c.overload);
+            if (o != null) o.calls.add(r);
+        }
         switch (status) {
             case "proj", "arg" -> m.resolvedCalls++;
             case "ext" -> m.externalCalls++;
