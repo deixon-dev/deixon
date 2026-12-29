@@ -3882,13 +3882,15 @@ R17_UNSUBSCRIBE = _d7_session("""        sub.unsubscribe(listener);""",
                                       "    private Object listener = new Object();\n")
 assert "sub.unsubscribe(listener);" in R17_UNSUBSCRIBE
 
-#: R18 pins the static-combinator exclusion: genuinely deferred, but the callback is a non-first argument of a
-#: collision-prone verb. Moves only under its own design.
-R18_GUAVA_TRANSFORM = _d7_session("""        kexFuture = Futures.transform(f, v -> {
+#: R18's shape under its own design (R-02 Guava): the static combinator with the callback at its argument
+#: position registers, so the fixture reads as a bare statement — the assigned form would publish ``kexFuture``
+#: on the registration's own line — and the test below asserts the pass sentence.
+R18_GUAVA_TRANSFORM = _d7_session("""        Futures.transform(f, v -> {
             performKexNegotiation();
         }, pool);""", fields="    private Object f = new Object();\n"
                                     "    private Object pool = new Object();\n")
 assert "Futures.transform(f, v -> {" in R18_GUAVA_TRANSFORM
+assert "kexFuture = Futures" not in R18_GUAVA_TRANSFORM
 
 
 @requires_java
@@ -3912,10 +3914,647 @@ def test_unsubscribe_is_no_registration(tmp_path):
 
 
 @requires_java
-def test_a_guava_transform_is_no_registration(tmp_path):
-    """R18: the static-combinator shape stays out until its own design lands. Passes wrongly (or refuses for
-    another conjunct) if the verb is smuggled into the table."""
-    _d7_refused(R18_GUAVA_TRANSFORM, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+def test_a_guava_transform_registers_at_its_callback_position(tmp_path):
+    """R18, moved under its own design (R-02 Guava): the static combinator with the callback at its argument
+    position registers, and the subject reads are the registration's own. Refuses if the gate is dropped."""
+    got = _obligations(tree(tmp_path, R18_GUAVA_TRANSFORM))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "Futures.transform(" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+# -- R-02 registration follow-ups: subscribe+scheduler, Guava statics, complete-before (0.8.0) --------
+# The three items D7 left open (§3.2/§7), in the scope's listed order: a ``subscribe`` chained with a
+# scheduler call registers (bare ``subscribe`` and ``unsubscribe`` stay out); the ``Futures.`` static
+# combinators register with the callback at its argument position (R18 moves to the pass sentence above, the
+# instance ``addCallback`` keeps its bytes); and a carrier completed before the registration refuses, naming
+# the completion. Every fixture derives ``_d7_session`` the way R16–R18 do, so each verdict answers the
+# registration alone; each test also pins publish-before-assign, which item 3 must not move and items 1–2 move
+# only by the listener they newly find.
+
+#: The three cause sentences the complete-before branch refuses with, spelled out here rather than read from
+#: the fact: a byte that moves in any of them fails the rows that pin it.
+R02_COMPLETE_MISSING_BEFORE = \
+    "the carrier completes before the registration, so the completion is not a later event"
+R02_COMPLETE_MISSING_MAY = \
+    "the carrier may complete before the registration, so the completion may not be a later event"
+R02_COMPLETE_MISSING_SAMELINE = \
+    "the carrier is completed on the registration's own line, so the completion may not be a later event"
+
+
+def _r02_no_registration(source: str, tmp_path, missing) -> None:
+    """An R-02 negative's two pins: the byte-identical async-transport refusal, and publish-before-assign's
+    no-registration refusal beside it."""
+    _d7_refused(source, tmp_path, missing)
+    pb = _obligations(tree(tmp_path / "pba", source))["publish-before-assign"]
+    assert pb.passed is False, pb.evidence
+    assert pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+    assert pb.missing == PBA_NO_REGISTRATION_MISSING, pb.missing
+
+
+R02_SUB_FIELDS = "    private Object mono = new Object();\n    private Object sched = new Object();\n"
+
+R02_SUB_CHAIN = _d7_session("""        mono.subscribeOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_CHAIN
+
+R02_SUB_CHAIN_SPLIT = _d7_session("""        mono.subscribeOn(sched)
+            .subscribe(v -> {
+                performKexNegotiation();
+            });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched)\n            .subscribe(v -> {" in R02_SUB_CHAIN_SPLIT
+
+R02_SUB_PUBLISHON = _d7_session("""        mono.publishOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.publishOn(sched).subscribe(v -> {" in R02_SUB_PUBLISHON
+
+R02_SUB_OBSERVEON = _d7_session("""        mono.observeOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.observeOn(sched).subscribe(v -> {" in R02_SUB_OBSERVEON
+
+#: The discarded operator: the twin's stream value is dropped, so the subscribed original is cold and the
+#: refusal is the true answer, not a residual.
+R02_SUB_SEPARATE = _d7_session("""        mono.subscribeOn(sched);
+        mono.subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched);\n        mono.subscribe(v -> {" in R02_SUB_SEPARATE
+
+#: The named residual: genuinely deferred, but tying the reassignment needs dataflow the facts do not carry.
+R02_SUB_REASSIGNED = _d7_session("""        mono = mono.subscribeOn(sched);
+        mono.subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono = mono.subscribeOn(sched);\n        mono.subscribe(v -> {" in R02_SUB_REASSIGNED
+
+R02_SUB_UNREACHED = _d7_session("""        performKexNegotiation();
+        mono.subscribeOn(sched).subscribe(v -> {
+            validateKexState();
+        });""", fields=R02_SUB_FIELDS)
+assert "performKexNegotiation();\n        mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_UNREACHED
+
+#: The trailing spin on the chain's own line: the second ``sched`` read is work beside the registration, which
+#: only a first-only exclusion still counts.
+R02_SUB_SPIN = _d7_session(
+    "        mono.subscribeOn(sched).subscribe(v -> { performKexNegotiation(); }); while (sched.ready) { }",
+    fields=R02_SUB_FIELDS)
+assert "while (sched.ready) { }" in R02_SUB_SPIN
+
+#: A preceding statement on the chain's line: the exclusion is root-scoped, so the write of ``x`` still counts.
+R02_SUB_PRECEDING = _d7_session(
+    "        x = 1; mono.subscribeOn(sched).subscribe(v -> { performKexNegotiation(); });",
+    fields=R02_SUB_FIELDS + "    private int x = 0;\n")
+assert "x = 1; mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_PRECEDING
+
+
+@requires_java
+def test_a_subscribe_chain_with_a_scheduler_registers(tmp_path):
+    """R-02 subscribe: the chained shape is deferral evidence — one line or split, any of the three twins.
+    Refuses if the twin conjunct leaves the verb (bare ``subscribe`` registers instead)."""
+    for name, source, twin in (("subscribeOn", R02_SUB_CHAIN, "subscribeOn("),
+                               ("split", R02_SUB_CHAIN_SPLIT, "subscribeOn("),
+                               ("publishOn", R02_SUB_PUBLISHON, "publishOn("),
+                               ("observeOn", R02_SUB_OBSERVEON, "observeOn(")):
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert "registers performKexNegotiation as a callback at line 35" in at.evidence, (name, at.evidence)
+        assert twin in at.evidence and ".subscribe(" in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                               "registration at line 35, and validateKexState on the path to handleKexMessage "
+                               "reads it before it reaches the fault line"), (name, pb.evidence)
+
+
+@requires_java
+def test_a_discarded_scheduler_is_no_registration(tmp_path):
+    """R-02 subscribe: the twin in a separate statement leaves the subscribed original cold. Registers wrongly
+    if the twin is read across statements instead of in the carrier's own text."""
+    _r02_no_registration(R02_SUB_SEPARATE, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_reassigned_stream_is_no_registration(tmp_path):
+    """R-02 subscribe, the named residual: the reassigned stream is refused for want of dataflow, pinned with
+    the note rather than left to prose."""
+    _r02_no_registration(R02_SUB_REASSIGNED, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_subscribe_chain_whose_callback_reaches_nothing_is_no_registration(tmp_path):
+    """R-02 subscribe: the twin alone never registers — mode B, the arg conjunct binds. Passes wrongly if the
+    twin sufficed."""
+    _r02_no_registration(R02_SUB_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
+
+
+@requires_java
+def test_a_spin_on_the_chain_prefix_on_the_line_is_work_beside_it(tmp_path):
+    """R-02 subscribe: the prefix exclusion is first-only — the spin's second ``sched`` read still counts.
+    Passes wrongly if every prefix read is excluded."""
+    got = _obligations(tree(tmp_path, R02_SUB_SPIN))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "then works on sched (read) at line 35" in at.evidence, at.evidence
+    assert "cannot say whether it waits" in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_statement_preceding_the_chain_on_its_line_is_work_beside_it(tmp_path):
+    """R-02 subscribe: the prefix exclusion is root-scoped — the write of ``x`` still counts. Passes wrongly
+    if the exclusion swallows the line it sits on."""
+    got = _obligations(tree(tmp_path, R02_SUB_PRECEDING))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 36" in at.evidence, at.evidence
+    assert "then works on x (write) at line 36" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 35, before the listener "
+                           "registration at line 36, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+R02_GUAVA_F = "    private Object f = new Object();\n"
+R02_GUAVA_FP = R02_GUAVA_F + "    private Object pool = new Object();\n"
+
+R02_GUAVA_2ARG = _d7_session("""        Futures.transform(f, v -> {
+            performKexNegotiation();
+        });""", fields=R02_GUAVA_F)
+assert "Futures.transform(f, v -> {" in R02_GUAVA_2ARG
+
+R02_GUAVA_TRANSFORM_ASYNC = _d7_session("""        Futures.transformAsync(f, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.transformAsync(f, v -> {" in R02_GUAVA_TRANSFORM_ASYNC
+
+R02_GUAVA_CATCHING_3 = _d7_session("""        Futures.catching(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields=R02_GUAVA_F)
+assert "Futures.catching(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_3
+
+R02_GUAVA_CATCHING_4 = _d7_session("""        Futures.catching(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.catching(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_4
+
+R02_GUAVA_CATCHING_ASYNC_4 = _d7_session("""        Futures.catchingAsync(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.catchingAsync(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_ASYNC_4
+
+R02_GUAVA_ADDCALLBACK_FIELDS = _d7_session("""        Futures.addCallback(f, v -> {
+            performKexNegotiation();
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.addCallback(f, v -> {" in R02_GUAVA_ADDCALLBACK_FIELDS
+
+R02_GUAVA_ADDCALLBACK_LOCALS = _d7_session("""        Object f = new Object();
+        Object pool = new Object();
+        Futures.addCallback(f, v -> {
+            performKexNegotiation();
+        }, pool);""")
+assert "Object pool = new Object();\n        Futures.addCallback(f, v -> {" in R02_GUAVA_ADDCALLBACK_LOCALS
+
+#: The Spring shape, pinned byte for byte: an instance ``addCallback`` never enters the static gate.
+R02_GUAVA_INSTANCE_ADDCALLBACK = _d7_session("""        kexFuture.addCallback(v -> {
+            performKexNegotiation();
+        });""")
+assert "kexFuture.addCallback(v -> {" in R02_GUAVA_INSTANCE_ADDCALLBACK
+assert "Futures." not in R02_GUAVA_INSTANCE_ADDCALLBACK
+
+#: The R15-style adversarial twin: the verb without the ``Futures.`` receiver, callback at 1 — only the
+#: receiver stands between it and a false registration.
+R02_GUAVA_PROJECT_TWIN = _d7_session("""        Object x = new Object();
+        Data.transform(x, v -> {
+            performKexNegotiation();
+        });""")
+assert "Data.transform(x, v -> {" in R02_GUAVA_PROJECT_TWIN
+
+R02_GUAVA_CALLBACK_AT_0 = _d7_session("""        Futures.transform(v -> {
+            performKexNegotiation();
+        }, f, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.transform(v -> {" in R02_GUAVA_CALLBACK_AT_0
+
+R02_GUAVA_UNREACHED = _d7_session("""        performKexNegotiation();
+        Futures.transform(f, v -> {
+            validateKexState();
+        });""", fields=R02_GUAVA_F)
+assert "performKexNegotiation();\n        Futures.transform(f, v -> {" in R02_GUAVA_UNREACHED
+
+R02_GUAVA_SPIN = _d7_session(
+    "        Futures.transform(f, v -> { performKexNegotiation(); }, pool); while (pool.ready) { }",
+    fields=R02_GUAVA_FP)
+assert "while (pool.ready) { }" in R02_GUAVA_SPIN
+
+#: The build-added rows the arity and narrowing mutations bite on: a callback at 1 with a fourth argument, and
+#: a single-argument static ``addCallback`` — both mode A under the gate.
+R02_GUAVA_DEGENERATE_ARITY = _d7_session("""        Futures.transform(f, v -> {
+            performKexNegotiation();
+        }, pool, extra);""", fields=R02_GUAVA_FP + "    private Object extra = new Object();\n")
+assert "}, pool, extra);" in R02_GUAVA_DEGENERATE_ARITY
+
+R02_GUAVA_ADDCALLBACK_1ARG = _d7_session("""        Futures.addCallback(v -> {
+            performKexNegotiation();
+        });""")
+assert "Futures.addCallback(v -> {" in R02_GUAVA_ADDCALLBACK_1ARG
+
+
+@requires_java
+def test_guava_statics_register_at_their_callback_positions(tmp_path):
+    """R-02 Guava: the five verbs register — the 2-arg direct form admitted, the catching callback at 2, the
+    static ``addCallback`` fields or locals. Each refuses if its gate clause is dropped."""
+    rows = (("2arg", R02_GUAVA_2ARG, 34, 33, "Futures.transform("),
+            ("transformAsync", R02_GUAVA_TRANSFORM_ASYNC, 35, 34, "Futures.transformAsync("),
+            ("catching3", R02_GUAVA_CATCHING_3, 34, 33, "Futures.catching("),
+            ("catching4", R02_GUAVA_CATCHING_4, 35, 34, "Futures.catching("),
+            ("catchingAsync4", R02_GUAVA_CATCHING_ASYNC_4, 35, 34, "Futures.catchingAsync("),
+            ("addCallback-fields", R02_GUAVA_ADDCALLBACK_FIELDS, 35, 34, "Futures.addCallback("),
+            ("addCallback-locals", R02_GUAVA_ADDCALLBACK_LOCALS, 34, 31, "Futures.addCallback("))
+    for name, source, line, pub, verb in rows:
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert f"registers performKexNegotiation as a callback at line {line}" in at.evidence, \
+            (name, at.evidence)
+        assert verb in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == (f"kexState is written in doKexNegotiation at line {pub}, before the listener "
+                               f"registration at line {line}, and validateKexState on the path to "
+                               f"handleKexMessage reads it before it reaches the fault line"), (name, pb.evidence)
+
+
+@requires_java
+def test_an_instance_addCallback_keeps_its_verdict_byte_for_byte(tmp_path):
+    """R-02 Guava, the Spring regression: the instance shape keeps today's rule byte for byte. Refuses if it is
+    routed through the static gate."""
+    got = _obligations(tree(tmp_path, R02_GUAVA_INSTANCE_ADDCALLBACK))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.addCallback(v -> { performKexNegotiation(); })') and makes no call and "
+                           "touches no state at or after it, so nothing it does once the registration is on "
+                           "record is recorded as waiting"), at.evidence
+    assert at.missing == "", at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_project_transform_is_no_registration(tmp_path):
+    """R-02 Guava: the verb without the receiver is not the combinator. Registers wrongly if the ``Futures.``
+    receiver is dropped."""
+    _r02_no_registration(R02_GUAVA_PROJECT_TWIN, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_callback_away_from_its_position_is_no_registration(tmp_path):
+    """R-02 Guava: the callback at 0 is not at the verb's position. Registers wrongly if the position gate is
+    dropped."""
+    _r02_no_registration(R02_GUAVA_CALLBACK_AT_0, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_static_whose_callback_reaches_nothing_is_no_registration(tmp_path):
+    """R-02 Guava: the gate alone never registers — mode B, the arg conjunct binds. Passes wrongly if the gate
+    sufficed."""
+    _r02_no_registration(R02_GUAVA_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
+
+
+@requires_java
+def test_a_spin_on_the_static_subject_on_the_line_is_work_beside_it(tmp_path):
+    """R-02 Guava: the subject exclusion is first-only — the spin's second ``pool`` read still counts. Passes
+    wrongly if every subject read is excluded."""
+    got = _obligations(tree(tmp_path, R02_GUAVA_SPIN))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "then works on pool (read) at line 35" in at.evidence, at.evidence
+    assert "cannot say whether it waits" in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_degenerate_arity_is_no_registration(tmp_path):
+    """R-02 Guava, build-added: the callback at 1 with a fourth argument is not the verb's shape. Registers
+    wrongly if the arity check is dropped."""
+    _r02_no_registration(R02_GUAVA_DEGENERATE_ARITY, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_single_argument_static_addCallback_is_no_registration(tmp_path):
+    """R-02 Guava, build-added: the single-argument static ``addCallback`` does not register — there is no
+    fallback to the substring rule. Registers wrongly if the narrowing is dropped."""
+    _r02_no_registration(R02_GUAVA_ADDCALLBACK_1ARG, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+R02_COMPLETE_ASYNC = _d7_session("""        kexFuture.completeAsync(null);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""")
+assert "kexFuture.completeAsync(null);" in R02_COMPLETE_ASYNC
+
+R02_COMPLETE_SAMELINE = _d7_session(
+    "        kexFuture.complete(null); kexFuture.thenApply(v -> { performKexNegotiation(); return null; });")
+assert "kexFuture.complete(null); kexFuture.thenApply(v -> {" in R02_COMPLETE_SAMELINE
+
+R02_COMPLETE_TWO = _d7_session("""        kexFuture.complete(null);
+        kexFuture.completeExceptionally(ex);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields="    private Object ex = new Object();\n")
+assert "kexFuture.completeExceptionally(ex);\n        kexFuture.thenApply" in R02_COMPLETE_TWO
+
+R02_COMPLETE_CROSSITEM = _d7_session("""        f.complete(null);
+        Futures.transform(f, v -> {
+            performKexNegotiation();
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "f.complete(null);\n        Futures.transform(f, v -> {" in R02_COMPLETE_CROSSITEM
+
+R02_COMPLETE_AFTER = _d7_session("""        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });
+        kexFuture.complete(null);""")
+assert "});\n        kexFuture.complete(null);" in R02_COMPLETE_AFTER
+
+R02_COMPLETE_MISMATCH = _d7_session("""        g.complete(null);
+        f.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields="    private Object f = new Object();\n    private Object g = new Object();\n")
+assert "g.complete(null);\n        f.thenApply(v -> {" in R02_COMPLETE_MISMATCH
+
+R02_COMPLETE_NOREG = _d7_session("""        kexFuture.complete(null);
+        performKexNegotiation();""")
+assert "kexFuture.complete(null);\n        performKexNegotiation();" in R02_COMPLETE_NOREG
+
+#: The deep chain an undecided registration's body reads to its bound without reaching the writer.
+R02_COMPLETE_DEEP = """    private void deep1() {
+        deep2();
+    }
+
+    private void deep2() {
+        deep3();
+    }
+
+    private void deep3() {
+        deep4();
+    }
+
+    private void deep4() {
+        deep5();
+    }
+
+    private void deep5() {
+        validateKexState();
+    }
+"""
+
+R02_COMPLETE_UNDECIDED = _d7_session("""        kexFuture.addListener(f -> {
+            deep1();
+        });
+        kexFuture.complete(null);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", helpers=R02_COMPLETE_DEEP)
+assert "deep1();\n        });\n        kexFuture.complete(null);" in R02_COMPLETE_UNDECIDED
+
+
+@requires_java
+def test_a_carrier_completed_before_the_registration_refuses(tmp_path):
+    """R-02 complete-before: the §1.3 false-pass closed — each sync family verb refuses with the
+    before-sentence, byte-pinned. Passes wrongly if the completion branch is dropped."""
+    rows = (("complete", "", "kexFuture.complete(null)", 32, 33, 31),
+            ("completeExceptionally", "    private Object ex = new Object();\n",
+             "kexFuture.completeExceptionally(ex)", 34, 35, 33),
+            ("obtrudeValue", "    private Object v = new Object();\n",
+             "kexFuture.obtrudeValue(v)", 34, 35, 33),
+            ("obtrudeException", "    private Object ex = new Object();\n",
+             "kexFuture.obtrudeException(ex)", 34, 35, 33),
+            ("cancel", "", "kexFuture.cancel(true)", 32, 33, 31))
+    for verb, fields, call, mline, nline, pline in rows:
+        source = _d7_session(f"""        {call};
+        kexFuture.thenApply(v -> {{
+            performKexNegotiation();
+            return null;
+        }});""", fields=fields)
+        root = tree(tmp_path / verb, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is False, (verb, at.evidence, at.missing)
+        assert at.evidence == (
+            f"doKexNegotiation registers performKexNegotiation as a callback at line {nline} "
+            f"('kexFuture.thenApply(v -> {{ performKexNegotiation(); return null; }})') but the carrier "
+            f"kexFuture was already completed at line {mline} ('{call}'), so the callback runs inside "
+            f"the registration"), (verb, at.evidence)
+        assert at.missing == R02_COMPLETE_MISSING_BEFORE, (verb, at.missing)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (verb, pb.evidence)
+        assert pb.evidence == (
+            f"kexState is written in doKexNegotiation at line {pline}, before the listener registration at "
+            f"line {nline}, and validateKexState on the path to handleKexMessage reads it before it reaches "
+            f"the fault line"), (verb, pb.evidence)
+
+
+@requires_java
+def test_a_carrier_completed_asynchronously_refuses_with_the_may_sentence(tmp_path):
+    """R-02 complete-before: ``completeAsync`` asserts only what was checked — the may-wording, byte-pinned.
+    Fails if it is given the sync wording."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_ASYNC))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 33 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') but the "
+                           "carrier kexFuture is completed asynchronously at line 32 "
+                           "('kexFuture.completeAsync(null)') and may already be completed, so the callback may "
+                           "run inside the registration"), at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_MAY, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 33, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_on_the_registration_line_refuses_with_the_shares_sentence(tmp_path):
+    """R-02 complete-before: no span ordering is attempted within the line — the shares-the-line wording,
+    byte-pinned. Fails if it reads the before-sentence."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_SAMELINE))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') but the "
+                           "carrier kexFuture is completed on the registration's own line 32 "
+                           "('kexFuture.complete(null)'), so the callback may run inside the registration"), \
+        at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_SAMELINE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_two_completions_cite_the_earliest_line(tmp_path):
+    """R-02 complete-before: several completions cite the earliest line."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_TWO))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "was already completed at line 34 ('kexFuture.complete(null)')" in at.evidence, at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_BEFORE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 33, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_before_a_static_reads_the_static_carrier(tmp_path):
+    """R-02 complete-before, cross-item: the static's carrier is its segment-0 root, so the completion on ``f``
+    voids the ``Futures.transform`` registration."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_CROSSITEM))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "but the carrier f was already completed at line 35 ('f.complete(null)')" in at.evidence, at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_BEFORE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_after_the_registration_keeps_the_old_sentence(tmp_path):
+    """R-02 complete-before control: a later completion is still a call after the registration, byte-identical.
+    Reads the completion sentence if the branch takes completions anywhere."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_AFTER))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') and then "
+                           "calls 'kexFuture.complete(null)' at line 36"), at.evidence
+    assert at.missing == ("the extractor records no blocking facts, so whether the publisher waits after the "
+                          "registration cannot be decided from this tree's facts"), at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_on_another_carrier_changes_nothing(tmp_path):
+    """R-02 complete-before control: the same-carrier check binds — ``g``'s completion never voids ``f``'s
+    registration. Refuses if any completion voids."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_MISMATCH))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 36" in at.evidence, at.evidence
+    assert "makes no call and touches no state at or after it" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_with_no_registration_is_no_registration(tmp_path):
+    """R-02 complete-before control: with no listener the branch never runs — mode A as today."""
+    _r02_no_registration(R02_COMPLETE_NOREG, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_an_undecided_registration_predating_the_completion_keeps_its_sentence(tmp_path):
+    """R-02 complete-before control, precedence: the undecided registration at line 32 predates the completion,
+    so the undecided sentence holds byte-identical — the same bytes as the tree without the completion. Reads
+    the completion sentence if precedence is dropped."""
+    twin = R02_COMPLETE_UNDECIDED.replace("        kexFuture.complete(null);\n", "\n")
+    assert twin != R02_COMPLETE_UNDECIDED
+    alone = _obligations(tree(tmp_path / "alone", twin))["async-transport"]
+    got = _obligations(tree(tmp_path / "with", R02_COMPLETE_UNDECIDED))
+    at = got["async-transport"]
+    assert (at.passed, at.evidence, at.missing) == (alone.passed, alone.evidence, alone.missing), \
+        (at.evidence, at.missing)
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 36 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })'), and an "
+                           "earlier registration may install it: the registration at line 32 "
+                           "('kexFuture.addListener(f -> { deep1(); })') installs a body these facts read only "
+                           "four calls deep, without reaching performKexNegotiation there, so whether it installs "
+                           "performKexNegotiation is neither counted nor ruled out; the calls past that bound are "
+                           "deep4's call to deep5 at line 60"), at.evidence
+    assert at.missing == ("a registration before line 36 may be the one that installs performKexNegotiation, so "
+                          "which registration opens the window is not decided by these facts: the registration at "
+                          "line 32 ('kexFuture.addListener(f -> { deep1(); })') installs a body these facts read "
+                          "only four calls deep, without reaching performKexNegotiation there, so whether it "
+                          "installs performKexNegotiation is neither counted nor ruled out; the calls past that "
+                          "bound are deep4's call to deep5 at line 60"), at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_later_completion_is_not_an_already_complete_carrier(tmp_path):
+    """R-02 complete-before control: ``orTimeout`` and ``completeOnTimeout`` complete strictly later, so both
+    trees keep their pass — excluded by rule, not by oversight."""
+    for name, call in (("orTimeout", "kexFuture.orTimeout(1, java.util.concurrent.TimeUnit.SECONDS);"),
+                       ("completeOnTimeout",
+                        "kexFuture.completeOnTimeout(null, 1, java.util.concurrent.TimeUnit.SECONDS);")):
+        source = _d7_session(f"""        {call}
+        kexFuture.thenApply(v -> {{
+            performKexNegotiation();
+            return null;
+        }});""")
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert "registers performKexNegotiation as a callback at line 33" in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener "
+                               "registration at line 33, and validateKexState on the path to handleKexMessage "
+                               "reads it before it reaches the fault line"), (name, pb.evidence)
 
 
 # -- P2 span pairing: split-line registration arguments (0.8.0) --------------------------------------
