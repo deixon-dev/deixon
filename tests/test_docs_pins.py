@@ -20,7 +20,7 @@ import pytest
 from deixon_engine.mcp.server import build_server
 
 ROOT = Path(__file__).resolve().parents[1]
-LATEST_TAG = "v0.7.0"
+LATEST_TAG = "v0.8.0"
 PINNED_FILES = (
     "README.md",
     "docs/user-manual/getting-started.md",
@@ -326,8 +326,8 @@ MUTATIONS = {
     },
     "version-bumped-without-a-tag": {
         "rel": "pyproject.toml",
-        "old": 'version = "0.7.0"\n',
-        "new": 'version = "0.7.1"\n',
+        "old": 'version = "0.8.0"\n',
+        "new": 'version = "0.8.1"\n',
         "test": "test_pyproject_version_matches_latest_tag",
         "probe": _probe_version_tag,
     },

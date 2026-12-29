@@ -169,15 +169,15 @@ MUTATIONS = {
     "wheel-rebuild-embeds-a-timestamp": {
         "patches": [
             ("pyproject.toml",
-             'name = "deixon-engine"\nversion = "0.7.0"\n',
+             'name = "deixon-engine"\nversion = "0.8.0"\n',
              'name = "deixon-engine"\ndynamic = ["version"]\n'),
             ("pyproject.toml",
              "[tool.setuptools.packages.find]\n",
              '[tool.setuptools.dynamic]\nversion = {attr = "deixon_engine.__version__"}\n\n'
              "[tool.setuptools.packages.find]\n"),
             ("src/deixon_engine/__init__.py",
-             '__version__ = "0.7.0"\n',
-             '__version__ = "0.7." + str(__import__("time").time_ns())   '
+             '__version__ = "0.8.0"\n',
+             '__version__ = "0.8." + str(__import__("time").time_ns())   '
              '# mutation: each wheel build embeds the clock\n'),
         ],
         "test": "test_two_wheels_of_the_same_tree_are_one_file",

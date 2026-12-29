@@ -675,7 +675,7 @@ def test_wheel_installs_into_a_fresh_venv_and_imports_only_from_it(tmp_path, ins
         where = Path(got[name]).resolve()
         assert where.is_relative_to(site), f"{name} imported from {where}, not the fresh venv {site}"
         assert not where.is_relative_to(TREE / "src"), f"{name} imported from the source tree: {where}"
-    assert got["version"] == "0.7.0"
+    assert got["version"] == "0.8.0"
     assert all(not Path(p).resolve() == (TREE / "src").resolve() for p in got["sys_path"] if p)
     with zipfile.ZipFile(installed.wheel) as zf:
         names = set(zf.namelist())
