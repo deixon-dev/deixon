@@ -140,18 +140,18 @@ from pinned upstream releases, hash-verified, into `~/.cache/deixon`.
 ## Install
 
 ```bash
-gh release download v0.7.0 -R deixon-dev/deixon -p "*.whl"
+gh release download v0.8.0 -R deixon-dev/deixon -p "*.whl"
 python3 -m venv .venv && source .venv/bin/activate
 pip install ./deixon_engine-*-py3-none-any.whl
 ```
 
 This installs the `deixon_engine` package and the `dxshim` scheduler shim, including the Alloy runner. The
-release wheel is the published 0.7.0 artifact, built from the release's own commit with `SOURCE_DATE_EPOCH` fixed, so
+release wheel is the published 0.8.0 artifact, built from the release's own commit with `SOURCE_DATE_EPOCH` fixed, so
 a rebuild of that commit with the same toolchain — the pinned `build`, `setuptools` and `wheel` in
 `.github/workflows/release-gate.yml`, and the same `SOURCE_DATE_EPOCH` — is the same file. With other versions of those three it may not be: a wheel
 records its contents' timestamps and the packaging tool decides the rest, so a different toolchain is a different
-file, and `RELEASE-OK.json` names the digest of the one this release carries. The release itself is never rebuilt: a retag carries the exact published bytes again. `pip install deixon-engine` works too, and installs the same release: the
-index carries 0.7.0. Clone
+file, and `RELEASE-OK.json` names the digest of the one this release carries. The release itself is never rebuilt: a retag carries the exact published bytes again. `pip install deixon-engine` works too, but installs whatever the Python package
+index holds, which lags a fresh release (0.7.0 while 0.8.0 is the release). Clone
 the repository too for the guides:
 
 ```bash
