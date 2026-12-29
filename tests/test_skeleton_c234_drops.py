@@ -1,5 +1,11 @@
 """No skeleton generation path drops something silently (wave 3, item 9: C2, C3, C4).
 
+C2: an extracted Alloy op left out a ``pass``, a ``return`` (and its value) and a print/logging call with no
+word (three ``continue`` branches in ``extract_method``), and the TLA+ generator dropped a guarded transition
+(the one action body it writes in full) whose function or field it could not tie to a declared status field.
+Each is now named, with its line or function and the reason, in the skeleton header (Alloy ``-- omitted:``,
+TLA+ ``guarded transition not generated:``) and in the slice info (``dropped_transitions``).
+
 C3: a status field whose variable name another item already held was skipped with no note (``if not any(x
 == v ...)``), dodging ``_require_unique``: two classes' ``FxBox.state`` became one variable, and the second
 class's transitions wrote the first's. The name is now qualified by more of the field's dotted path, with a
@@ -36,9 +42,9 @@ def _write(root: Path, files: dict[str, str]) -> Path:
 
 def _mods():
     from deixon_engine.mcp import server
-    from deixon_engine.skeleton import extract, tla
+    from deixon_engine.skeleton import alloy, extract, tla
     return {"deixon_engine.skeleton.tla": tla, "deixon_engine.mcp.server": server,
-            "deixon_engine.skeleton.extract": extract}
+            "deixon_engine.skeleton.extract": extract, "deixon_engine.skeleton.alloy": alloy}
 
 
 # -- C4: facts failures keep their cause ---------------------------------------------------------------------
@@ -131,6 +137,149 @@ def test_the_tool_carries_no_facts_error_when_the_facts_build(tmp_path, monkeypa
     assert "concurrency facts failed" not in out["text"]
 
 
+# -- C2: what an extraction or a guarded transition leaves out is named --------------------------------------
+
+def _method(src: str):
+    import ast
+    import textwrap
+    return ast.parse(textwrap.dedent(src)).body[0]
+
+
+FXF = {"fx_items": "set Elem", "fx_n": "Int"}
+
+
+def _probe_extract_names_each_dropped_statement(mods, tmp, monkeypatch):
+    extract = mods["deixon_engine.skeleton.extract"]
+    fn = _method('''\
+        def fx_add(self, x):
+            LOGGER.debug("fx %s", x)
+            self.fx_items.append(x)
+            pass
+            print(x)
+            return self.fx_n
+        ''')
+    e = extract.extract_method(fn, FXF)
+    assert e is not None and e.lines == ["s2.fx_items = s.fx_items + x"]
+    assert e.dropped == [
+        "line 2: LOGGER.debug(...) call not modelled (touches no modelled state)",
+        "line 4: pass, no effect to model",
+        "line 5: print(...) call not modelled (touches no modelled state)",
+        "line 6: return self.fx_n not modelled (an op models the state transition only)",
+    ], e.dropped
+
+
+def test_an_extracted_op_names_each_statement_it_leaves_out(tmp_path, monkeypatch):
+    _probe_extract_names_each_dropped_statement(_mods(), tmp_path, monkeypatch)
+
+
+def test_an_op_that_leaves_nothing_out_names_nothing():
+    from deixon_engine.skeleton.extract import extract_method
+    e = extract_method(_method("def fx_add(self, x):\n    self.fx_items.append(x)\n"), FXF)
+    assert e is not None and e.dropped == []
+
+
+FXBAG = '''import logging
+
+
+class FxBag:
+    def __init__(self):
+        self.fx_items = set()
+        self.fx_n = 0
+
+    def fx_put(self, x):
+        logging.info("fx put")
+        self.fx_items.add(x)
+        return x
+
+    def fx_bump(self):
+        self.fx_n += 1
+'''
+
+
+def _probe_alloy_header_names_dropped_statements(mods, tmp, monkeypatch):
+    alloy = mods["deixon_engine.skeleton.alloy"]
+    root = _write(tmp / "fxb", {"fxb/__init__.py": "", "fxb/bag.py": FXBAG})
+    sk = alloy.generate(build_index(str(root)), "fxb.bag.FxBag", pattern="consistency-coherence")
+    assert "-- omitted: fx_put: line 10: logging.info(...) call not modelled (touches no modelled state)" in sk.text
+    assert "-- omitted: fx_put: line 12: return x not modelled (an op models the state transition only)" in sk.text
+    assert not any(n.startswith("fx_bump:") for n in sk.skipped), sk.skipped
+
+
+def test_the_alloy_header_names_what_an_op_leaves_out(tmp_path, monkeypatch):
+    _probe_alloy_header_names_dropped_statements(_mods(), tmp_path, monkeypatch)
+
+
+FXGATE = '''class FxGate:
+    def __init__(self):
+        self.mode = "a"
+        self.state = "idle"
+
+    def fx_flip(self):
+        if self.mode == "a":
+            self.mode = "b"
+
+    def fx_poke(self, other):
+        if other.state == "idle":
+            other.state = "busy"
+
+    def fx_run(self):
+        if self.state == "idle":
+            self.state = "busy"
+
+
+def fx_outer():
+    def fx_inner(obj):
+        if obj.state == "idle":
+            obj.state = "done"
+    return fx_inner
+'''
+FXG_FUNCS = ["fxg.gate.FxGate.fx_flip", "fxg.gate.FxGate.fx_poke", "fxg.gate.FxGate.fx_run"]
+NOT_GEN = "\\* guarded transition not generated: "
+
+
+def _fxg(tmp: Path) -> Path:
+    return _write(tmp / "fxg", {"fxg/__init__.py": "", "fxg/gate.py": FXGATE})
+
+
+def _probe_slice_names_dropped_transitions(mods, tmp, monkeypatch):
+    tla = mods["deixon_engine.skeleton.tla"]
+    sk = tla.generate(build_index(_fxg(tmp)), ("fxg",), functions=FXG_FUNCS, module="FxG")
+    flip = ("fxg.gate.FxGate.fx_flip (mode: a -> b): the code index records no status write of 'b' to .mode in it")
+    poke = ("fxg.gate.FxGate.fx_poke (fxg.gate.?.state: idle -> busy): fxg.gate.?.state is not declared in this "
+            "skeleton")
+    assert sk.slice.get("dropped_transitions") == [flip, poke], sk.slice.get("dropped_transitions")
+    assert NOT_GEN + flip in sk.text and NOT_GEN + poke in sk.text
+    # the transition it can write is written, and not named as dropped
+    assert "FxRunBusy(e) == /\\ FxGate_state[e] = \"idle\"" in sk.text
+    assert "fx_run (" not in sk.text
+
+
+def test_a_slice_names_the_guarded_transitions_it_cannot_write(tmp_path, monkeypatch):
+    _probe_slice_names_dropped_transitions(_mods(), tmp_path, monkeypatch)
+
+
+def _probe_nested_transition_is_its_functions_alone(mods, tmp, monkeypatch):
+    tla = mods["deixon_engine.skeleton.tla"]
+    sk = tla.generate(build_index(_fxg(tmp)), ("fxg",))
+    assert "FxInnerDone(e) ==" in sk.text
+    # the nested function's transition is not also its enclosing function's (which has no status write of its own)
+    assert [ln for ln in sk.text.splitlines() if ln.startswith(NOT_GEN)] == [
+        NOT_GEN + "fxg.gate.FxGate.fx_flip (mode: a -> b): the code index records no status write of 'b' to .mode "
+                  "in it"]
+
+
+def test_a_bundle_skeleton_names_its_dropped_transitions_once(tmp_path, monkeypatch):
+    _probe_nested_transition_is_its_functions_alone(_mods(), tmp_path, monkeypatch)
+
+
+def test_no_transition_note_when_every_guarded_transition_is_written(tmp_path):
+    from deixon_engine.skeleton.tla import generate
+    sk = generate(build_index(_fxg(tmp_path)), ("fxg",), functions=["fxg.gate.FxGate.fx_run"], module="FxG")
+    assert "FxRunBusy(e) ==" in sk.text
+    assert "guarded transition not generated" not in sk.text
+    assert "dropped_transitions" not in sk.slice
+
+
 # -- C3: a status field's variable is unique or refused, never skipped ---------------------------------------
 
 FXBOX = '''class FxBox:
@@ -211,6 +360,58 @@ def test_an_unqualifiable_status_field_is_refused(tmp_path, monkeypatch):
 #: each row removes one fix (an exact, once-occurring anchor); its probe passes on the shipped module and fails
 #: with AssertionError on the patched copy
 MUTATIONS = {
+    "c2-extract-return-unnamed": {
+        "module": "deixon_engine.skeleton.extract",
+        "patches": [('            dropped.append(f"line {s.lineno}: {what} not modelled (an op models the state '
+                     'transition only)")\n', "            pass\n")],
+        "test": "test_an_extracted_op_names_each_statement_it_leaves_out",
+        "probe": _probe_extract_names_each_dropped_statement,
+    },
+    "c2-extract-pass-unnamed": {
+        "module": "deixon_engine.skeleton.extract",
+        "patches": [('            dropped.append(f"line {s.lineno}: pass, no effect to model")\n', "            pass\n")],
+        "test": "test_an_extracted_op_names_each_statement_it_leaves_out",
+        "probe": _probe_extract_names_each_dropped_statement,
+    },
+    "c2-extract-log-unnamed": {
+        "module": "deixon_engine.skeleton.extract",
+        "patches": [('            dropped.append(f"line {s.lineno}: {_src(s.value.func)}(...) call not modelled '
+                     '(touches no modelled "\n                           f"state)")\n', "            pass\n")],
+        "test": "test_an_extracted_op_names_each_statement_it_leaves_out",
+        "probe": _probe_extract_names_each_dropped_statement,
+    },
+    "c2-alloy-header-silent": {
+        "module": "deixon_engine.skeleton.alloy",
+        "patches": [("            notes += [f\"{m}: {d}\" for d in ex.dropped]", "            pass")],
+        "test": "test_the_alloy_header_names_what_an_op_leaves_out",
+        "probe": _probe_alloy_header_names_dropped_statements,
+    },
+    "c2-guarded-no-status-write-silent": {
+        "module": "deixon_engine.skeleton.tla",
+        "patches": [("        if key is None:\n            dropped_transitions.append(",
+                     "        if key is None:\n            continue\n            dropped_transitions.append(")],
+        "test": "test_a_slice_names_the_guarded_transitions_it_cannot_write",
+        "probe": _probe_slice_names_dropped_transitions,
+    },
+    "c2-guarded-undeclared-silent": {
+        "module": "deixon_engine.skeleton.tla",
+        "patches": [("transition cites it\n            dropped_transitions.append(",
+                     "transition cites it\n            continue\n            dropped_transitions.append(")],
+        "test": "test_a_slice_names_the_guarded_transitions_it_cannot_write",
+        "probe": _probe_slice_names_dropped_transitions,
+    },
+    "c2-nested-transition-twice": {
+        "module": "deixon_engine.skeleton.tla",
+        "patches": [("            for node in _own_nodes(fn):", "            for node in ast.walk(fn):")],
+        "test": "test_a_bundle_skeleton_names_its_dropped_transitions_once",
+        "probe": _probe_nested_transition_is_its_functions_alone,
+    },
+    "c3-transition-writes-another-variable": {
+        "module": "deixon_engine.skeleton.tla",
+        "patches": [("        var = status_var[key]\n", "        var = ident(\".\".join(key.split(\".\")[-2:]))\n")],
+        "test": "test_colliding_status_fields_are_namespaced_with_a_note",
+        "probe": _probe_colliding_status_fields_are_namespaced,
+    },
     "c3-taken-name-skipped": {
         "module": "deixon_engine.skeleton.tla",
         "patches": [
