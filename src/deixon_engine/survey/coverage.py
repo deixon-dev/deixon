@@ -281,6 +281,66 @@ def is_unwritten(text: str) -> bool:
     return c.generated and c.agent_actions == 0
 
 
+#: an Alloy countable element's first line: a sig (any multiplicity, abstract or var), a fact, assert, pred, run
+#: or check. ``module``, ``open`` and ``fun`` are not elements: a helper function is checked only through the
+#: elements that call it, so it neither lifts the refusal nor carries it.
+_ALLOY_ELEMENT = re.compile(
+    r"^(?:(?:(?:abstract|one|lone|some|set|var)\s+)*sig\s+[A-Za-z_]\w*|(?:fact|assert|pred|run|check)\b)")
+
+
+def _alloy_origins(text: str) -> tuple[list[str | None], bool, bool, bool]:
+    """(origins, tagged, header, generated_tag): each countable element's ``@origin`` in order (None when the
+    element carries none); whether any ``@origin`` tag, the structural skeleton's header line, and any
+    ``@origin generated`` tag appear.
+
+    An ``@origin`` tag governs the elements below it until a blank line (the datamodel arm's two-sigs-one-tag
+    and assert+check shapes share one tag this way); only a blank line or another ``@origin`` tag ends its
+    reach. Comments between a tag and its element (the structural arm's TODOs) neither spend nor move it, and
+    neither does any other code line: a stray tag covers more rather than less (fail-closed)."""
+    from ..skeleton.alloy import SKEL_HEADER
+    origins: list[str | None] = []
+    pending: str | None = None
+    tagged = header = generated_tag = False
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            pending = None
+            continue
+        if s.startswith("--") or s.startswith("//"):
+            if s.startswith(SKEL_HEADER):
+                header = True
+            origin = parse_tags(line).origin
+            if origin is not None:
+                pending = origin
+                tagged = True
+                generated_tag = generated_tag or origin == "generated"
+            continue
+        if _ALLOY_ELEMENT.match(s):
+            origins.append(pending)
+    return origins, tagged, header, generated_tag
+
+
+def is_unwritten_alloy(text: str) -> bool:
+    """An Alloy model nothing can be checked against yet, and the predicate ``PlaceholderRefused`` uses for it:
+    it descends from a generator and no element in it is the agent's.
+
+    Descent is any ``@origin generated`` tag, or the structural skeleton's header line with no ``@origin`` tag
+    at all (a model generated before per-element tagging). An element is the agent's when it is untagged or
+    tagged ``@origin agent`` — the TLA+ census's untagged rule — so a hand-extended model counts as written. A
+    hand-written model quoting the header line with no ``@origin`` tags is refused until the line goes: that
+    over-fire is fail-closed, with a one-line remedy (delete the false header)."""
+    origins, tagged, header, generated_tag = _alloy_origins(text)
+    if generated_tag:
+        return not any(o is None or o == "agent" for o in origins)
+    return header and not tagged
+
+
+def alloy_generated_count(text: str) -> int:
+    """How many countable Alloy elements are tagged ``@origin generated`` (the refusal's figure)."""
+    origins, _, _, _ = _alloy_origins(text)
+    return sum(1 for o in origins if o == "generated")
+
+
 def is_skeleton_placeholder(path: Path) -> bool:
     """A TLA+ module listed under ``skeletons``, not ``specs``: ``is_unwritten`` of its text."""
     if path.suffix != ".tla":
