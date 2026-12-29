@@ -139,7 +139,7 @@ SKILL_PINS = {
     "model-slice-java": "4f663340fb26bc8b1949011da326c98ee26b4374d95942e5669e27d8126495c9",
     "model-slice-node": "f63fc487cab127732cf4c7cb3a3d08b8ef57a7675d2f0d249ecdd0b8051d350c",
     "model-slice-python": "26ef3a0dcfd10b367065b27e27983dfa1cc0b57e6a2e78b21f82a4a1a281fc3e",
-    "refine-requirements": "cbf59aa412a6085ccaf6f758c3f2f05fc949c6088705f0efcf9406d3f52fa9d9",
+    "refine-requirements": "3dd6b7a390b3a7343e56a34d716ea8beac8509c8fd302b243593ac6228e282ee",
     "refine-step-0": "fbc749e3a9dad5ddd4dbd292b6a581077a5b316052eedebb945a9dc673f67c18",
     "refine-step-1": "6561c6163cebf5f9d7a30d688202d1de76b65ded2b2e1b7db78012b6b58689ec",
     "refine-step-10": "cbf42a5c7702c93176288cc84041c977bae54a6c477181a3f6a7d6781dcbf768",

@@ -26,7 +26,7 @@ the convention).
 - Step 5 (`refine-step-5`): ask the person about each finding.
 - Step 5b (`refine-step-5b`): confirm ambiguous answers.
 - Step 6 (`refine-step-6`): edit the requirement, remodel, rerun.
-- Step 6b (`refine-step-6b`): fresh readers.
+- Step 6b (`refine-step-6b`): fresh readers, on past 5 requirements unless the person said no.
 - Step 7 (`refine-step-7`): behaviour over time.
 - Step 7b (`refine-step-7b`): outside inputs.
 - Step 8 (`refine-step-8`): the done gate and scenario acceptance.
