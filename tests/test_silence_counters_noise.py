@@ -23,6 +23,16 @@ _COUNTER_NOTE = re.compile(r"^(caller-vs-caller: )?(\d+ of \d+ (conflicting pair
 _D2_MORE = re.compile(r"^\d+ more (kin|claims) not shown ")
 _NEW_FIELDS = {"pairs_total", "caller_pairs_total", "accesses_total", "readers_total",
                "step_pairs_total", "kin_dropped_ids"}
+# 0.8.0 B-drop (W2-03…W2-08): the kept-sample fields and the drop-naming notes join the allowlist
+# (pinned instead by tests/test_bdrop_pairing_drops.py): the golden keeps comparing every other
+# attribute byte for byte. The W2-04 "kept in escaped_pairs" rewording is NOT stripped: it replaces
+# compared text, so a golden fixture showing it is a value move, not allowlist noise.
+_BDROP_FIELDS = {"escaped_pairs", "escaped_pairs_total", "script_pairs", "script_pairs_total"}
+_BDROP_NOTE = re.compile(r"^(private owner \S+ in two contexts \([^)]*\): \d+ pair\(s\) dropped "
+                         r"\(an object only one context can reach\)"
+                         r"|caller pairs erased from scoring \(GIL verdict unreachable\): \d+ pair\(s\) "
+                         r"dropped; caller_pairs_total is the pre-erase count"
+                         r"|\d+ start-shared pair\(s\) dropped \(.*\))$")
 
 
 # ----------------------------------------------------------------- §5 item 8: no noise
@@ -134,9 +144,10 @@ def strip_allowlist(artifact, dropped_kin):
         p["signals"] = [s for s in p.get("signals", []) if not _D2_MORE.match(s.get("detail", ""))]
 
     def _candidate(c):
-        for k in _NEW_FIELDS & set(c):
+        for k in (_NEW_FIELDS | _BDROP_FIELDS) & set(c):
             del c[k]
-        c["notes"] = [n for n in c.get("notes", []) if not _COUNTER_NOTE.match(n)]
+        c["notes"] = [n for n in c.get("notes", [])
+                      if not _COUNTER_NOTE.match(n) and not _BDROP_NOTE.match(n)]
 
     for section in (artifact.get("facts") or {}, artifact.get("proposals") or {}):
         for c in section.get("candidates", []) + section.get("loop_candidates", []):

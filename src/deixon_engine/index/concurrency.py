@@ -954,6 +954,15 @@ class Candidate:
     caller_caller: bool = False
     caller_pairs: list[list[Access]] = field(default_factory=list)
     caller_gil: str = ""                           # the GIL verdict over the caller pairs' functions' windows
+    # kept pairing samples (0.8.0 W2-04): the escaped pairs dropped from the mixed branch and the
+    # script-side pairs dropped by ``pkg or pairs``, each a ``_sample`` head of 6 with its own D2 total
+    # (total == kept means nothing was dropped). Empty on the escaped-only/script-only branches (nothing
+    # dropped there) and on every other path; the pairs readers consume them as sharing-gated rank
+    # signals, never as hard pairs.
+    escaped_pairs: list[list[Access]] = field(default_factory=list)
+    escaped_pairs_total: int = 0
+    script_pairs: list[list[Access]] = field(default_factory=list)
+    script_pairs_total: int = 0
     # other names of this one object (must-aliases: attributes and parameters that always hold it; see
     # ``ConcurrencyFacts.aliases``), and names that may hold it on some paths (never merged)
     aliases: list[str] = field(default_factory=list)
@@ -1074,7 +1083,9 @@ class ConcurrencyFacts:
     # ``starts`` (each start, its start methods and how they were read), ``items`` (objects shared with a child and
     # lifecycles), ``not_shared`` (objects a child gets a copy of, and why), ``fork_while_threads``,
     # ``unresolved`` (starts whose target or receiver the engine could not follow; also in ``not_shared``),
-    # ``at_fork_child`` (after_in_child callbacks, entries of the fork children). Absent from JSON when empty
+    # ``at_fork_child`` (after_in_child callbacks, entries of the fork children). Beside them sit the named-drop
+    # lists (0.8.0 W2-03/W2-05/W2-08): ``parent_parent_dropped``, ``private_owner_dropped``,
+    # ``caller_caller_dropped`` and ``start_shared_dropped``, each absent when empty. Absent from JSON when empty
     process_contexts: list = field(default_factory=list)
     process_facts: dict = field(default_factory=dict)
     # signal-delivery facts (``index/signal_masks.py``), ranking only: ``handlers`` (``signal.signal``
@@ -8124,13 +8135,16 @@ class _Analysis:
         caller context using an object directly, "?", while the other side's owner holds only objects the project
         builds itself; or an owner fed only by user code, a public constructor no project code calls, beside one
         holding only project-built objects: they meet only if code takes an object out of its owner; a sharing
-        question, not a fact), or None (owners that never hold one object: not a pair)."""
+        question, not a fact), "private" (a private owner in two contexts: an object only one context can
+        reach; not a pair, named by the callers), or None (owners that never hold one object: not a pair)."""
         kind = None
         e = self.e
+        private = False
         for a in x[5]:
             for b in y[5]:
                 if a.startswith(_PRIVATE_OWNERS) or b.startswith(_PRIVATE_OWNERS):
                     if x[0].id != y[0].id:
+                        private = True
                         continue                  # an object only one context can reach
                     # within one context the private owner reads as the unknown it was before (unaffected)
                     a, b = ("?" if a.startswith(_PRIVATE_OWNERS) else a), ("?" if b.startswith(_PRIVATE_OWNERS) else b)
@@ -8147,7 +8161,7 @@ class _Analysis:
                     kind = "escaped"
                 else:
                     return "hard"
-        return kind
+        return kind if kind is not None else ("private" if private else None)
 
     @staticmethod
     def path_node(parent: dict, node: tuple) -> list[str]:
@@ -8512,6 +8526,9 @@ class _Analysis:
                            if k.startswith(("process_lock:", "loop:"))}
         self._process_sharing: dict = {"items": {}, "contexts": []}
         self._pp_drops: list[dict] = []      # parent-parent pairs the thread rules dropped (named, not silent)
+        self._priv_drops: list[dict] = []    # private-owner cross-context pairs dropped with no survivor (named)
+        self._cc_drops: list[dict] = []      # caller-caller candidates the GIL-erase dropped whole (named)
+        self._ss_drops: list[dict] = []      # start-shared pairs the rules dropped, per state and reason (named)
         if PROCESS_SHARING:
             from .process_sharing import process_sharing
             self._process_sharing = process_sharing(self, ctxs)
@@ -8571,6 +8588,7 @@ class _Analysis:
             if not any(x[1].rw == "write" for x in live):
                 continue
             pairs, escaped = [], []
+            priv_drops: dict[tuple, int] = {}      # (private owner, ctx, ctx) -> dropped access pairs
             by_ctx: dict[str, list] = {}
             for x in live:
                 by_ctx.setdefault(x[0].id, []).append(x)
@@ -8593,6 +8611,11 @@ class _Analysis:
                             if self._ordered(x, y):
                                 continue          # ordered by a thread's start or join, never concurrent
                             k = self._pair_kind(x, y)
+                            if k == "private":
+                                for o in sorted({kk for kk in x[5] | y[5]
+                                                  if kk.startswith(_PRIVATE_OWNERS)}):
+                                    priv_drops[(o, c1, c2)] = priv_drops.get((o, c1, c2), 0) + 1
+                                continue          # a private owner in two contexts: named below, never silent
                             if k is None:
                                 continue          # two owners that never hold one object
                             (pairs if k == "hard" else escaped).append((x, y))
@@ -8617,6 +8640,9 @@ class _Analysis:
                 if sctx and pkg:
                     c.script_contexts = sctx
                     c.notes.append(f"script threads not counted (started outside the package): {', '.join(sctx)}")
+                    dropped_script = [p for p in pairs
+                                      if p[0][0].origin == "script" or p[1][0].origin == "script"]
+                    c.script_pairs, c.script_pairs_total = self._sample(dropped_script)
                 elif sctx:
                     c.script_contexts, c.script_only, c.depends_on_sharing = sctx, True, True
                     c.notes.append(f"script thread: every conflicting pair has a thread started outside the package "
@@ -8626,8 +8652,10 @@ class _Analysis:
                     c.notes.append("two workers of one executor (several workers) conflict on this item")
                 if escaped:
                     c.owners = self._owner_keys(escaped)
+                    c.escaped_pairs, c.escaped_pairs_total = self._sample(escaped)
                     c.notes.append(f"{len(escaped)} more pair(s) need an object used outside its owner "
-                                   f"({', '.join(c.owners)}): not counted")
+                                   f"({', '.join(c.owners)}): kept in escaped_pairs "
+                                   f"({c.escaped_pairs_total} total)")
                 candidates.append(c)
             elif escaped:
                 # every pair has, on one side, the caller using the object directly and, on the other, the object
@@ -8657,10 +8685,17 @@ class _Analysis:
                     c = self._candidate(state, "caller-caller", cpairs, live)
                     c.contexts = ["caller", "caller"]
                 else:
+                    if priv_drops:
+                        self._priv_drops.extend({"state": state, "owner": o, "contexts": [a, b],
+                                                 "count": n} for (o, a, b), n in sorted(priv_drops.items()))
                     continue
                 caller_only.append(c)
             if cpairs:
                 self._attach_caller_pairs(c, cpairs)
+            if priv_drops:
+                for (o, a, b), n in sorted(priv_drops.items()):
+                    c.notes.append(f"private owner {o} in two contexts ({a}, {b}): {n} pair(s) "
+                                   f"dropped (an object only one context can reach)")
         candidates += caller_only
         candidates += self._start_sharing_candidates(raw_start_shared)
         candidates += self._process_sharing_candidates(raw_process_shared)
@@ -8695,10 +8730,18 @@ class _Analysis:
                     c.notes.append(f"iteration of {c.state} spans switch points (mutation during iteration "
                                    f"raises): the caller pairs stay although no single-access window switches")
                 if c.caller_gil == "unreachable":
+                    erased_total = c.caller_pairs_total
+                    erased_fns = sorted({a.function for p in c.caller_pairs for a in p})
                     c.caller_pairs, c.caller_caller = [], False
                     c.notes = [n for n in c.notes if not n.startswith("caller-vs-caller")]
                     if c.kind == "caller-caller":
                         dropped.add(id(c))
+                        self._cc_drops.append({"state": c.state, "functions": erased_fns,
+                                               "caller_pairs_total": erased_total})
+                    else:
+                        c.notes.append(f"caller pairs erased from scoring (GIL verdict unreachable): "
+                                       f"{erased_total} pair(s) dropped; caller_pairs_total is the "
+                                       f"pre-erase count")
         candidates = [c for c in candidates if id(c) not in dropped]
         self._r86(candidates, raw)
         for c in candidates:
@@ -8754,6 +8797,12 @@ class _Analysis:
             facts.process_facts["at_fork_child"] = list(getattr(self, "at_fork_child", []))
             if self._pp_drops:
                 facts.process_facts["parent_parent_dropped"] = self._pp_drops
+        if self._priv_drops:
+            facts.process_facts["private_owner_dropped"] = self._priv_drops
+        if self._cc_drops:
+            facts.process_facts["caller_caller_dropped"] = self._cc_drops
+        if self._ss_drops:
+            facts.process_facts["start_shared_dropped"] = self._ss_drops
         if self._signal_masks:
             facts.signal_facts = self._signal_masks
         if self._procs:
@@ -8830,20 +8879,25 @@ class _Analysis:
 
     def _caller_pairs(self, xs: list) -> list[tuple]:
         """Caller-vs-caller conflicts on one item: two user threads, both in the caller context. Only
-        for an item with a read-then-write (check-then-act) in caller context or more than one caller
-        writer function. Pairs: two distinct writes, or a read that starts a read-then-write with a
-        write; never with a lock in common, never two internally locked queue calls. An
-        iteration read pairs with a write even with one writer (iterating while another thread
-        mutates raises): the gate opens for it, and iteration reads join the sides."""
+        for an item with a read-then-write (check-then-act) in caller context, more than one caller
+        writer function, or a plain read in one caller function beside a write in another (the
+        cross-function check-then-act). Pairs: two distinct writes, or a read with a write in a
+        different function (a read-then-write read, an iteration read, or a plain read so placed);
+        never with a lock in common, never two internally locked queue calls, never owners that
+        hold no one object. An iteration read pairs with a write even with one writer (iterating
+        while another thread mutates raises): the gate opens for it, and iteration reads join
+        the sides."""
         if not xs:
             return []
         rmw = self._read_then_write(xs)
         writers = {x[2] for x in xs if x[1].rw == "write" and not x[1].sync}
         iters = [x for x in xs if x[1].via == "iter"]
-        if not rmw and len(writers) < 2 and not iters:
+        reads = {x[2] for x in xs if x[1].rw == "read"}
+        if not rmw and len(writers) < 2 and not iters and not any(r != w for r in reads for w in writers):
             return []
         rmw_reads = {id(r[1]) for r, _ in rmw}
-        sides = [x for x in xs if x[1].rw == "write" or id(x[1]) in rmw_reads or x[1].via == "iter"]
+        sides = [x for x in xs if x[1].rw == "write" or id(x[1]) in rmw_reads or x[1].via == "iter"
+                 or (x[1].rw == "read" and any(x[2] != w for w in writers))]
         out = []
         for i, x in enumerate(sides):
             for y in sides[i:]:
@@ -8851,7 +8905,7 @@ class _Analysis:
                     continue
                 if _quiet(x[1], y[1]):
                     continue
-                if x[3] & y[3] or self._pair_kind(x, y) is None:
+                if x[3] & y[3] or self._pair_kind(x, y) in (None, "private"):
                     continue                      # a lock in common, or owners that never hold one object
                 if x[1].rw == "write" and y[1].rw == "write":
                     # two writes: a canonical order, not the input's (which follows the worklist)
@@ -9047,20 +9101,47 @@ class _Analysis:
             if not any(x[1].rw == "write" for x in xs):
                 continue
             pairs = []
+            drops: dict[str, dict] = {}
+
+            def drop(x, y, reason: str, locks: frozenset = frozenset()) -> None:
+                rec = drops.setdefault(reason, {"functions": set(), "contexts": set(), "locks": set(),
+                                                "count": 0})
+                rec["functions"].add(x[2])
+                rec["functions"].add(y[2])
+                rec["contexts"].add(x[0].id)
+                rec["contexts"].add(y[0].id)
+                rec["locks"] |= locks
+                rec["count"] += 1
+
             for i, x in enumerate(xs):
                 for y in xs[i + 1:]:
                     if x[1] is y[1] or (x[1].rw != "write" and y[1].rw != "write"):
-                        continue
+                        continue                  # one access twice, or two reads: not a drop
                     rx, ry = x[1].sharing, y[1].sharing
                     if rx[0] == ry[0] == "starter":
+                        drop(x, y, "starter–starter")
                         continue
                     if x[0].id == y[0].id:
+                        drop(x, y, "same context (two tasks of one pool)")
                         continue                  # one context (two tasks of one pool: not built, see start_sharing)
                     if (rx[0] == "starter" and y[0].id not in rx[1]) or (ry[0] == "starter" and x[0].id not in ry[1]):
+                        drop(x, y, "starter use outside the start's parallel window")
                         continue
                     if x[3] & y[3]:
+                        drop(x, y, "lock in common", x[3] & y[3])
                         continue
                     pairs.append(tuple(sorted((x, y), key=lambda z: (z[0].id, _raw_order(z)))))
+            for reason, rec in sorted(drops.items()):
+                reason_text = (f"lock in common: {', '.join(sorted(rec['locks']))}"
+                               if reason == "lock in common" else reason)
+                self._ss_drops.append({
+                    "state": state,
+                    "functions": sorted(rec["functions"]),
+                    "contexts": sorted(rec["contexts"]),
+                    "reason": reason_text,
+                    "count": rec["count"],
+                    **({"locks": sorted(rec["locks"])} if rec["locks"] else {}),
+                })
             if not pairs:
                 continue
             c = self._candidate(state, "cross-context", pairs, xs)
@@ -9071,6 +9152,10 @@ class _Analysis:
             c.notes.append(f"{what} shared with a started thread or pool task ({', '.join(info.get('starts', []))};"
                            f" {'; '.join(info.get('how', []))}); the starter's uses counted lie between the start and "
                            f"the matching join")
+            for reason, rec in sorted(drops.items()):
+                reason_text = (f"lock in common: {', '.join(sorted(rec['locks']))}"
+                               if reason == "lock in common" else reason)
+                c.notes.append(f"{rec['count']} start-shared pair(s) dropped ({reason_text})")
             out.append(c)
         return out
 
@@ -9236,6 +9321,9 @@ class _Analysis:
                 drop(x, y, "ordered by start/join")
                 continue
             k = self._pair_kind(x, y)
+            if k == "private":
+                drop(x, y, "private owners across contexts")
+                continue
             if k is None:
                 drop(x, y, "owners never hold one object")
                 continue

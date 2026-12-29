@@ -1934,7 +1934,13 @@ def test_structural_and_sequential_tracks_enter_the_canonical_set(tmp_path):
     grown = set(full) - set(old)
     for track in ("structural", "sequential"):
         states = {tuple(sorted(p.get("state") or ())) for p in props if p.get("track") == track}
-        assert grown & states, f"the {track} track added no canonical key (grown {sorted(grown)})"
+        # a track enters the canonical set by adding a key or by adding its kind to a shared
+        # key's kinds axis (kinds accumulate across tracks per key): since the W2-06 gate, the
+        # scored proposals cover every sequential state, so sequential enters via kinds.
+        entered = {k for k in states
+                   if track in full.get(k, {}).get("kinds", ())
+                   and track not in old.get(k, {}).get("kinds", ())}
+        assert entered, f"the {track} track entered no canonical entry (grown {sorted(grown)})"
 
 
 def test_kinds_come_from_the_proposal_track_and_the_delta_names_an_added_kind():
