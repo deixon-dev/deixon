@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, StrictInt
 from mcp.server.mcpserver import Context, MCPServer
 
 from ..confirm import BRANCHES as BRANCHES_NOTE
-from .skills import INSTRUCTIONS as SKILL_INSTRUCTIONS, URI as SKILL_URI, skill_list, skill_names, skill_sha, skill_text, skill_title
+from .skills import INSTRUCTIONS as SKILL_INSTRUCTIONS, URI as SKILL_URI, note_served, skill_list, skill_names, skill_sha, skill_text, skill_title
 
 from ..compose.check import check_module_spec, module_complete_schedule
 from ..compose.interfaces import (
@@ -2370,6 +2370,8 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
 def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer:
     problems = check_prerequisites() if prerequisite_problems is None else prerequisite_problems
     server = MCPServer("deixon", instructions=SKILL_INSTRUCTIONS, middleware=[ProgressMiddleware()])
+    # the instructions go out at initialize, once per server: count them as served context
+    note_served(len(SKILL_INSTRUCTIONS.encode("utf-8")))
     # the one place an exception becomes a tool's body: every @server.tool() below registers through the
     # floor, so no handler here can answer a caller with a transport error, and a tool added later is
     # covered without a list of names to keep current (the property test in tests/test_tool_refusal_boundary.py)
@@ -2382,16 +2384,22 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``name``, lists the skills (name, title, resource uri, sha256). Read 'start' first unless the person names
         a task. Re-read skills after upgrading the package; a changed sha256 means the cached text is stale."""
         if name is None:
-            return {"skills": skill_list()}
+            payload = {"skills": skill_list()}
+            note_served(len(json.dumps(payload).encode("utf-8")))
+            return payload
         try:
-            return {"name": name, "title": skill_title(name), "uri": SKILL_URI.format(name=name),
-                    "sha256": skill_sha(name), "text": skill_text(name)}
+            text = skill_text(name)
         except Refusal as exc:
             return _refusal(exc)
+        note_served(len(text.encode("utf-8")))
+        return {"name": name, "title": skill_title(name), "uri": SKILL_URI.format(name=name),
+                "sha256": skill_sha(name), "text": text}
 
     def _served_by(n: str):
         def _served() -> str:
-            return skill_text(n)
+            text = skill_text(n)
+            note_served(len(text.encode("utf-8")))
+            return text
         return _served
 
     for _name in skill_names():
@@ -4714,6 +4722,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
     def judge_status(root: str) -> dict:
         """The judge choice and spend so far: whether the person chose, whether direct calls are on, the
         backend order, and recorded calls with their token counts. Never asks; needs no checker."""
+        from ..cost import summary as cost_summary
         from ..judge import BACKENDS, backend_status, effective_order, spend
         try:
             j = load_policy(root).judge
@@ -4725,6 +4734,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 "effective_order": list(effective_order(j.chosen, j.enabled, j.backends)),
                 "decided_by": j.decided_by, "available_backends": list(BACKENDS),
                 "backend_status": backend_status(), "spend": spend(root),
+                "cost": cost_summary(root),
                 "note": ("call choose_judge(root) to change the choice" if j.chosen else
                          "no choice recorded yet: call choose_judge(root) to ask the person")}
 
@@ -4902,6 +4912,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             _check_view(view)
         except Refusal as exc:
             return _refusal(exc)
+        from ..cost import summary as cost_summary
         from ..sharing import SharingAnswers
         from ..survey.refutations import owed_due
         from ..survey.slices import partition_closed
@@ -4933,6 +4944,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                        "with choose_slices (step 3)")
         live = [p.to_dict() for p in list(res) + list(res.init) + list(res.structural)]
         out["owed_due"] = owed_due(root, live, run_start=run_start)
+        out["cost"] = cost_summary(root)
         return out
 
     @server.tool()

@@ -625,7 +625,7 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
     progress.complete_stage("assembly")
 
     proposals = log.proposals()                # protected findings the agent proposed to withdraw
-    return {
+    out = {
         "service": service,
         "scope": c.boundary.denominator,
         "claim_quality_trend": {"sessions": len(history), "line": trend_line(history),
@@ -667,6 +667,9 @@ def first_look(root: str | Path, service: str | None = None, *, profile: str | N
                       + (f"; {parsed['py2_rewritten']} file(s) were indexed from their Python 2 rewrite (same "
                          "lines; the switch-point rules assumed are CPython 3's)" if parsed["py2_rewritten"] else "")}},
     }
+    from ..cost import summary as cost_summary
+    out["cost"] = cost_summary(root)
+    return out
 
 
 def _approvals_open(root: Path, models, policy: Policy) -> list[str]:
