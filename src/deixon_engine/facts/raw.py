@@ -137,6 +137,19 @@ CALLBACK_SUFFIXES = ("Listener", "Callback", "Watcher")      # by name, confiden
 PINNED_SAMS = {"java.lang.Runnable": "run", "java.util.function.Supplier": "get",
                "java.util.concurrent.Callable": "call", "java.util.function.Consumer": "accept",
                "java.util.function.Function": "apply", "java.util.function.Predicate": "test"}
+#: The pinned ext-carrier table (tails A1): a library (``rtype``, ``method``) the JDK contract proves runs its
+#: argument synchronously, on the spot, before returning -> (arity, body index, SAM type, SAM method). All rows
+#: are arity 1 with the body at index 0; each row carries its contract sentence verbatim, and its placing
+#: fixture. Anything this table does not name fails closed to today's refusal.
+PINNED_EXT_CARRIERS = {
+    # "If a value is present, performs the given action with the value, otherwise does nothing."
+    ("java.util.Optional", "ifPresent"): (1, 0, "java.util.function.Consumer", "accept"),
+    # "If a value is present, returns the value, otherwise returns the result produced by the supplying function."
+    ("java.util.Optional", "orElseGet"): (1, 0, "java.util.function.Supplier", "get"),
+    # "If a value is present, returns the value, otherwise throws an exception produced by the exception
+    # supplying function."
+    ("java.util.Optional", "orElseThrow"): (1, 0, "java.util.function.Supplier", "get"),
+}
 
 
 def _resolve_sam_type(t: str, imports: list) -> str | None:
@@ -162,6 +175,62 @@ def _resolve_sam_type(t: str, imports: list) -> str | None:
         if f"{pkg}.*" in imports and not any(s.rsplit(".", 1)[-1] == t for s in single):
             return pinned
     return None
+
+
+#: The public methods of ``java.lang.Object`` as (name, arity) pairs: a member with one of these signatures does
+#: not count toward an interface's abstract total (JLS 9.8, the functional-interface rule). The rows carry arity,
+#: not parameter types, so the match is name-plus-arity — the tightest the rows allow.
+_OBJECT_METHODS = frozenset({("equals", 1), ("getClass", 0), ("hashCode", 0), ("notify", 0),
+                             ("notifyAll", 0), ("toString", 0), ("wait", 0), ("wait", 1), ("wait", 2)})
+
+
+def _resolve_project_sam(type: str, model) -> tuple | None:
+    """The (sam_type, sam_method) pair for a project-declared SAM type, or None.
+
+    A project type proves single iff ALL of these hold: (1) it is an interface in the project's classes — classes,
+    enums and annotations fail closed; (2) the abstract member *names* — non-static abstract members of the
+    interface closure, ``_OBJECT_METHODS`` signatures aside — are exactly one (zero proves nothing, two or more is
+    ambiguity); (3) each abstract member row's own span holds exactly one Guards ``params`` row, counted as a list,
+    so merged overloads fail the count while an override in a subinterface (two rows, two spans, one name) still
+    proves single; (4) every base in the closure is a project interface or a pinned SAM (contributing its table
+    method) — a non-pinned library ancestor fails closed.
+
+    Residual: overloads merge into one row with last-wins flags, so an abstract overload sharing its name with a
+    later bodied or static overload is hidden from the count. Reaching it needs a lambda bound to a multi-abstract
+    interface — a tree that does not compile — under the standing compilability premise.
+    """
+    cls = model.classes.get(type)
+    if cls is None or cls.get("kind") != "interface":
+        return None
+    params = model.raw.get("params", {}) or {}
+    names: set[str] = set()
+    seen: set[str] = set()
+    stack = [type]
+    while stack:
+        t = stack.pop()
+        if t in seen:
+            continue
+        seen.add(t)
+        if t in PINNED_SAMS:
+            names.add(PINNED_SAMS[t])
+            continue
+        base = model.classes.get(t)
+        if base is None or base.get("kind") != "interface":
+            return None
+        stack.extend(base.get("bases") or [])
+        for q, f in model.fns.items():
+            if f.get("class") != t or not f.get("abstract") or f.get("static"):
+                continue
+            rows = [r for r in params.get(f.get("file") or "", [])
+                    if f.get("start", 0) <= (r.get("line") or 0) <= f.get("end", 0)]
+            if len(rows) != 1:
+                return None
+            name = q.rsplit(".", 1)[-1]
+            if (name, len(rows[0].get("names") or [])) not in _OBJECT_METHODS:
+                names.add(name)
+    if len(names) != 1:
+        return None
+    return (type, next(iter(names)))
 
 
 def _split_qualified(key: str) -> tuple[str, str | None]:
@@ -540,8 +609,11 @@ class _Raw:
 
         A handed body B, paired to carrier call C in function F, is placed at C's line iff every resolved target
         T of C satisfies INLINE: (1) C has exactly one argument; (2) the ``typed_args`` row for (F, the argument's
-        line, B) names a pinned SAM type, targets-led; (3) T's own calls hold a call of the SAM whose receiver is
-        the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)`` satisfy it. A missing
+        line, B) names a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM
+        whose receiver is the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)``
+        satisfy it. A proved-single project interface is an interface whose closure holds exactly one abstract
+        member name, ``Object`` signatures aside, with each abstract member's own span holding exactly one
+        declaration row (``_resolve_project_sam``). A missing
         ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
         ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
         no other language models a lambda target as a function with ``typed_args`` rows.
@@ -556,18 +628,28 @@ class _Raw:
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
         imported where it is used — this module cannot take it at the top, since the security reader sits above
         the facts layer, not below it.
+
+        A library carrier call takes a separate branch, never the numbered rule above: where C's ``status`` is
+        ``"ext"`` and (``rtype``, ``method``) names a ``PINNED_EXT_CARRIERS`` row, B is placed at C's line iff the
+        Guards ``args`` join proves the row's arity — exactly one per-file entry for (file, line, method) with a
+        one-element list — and the pairing binds exactly one body naming a function row. The entry keeps the
+        placed shape with ``carrier`` the qualified ``rtype.method`` and ``dispatch`` empty: no project targets
+        exist. Anything the join cannot prove — no entry, two entries for one call, a second paired body —
+        fails closed to today's refusal.
         """
         if self.lang != "java":
             return []
         from ..security.facts import _pairs_with_their_call
         typed = self.raw.get("typed_args", [])
+        guard_args = self.raw.get("args", {}) or {}
         imports = self.raw.get("imports", {}) or {}
         seen: dict[tuple, dict | None] = {}
         for q, f in sorted(self.fns.items()):
             calls = f.get("calls", [])
             if not any(c.get("status") == "arg" for c in calls):
                 continue
-            for arg, owner in _pairs_with_their_call(self.root, f.get("file") or "", calls):
+            pairs = list(_pairs_with_their_call(self.root, f.get("file") or "", calls))
+            for arg, owner in pairs:
                 if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
                         or not owner.get("targets")):
                     continue
@@ -595,21 +677,54 @@ class _Raw:
                              and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
                     if len(types) != 1:
                         continue
-                    sam = _resolve_sam_type(next(iter(types)) or "", timps)
-                    if sam is None:
-                        continue
-                    if not all(any(c.get("method") == PINNED_SAMS[sam]
+                    type0 = next(iter(types)) or ""
+                    sam = _resolve_sam_type(type0, timps)
+                    if sam is not None:
+                        sam_type, sam_method = sam, PINNED_SAMS[sam]
+                    else:
+                        pair = _resolve_project_sam(type0, self)
+                        if pair is None:
+                            continue
+                        sam_type, sam_method = pair
+                    if not all(any(c.get("method") == sam_method
                                    and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#0")
                                    for c in self._join_calls(t, qualified)) for t in targets):
                         continue
                     entry = {"function": q, "line": arg.get("line"), "body": body,
                              "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
-                             "sam": PINNED_SAMS[sam], "type": sam}
+                             "sam": sam_method, "type": sam_type}
                     key = (q, arg.get("line"), body)
                     if key in seen and seen[key] != entry:
                         seen[key] = None      # two carriers claim one row: placed by neither
                     else:
                         seen[key] = entry
+            claimed: set[int] = set()
+            for _, owner in pairs:
+                if owner.get("status") != "ext" or id(owner) in claimed:
+                    continue
+                claimed.add(id(owner))
+                row = PINNED_EXT_CARRIERS.get((owner.get("rtype"), owner.get("method")))
+                if row is None:
+                    continue
+                arity, _index, sam_type, sam_method = row
+                owned = [(a, b) for a, o in pairs if o is owner
+                         for b in (a.get("targets") or []) if b in self.fns]
+                if len(owned) != 1:
+                    continue      # no body, or a second paired body: today's refusal
+                entries = [e for e in guard_args.get(f.get("file") or "", [])
+                           if e.get("line") == owner.get("line") and e.get("method") == owner.get("method")]
+                if len(entries) != 1 or len(entries[0].get("args") or []) != arity:
+                    continue      # the join miss or ambiguity fails closed
+                arg0, body = owned[0]
+                entry = {"function": q, "line": arg0.get("line"), "body": body,
+                         "carrier_line": owner.get("line"),
+                         "carrier": f"{owner['rtype']}.{owner['method']}", "dispatch": [],
+                         "sam": sam_method, "type": sam_type}
+                key = (q, arg0.get("line"), body)
+                if key in seen and seen[key] != entry:
+                    seen[key] = None      # two carriers claim one row: placed by neither
+                else:
+                    seen[key] = entry
         return sorted((e for e in seen.values() if e is not None),
                       key=lambda e: (e["function"], e["line"], e["body"]))
 
