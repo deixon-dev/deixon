@@ -177,6 +177,62 @@ def _resolve_sam_type(t: str, imports: list) -> str | None:
     return None
 
 
+#: The public methods of ``java.lang.Object`` as (name, arity) pairs: a member with one of these signatures does
+#: not count toward an interface's abstract total (JLS 9.8, the functional-interface rule). The rows carry arity,
+#: not parameter types, so the match is name-plus-arity — the tightest the rows allow.
+_OBJECT_METHODS = frozenset({("equals", 1), ("getClass", 0), ("hashCode", 0), ("notify", 0),
+                             ("notifyAll", 0), ("toString", 0), ("wait", 0), ("wait", 1), ("wait", 2)})
+
+
+def _resolve_project_sam(type: str, model) -> tuple | None:
+    """The (sam_type, sam_method) pair for a project-declared SAM type, or None.
+
+    A project type proves single iff ALL of these hold: (1) it is an interface in the project's classes — classes,
+    enums and annotations fail closed; (2) the abstract member *names* — non-static abstract members of the
+    interface closure, ``_OBJECT_METHODS`` signatures aside — are exactly one (zero proves nothing, two or more is
+    ambiguity); (3) each abstract member row's own span holds exactly one Guards ``params`` row, counted as a list,
+    so merged overloads fail the count while an override in a subinterface (two rows, two spans, one name) still
+    proves single; (4) every base in the closure is a project interface or a pinned SAM (contributing its table
+    method) — a non-pinned library ancestor fails closed.
+
+    Residual: overloads merge into one row with last-wins flags, so an abstract overload sharing its name with a
+    later bodied or static overload is hidden from the count. Reaching it needs a lambda bound to a multi-abstract
+    interface — a tree that does not compile — under the standing compilability premise.
+    """
+    cls = model.classes.get(type)
+    if cls is None or cls.get("kind") != "interface":
+        return None
+    params = model.raw.get("params", {}) or {}
+    names: set[str] = set()
+    seen: set[str] = set()
+    stack = [type]
+    while stack:
+        t = stack.pop()
+        if t in seen:
+            continue
+        seen.add(t)
+        if t in PINNED_SAMS:
+            names.add(PINNED_SAMS[t])
+            continue
+        base = model.classes.get(t)
+        if base is None or base.get("kind") != "interface":
+            return None
+        stack.extend(base.get("bases") or [])
+        for q, f in model.fns.items():
+            if f.get("class") != t or not f.get("abstract") or f.get("static"):
+                continue
+            rows = [r for r in params.get(f.get("file") or "", [])
+                    if f.get("start", 0) <= (r.get("line") or 0) <= f.get("end", 0)]
+            if len(rows) != 1:
+                return None
+            name = q.rsplit(".", 1)[-1]
+            if (name, len(rows[0].get("names") or [])) not in _OBJECT_METHODS:
+                names.add(name)
+    if len(names) != 1:
+        return None
+    return (type, next(iter(names)))
+
+
 def _recv_is_param(recv, want: str) -> bool:
     """The receiver is the receiving parameter alone: the extractor records a parameter receiver as the local's
     values, so ``want`` is the values' only entry — a bare ``param:`` string where one ever occurs, else the
@@ -516,8 +572,11 @@ class _Raw:
 
         A handed body B, paired to carrier call C in function F, is placed at C's line iff every resolved target
         T of C satisfies INLINE: (1) C has exactly one argument; (2) the ``typed_args`` row for (F, the argument's
-        line, B) names a pinned SAM type, targets-led; (3) T's own calls hold a call of the SAM whose receiver is
-        the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)`` satisfy it. A missing
+        line, B) names a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM
+        whose receiver is the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)``
+        satisfy it. A proved-single project interface is an interface whose closure holds exactly one abstract
+        member name, ``Object`` signatures aside, with each abstract member's own span holding exactly one
+        declaration row (``_resolve_project_sam``). A missing
         ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
         ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
         no other language models a lambda target as a function with ``typed_args`` rows.
@@ -565,16 +624,22 @@ class _Raw:
                              and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
                     if len(types) != 1:
                         continue
-                    sam = _resolve_sam_type(next(iter(types)) or "", timps)
-                    if sam is None:
-                        continue
-                    if not all(any(c.get("method") == PINNED_SAMS[sam]
+                    type0 = next(iter(types)) or ""
+                    sam = _resolve_sam_type(type0, timps)
+                    if sam is not None:
+                        sam_type, sam_method = sam, PINNED_SAMS[sam]
+                    else:
+                        pair = _resolve_project_sam(type0, self)
+                        if pair is None:
+                            continue
+                        sam_type, sam_method = pair
+                    if not all(any(c.get("method") == sam_method
                                    and _recv_is_param(c.get("recv"), f"param:{t}#0")
                                    for c in (self.fns.get(t) or {}).get("calls", [])) for t in targets):
                         continue
                     entry = {"function": q, "line": arg.get("line"), "body": body,
                              "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
-                             "sam": PINNED_SAMS[sam], "type": sam}
+                             "sam": sam_method, "type": sam_type}
                     key = (q, arg.get("line"), body)
                     if key in seen and seen[key] != entry:
                         seen[key] = None      # two carriers claim one row: placed by neither
