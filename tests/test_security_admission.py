@@ -10385,8 +10385,8 @@ R09_EARLIEST_LISTENER_SENTENCE = (
     "no call, and the row is at line 14, after the registration at line 12, so nothing the body writes is "
     "a write before the window"
 )
-# The two further movers as the FM ruled them 2026-12-29 (decisions/2026-12-29-fm-r09-mover-sentences.md),
-# byte-exact: M1 is the undecided-after-the-listener sentence, M2 the at-the-bound first-second sentence.
+# The two further movers per the FM mover ruling (2026-12-29), byte-exact:
+# M1 is the undecided-after-the-listener sentence, M2 the at-the-bound first-second sentence.
 R09_M1_SENTENCE = (
     "publish writes kex in publish at line 13; writes ready in assign, the callback its registration at "
     "line 12 installs, and ready is the field the fault line reads, so its assignment is the window "
