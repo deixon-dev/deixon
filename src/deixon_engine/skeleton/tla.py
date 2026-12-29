@@ -210,7 +210,7 @@ def _guarded_transitions(index: CodeIndex, bundle: tuple[str, ...]) -> list[tupl
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            for node in ast.walk(fn):
+            for node in _own_nodes(fn):        # a nested function's transitions are its own, not fn's too
                 if not isinstance(node, ast.If):
                     continue
                 t = node.test
@@ -224,6 +224,16 @@ def _guarded_transitions(index: CodeIndex, bundle: tuple[str, ...]) -> list[tupl
                             and isinstance(stmt.value, ast.Constant):
                         out.append((attr, fn.name, str(t.comparators[0].value), str(stmt.value.value), rel))
     return sorted(set(out))
+
+
+def _own_nodes(fn: ast.AST):
+    """The nodes of ``fn``'s body, not descending into the functions (and classes) defined in it."""
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        n = todo.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(n))
 
 
 def _lock_attributes(index: CodeIndex, bundle: tuple[str, ...]) -> dict[str, list[str]]:
@@ -1503,6 +1513,12 @@ def _value_names(src: "_Source", site: Site) -> str:
     return ""
 
 
+def _one_line(text: str, cap: int = 200) -> str:
+    """``text`` on one comment line: newlines folded, long causes cut with an ellipsis."""
+    t = " ".join(str(text).split())
+    return t if len(t) <= cap else t[:cap - 3] + "..."
+
+
 def _require_unique(variables: list[tuple[str, str]], constants: list[tuple[str, str]]) -> None:
     """Refuse a skeleton that would declare one name twice: SANY rejects it (an untyped receiver's
     attribute could declare ``Channel_release`` ~20 times), so the generator fails rather than emit it."""
@@ -1518,13 +1534,17 @@ def _require_unique(variables: list[tuple[str, str]], constants: list[tuple[str,
 
 def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel | None = None, *,
              functions: list[str] | None = None, module: str | None = None, state: list[str] | None = None,
-             facts=None, temporal: dict[str, dict] | None = None, slice_id: str | None = None) -> Skeleton:
+             facts=None, temporal: dict[str, dict] | None = None, slice_id: str | None = None,
+             facts_error: str | None = None) -> Skeleton:
     """The skeleton of ``bundle``; with ``functions``, of those functions only (a per-slice skeleton),
     named ``module`` when given. Without either, one skeleton per bundle over its exported operations.
 
     ``temporal``: the person's F4/F5 answers by subject (``progress:<op>``, ``failure:<kind>``: records as
     ``deploy.answers.QuestionAnswers.all()`` returns them; ``_temporal_scaffold``). With none that applies, the
-    skeleton is byte-identical to one generated without them."""
+    skeleton is byte-identical to one generated without them.
+
+    ``facts_error``: why the caller's concurrency facts could not be built (``Type: message``); the skeleton
+    then scopes its state by the ast rule and says why in its header, rather than build them again."""
     if module is not None and not re.fullmatch(r"[A-Za-z_]\w*", module):
         from ..errors import Refusal
         raise Refusal(f"module {module!r} is not a TLA+ module name (letters, digits, underscores)")
@@ -1574,12 +1594,12 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     slice_locks: dict[str, list[str]] = {}
     if chosen is not None:
         src = _Source(index)
-        if facts is None:
+        if facts is None and facts_error is None:
             try:
                 from ..index.concurrency import concurrency_facts
                 facts = concurrency_facts(index)
-            except Exception:            # noqa: BLE001 - the ast rule below still scopes the state
-                facts = None
+            except Exception as exc:     # noqa: BLE001 - the ast rule below still scopes the state; the cause is kept
+                facts, facts_error = None, f"{type(exc).__name__}: {exc}"
         sl = slice_state(index, chosen, state, facts)
         # a status field of an object the index could not name (``x.state``: ``mod.?.state``) is not this
         # slice's to declare; one the slice declares keeps its value set
@@ -1679,12 +1699,23 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     variables: list[tuple[str, str]] = []
     for c in columns:
         variables.append((ident(c), tagged("@origin generated", f"@code sql:{c}")))
+    status_var: dict[str, str] = {}      # status field -> the variable that models it (its transitions write it)
     for f in status_fields:
-        v = ident(f.split(".", 1)[1] if f.count(".") == 1 else ".".join(f.split(".")[-2:]))
         if f.count(".") == 1 and ident(f) in {x for x, _ in variables}:
+            status_var[f] = ident(f)      # a column: the sql:table.column variable above is this very item
             continue
-        if not any(x == v for x, _ in variables):
-            variables.append((v, var_note("status field", f)))
+        parts = f.split(".")
+        k = 1 if f.count(".") == 1 else 2
+        base = v = ident(".".join(parts[-k:]))
+        taken = {x for x, _ in variables}
+        while v in taken and k < len(parts):
+            k += 1                        # taken by another item: qualify by more of the field's dotted path
+            v = ident(".".join(parts[-k:]))
+        # never skipped: a name still taken (no path left to qualify by) is declared twice, and _require_unique
+        # refuses the skeleton below
+        note = "status field" if v == base else f"status field; named {v}, as {base} is declared for another item"
+        status_var[f] = v
+        variables.append((v, var_note(note, f)))
     vsrc0 = _Source(index)
     shared: dict[str, str] = {}          # declared item -> why it is one value for the whole class
 
@@ -1902,16 +1933,31 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     pctx = _ProgressContext(index, _Source(index),
                             [*(chosen or exported), *(state or []), *(sl.declared if sl is not None else [])]) \
         if temporal and any(k.startswith("progress:") for k in temporal) else None
+    # a guarded transition is the one action body the generator writes in full: one it cannot write is named in
+    # the header (and the slice info), never dropped unsaid. Another slice's function is not this one's to name.
+    chosen_files = {index.symbols[f].file for f in chosen if f in index.symbols} if chosen is not None else None
+    dropped_transitions: list[str] = []
     for attr, fn, before, after, rel in _guarded_transitions(index, tuple(sorted(scope))):
         sym = next((n for n in index.symbols if n.endswith("." + fn) and index.symbols[n].file == rel), None)
+        what = f"{attr}: {before} -> {after}"
+        if sym is None:
+            if chosen_files is None or rel in chosen_files:
+                dropped_transitions.append(f"{fn} in {rel} ({what}): the code index names no function {fn} there")
+            continue
+        if chosen is not None and sym not in chosen:
+            continue
         # the field is the one this very function's status write names, not any field of that name
         key = next((s.target for s in index.of("status-write") if s.function == sym and s.note == after
                     and s.target.endswith("." + attr)), None)
-        if key is None or sym is None or (chosen is not None and sym not in chosen):
+        if key is None:
+            dropped_transitions.append(f"{sym} ({what}): the code index records no status write of {after!r} to "
+                                       f".{attr} in it")
             continue
         if key not in status_fields:     # a field this skeleton does not declare: no transition cites it
+            dropped_transitions.append(f"{sym} ({key}: {before} -> {after}): {key} is not declared in this "
+                                       f"skeleton")
             continue
-        var = ident(".".join(key.split(".")[-2:]))
+        var = status_var[key]
         aname = free_name(camel(fn) + camel(after), taken | {d.name for d in defs})
         entities = f"{camel(key.split('.')[-2])}Ids" if key.count(".") > 1 else f"{camel(key.split('.')[0])}Keys"
         actions.append((aname + "(e)", entities))
@@ -1985,6 +2031,9 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                      + (" state=" + ",".join(requested[1]) if requested[1] else ""))
         if slice_id:
             lines.append(f"\\* slice: {slice_id}")
+        if facts_error is not None:
+            lines.append(f"\\* concurrency facts failed ({_one_line(facts_error)}): the slice's state is scoped by "
+                         f"the ast rule instead (state_from ast)")
         for ref, fns in sl.not_declared.items():
             extra = ""
             if ref in sl.untyped:
@@ -2047,6 +2096,7 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
     else:
         lines.append("\\* Bundle skeleton: one placeholder per exported operation. For a slice, prefer a per-slice")
         lines.append("\\* skeleton (generate_skeleton with slice or functions, and module): one spec per slice.")
+    lines += [f"\\* guarded transition not generated: {d}" for d in dropped_transitions]
     lines += [f"\\* SKIPPED {rel}: Python cannot parse it ({msg}); none of its code is in this skeleton."
               for rel, msg in sorted(skipped.items())]
     lines += ["EXTENDS Integers, FiniteSets", ""]
@@ -2076,6 +2126,10 @@ def generate(index: CodeIndex, bundle: tuple[str, ...], model: DeploymentModel |
                                     "unlisted_readers": show(sl.unlisted_readers),
                                     "examples": examples, "deployment": dep_notes,
                                     "untyped": show(sl.untyped), "class_level": dict(sorted(shared.items()))}
+    if info is not None and dropped_transitions:
+        info["dropped_transitions"] = dropped_transitions
+    if info is not None and facts_error is not None:
+        info["facts_error"] = facts_error
     return Skeleton(name, with_census_line("\n".join(lines) + "\n"), elements, sorted(skipped), info)
 
 
@@ -2800,7 +2854,8 @@ class PlaceholderRefused(Refusal):
 def require_agent_action(module: str | Path, outcome: str) -> None:
     """Refuse a clean verdict on an unwritten skeleton (``survey.coverage.is_unwritten``): a spec tagged
     ``@origin generated`` with no agent action. A violation flows (a found bug reports); a spec written by hand
-    (no ``@origin generated``) is exempt, as ``require_classified`` exempts specs without the TODO marker."""
+    (no ``@origin generated``) is exempt, as ``require_classified`` exempts specs without the TODO marker. An
+    unwritten Alloy model (``survey.coverage.is_unwritten_alloy``) is refused the same way."""
     if outcome != "clean":
         return
     from ..survey.coverage import is_unwritten, placeholder_census
@@ -2808,6 +2863,21 @@ def require_agent_action(module: str | Path, outcome: str) -> None:
         text = Path(module).read_text()
     except OSError:
         return                          # unreadable paths are the caller's error
+    if Path(module).suffix == ".als":
+        from ..survey.coverage import alloy_generated_count, is_unwritten_alloy
+        if not is_unwritten_alloy(text):
+            return
+        name = Path(module).name
+        count = alloy_generated_count(text)
+        if count:
+            raise PlaceholderRefused(
+                f"cannot claim clean: {name} descends from a generator and no element in it is the agent's "
+                f"({count} generated elements): add an element of yours, or retag a generated one `@origin "
+                "agent` once it models what the property needs")
+        raise PlaceholderRefused(
+            f"cannot claim clean: {name} descends from a skeleton (its header line) and no element in it is "
+            "the agent's (no `@origin` tags: it was generated before element tagging): add an element of "
+            "yours, or retag a generated one `@origin agent` once it models what the property needs")
     c = placeholder_census(text)
     if not c.generated or not is_unwritten(text):
         return
@@ -2853,13 +2923,17 @@ def unmarked_deltas(existing: str, snapshot: str) -> list[str]:
 
 
 def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | None = None,
-          canonical=None) -> MergeResult:
+          canonical=None, last_gen: str | None = None) -> MergeResult:
     """``generated`` merged onto ``existing`` (see the module docstring). Once the agent owns elements of the spec
     (any ``@origin agent``), a generated VARIABLE or CONSTANT the spec does not declare is not added (the agent
     deleted it, or modelled the state another way; TLC would refuse a variable Init leaves unset), nor is a
     generated variable whose ``@code`` target a variable of the agent's already models (``canonical`` maps a
     resolved symbol to the one object it names, e.g. the concurrency facts' ``canonical`` for aliases); each is
-    listed in ``skipped``. A generated definition that uses a declaration left out goes with it."""
+    listed in ``skipped``. A generated definition that uses a declaration left out goes with it. With
+    ``last_gen`` (the bytes the previous generation produced), a generated placeholder the last generation held
+    and the spec no longer defines is not re-added when the spec has agent elements — the agent deleted it —
+    and is listed in ``skipped``; without the record, or when the name is new to this generation, the
+    fail-safe direction is to add."""
     old = read_module(existing)
     gen = read_module(generated)
     skipped: list[str] = []
@@ -2923,6 +2997,25 @@ def merge(existing: str, generated: str, index: CodeIndex, old_mapping: dict | N
             if done:
                 skipped.append(f"{n}: a placeholder for {', '.join(d.tags.code)}, which an agent definition "
                                "already models")
+    if last_gen is not None and (agent_defs or agent_decls):
+        from ..survey.coverage import is_placeholder
+        try:
+            had = set(read_module(last_gen).definitions)
+        except Exception:  # noqa: BLE001 - a corrupt record grandfathers: the fail-safe direction is to add
+            had = set()
+        have = set(old.variables) | set(old.constants) | set(old.definitions)
+        for n, d in gen.definitions.items():
+            if n in agent_defs or not is_placeholder(d.body or "", d.tags):
+                continue
+            if d.tags.origin == "agent":
+                continue              # the generation's own agent element: never a generated placeholder
+            if d.tags.code and set(d.tags.code) <= modelled:
+                continue              # the modelled rule above owns it, with its sentence
+            if n not in had or n in have:
+                continue
+            text, done = _drop_definition(text, n)
+            if done:
+                skipped.append(f"{n}: a placeholder your spec no longer defines (deleted); not added back")
     for n in sorted(set(gen.definitions) & agent_decls):
         text, done = _drop_definition(text, n)
         if done:

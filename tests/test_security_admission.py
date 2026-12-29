@@ -1264,13 +1264,13 @@ THE_REGION_RULE_DROPPED = Mutation(
     name="the region rule dropped (a swallow, or an unreadable region, read as clean)",
     target="facts",
     old='        if verdict == "swallow":\n'
-        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)\n'
         '        if verdict != "clean":\n'
-        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+        '            return (None, f"{_two(fn)} cannot be read ({text})" + note)\n',
     new='        if False:\n'
-        '            return (None, f"{_two(fn)} swallows the throwable ({text})")\n'
+        '            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)\n'
         '        if False:\n'
-        '            return (None, f"{_two(fn)} cannot be read ({text})")\n',
+        '            return (None, f"{_two(fn)} cannot be read ({text})" + note)\n',
     test="test_a_caller_that_catches_and_returns_fails_even_with_a_valid_pin",
     probe=_probe_swallow_fails_with_a_pin,
 )
@@ -1369,6 +1369,340 @@ THE_MALFORMED_DISPATCH_ACCEPTED = Mutation(
     probe=_probe_the_contract_refuses_a_malformed_dispatch,
 )
 
+# -- S0-b: no-swallow from facts, with the text rule as fallback (0.8.0) -----------------------------
+# The `tries` handlers carry their caught types (qualified at emission) and `throw_lines` carry kinds
+# (`new`/`param`/`other`); the three java_patterns readers migrate to the new shapes, ignoring the new
+# fields. Beside H1/H2/H3, a facts-side check decides no-swallow from the rows where they are COMPLETE
+# for the entry's caller region — and abstains everywhere else, leaving H2/H3's text rule to decide
+# exactly as today. Migration-with-fallback, text wins ties: the verdict still follows text, and only a
+# rows-decide/text-disagree pair with complete rows is recorded (a rows-FIX candidate for the §11.5 ruling).
+#
+# Pair contract: each pair below asserts the ROWS side (the check's decision, through `_s0b_rows`) and reads
+# the text side off H2/H3 at the base without asserting it (the text rule's per-shape behaviour is specified
+# elsewhere); the build record carries both sides. H1 preempts the pinned path wherever a `new XException`
+# or `close(` sits beside a call, so the (+) and (−close) pairs pin the rows side directly and read an
+# H1 verdict — the close branch was already pinned below H1's level before S0-b.
+
+#: The project exception the S0-b pairs throw and catch (an extra compilation unit, so it resolves).
+S0B_EXCEPTION = ("SshException.java",
+                 "package fx;\n"
+                 "public class SshException extends Exception {\n"
+                 "}\n")
+
+
+def _s0b_handler(after):
+    """A DISPATCH-shaped caller: the entry call first, then the pair's try/catch after it."""
+    return ("package fx;\n"
+            "public class KexHandler {\n"
+            "    public void messageReceived(Object ioSession, Object message) throws Exception {\n"
+            "        KexSession session = new KexSession();\n"
+            "        session.messageReceived(message);\n"
+            + after +
+            "    }\n"
+            "    private void log(Object e) {\n"
+            "    }\n"
+            "}\n")
+
+
+#: S0-b (+): the try throws new SshException; the handler logs and returns (no rethrow, no close).
+S0B_POSITIVE = _s0b_handler("        try {\n"
+                            "            throw new SshException();\n"
+                            "        } catch (SshException e) {\n"
+                            "            log(e);\n"
+                            "            return;\n"
+                            "        }\n")
+assert "throw new SshException();" in S0B_POSITIVE
+
+#: S0-b (−): the handler rethrows the caught parameter.
+S0B_PARAM = _s0b_handler("        try {\n"
+                         "            throw new SshException();\n"
+                         "        } catch (SshException e) {\n"
+                         "            throw e;\n"
+                         "        }\n")
+assert "throw e;" in S0B_PARAM
+
+#: S0-b (−): the handler closes (a facts-close: the close call's method, in the handler's span).
+S0B_CLOSE = _s0b_handler("        Object conn = new Object();\n"
+                         "        try {\n"
+                         "            throw new SshException();\n"
+                         "        } catch (SshException e) {\n"
+                         "            conn.close();\n"
+                         "        }\n")
+assert "conn.close();" in S0B_CLOSE
+
+#: S0-b (−): the handler catches SshException but the try holds no throw (and no call).
+S0B_DEAD_CATCH = _s0b_handler("        try {\n"
+                              "            int x = 1 + 2;\n"
+                              "        } catch (SshException e) {\n"
+                              "            log(e);\n"
+                              "        }\n")
+assert "int x = 1 + 2;" in S0B_DEAD_CATCH
+
+#: S0-b control: an `other` throw (a local, not the caught parameter) — the rows abstain.
+S0B_OTHER_THROW = _s0b_handler("        try {\n"
+                               "            Object e2 = null;\n"
+                               "            throw e2;\n"
+                               "        } catch (Exception e) {\n"
+                               "            log(e);\n"
+                               "        }\n")
+assert "throw e2;" in S0B_OTHER_THROW
+
+#: S0-b control: an unresolvable handler type — the rows abstain.
+S0B_UNRESOLVED_HANDLER = _s0b_handler("        try {\n"
+                                      "            throw new SshException();\n"
+                                      "        } catch (Unresolvable e) {\n"
+                                      "            log(e);\n"
+                                      "        }\n")
+assert "catch (Unresolvable e)" in S0B_UNRESOLVED_HANDLER
+
+
+def _s0b_tree(root, handler):
+    """The pair's tree: the dispatch session, the handler, and the project exception."""
+    return _dispatch_tree(root, handler, S0B_EXCEPTION)
+
+
+def _s0b_rows(root, caller="fx.KexHandler.messageReceived"):
+    """The rows-side no-swallow decision for the pair's caller region."""
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = facts_mod._call_line(functions, caller, DISPATCH_ACTORS["entry"])
+    return facts_mod._rows_no_swallow(functions, caller, cline)
+
+
+@requires_java
+def test_s0b_a_logged_rethrowless_catch_is_a_rows_swallow_by_name(tmp_path):
+    """S0-b (+): the typed catch with neither rethrow nor facts-close refuses, naming all three."""
+    root = _s0b_tree(tmp_path, S0B_POSITIVE)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "swallow", (verdict, detail)
+    assert f"line {_s0a_line(S0B_POSITIVE, 'catch (SshException e)')}" in detail, detail
+    assert "fx.SshException" in detail, detail
+    assert f"line {_s0a_line(S0B_POSITIVE, 'throw new SshException();')}" in detail, detail
+    # the verdict follows text: H1 passes on the `new SshException` beside the call (read, not pinned here)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "hands the throwable" in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_a_param_rethrow_is_rows_clean(tmp_path):
+    """S0-b (−): the handler rethrows — rows-clean, agreeing with the H3 text pass, silently."""
+    root = _s0b_tree(tmp_path, S0B_PARAM)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "; rows:" not in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_a_facts_close_is_rows_clean(tmp_path):
+    """S0-b (−): the handler closes — rows-clean from the close call's method (no text read)."""
+    root = _s0b_tree(tmp_path, S0B_CLOSE)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    # the verdict follows text: H1 passes on the `close(` beside the call (read, not pinned here)
+    got = _abort(root)
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+@requires_java
+def test_s0b_a_throw_free_try_is_a_rows_fix_candidate(tmp_path):
+    """S0-b (−): a throw-free try — rows-clean where text refuses; the pair is recorded, text wins."""
+    root = _s0b_tree(tmp_path, S0B_DEAD_CATCH)
+    verdict, detail = _s0b_rows(root)
+    assert verdict == "clean", (verdict, detail)
+    got = _abort(root)
+    assert got.passed is False, got.evidence
+    assert "swallows the throwable" in got.evidence, got.evidence
+    record = (f"; rows: the try at line {_s0a_line(S0B_DEAD_CATCH, 'try {')} holds no throw "
+              f"the catch at line {_s0a_line(S0B_DEAD_CATCH, 'catch (SshException e)')} "
+              "(fx.SshException) swallows (rows-FIX candidate: the verdict follows the text rule)")
+    assert record in got.evidence, got.evidence
+
+
+@requires_java
+def test_s0b_other_throws_and_unresolved_handlers_abstain(tmp_path):
+    """S0-b control: an `other` throw and an unresolvable handler abstain — no record, text decides."""
+    # the `other` tree refuses on the pinned text path (abstaining silently); the unresolved tree's
+    # `new SshException` passes it on H1 before the pinned path runs — either way text decides, unrecorded
+    cases = (("other", S0B_OTHER_THROW, "is not kinded", False),
+               ("unresolved", S0B_UNRESOLVED_HANDLER, "has no resolved caught type", True))
+    for name, source, reason, passed in cases:
+        root = _s0b_tree(tmp_path / name, source)
+        verdict, detail = _s0b_rows(root)
+        assert verdict == "abstain", (name, verdict, detail)
+        assert reason in detail, (name, detail)
+        got = _abort(root)
+        assert got.passed is passed, (name, got.evidence, got.missing)
+        assert "; rows:" not in got.evidence, (name, got.evidence)
+
+
+def test_s0b_migrated_readers_parse_the_reshaped_rows():
+    """The three migrated readers parse dict-shaped rows, ignoring the new fields (no jar needed)."""
+    from types import SimpleNamespace
+
+    from deixon_engine.facts import java_patterns as jpatterns
+
+    throwing = {"file": "F", "acquires": [{"lock": "L", "line": 1, "end": 10}],
+                "throw_lines": [{"line": 5, "kind": "new", "type": "E"}],
+                "calls": [], "tries": [],
+                "accesses": [{"rw": "write", "state": "S", "line": 2, "held": ["L"], "construction": False},
+                             {"rw": "write", "state": "S", "line": 8, "held": ["L"], "construction": False}]}
+    got = jpatterns.partial_updates(SimpleNamespace(r=SimpleNamespace(fns={"q": throwing})))
+    assert len(got) == 1 and got[0].kind == "partial-update-on-throw" and got[0].line == 5, got
+    handled = {"tries": [{"line": 1, "end": 10,
+                           "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                           "finally": None}]}
+    assert jpatterns._handled(handled, 3, "S", 12, []) is True
+    assert jpatterns._catch_spans(handled) == [(5, 9)]
+
+
+def _probe_s0b_throw_points_read_lines(module, context) -> None:
+    """partial_updates over dict-shaped throw_lines: healthy runs, int-iteration raises TypeError."""
+    from types import SimpleNamespace
+
+    g = {"file": "F", "acquires": [{"lock": "L", "line": 1, "end": 10}],
+         "throw_lines": [{"line": 5, "kind": "new", "type": "E"}],
+         "calls": [], "tries": [],
+         "accesses": [{"rw": "write", "state": "S", "line": 2, "held": ["L"], "construction": False},
+                      {"rw": "write", "state": "S", "line": 8, "held": ["L"], "construction": False}]}
+    got = module.partial_updates(SimpleNamespace(r=SimpleNamespace(fns={"q": g})))
+    assert len(got) == 1 and got[0].kind == "partial-update-on-throw" and got[0].line == 5, got
+
+
+def _probe_s0b_handled_reads_spans(module, context) -> None:
+    """_handled over dict-shaped catches: healthy runs, pair-unpacking raises ValueError."""
+    g = {"tries": [{"line": 1, "end": 10,
+                    "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                    "finally": None}]}
+    assert module._handled(g, 3, "S", 12, []) is True
+
+
+def _probe_s0b_catch_spans_read_lines(module, context) -> None:
+    """_catch_spans over dict-shaped catches: healthy runs, pair-unpacking raises ValueError."""
+    g = {"tries": [{"line": 1, "end": 10,
+                    "catches": [{"line": 5, "end": 9, "type": "E", "resolved": True}],
+                    "finally": None}]}
+    assert module._catch_spans(g) == [(5, 9)]
+
+
+def _probe_s0b_positive_refuses_by_name(module, context) -> None:
+    """The (+) pair's rows side: the typed catch with neither rethrow nor close is a named swallow."""
+    root = _s0b_tree(context.root, S0B_POSITIVE)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "swallow", (verdict, detail)
+    assert "fx.SshException" in detail, detail
+
+
+def _probe_s0b_param_rethrow_is_clean(module, context) -> None:
+    """The (−param) pair's rows side: the rethrowing handler is clean."""
+    root = _s0b_tree(context.root, S0B_PARAM)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+def _probe_s0b_close_is_clean(module, context) -> None:
+    """The (−close) pair's rows side: the closing handler is clean."""
+    root = _s0b_tree(context.root, S0B_CLOSE)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+def _probe_s0b_dead_catch_is_clean(module, context) -> None:
+    """The (−dead) pair's rows side: the throw-free try is clean."""
+    root = _s0b_tree(context.root, S0B_DEAD_CATCH)
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    cline = module._call_line(functions, "fx.KexHandler.messageReceived", DISPATCH_ACTORS["entry"])
+    verdict, detail = module._rows_no_swallow(functions, "fx.KexHandler.messageReceived", cline)
+    assert verdict == "clean", (verdict, detail)
+
+
+S0B_POINTS_MIGRATION = Mutation(
+    name="the throw-points reader reverted to int iteration (S0-b migration)",
+    target="jpatterns",
+    old='        points = [(t["line"], "throws") for t in g.get("throw_lines", [])]\n',
+    new='        points = [(t, "throws") for t in g.get("throw_lines", [])]\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_throw_points_read_lines,
+    expect=(AssertionError, TypeError),
+)
+
+S0B_HANDLED_MIGRATION = Mutation(
+    name="the handler reader reverted to pair iteration (S0-b migration)",
+    target="jpatterns",
+    old='        spans = [(h["line"], h["end"]) for h in tr["catches"]] + (\n'
+        '            [tuple(tr["finally"])] if tr["finally"] else [])\n',
+    new='        spans = list(tr["catches"]) + ([tr["finally"]] if tr["finally"] else [])\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_handled_reads_spans,
+    expect=(AssertionError, ValueError),
+)
+
+S0B_CATCH_SPANS_MIGRATION = Mutation(
+    name="the catch-spans reader reverted to pair iteration (S0-b migration)",
+    target="jpatterns",
+    old='    return [(h["line"], h["end"]) for tr in g.get("tries", []) for h in tr.get("catches", [])]\n',
+    new='    return [(s, e) for tr in g.get("tries", []) for s, e in tr.get("catches", [])]\n',
+    test="test_s0b_migrated_readers_parse_the_reshaped_rows",
+    probe=_probe_s0b_catch_spans_read_lines,
+    expect=(AssertionError, ValueError),
+)
+
+_S0B_ABSTAIN_OLD = '    if "tries" not in g or "throw_lines" not in g:\n        return ("abstain", "no row data")\n'
+
+S0B_POSITIVE_ROWS = Mutation(
+    name="the rows check dropped (the S0-b positive undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_logged_rethrowless_catch_is_a_rows_swallow_by_name",
+    probe=_probe_s0b_positive_refuses_by_name,
+)
+
+S0B_PARAM_ROWS = Mutation(
+    name="the rows check dropped (the S0-b param pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_param_rethrow_is_rows_clean",
+    probe=_probe_s0b_param_rethrow_is_clean,
+)
+
+S0B_CLOSE_ROWS = Mutation(
+    name="the rows check dropped (the S0-b close pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_facts_close_is_rows_clean",
+    probe=_probe_s0b_close_is_clean,
+)
+
+S0B_DEAD_ROWS = Mutation(
+    name="the rows check dropped (the S0-b dead-catch pair undecided again)",
+    target="facts",
+    old=_S0B_ABSTAIN_OLD,
+    new='    if True:\n        return ("abstain", "no row data")\n',
+    test="test_s0b_a_throw_free_try_is_a_rows_fix_candidate",
+    probe=_probe_s0b_dead_catch_is_clean,
+)
+
+
 ABORT_MUTATIONS = [
     THE_PINNED_DISPATCH_SHAPE_REMOVED,
     THE_CATCH_COUNTED_AS_A_SWALLOW,
@@ -1381,6 +1715,13 @@ ABORT_MUTATIONS = [
     THE_SIBLING_CALLER_UNREAD,
     THE_COMMENT_READ_AS_A_RETHROW,
     THE_MALFORMED_DISPATCH_ACCEPTED,
+    S0B_POINTS_MIGRATION,
+    S0B_HANDLED_MIGRATION,
+    S0B_CATCH_SPANS_MIGRATION,
+    S0B_POSITIVE_ROWS,
+    S0B_PARAM_ROWS,
+    S0B_CLOSE_ROWS,
+    S0B_DEAD_ROWS,
 ]
 
 
@@ -1407,7 +1748,10 @@ def test_every_mutation_of_the_pinned_dispatch_fails_the_named_test(row, tmp_pat
 #    sentence read was empty for a reason that has nothing to do with the code being read. A publisher that awaited
 #    a future and slept straight after registering the listener answered "passes" on every Java tree there is. The
 #    obligation now reads what the facts can decide — the calls the publisher makes once the registration is on
-#    record — and refuses with "the extractor records no blocking facts" when it makes any.
+#    record — and refuses with "the extractor records no blocking facts" when it makes any. S0-a (2026-12-29)
+#    re-derives the pin: the extractor now records the static ``Thread.sleep`` (typed), so ``WAITING`` and the
+#    sleeps tree refuse on the waited rung instead of the silence rung — the verdict stands, decided rather than
+#    undecided — and the silence bite moves to a project helper call, which still records nothing.
 # 2. ``publish-before-assign`` accepted any state the sink's *region* read, written at or before the registration,
 #    with no guard check and no exclusion of the field the fault line reads. A writer method merely sitting above
 #    the registration in the file therefore "published" the very field whose assignment the window is: a tree with
@@ -1454,6 +1798,22 @@ SLEEPS_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -
     }""")
 assert "Thread.sleep(10);" in SLEEPS_AFTER_REGISTRATION and "kexFuture.await" not in SLEEPS_AFTER_REGISTRATION
 
+#: ``SESSION`` with one *project* call after the registration and nothing else: the call resolves into the
+#: project, so S0-a records no blocking row for it (or anywhere else in the tree), and the silence rung still
+#: fires here. This is the tree the re-aimed ``ASYNC_TRANSPORT_READS_THE_SILENCE`` probe shares.
+HELPER_AFTER_REGISTRATION = SESSION.replace("""        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }""", """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+        helper();
+    }
+
+    private void helper() {
+    }""")
+assert "helper();" in HELPER_AFTER_REGISTRATION and "Thread.sleep" not in HELPER_AFTER_REGISTRATION
+
 WRITER = """    protected void performKexNegotiation() {
         kex = new Object();
         kex.toString();
@@ -1479,28 +1839,35 @@ assert UNPUBLISHED.index("performKexNegotiation() {") < UNPUBLISHED.index("doKex
 
 
 def test_a_publisher_that_calls_after_the_registration_is_not_shown_not_to_wait(tmp_path):
-    """The first finding's bite: awaiting and sleeping after the registration used to pass, on every Java tree.
+    """The first finding's bite, re-derived for S0-a: the waits are recorded now, so the refusal moved rungs.
 
-    The facts here are the extractor's own, and they record two calls after the registration line and no blocking
-    facts anywhere — the second of which is not that the publisher does not wait, but that this extractor never
-    says whether anything waits. The obligation is refused, and the refusal says which of the two it is. The second
-    tree makes the same point with nothing else to lean on: one static call, no call receiver, therefore no state
-    access after the registration either, so the refusal here is the only thing between this tree and a pass."""
+    Before S0-a the Java extractor named no blocking calls, and both trees below refused on the silence rung. S0-a
+    records the static ``Thread.sleep`` (a typed row), so both now refuse on the waited rung instead — the verdict
+    stands, decided rather than undecided. The project ``Deferred.await()`` in the first tree stays silent (a
+    project type is affirmatively not a v0 wait), which the single blocking call pins. The silence rung itself
+    still bites, on the helper tree below: a tree that records nothing still refuses."""
     root = tree(tmp_path, WAITING)
     got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["async-transport"].passed is False, got["async-transport"].evidence
-    assert "the extractor records no blocking facts" in got["async-transport"].missing, \
+    assert "blocks after it (1 blocking call(s))" in got["async-transport"].evidence, \
+        got["async-transport"].evidence
+    assert got["async-transport"].missing == "the publisher waits, so the completion is not a later event", \
         got["async-transport"].missing
-    assert "kexFuture.await()" in got["async-transport"].evidence, got["async-transport"].evidence
     # the rest of the tree is unchanged by the repair: the other three obligations still answer as they did
     assert [got[o].passed for o in ("peer-origin", "publish-before-assign", "null-sink")] == [True] * 3, \
         [(o, got[o].evidence) for o in ("peer-origin", "publish-before-assign", "null-sink")]
 
     slept = _obligations(tree(tmp_path / "sleeps", SLEEPS_AFTER_REGISTRATION))
     assert slept["async-transport"].passed is False, slept["async-transport"].evidence
-    assert "the extractor records no blocking facts" in slept["async-transport"].missing, \
+    assert "blocks after it (1 blocking call(s))" in slept["async-transport"].evidence, \
+        slept["async-transport"].evidence
+    assert slept["async-transport"].missing == "the publisher waits, so the completion is not a later event", \
         slept["async-transport"].missing
-    assert "Thread.sleep(10)" in slept["async-transport"].evidence, slept["async-transport"].evidence
+
+    helped = _obligations(tree(tmp_path / "helped", HELPER_AFTER_REGISTRATION))
+    assert helped["async-transport"].passed is False, helped["async-transport"].evidence
+    assert "the extractor records no blocking facts" in helped["async-transport"].missing, \
+        helped["async-transport"].missing
 
 
 def test_a_tree_with_no_publication_is_not_a_publish_before_the_assign(tmp_path):
@@ -1561,6 +1928,334 @@ def test_async_transport_decides_the_question_where_the_facts_name_blocking_call
                                    actors, root=".")
     got = {o.id: o for o in waited}["async-transport"]
     assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
+
+
+# -- S0-a: the Java extractor names blocking waits (0.8.0) ------------------------------------------
+# The first ``blocking`` rows land: a typed wait from the JDK op table (``Future.get``, ``Thread.sleep``,
+# ``Semaphore.acquire``, the ``Condition``/``Phaser``/``Exchanger``/``LockSupport``/``BlockingQueue`` waits,
+# ``awaitTermination``), a verb-named call on an unresolvable receiver (``confidence: "name"``), and the lock
+# verbs on the lockKey path. ``raw`` threads the rows into each Java function row and builds ``blocks_via``
+# over one call edge; ``security`` is untouched — the obligation already reads both keys.
+#
+# Fixture contract (B7): the ``blocking_recorded`` gate is tree-wide, so every passing fixture below carries
+# the pinning second function (``bg``, with its own typed wait) and asserts the tree-wide count — without the
+# pin a pass is vacuous, since a log-only tree refuses as before — and every passing call uses a local
+# receiver, so no access row trips the after-accesses rung.
+
+_S0A_TAIL_ANCHOR = """        kexFuture.addListener(f -> {
+            performKexNegotiation();
+        });
+    }"""
+
+#: The pinning second function every S0-a fixture carries: a tree with no blocking row anywhere refuses via
+#: the silence rung no matter what the publisher does. Fully qualified, so fixtures need no import for it.
+_S0A_BG = """    public void bg() throws Exception {
+        java.util.concurrent.CompletableFuture<String> g = new java.util.concurrent.CompletableFuture<>();
+        g.get();
+    }
+"""
+
+
+def _s0a(after, imports=(), bg=True):
+    """SESSION with extra imports, extra lines after the registration, and the pinning second function."""
+    assert SESSION.count(_S0A_TAIL_ANCHOR) == 1
+    src = SESSION
+    for imp in imports:
+        anchor = "import java.util.concurrent.atomic.AtomicReference;"
+        assert src.count(anchor) == 1
+        src = src.replace(anchor, anchor + "\n" + imp)
+    src = src.replace(_S0A_TAIL_ANCHOR, _S0A_TAIL_ANCHOR[:-len("    }")] + after + "\n    }")
+    if bg:
+        assert src.count("    public void close() {") == 1
+        src = src.replace("    public void close() {", _S0A_BG + "\n    public void close() {")
+    return src
+
+
+def _s0a_line(source, fragment):
+    """The 1-based line of a fixture fragment."""
+    for i, line in enumerate(source.splitlines(), 1):
+        if fragment in line:
+            return i
+    raise AssertionError(f"{fragment!r} is not in the fixture")
+
+
+def _s0a_named_blocking(root):
+    """The tree-wide blocking count the obligation gates decidability on, with the functions table."""
+    from deixon_engine.index.java import java_inputs
+
+    functions = java_inputs(root).facts.functions
+    return (sum(len(f.get("blocking") or []) + len(f.get("blocks_via") or []) for f in functions.values()),
+            functions)
+
+
+#: S0-a (+): the publisher registers, then waits on a CompletableFuture (local receiver).
+S0A_POSITIVE = _s0a("        CompletableFuture<String> fut = new CompletableFuture<>();\n        fut.get();",
+                    ["import java.util.concurrent.CompletableFuture;"])
+assert "fut.get();" in S0A_POSITIVE
+
+#: S0-a (−): the publisher only logs after the registration (local receiver, non-verb name).
+_S0A_LOG_AFTER = "        Logger log = Logger.getLogger(\"fx\");\n        log.info(\"registered\");"
+_S0A_LOG_IMPORTS = ["import java.util.logging.Logger;"]
+S0A_NEGATIVE_LOG = _s0a(_S0A_LOG_AFTER, _S0A_LOG_IMPORTS)
+assert "log.info(\"registered\");" in S0A_NEGATIVE_LOG
+
+#: S0-a (−) control: typed ``Map.get``/``Optional.get`` after the registration (outside the table).
+S0A_NEGATIVE_MAP = _s0a("        Map<String, String> m = Map.of();\n        m.get(\"k\");\n"
+                         "        Optional<String> o = Optional.of(\"v\");\n        o.get();",
+                         ["import java.util.Map;", "import java.util.Optional;"])
+assert "m.get(\"k\");" in S0A_NEGATIVE_MAP and "o.get();" in S0A_NEGATIVE_MAP
+
+#: S0-a (−2): ``map.get(k)`` where ``map`` is untyped (no import: the receiver does not resolve).
+S0A_FALLBACK_GET = _s0a("        Map map = null;\n        Object k = new Object();\n        map.get(k);")
+assert "map.get(k);" in S0A_FALLBACK_GET and "import java.util.Map;" not in S0A_FALLBACK_GET
+
+#: S0-a (+2): the publisher takes a lock after the registration (local ReentrantLock).
+S0A_LOCK = _s0a("        ReentrantLock lk = new ReentrantLock();\n        lk.lock();",
+                ["import java.util.concurrent.locks.ReentrantLock;"])
+assert "lk.lock();" in S0A_LOCK
+
+#: S0-a (+2) control: bare ``tryLock()`` is silent, timed ``tryLock`` waits.
+S0A_LOCK_CONTROL = _s0a("        ReentrantLock lk = new ReentrantLock();\n"
+                         "        boolean bare = lk.tryLock();\n"
+                         "        boolean timed = lk.tryLock(1, TimeUnit.SECONDS);",
+                         ["import java.util.concurrent.locks.ReentrantLock;",
+                          "import java.util.concurrent.TimeUnit;"])
+assert "lk.tryLock();" in S0A_LOCK_CONTROL and "lk.tryLock(1, TimeUnit.SECONDS);" in S0A_LOCK_CONTROL
+
+#: S0-a (+3): a Condition await, a Semaphore acquire and a LockSupport park after the registration.
+S0A_TABLE = _s0a("        ReentrantLock lk = new ReentrantLock();\n"
+                 "        Condition cond = lk.newCondition();\n"
+                 "        cond.await();\n"
+                 "        Semaphore sem = new Semaphore(1);\n"
+                 "        sem.acquire();\n"
+                 "        LockSupport.park();",
+                 ["import java.util.concurrent.locks.ReentrantLock;",
+                  "import java.util.concurrent.locks.Condition;",
+                  "import java.util.concurrent.Semaphore;",
+                  "import java.util.concurrent.locks.LockSupport;"])
+assert "cond.await();" in S0A_TABLE and "sem.acquire();" in S0A_TABLE and "LockSupport.park();" in S0A_TABLE
+
+#: S0-a (+3) control: ``acquire`` is outside the verb list, so an untyped ``sem.acquire()`` stays silent.
+_S0A_ACQUIRE_AFTER = "        Semaphore sem = null;\n        sem.acquire();"
+S0A_ACQUIRE_CONTROL = _s0a(_S0A_ACQUIRE_AFTER)
+assert "sem.acquire();" in S0A_ACQUIRE_CONTROL and "import java.util.concurrent.Semaphore;" \
+    not in S0A_ACQUIRE_CONTROL
+
+
+def test_s0a_a_typed_future_get_after_the_registration_is_a_named_wait(tmp_path):
+    """S0-a (+): the publisher waits on a CompletableFuture after registering — refused, naming the wait."""
+    root = tree(tmp_path, S0A_POSITIVE)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    assert got.missing == "the publisher waits, so the completion is not a later event", got.missing
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_POSITIVE, "fut.get();"), "call": "fut.get()", "op": "get", "on": "Future",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_logging_after_the_registration_passes_where_it_refused(tmp_path):
+    """S0-a (−): the publisher only logs after registering — passes, where today it refuses."""
+    root = tree(tmp_path, S0A_NEGATIVE_LOG)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def test_s0a_typed_map_and_optional_gets_are_not_waits(tmp_path):
+    """S0-a (−) control: typed ``Map.get``/``Optional.get`` after the registration pass (outside the table)."""
+    root = tree(tmp_path, S0A_NEGATIVE_MAP)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def test_s0a_an_untyped_get_refuses_on_the_name_fallback(tmp_path):
+    """S0-a (−2): ``map.get(k)`` on an unresolvable receiver refuses, with ``confidence: "name"`` in the row."""
+    root = tree(tmp_path, S0A_FALLBACK_GET)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_FALLBACK_GET, "map.get(k);"), "call": "map.get(k)", "op": "get", "on": "?",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "name"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_a_lock_after_the_registration_is_a_named_wait(tmp_path):
+    """S0-a (+2): the publisher takes a lock after registering — refuses, naming the ``lock`` wait."""
+    root = tree(tmp_path, S0A_LOCK)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_LOCK, "lk.lock();"), "call": "lk.lock()", "op": "lock", "on": "Lock",
+        "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_bare_trylock_is_silent_and_timed_trylock_waits(tmp_path):
+    """S0-a (+2) control: bare ``tryLock()`` emits no row; timed ``tryLock`` emits with ``timeout: true``."""
+    root = tree(tmp_path, S0A_LOCK_CONTROL)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 2, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [{
+        "line": _s0a_line(S0A_LOCK_CONTROL, "lk.tryLock(1, TimeUnit.SECONDS);"),
+        "call": "lk.tryLock(1, TimeUnit.SECONDS)", "op": "tryLock", "on": "Lock",
+        "timeout": True, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_the_table_names_awaits_acquires_and_parks(tmp_path):
+    """S0-a (+3): a Condition await, a Semaphore acquire and a park after registering — refused, all named."""
+    root = tree(tmp_path, S0A_TABLE)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (3 blocking call(s))" in got.evidence, got.evidence
+    named, functions = _s0a_named_blocking(root)
+    assert named == 4, named
+    assert functions["fx.KexSession.doKexNegotiation"]["blocking"] == [
+        {"line": _s0a_line(S0A_TABLE, "cond.await();"), "call": "cond.await()", "op": "await",
+         "on": "Condition", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"},
+        {"line": _s0a_line(S0A_TABLE, "sem.acquire();"), "call": "sem.acquire()", "op": "acquire",
+         "on": "Semaphore", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"},
+        {"line": _s0a_line(S0A_TABLE, "LockSupport.park();"), "call": "LockSupport.park()", "op": "park",
+         "on": "LockSupport", "timeout": False, "waits_on": [], "locks": [], "confidence": "type"}], \
+        functions["fx.KexSession.doKexNegotiation"]["blocking"]
+
+
+def test_s0a_an_untyped_acquire_is_outside_the_verb_list(tmp_path):
+    """S0-a (+3) control: ``acquire`` is outside the verb list, so the untyped call passes with the pin."""
+    root = tree(tmp_path, S0A_ACQUIRE_CONTROL)
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+    assert "are none of them among the 1 blocking call(s)" in got.evidence, got.evidence
+    named, _functions = _s0a_named_blocking(root)
+    assert named == 1, named
+
+
+def _s0a_answers(module, root):
+    """The obligations through a (possibly mutant) ``raw`` module: extract, build inputs, decide."""
+    from deixon_engine.index.java import JAR, extract
+
+    inputs = module.inputs_from_raw(extract(root, JAR), root)
+    return {o.id: o for o in facts_mod.from_inputs(inputs, ACTORS, root=root, sink_line=sink_line(root))}
+
+
+def _probe_s0a_positive_names_the_wait(module, context) -> None:
+    """The (+) test's own assertion: the typed wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_POSITIVE))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_lock_names_the_wait(module, context) -> None:
+    """The (+2) test's own assertion: the lock wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_LOCK))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_table_names_the_waits(module, context) -> None:
+    """The (+3) test's own assertion: the three table waits refuse on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_TABLE))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (3 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_fallback_get_names_the_wait(module, context) -> None:
+    """The (−2) test's own assertion: the name-fallback wait refuses on the waited rung."""
+    got = _s0a_answers(module, tree(context.root, S0A_FALLBACK_GET))["async-transport"]
+    assert got.passed is False, got.evidence
+    assert "blocks after it (1 blocking call(s))" in got.evidence, got.evidence
+
+
+def _probe_s0a_log_passes_without_the_pin(module, context) -> None:
+    """The (−) test's pass without the pinning function: it must fail, so the pin is load-bearing."""
+    root = tree(context.root, _s0a(_S0A_LOG_AFTER, _S0A_LOG_IMPORTS, bg=False))
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+def _probe_s0a_acquire_control_passes_without_the_pin(module, context) -> None:
+    """The (+3) control's pass without the pinning function: it must fail, so the pin is load-bearing."""
+    root = tree(context.root, _s0a(_S0A_ACQUIRE_AFTER, bg=False))
+    got = {o.id: o for o in facts_mod.read(root, ACTORS, sink_line=sink_line(root))}["async-transport"]
+    assert got.passed is True, (got.evidence, got.missing)
+
+
+_S0A_THREADING_OLD = "                      \"blocking\": [dict(x) for x in f.get(\"blocking\", [])],\n"
+
+S0A_POSITIVE_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a positive undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_a_typed_future_get_after_the_registration_is_a_named_wait",
+    probe=_probe_s0a_positive_names_the_wait,
+)
+
+S0A_LOCK_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a lock wait undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_a_lock_after_the_registration_is_a_named_wait",
+    probe=_probe_s0a_lock_names_the_wait,
+)
+
+S0A_TABLE_THREADING = Mutation(
+    name="the threaded blocking rows dropped (the S0-a table waits undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [],\n",
+    test="test_s0a_the_table_names_awaits_acquires_and_parks",
+    probe=_probe_s0a_table_names_the_waits,
+)
+
+S0A_FALLBACK_NAMING = Mutation(
+    name="the name-confidence rows dropped (the S0-a fallback undecided again)",
+    target="raw",
+    old=_S0A_THREADING_OLD,
+    new="                      \"blocking\": [dict(x) for x in f.get(\"blocking\", [])"
+        " if x.get(\"confidence\") != \"name\"],\n",
+    test="test_s0a_an_untyped_get_refuses_on_the_name_fallback",
+    probe=_probe_s0a_fallback_get_names_the_wait,
+)
+
+S0A_LOG_PIN = Mutation(
+    name="the log-only pass without the pinning function",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0a_logging_after_the_registration_passes_where_it_refused",
+    probe=_probe_s0a_log_passes_without_the_pin,
+    kind="weakening",
+)
+
+S0A_ACQUIRE_PIN = Mutation(
+    name="the untyped-acquire pass without the pinning function",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0a_an_untyped_acquire_is_outside_the_verb_list",
+    probe=_probe_s0a_acquire_control_passes_without_the_pin,
+    kind="weakening",
+)
 
 
 # -- a line means nothing across functions ---------------------------------------------------------
@@ -4152,6 +4847,405 @@ def test_a_subinterface_adding_an_abstract_places_nothing(tmp_path):
     assert "placed at" not in got.missing, got.missing
 
 
+# -- S0-d: per-overload rows, qualified end to end (0.8.0) -------------------------------------------
+#: the S0-d carrier: overload I (``run(Runnable)``) invokes its parameter, overload S
+#: (``run(Runnable, boolean)``) stores it. ``Runnable`` is ``java.lang``: no import, both qualify.
+S0D_SVC = """package {pkg};
+public class Svc {
+    private Object held;
+    public void run(Runnable update) {
+        update.run();
+    }
+    public void run(Runnable update, boolean flag) {
+        held = update;
+    }
+}
+"""
+
+#: C1 (no split): both overloads invoke — the site binds either, placement is the shared behaviour.
+S0D_C1_SVC = """package {pkg};
+public class Svc {
+    public void run(Runnable update) {
+        update.run();
+    }
+    public void run(Runnable update, boolean flag) {
+        update.run();
+    }
+}
+"""
+
+
+def _s0d_unread_session(body: str) -> str:
+    """The handed session with a second state nothing reads (C5): the field shifts the publisher body to 36."""
+    out = _handed_session(body).replace(
+        'private final AtomicReference<String> kexState = new AtomicReference<>("DONE");',
+        'private final AtomicReference<String> kexState = new AtomicReference<>("DONE");\n'
+        '    private final AtomicReference<String> unread = new AtomicReference<>("DONE");')
+    assert out.splitlines()[35].strip() == body.splitlines()[0].strip(), "the C5 body starts at line 36"
+    return out
+
+
+def _s0d_owner(root, package: str, line: int) -> dict:
+    """The publisher's carrier call row at ``line``: the owner ``placed_bodies`` pairs."""
+    from deixon_engine.index.java import extract
+    fn = f"{package}.KexSession.doKexNegotiation"
+    calls = [c for f in extract(root)["functions"] if f["q"] == fn for c in f["calls"]]
+    owners = [c for c in calls if c.get("line") == line and c.get("status") == "proj"
+              and c.get("method") == "run"]
+    assert len(owners) == 1, [(c.get("line"), c.get("method"), c.get("status")) for c in calls]
+    return owners[0]
+
+
+def _s0d_sigs(root, package: str) -> list:
+    """The carrier's overload signatures as qualified keys, in side-table order."""
+    from deixon_engine.index.java import extract
+    return sorted(r["q"] for r in extract(root).get("overload_rows", [])
+                  if r["q"].startswith(f"{package}.Svc.run/"))
+
+
+def _s0d_row(root, key: str) -> dict:
+    """One side-table row by qualified key."""
+    from deixon_engine.index.java import extract
+    (row,) = [r for r in extract(root).get("overload_rows", []) if r["q"] == key]
+    return row
+
+
+def _s0d_placed(root) -> list:
+    """The ``placed_bodies`` entries, read off the extractor's output through the facts join."""
+    from deixon_engine.index.java import extract
+    from deixon_engine.facts import raw as raw_mod
+    return raw_mod._Raw(extract(root), root).placed_bodies()
+
+
+def _s0d_answers(module, root, package: str):
+    """The obligations through a (possibly mutant) ``raw`` module: extract, build inputs, decide."""
+    from deixon_engine.index.java import JAR, extract
+    inputs = module.inputs_from_raw(extract(root, JAR), root)
+    actors = {k: f"{package}.KexSession.{v}" for k, v in
+              (("entry", "messageReceived"), ("publisher", "doKexNegotiation"),
+               ("writer", "performKexNegotiation"), ("sink", "handleKexMessage"))}
+    return {o.id: o for o in facts_mod.from_inputs(inputs, actors, root=root,
+                                                   sink_line=_fsink_line(root, package))}
+
+
+def test_s0d_a_site_binding_the_invoking_overload_is_placed(tmp_path):
+    """S0-d (+): all five hold and the site binds overload I — placement follows the overload called.
+
+    Records the two signatures, the site's ``qtarget``, the side-table row read (the entry's dispatch)
+    and the verdict. The carrier sentence stays merged: the qualified bind is in the rows, not the words."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/1:java.lang.Runnable")["calls"]] == ["run"]
+    assert _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"] == []
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    assert entry["carrier"] == "fx.Svc.run", entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through run at line 35, "
+            "with the body at line 35 placed at Svc.run line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_s0d_a_site_binding_the_storing_overload_is_unplaced(tmp_path):
+    """S0-d (−): all five hold and the site binds overload S — unplaced and refused.
+
+    The two-argument site never reaches the join (condition (1), as §5.6); the S row is recorded holding
+    the store and no invoke. The refusal names the call (the merged sentence, as §5.3) while the test names
+    the overload through the ``qtarget``."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    assert _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"] == []
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "the guard does not validate it" in got.missing, got.missing
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_s0d_c1_unanimous_overloads_place_through_the_bound_row(tmp_path):
+    """C1 (no split): both overloads invoke — the site binds I and placement is the shared behaviour."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_C1_SVC})
+    assert _s0d_sigs(root, "fx") == ["fx.Svc.run/1:java.lang.Runnable",
+                                     "fx.Svc.run/2:java.lang.Runnable,boolean"]
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/1:java.lang.Runnable")["calls"]] == ["run"]
+    assert [c.get("method") for c in _s0d_row(root, "fx.Svc.run/2:java.lang.Runnable,boolean")["calls"]] == ["run"]
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.run line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_s0d_c2_an_unproven_bind_reads_merged(tmp_path):
+    """C2 (solver fails): the site's target overload is unproven — ``qtarget`` null, merged behaviour.
+
+    Under the mismatch layout the solver fires nothing (the canary's row is absent, proving it); the split
+    arities prove no fallback row either, so the merged path finds no type and refuses. The residual stays
+    open for this site in the merged sense only — disclosed here, not closed."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + CANARY_SITE + REGISTER),
+        "Svc.java": S0D_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    assert _s0d_owner(root, "fx.sub", 35)["qtarget"] is None
+    assert _typed_at(root, "fx.sub", 35) == []
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_s0d_c3_binding_the_invoker_again_places(tmp_path):
+    """C3 (site binds the invoker): the (+)-shaped control — the C3 negation IS the (+)-shape, kept so every
+    conjunct has its skeleton. Same tree as (+), asserted through the bind it records."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 35)["qtarget"] == "fx.Svc.run/1:java.lang.Runnable"
+    (entry,) = _s0d_placed(root)
+    assert entry["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entry
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+
+
+def test_s0d_c4_a_body_publishing_nothing_passes_without_placement(tmp_path):
+    """C4 (no publication): the body publishes nothing — the direct write passes, placement irrelevant."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        "        kexState.set(\"RUN\");\n"
+        "        svc.run(() -> {}, true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 36)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation at line 35, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+    assert "placed at" not in got.evidence, got.evidence
+
+
+def test_s0d_c5_an_unread_publication_is_unplaced(tmp_path):
+    """C5 (read side misaligns): the body publishes a state nothing reads — unplaced and refused.
+
+    The S-bind already unplaces the site (condition (1)), so the misaligned read cannot move the verdict;
+    it is recorded structurally instead — nothing outside the publication line reads the state."""
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _s0d_unread_session(
+        "        svc.run(() -> unread.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    assert _s0d_owner(root, "fx", 36)["qtarget"] == "fx.Svc.run/2:java.lang.Runnable,boolean"
+    raw = extract(root)
+    other_reads = [a["line"] for f in raw["functions"] for a in f["accesses"]
+                   if a["rw"] == "read" and a["state"] == "fx.KexSession.unread" and a["line"] != 36]
+    assert other_reads == [], other_reads
+    assert _s0d_placed(root) == []
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def _probe_s0d_positive_places_through_the_qualified_row(module, context) -> None:
+    """The (+) test's own assertion: placed, through the I row, with the pass verdict."""
+    from deixon_engine.index.java import JAR, extract
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    entries = module.inputs_from_raw(extract(root, JAR), root).facts._derived["placed_bodies"]
+    assert len(entries) == 1, entries
+    assert entries[0]["dispatch"] == ["fx.Svc.run/1:java.lang.Runnable"], entries[0]
+    got = _s0d_answers(module, root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+
+
+def _probe_s0d_negative_refuses_unbound(module, context) -> None:
+    """The (−) verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c1_places_unbound(module, context) -> None:
+    """The C1 verdict without the I-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_C1_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c2_refuses_bound(module, context) -> None:
+    """The C2 verdict with a bound site: it must fail, so the null bind is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + CANARY_SITE + REGISTER),
+        "Svc.java": S0D_SVC, "Canary.java": CANARY}, package="fx.sub", under=MISMATCH_DIR)
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx.sub", 35)["qtarget"] is not None
+
+
+def _probe_s0d_c3_places_unbound(module, context) -> None:
+    """The C3 verdict without the I-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        svc.run(() -> kexState.set(\"RUN\"));\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 35)["qtarget"] is None
+
+
+def _probe_s0d_c4_passes_unbound(module, context) -> None:
+    """The C4 verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _handed_session(
+        "        kexState.set(\"RUN\");\n"
+        "        svc.run(() -> {}, true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert _s0d_owner(root, "fx", 36)["qtarget"] is None
+
+
+def _probe_s0d_c5_refuses_unbound(module, context) -> None:
+    """The C5 verdict without the S-bind: it must fail, so the bind record is load-bearing."""
+    root = ftree(context.root, {"KexSession.java": _s0d_unread_session(
+        "        svc.run(() -> unread.set(\"RUN\"), true);\n" + REGISTER),
+        "Svc.java": S0D_SVC})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert _s0d_owner(root, "fx", 36)["qtarget"] is None
+
+
+S0D_QTARGET_IGNORED = Mutation(
+    name="the qualified bind unread (the S0-d positive merged again)",
+    target="raw",
+    old='                qt = owner.get("qtarget")\n',
+    new='                qt = None\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_DISPATCH_MERGED = Mutation(
+    name="the qualified dispatch dropped (merged dispatch at a bound site)",
+    target="raw",
+    old='                    targets = self._dispatch_qualified(owner["targets"][0], qualifier)\n',
+    new='                    targets = self.dispatch(owner["targets"])\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_SIDETABLE_TYPED_DROPPED = Mutation(
+    name="the side-table typed rows dropped (the S0-d positive unplaced)",
+    target="raw",
+    old=('                    typed_here = [t for row in self.overload_rows.values()\n'
+         '                                  for t in row.get("typed_args", [])]\n'),
+    new='                    typed_here = []\n',
+    test="test_s0d_a_site_binding_the_invoking_overload_is_placed",
+    probe=_probe_s0d_positive_places_through_the_qualified_row,
+)
+
+S0D_NEGATIVE_BIND = Mutation(
+    name="the storing bind unrecorded (the S0-d negative refuses unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_a_site_binding_the_storing_overload_is_unplaced",
+    probe=_probe_s0d_negative_refuses_unbound,
+    kind="weakening",
+)
+
+S0D_C1_BIND = Mutation(
+    name="the invoking bind unrecorded (C1 places unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c1_unanimous_overloads_place_through_the_bound_row",
+    probe=_probe_s0d_c1_places_unbound,
+    kind="weakening",
+)
+
+S0D_C2_BIND = Mutation(
+    name="the unproven bind bound (C2 refuses bound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c2_an_unproven_bind_reads_merged",
+    probe=_probe_s0d_c2_refuses_bound,
+    kind="weakening",
+)
+
+S0D_C3_BIND = Mutation(
+    name="the invoking bind unrecorded (C3 places unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c3_binding_the_invoker_again_places",
+    probe=_probe_s0d_c3_places_unbound,
+    kind="weakening",
+)
+
+S0D_C4_BIND = Mutation(
+    name="the storing bind unrecorded (C4 passes unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c4_a_body_publishing_nothing_passes_without_placement",
+    probe=_probe_s0d_c4_passes_unbound,
+    kind="weakening",
+)
+
+S0D_C5_BIND = Mutation(
+    name="the storing bind unrecorded (C5 refuses unbound)",
+    target="raw",
+    old="",
+    new="",
+    test="test_s0d_c5_an_unread_publication_is_unplaced",
+    probe=_probe_s0d_c5_refuses_unbound,
+    kind="weakening",
+)
+
+S0D_MUTATIONS = [
+    S0D_QTARGET_IGNORED,
+    S0D_DISPATCH_MERGED,
+    S0D_SIDETABLE_TYPED_DROPPED,
+    S0D_NEGATIVE_BIND,
+    S0D_C1_BIND,
+    S0D_C2_BIND,
+    S0D_C3_BIND,
+    S0D_C4_BIND,
+    S0D_C5_BIND,
+]
+
+
+@pytest.mark.parametrize("row", S0D_MUTATIONS, ids=[row.name for row in S0D_MUTATIONS])
+def test_every_mutation_of_the_overload_rows_fails_the_named_test(row, tmp_path):
+    """Rule 12, for the overload joins: one qualified read removed, and the named test must go red under it.
+
+    The probe is the named test's own assertion, and it runs twice: it must pass on the shipped module, so a probe
+    that fails whatever the code says cannot stand in for a mutation, and it must raise under the mutant. ``measure``
+    refuses a row whose patch no longer matches exactly once."""
+    assert row.test in _definitions(_this_modules_source()), \
+        f"{row.name} names no test in this module: {row.test}"
+    verdict = measure(row, tmp_path / "mutation", {})
+    assert verdict.bit, verdict.detail
+
+
 def test_async_transport_reads_a_call_into_a_callee_that_blocks():
     """F4: a wait reached through a helper is a wait the publisher makes.
 
@@ -4484,13 +5578,15 @@ R17_UNSUBSCRIBE = _d7_session("""        sub.unsubscribe(listener);""",
                                       "    private Object listener = new Object();\n")
 assert "sub.unsubscribe(listener);" in R17_UNSUBSCRIBE
 
-#: R18 pins the static-combinator exclusion: genuinely deferred, but the callback is a non-first argument of a
-#: collision-prone verb. Moves only under its own design.
-R18_GUAVA_TRANSFORM = _d7_session("""        kexFuture = Futures.transform(f, v -> {
+#: R18's shape under its own design (R-02 Guava): the static combinator with the callback at its argument
+#: position registers, so the fixture reads as a bare statement — the assigned form would publish ``kexFuture``
+#: on the registration's own line — and the test below asserts the pass sentence.
+R18_GUAVA_TRANSFORM = _d7_session("""        Futures.transform(f, v -> {
             performKexNegotiation();
         }, pool);""", fields="    private Object f = new Object();\n"
                                     "    private Object pool = new Object();\n")
 assert "Futures.transform(f, v -> {" in R18_GUAVA_TRANSFORM
+assert "kexFuture = Futures" not in R18_GUAVA_TRANSFORM
 
 
 @requires_java
@@ -4514,10 +5610,647 @@ def test_unsubscribe_is_no_registration(tmp_path):
 
 
 @requires_java
-def test_a_guava_transform_is_no_registration(tmp_path):
-    """R18: the static-combinator shape stays out until its own design lands. Passes wrongly (or refuses for
-    another conjunct) if the verb is smuggled into the table."""
-    _d7_refused(R18_GUAVA_TRANSFORM, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+def test_a_guava_transform_registers_at_its_callback_position(tmp_path):
+    """R18, moved under its own design (R-02 Guava): the static combinator with the callback at its argument
+    position registers, and the subject reads are the registration's own. Refuses if the gate is dropped."""
+    got = _obligations(tree(tmp_path, R18_GUAVA_TRANSFORM))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "Futures.transform(" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+# -- R-02 registration follow-ups: subscribe+scheduler, Guava statics, complete-before (0.8.0) --------
+# The three items D7 left open (§3.2/§7), in the scope's listed order: a ``subscribe`` chained with a
+# scheduler call registers (bare ``subscribe`` and ``unsubscribe`` stay out); the ``Futures.`` static
+# combinators register with the callback at its argument position (R18 moves to the pass sentence above, the
+# instance ``addCallback`` keeps its bytes); and a carrier completed before the registration refuses, naming
+# the completion. Every fixture derives ``_d7_session`` the way R16–R18 do, so each verdict answers the
+# registration alone; each test also pins publish-before-assign, which item 3 must not move and items 1–2 move
+# only by the listener they newly find.
+
+#: The three cause sentences the complete-before branch refuses with, spelled out here rather than read from
+#: the fact: a byte that moves in any of them fails the rows that pin it.
+R02_COMPLETE_MISSING_BEFORE = \
+    "the carrier completes before the registration, so the completion is not a later event"
+R02_COMPLETE_MISSING_MAY = \
+    "the carrier may complete before the registration, so the completion may not be a later event"
+R02_COMPLETE_MISSING_SAMELINE = \
+    "the carrier is completed on the registration's own line, so the completion may not be a later event"
+
+
+def _r02_no_registration(source: str, tmp_path, missing) -> None:
+    """An R-02 negative's two pins: the byte-identical async-transport refusal, and publish-before-assign's
+    no-registration refusal beside it."""
+    _d7_refused(source, tmp_path, missing)
+    pb = _obligations(tree(tmp_path / "pba", source))["publish-before-assign"]
+    assert pb.passed is False, pb.evidence
+    assert pb.evidence == PBA_NO_REGISTRATION_EVIDENCE, pb.evidence
+    assert pb.missing == PBA_NO_REGISTRATION_MISSING, pb.missing
+
+
+R02_SUB_FIELDS = "    private Object mono = new Object();\n    private Object sched = new Object();\n"
+
+R02_SUB_CHAIN = _d7_session("""        mono.subscribeOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_CHAIN
+
+R02_SUB_CHAIN_SPLIT = _d7_session("""        mono.subscribeOn(sched)
+            .subscribe(v -> {
+                performKexNegotiation();
+            });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched)\n            .subscribe(v -> {" in R02_SUB_CHAIN_SPLIT
+
+R02_SUB_PUBLISHON = _d7_session("""        mono.publishOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.publishOn(sched).subscribe(v -> {" in R02_SUB_PUBLISHON
+
+R02_SUB_OBSERVEON = _d7_session("""        mono.observeOn(sched).subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.observeOn(sched).subscribe(v -> {" in R02_SUB_OBSERVEON
+
+#: The discarded operator: the twin's stream value is dropped, so the subscribed original is cold and the
+#: refusal is the true answer, not a residual.
+R02_SUB_SEPARATE = _d7_session("""        mono.subscribeOn(sched);
+        mono.subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono.subscribeOn(sched);\n        mono.subscribe(v -> {" in R02_SUB_SEPARATE
+
+#: The named residual: genuinely deferred, but tying the reassignment needs dataflow the facts do not carry.
+R02_SUB_REASSIGNED = _d7_session("""        mono = mono.subscribeOn(sched);
+        mono.subscribe(v -> {
+            performKexNegotiation();
+        });""", fields=R02_SUB_FIELDS)
+assert "mono = mono.subscribeOn(sched);\n        mono.subscribe(v -> {" in R02_SUB_REASSIGNED
+
+R02_SUB_UNREACHED = _d7_session("""        performKexNegotiation();
+        mono.subscribeOn(sched).subscribe(v -> {
+            validateKexState();
+        });""", fields=R02_SUB_FIELDS)
+assert "performKexNegotiation();\n        mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_UNREACHED
+
+#: The trailing spin on the chain's own line: the second ``sched`` read is work beside the registration, which
+#: only a first-only exclusion still counts.
+R02_SUB_SPIN = _d7_session(
+    "        mono.subscribeOn(sched).subscribe(v -> { performKexNegotiation(); }); while (sched.ready) { }",
+    fields=R02_SUB_FIELDS)
+assert "while (sched.ready) { }" in R02_SUB_SPIN
+
+#: A preceding statement on the chain's line: the exclusion is root-scoped, so the write of ``x`` still counts.
+R02_SUB_PRECEDING = _d7_session(
+    "        x = 1; mono.subscribeOn(sched).subscribe(v -> { performKexNegotiation(); });",
+    fields=R02_SUB_FIELDS + "    private int x = 0;\n")
+assert "x = 1; mono.subscribeOn(sched).subscribe(v -> {" in R02_SUB_PRECEDING
+
+
+@requires_java
+def test_a_subscribe_chain_with_a_scheduler_registers(tmp_path):
+    """R-02 subscribe: the chained shape is deferral evidence — one line or split, any of the three twins.
+    Refuses if the twin conjunct leaves the verb (bare ``subscribe`` registers instead)."""
+    for name, source, twin in (("subscribeOn", R02_SUB_CHAIN, "subscribeOn("),
+                               ("split", R02_SUB_CHAIN_SPLIT, "subscribeOn("),
+                               ("publishOn", R02_SUB_PUBLISHON, "publishOn("),
+                               ("observeOn", R02_SUB_OBSERVEON, "observeOn(")):
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert "registers performKexNegotiation as a callback at line 35" in at.evidence, (name, at.evidence)
+        assert twin in at.evidence and ".subscribe(" in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                               "registration at line 35, and validateKexState on the path to handleKexMessage "
+                               "reads it before it reaches the fault line"), (name, pb.evidence)
+
+
+@requires_java
+def test_a_discarded_scheduler_is_no_registration(tmp_path):
+    """R-02 subscribe: the twin in a separate statement leaves the subscribed original cold. Registers wrongly
+    if the twin is read across statements instead of in the carrier's own text."""
+    _r02_no_registration(R02_SUB_SEPARATE, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_reassigned_stream_is_no_registration(tmp_path):
+    """R-02 subscribe, the named residual: the reassigned stream is refused for want of dataflow, pinned with
+    the note rather than left to prose."""
+    _r02_no_registration(R02_SUB_REASSIGNED, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_subscribe_chain_whose_callback_reaches_nothing_is_no_registration(tmp_path):
+    """R-02 subscribe: the twin alone never registers — mode B, the arg conjunct binds. Passes wrongly if the
+    twin sufficed."""
+    _r02_no_registration(R02_SUB_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
+
+
+@requires_java
+def test_a_spin_on_the_chain_prefix_on_the_line_is_work_beside_it(tmp_path):
+    """R-02 subscribe: the prefix exclusion is first-only — the spin's second ``sched`` read still counts.
+    Passes wrongly if every prefix read is excluded."""
+    got = _obligations(tree(tmp_path, R02_SUB_SPIN))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "then works on sched (read) at line 35" in at.evidence, at.evidence
+    assert "cannot say whether it waits" in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_statement_preceding_the_chain_on_its_line_is_work_beside_it(tmp_path):
+    """R-02 subscribe: the prefix exclusion is root-scoped — the write of ``x`` still counts. Passes wrongly
+    if the exclusion swallows the line it sits on."""
+    got = _obligations(tree(tmp_path, R02_SUB_PRECEDING))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 36" in at.evidence, at.evidence
+    assert "then works on x (write) at line 36" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 35, before the listener "
+                           "registration at line 36, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+R02_GUAVA_F = "    private Object f = new Object();\n"
+R02_GUAVA_FP = R02_GUAVA_F + "    private Object pool = new Object();\n"
+
+R02_GUAVA_2ARG = _d7_session("""        Futures.transform(f, v -> {
+            performKexNegotiation();
+        });""", fields=R02_GUAVA_F)
+assert "Futures.transform(f, v -> {" in R02_GUAVA_2ARG
+
+R02_GUAVA_TRANSFORM_ASYNC = _d7_session("""        Futures.transformAsync(f, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.transformAsync(f, v -> {" in R02_GUAVA_TRANSFORM_ASYNC
+
+R02_GUAVA_CATCHING_3 = _d7_session("""        Futures.catching(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields=R02_GUAVA_F)
+assert "Futures.catching(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_3
+
+R02_GUAVA_CATCHING_4 = _d7_session("""        Futures.catching(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.catching(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_4
+
+R02_GUAVA_CATCHING_ASYNC_4 = _d7_session("""        Futures.catchingAsync(f, Exception.class, v -> {
+            performKexNegotiation();
+            return null;
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.catchingAsync(f, Exception.class, v -> {" in R02_GUAVA_CATCHING_ASYNC_4
+
+R02_GUAVA_ADDCALLBACK_FIELDS = _d7_session("""        Futures.addCallback(f, v -> {
+            performKexNegotiation();
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.addCallback(f, v -> {" in R02_GUAVA_ADDCALLBACK_FIELDS
+
+R02_GUAVA_ADDCALLBACK_LOCALS = _d7_session("""        Object f = new Object();
+        Object pool = new Object();
+        Futures.addCallback(f, v -> {
+            performKexNegotiation();
+        }, pool);""")
+assert "Object pool = new Object();\n        Futures.addCallback(f, v -> {" in R02_GUAVA_ADDCALLBACK_LOCALS
+
+#: The Spring shape, pinned byte for byte: an instance ``addCallback`` never enters the static gate.
+R02_GUAVA_INSTANCE_ADDCALLBACK = _d7_session("""        kexFuture.addCallback(v -> {
+            performKexNegotiation();
+        });""")
+assert "kexFuture.addCallback(v -> {" in R02_GUAVA_INSTANCE_ADDCALLBACK
+assert "Futures." not in R02_GUAVA_INSTANCE_ADDCALLBACK
+
+#: The R15-style adversarial twin: the verb without the ``Futures.`` receiver, callback at 1 — only the
+#: receiver stands between it and a false registration.
+R02_GUAVA_PROJECT_TWIN = _d7_session("""        Object x = new Object();
+        Data.transform(x, v -> {
+            performKexNegotiation();
+        });""")
+assert "Data.transform(x, v -> {" in R02_GUAVA_PROJECT_TWIN
+
+R02_GUAVA_CALLBACK_AT_0 = _d7_session("""        Futures.transform(v -> {
+            performKexNegotiation();
+        }, f, pool);""", fields=R02_GUAVA_FP)
+assert "Futures.transform(v -> {" in R02_GUAVA_CALLBACK_AT_0
+
+R02_GUAVA_UNREACHED = _d7_session("""        performKexNegotiation();
+        Futures.transform(f, v -> {
+            validateKexState();
+        });""", fields=R02_GUAVA_F)
+assert "performKexNegotiation();\n        Futures.transform(f, v -> {" in R02_GUAVA_UNREACHED
+
+R02_GUAVA_SPIN = _d7_session(
+    "        Futures.transform(f, v -> { performKexNegotiation(); }, pool); while (pool.ready) { }",
+    fields=R02_GUAVA_FP)
+assert "while (pool.ready) { }" in R02_GUAVA_SPIN
+
+#: The build-added rows the arity and narrowing mutations bite on: a callback at 1 with a fourth argument, and
+#: a single-argument static ``addCallback`` — both mode A under the gate.
+R02_GUAVA_DEGENERATE_ARITY = _d7_session("""        Futures.transform(f, v -> {
+            performKexNegotiation();
+        }, pool, extra);""", fields=R02_GUAVA_FP + "    private Object extra = new Object();\n")
+assert "}, pool, extra);" in R02_GUAVA_DEGENERATE_ARITY
+
+R02_GUAVA_ADDCALLBACK_1ARG = _d7_session("""        Futures.addCallback(v -> {
+            performKexNegotiation();
+        });""")
+assert "Futures.addCallback(v -> {" in R02_GUAVA_ADDCALLBACK_1ARG
+
+
+@requires_java
+def test_guava_statics_register_at_their_callback_positions(tmp_path):
+    """R-02 Guava: the five verbs register — the 2-arg direct form admitted, the catching callback at 2, the
+    static ``addCallback`` fields or locals. Each refuses if its gate clause is dropped."""
+    rows = (("2arg", R02_GUAVA_2ARG, 34, 33, "Futures.transform("),
+            ("transformAsync", R02_GUAVA_TRANSFORM_ASYNC, 35, 34, "Futures.transformAsync("),
+            ("catching3", R02_GUAVA_CATCHING_3, 34, 33, "Futures.catching("),
+            ("catching4", R02_GUAVA_CATCHING_4, 35, 34, "Futures.catching("),
+            ("catchingAsync4", R02_GUAVA_CATCHING_ASYNC_4, 35, 34, "Futures.catchingAsync("),
+            ("addCallback-fields", R02_GUAVA_ADDCALLBACK_FIELDS, 35, 34, "Futures.addCallback("),
+            ("addCallback-locals", R02_GUAVA_ADDCALLBACK_LOCALS, 34, 31, "Futures.addCallback("))
+    for name, source, line, pub, verb in rows:
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert f"registers performKexNegotiation as a callback at line {line}" in at.evidence, \
+            (name, at.evidence)
+        assert verb in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == (f"kexState is written in doKexNegotiation at line {pub}, before the listener "
+                               f"registration at line {line}, and validateKexState on the path to "
+                               f"handleKexMessage reads it before it reaches the fault line"), (name, pb.evidence)
+
+
+@requires_java
+def test_an_instance_addCallback_keeps_its_verdict_byte_for_byte(tmp_path):
+    """R-02 Guava, the Spring regression: the instance shape keeps today's rule byte for byte. Refuses if it is
+    routed through the static gate."""
+    got = _obligations(tree(tmp_path, R02_GUAVA_INSTANCE_ADDCALLBACK))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.addCallback(v -> { performKexNegotiation(); })') and makes no call and "
+                           "touches no state at or after it, so nothing it does once the registration is on "
+                           "record is recorded as waiting"), at.evidence
+    assert at.missing == "", at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_project_transform_is_no_registration(tmp_path):
+    """R-02 Guava: the verb without the receiver is not the combinator. Registers wrongly if the ``Futures.``
+    receiver is dropped."""
+    _r02_no_registration(R02_GUAVA_PROJECT_TWIN, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_callback_away_from_its_position_is_no_registration(tmp_path):
+    """R-02 Guava: the callback at 0 is not at the verb's position. Registers wrongly if the position gate is
+    dropped."""
+    _r02_no_registration(R02_GUAVA_CALLBACK_AT_0, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_static_whose_callback_reaches_nothing_is_no_registration(tmp_path):
+    """R-02 Guava: the gate alone never registers — mode B, the arg conjunct binds. Passes wrongly if the gate
+    sufficed."""
+    _r02_no_registration(R02_GUAVA_UNREACHED, tmp_path, D7_NO_REGISTRATION_MISSING_UNPAIRED)
+
+
+@requires_java
+def test_a_spin_on_the_static_subject_on_the_line_is_work_beside_it(tmp_path):
+    """R-02 Guava: the subject exclusion is first-only — the spin's second ``pool`` read still counts. Passes
+    wrongly if every subject read is excluded."""
+    got = _obligations(tree(tmp_path, R02_GUAVA_SPIN))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 35" in at.evidence, at.evidence
+    assert "then works on pool (read) at line 35" in at.evidence, at.evidence
+    assert "cannot say whether it waits" in at.missing, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener "
+                           "registration at line 35, and validateKexState on the path to handleKexMessage "
+                           "reads it before it reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_degenerate_arity_is_no_registration(tmp_path):
+    """R-02 Guava, build-added: the callback at 1 with a fourth argument is not the verb's shape. Registers
+    wrongly if the arity check is dropped."""
+    _r02_no_registration(R02_GUAVA_DEGENERATE_ARITY, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_a_single_argument_static_addCallback_is_no_registration(tmp_path):
+    """R-02 Guava, build-added: the single-argument static ``addCallback`` does not register — there is no
+    fallback to the substring rule. Registers wrongly if the narrowing is dropped."""
+    _r02_no_registration(R02_GUAVA_ADDCALLBACK_1ARG, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+R02_COMPLETE_ASYNC = _d7_session("""        kexFuture.completeAsync(null);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""")
+assert "kexFuture.completeAsync(null);" in R02_COMPLETE_ASYNC
+
+R02_COMPLETE_SAMELINE = _d7_session(
+    "        kexFuture.complete(null); kexFuture.thenApply(v -> { performKexNegotiation(); return null; });")
+assert "kexFuture.complete(null); kexFuture.thenApply(v -> {" in R02_COMPLETE_SAMELINE
+
+R02_COMPLETE_TWO = _d7_session("""        kexFuture.complete(null);
+        kexFuture.completeExceptionally(ex);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields="    private Object ex = new Object();\n")
+assert "kexFuture.completeExceptionally(ex);\n        kexFuture.thenApply" in R02_COMPLETE_TWO
+
+R02_COMPLETE_CROSSITEM = _d7_session("""        f.complete(null);
+        Futures.transform(f, v -> {
+            performKexNegotiation();
+        }, pool);""", fields=R02_GUAVA_FP)
+assert "f.complete(null);\n        Futures.transform(f, v -> {" in R02_COMPLETE_CROSSITEM
+
+R02_COMPLETE_AFTER = _d7_session("""        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });
+        kexFuture.complete(null);""")
+assert "});\n        kexFuture.complete(null);" in R02_COMPLETE_AFTER
+
+R02_COMPLETE_MISMATCH = _d7_session("""        g.complete(null);
+        f.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", fields="    private Object f = new Object();\n    private Object g = new Object();\n")
+assert "g.complete(null);\n        f.thenApply(v -> {" in R02_COMPLETE_MISMATCH
+
+R02_COMPLETE_NOREG = _d7_session("""        kexFuture.complete(null);
+        performKexNegotiation();""")
+assert "kexFuture.complete(null);\n        performKexNegotiation();" in R02_COMPLETE_NOREG
+
+#: The deep chain an undecided registration's body reads to its bound without reaching the writer.
+R02_COMPLETE_DEEP = """    private void deep1() {
+        deep2();
+    }
+
+    private void deep2() {
+        deep3();
+    }
+
+    private void deep3() {
+        deep4();
+    }
+
+    private void deep4() {
+        deep5();
+    }
+
+    private void deep5() {
+        validateKexState();
+    }
+"""
+
+R02_COMPLETE_UNDECIDED = _d7_session("""        kexFuture.addListener(f -> {
+            deep1();
+        });
+        kexFuture.complete(null);
+        kexFuture.thenApply(v -> {
+            performKexNegotiation();
+            return null;
+        });""", helpers=R02_COMPLETE_DEEP)
+assert "deep1();\n        });\n        kexFuture.complete(null);" in R02_COMPLETE_UNDECIDED
+
+
+@requires_java
+def test_a_carrier_completed_before_the_registration_refuses(tmp_path):
+    """R-02 complete-before: the §1.3 false-pass closed — each sync family verb refuses with the
+    before-sentence, byte-pinned. Passes wrongly if the completion branch is dropped."""
+    rows = (("complete", "", "kexFuture.complete(null)", 32, 33, 31),
+            ("completeExceptionally", "    private Object ex = new Object();\n",
+             "kexFuture.completeExceptionally(ex)", 34, 35, 33),
+            ("obtrudeValue", "    private Object v = new Object();\n",
+             "kexFuture.obtrudeValue(v)", 34, 35, 33),
+            ("obtrudeException", "    private Object ex = new Object();\n",
+             "kexFuture.obtrudeException(ex)", 34, 35, 33),
+            ("cancel", "", "kexFuture.cancel(true)", 32, 33, 31))
+    for verb, fields, call, mline, nline, pline in rows:
+        source = _d7_session(f"""        {call};
+        kexFuture.thenApply(v -> {{
+            performKexNegotiation();
+            return null;
+        }});""", fields=fields)
+        root = tree(tmp_path / verb, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is False, (verb, at.evidence, at.missing)
+        assert at.evidence == (
+            f"doKexNegotiation registers performKexNegotiation as a callback at line {nline} "
+            f"('kexFuture.thenApply(v -> {{ performKexNegotiation(); return null; }})') but the carrier "
+            f"kexFuture was already completed at line {mline} ('{call}'), so the callback runs inside "
+            f"the registration"), (verb, at.evidence)
+        assert at.missing == R02_COMPLETE_MISSING_BEFORE, (verb, at.missing)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (verb, pb.evidence)
+        assert pb.evidence == (
+            f"kexState is written in doKexNegotiation at line {pline}, before the listener registration at "
+            f"line {nline}, and validateKexState on the path to handleKexMessage reads it before it reaches "
+            f"the fault line"), (verb, pb.evidence)
+
+
+@requires_java
+def test_a_carrier_completed_asynchronously_refuses_with_the_may_sentence(tmp_path):
+    """R-02 complete-before: ``completeAsync`` asserts only what was checked — the may-wording, byte-pinned.
+    Fails if it is given the sync wording."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_ASYNC))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 33 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') but the "
+                           "carrier kexFuture is completed asynchronously at line 32 "
+                           "('kexFuture.completeAsync(null)') and may already be completed, so the callback may "
+                           "run inside the registration"), at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_MAY, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 33, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_on_the_registration_line_refuses_with_the_shares_sentence(tmp_path):
+    """R-02 complete-before: no span ordering is attempted within the line — the shares-the-line wording,
+    byte-pinned. Fails if it reads the before-sentence."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_SAMELINE))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') but the "
+                           "carrier kexFuture is completed on the registration's own line 32 "
+                           "('kexFuture.complete(null)'), so the callback may run inside the registration"), \
+        at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_SAMELINE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_two_completions_cite_the_earliest_line(tmp_path):
+    """R-02 complete-before: several completions cite the earliest line."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_TWO))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "was already completed at line 34 ('kexFuture.complete(null)')" in at.evidence, at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_BEFORE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 33, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_before_a_static_reads_the_static_carrier(tmp_path):
+    """R-02 complete-before, cross-item: the static's carrier is its segment-0 root, so the completion on ``f``
+    voids the ``Futures.transform`` registration."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_CROSSITEM))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert "but the carrier f was already completed at line 35 ('f.complete(null)')" in at.evidence, at.evidence
+    assert at.missing == R02_COMPLETE_MISSING_BEFORE, at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_after_the_registration_keeps_the_old_sentence(tmp_path):
+    """R-02 complete-before control: a later completion is still a call after the registration, byte-identical.
+    Reads the completion sentence if the branch takes completions anywhere."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_AFTER))
+    at = got["async-transport"]
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 32 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })') and then "
+                           "calls 'kexFuture.complete(null)' at line 36"), at.evidence
+    assert at.missing == ("the extractor records no blocking facts, so whether the publisher waits after the "
+                          "registration cannot be decided from this tree's facts"), at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 32, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_on_another_carrier_changes_nothing(tmp_path):
+    """R-02 complete-before control: the same-carrier check binds — ``g``'s completion never voids ``f``'s
+    registration. Refuses if any completion voids."""
+    got = _obligations(tree(tmp_path, R02_COMPLETE_MISMATCH))
+    at = got["async-transport"]
+    assert at.passed is True, (at.evidence, at.missing)
+    assert "registers performKexNegotiation as a callback at line 36" in at.evidence, at.evidence
+    assert "makes no call and touches no state at or after it" in at.evidence, at.evidence
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 34, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_completion_with_no_registration_is_no_registration(tmp_path):
+    """R-02 complete-before control: with no listener the branch never runs — mode A as today."""
+    _r02_no_registration(R02_COMPLETE_NOREG, tmp_path, D7_NO_REGISTRATION_MISSING_NO_VERB)
+
+
+@requires_java
+def test_an_undecided_registration_predating_the_completion_keeps_its_sentence(tmp_path):
+    """R-02 complete-before control, precedence: the undecided registration at line 32 predates the completion,
+    so the undecided sentence holds byte-identical — the same bytes as the tree without the completion. Reads
+    the completion sentence if precedence is dropped."""
+    twin = R02_COMPLETE_UNDECIDED.replace("        kexFuture.complete(null);\n", "\n")
+    assert twin != R02_COMPLETE_UNDECIDED
+    alone = _obligations(tree(tmp_path / "alone", twin))["async-transport"]
+    got = _obligations(tree(tmp_path / "with", R02_COMPLETE_UNDECIDED))
+    at = got["async-transport"]
+    assert (at.passed, at.evidence, at.missing) == (alone.passed, alone.evidence, alone.missing), \
+        (at.evidence, at.missing)
+    assert at.passed is False, (at.evidence, at.missing)
+    assert at.evidence == ("doKexNegotiation registers performKexNegotiation as a callback at line 36 "
+                           "('kexFuture.thenApply(v -> { performKexNegotiation(); return null; })'), and an "
+                           "earlier registration may install it: the registration at line 32 "
+                           "('kexFuture.addListener(f -> { deep1(); })') installs a body these facts read only "
+                           "four calls deep, without reaching performKexNegotiation there, so whether it installs "
+                           "performKexNegotiation is neither counted nor ruled out; the calls past that bound are "
+                           "deep4's call to deep5 at line 60"), at.evidence
+    assert at.missing == ("a registration before line 36 may be the one that installs performKexNegotiation, so "
+                          "which registration opens the window is not decided by these facts: the registration at "
+                          "line 32 ('kexFuture.addListener(f -> { deep1(); })') installs a body these facts read "
+                          "only four calls deep, without reaching performKexNegotiation there, so whether it "
+                          "installs performKexNegotiation is neither counted nor ruled out; the calls past that "
+                          "bound are deep4's call to deep5 at line 60"), at.missing
+    pb = got["publish-before-assign"]
+    assert pb.passed is True, pb.evidence
+    assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener registration "
+                           "at line 36, and validateKexState on the path to handleKexMessage reads it before it "
+                           "reaches the fault line"), pb.evidence
+
+
+@requires_java
+def test_a_later_completion_is_not_an_already_complete_carrier(tmp_path):
+    """R-02 complete-before control: ``orTimeout`` and ``completeOnTimeout`` complete strictly later, so both
+    trees keep their pass — excluded by rule, not by oversight."""
+    for name, call in (("orTimeout", "kexFuture.orTimeout(1, java.util.concurrent.TimeUnit.SECONDS);"),
+                       ("completeOnTimeout",
+                        "kexFuture.completeOnTimeout(null, 1, java.util.concurrent.TimeUnit.SECONDS);")):
+        source = _d7_session(f"""        {call}
+        kexFuture.thenApply(v -> {{
+            performKexNegotiation();
+            return null;
+        }});""")
+        root = tree(tmp_path / name, source)
+        got = _obligations(root)
+        at = got["async-transport"]
+        assert at.passed is True, (name, at.evidence, at.missing)
+        assert "registers performKexNegotiation as a callback at line 33" in at.evidence, (name, at.evidence)
+        pb = got["publish-before-assign"]
+        assert pb.passed is True, (name, pb.evidence)
+        assert pb.evidence == ("kexState is written in doKexNegotiation at line 31, before the listener "
+                               "registration at line 33, and validateKexState on the path to handleKexMessage "
+                               "reads it before it reaches the fault line"), (name, pb.evidence)
 
 
 # -- P2 span pairing: split-line registration arguments (0.8.0) --------------------------------------
@@ -7437,8 +9170,9 @@ def test_every_mutation_of_the_actor_contract_fails_the_named_test(row, tmp_path
 def _probe_async_transport_refuses_an_undecidable_wait(module, context) -> None:
     """The named test's own assertion against ``security.facts``: the publisher that calls after is refused.
 
-    The tree is the one static call: under the mutant that reading passes, which is what makes the row a gate."""
-    root = tree(context.root, SLEEPS_AFTER_REGISTRATION)
+    The tree is the one project call (re-aimed for S0-a: the static sleep is recorded now, so the sleeps tree no
+    longer reaches the silence rung): under the mutant that reading passes, which is what makes the row a gate."""
+    root = tree(context.root, HELPER_AFTER_REGISTRATION)
     got = {o.id: o for o in module.read(root, ACTORS, sink_line=sink_line(root))}
     assert got["async-transport"].passed is False, got["async-transport"].evidence
     assert "the extractor records no blocking facts" in got["async-transport"].missing, \
@@ -10947,6 +12681,12 @@ FACT_MUTATIONS = [
     R08_THE_NARROW_COUNT_PUT_BACK,
     R08_THE_LEFT_WHOLE_NAME_TEST_DROPPED,
     R08_THE_NO_LINE_GUARD_DROPPED,
+    S0A_POSITIVE_THREADING,
+    S0A_LOCK_THREADING,
+    S0A_TABLE_THREADING,
+    S0A_FALLBACK_NAMING,
+    S0A_LOG_PIN,
+    S0A_ACQUIRE_PIN,
 ]
 
 

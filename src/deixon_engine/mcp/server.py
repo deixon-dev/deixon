@@ -2260,8 +2260,10 @@ def _with_admission(out: dict, root: str, module: str, cfg: str) -> dict:
     spec's name, so every other confirmation is unchanged. A manifest that cannot be read is **not** reported
     in the block: it refuses the admission of every **Java** spec in the tree -- the one the manifest pins and
     an unrelated one alike -- and so costs the temporal verdict for each of those. It goes no further than
-    Java: this function is reached from the Java arm of ``confirm_counterexample`` only, so a Python, Go, Node
-    or Lean tree confirms as before, and ``generate_skeleton`` never reads a manifest at all. Within Java,
+    Java: this function is reached from the Java arm of ``confirm_counterexample`` only. The Python, Go, Node
+    and Lean arms call ``security.admission.refuse_non_java`` instead, which refuses a spec a manifest names
+    (``SecurityProfileJavaOnly``: every profile is Java-only) and leaves every other spec's confirmation as it
+    was; ``generate_skeleton`` never reads a manifest at all. Within Java,
     that is this class's fail-closed rule -- the module the manifest pins is in bytes nothing can read, so no
     Java spec can be told from the one it was written for, and answering "no admission" for the others would
     be the fail-open the nine refusals closed.
@@ -2299,7 +2301,8 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
     checker's word, and ``confirmation`` carries the schedule a static confirmation recorded (or
     ``None``). Nothing is run against the user's code: these are model/static checks only.
     With ``require_written`` (``verify_external_finding`` and ``verify_fix`` pass it), a clean TLA+ run on an
-    unwritten skeleton is refused (``require_agent_action``) on both routes, never read as "refuted".
+    unwritten skeleton is refused (``require_agent_action``) on both routes, never read as "refuted"; a clean
+    Alloy run on an unwritten model is refused the same way.
     """
     if problems:
         raise Refusal(f"checkers unavailable: {'; '.join(problems[:3])}")
@@ -2312,6 +2315,9 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
             return {"evidence": P.evidence(level="model-level"),
                     "verdict": "violated", "confirmation": None,
                     "reasons": ["an Alloy counterexample exists (model-level)"]}
+        if require_written:
+            from ..skeleton.tla import require_agent_action
+            require_agent_action(mpath, "clean")
         return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
                 "confirmation": None, "reasons": ["no Alloy counterexample found"]}
     if spec and cfg:
@@ -2339,7 +2345,10 @@ def _run_external_check(root: str, spec: str | None, cfg: str | None, model: str
                 if require_written and verdict == "clean":
                     from ..skeleton.tla import require_agent_action
                     require_agent_action(module, "clean")
-                return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                if verdict == "clean":
+                    return {"evidence": P.evidence(level="uncertain"), "verdict": "refuted",
+                            "confirmation": conf, "reasons": conf.get("reasons") or []}
+                return {"evidence": P.evidence(level="uncertain"), "verdict": verdict or "unknown",
                         "confirmation": conf, "reasons": conf.get("reasons") or []}
         v, run = check_tla(str(module), str(cpath), profile="none", neighbours={})
         outcome = str(getattr(v, "outcome", ""))
@@ -5081,6 +5090,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     module = _slice_module_name(rec)
             # Python keeps the None-when-no-functions semantic (native->through-raw);
             # Java/Go keep always-facts.
+            facts_error = None
             if functions:
                 if inputs is not None:
                     facts = inputs.facts
@@ -5088,15 +5098,16 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     try:
                         from ..index.concurrency import concurrency_facts
                         facts = concurrency_facts(index)
-                    except Exception:            # noqa: BLE001 - the skeleton falls back to the ast rule
-                        facts = None
+                    except Exception as exc:     # noqa: BLE001 - the skeleton falls back to the ast rule, naming why
+                        facts, facts_error = None, f"{type(exc).__name__}: {exc}"
             elif lang in ("java", "go", "lean"):
                 facts = inputs.facts
             else:
                 facts = None
             temporal, file_refused = _temporal_answers(root)
             sk = generate(index, b, _model(root, service, profile, index), functions=functions or None, module=module,
-                          state=state, facts=facts, temporal=temporal or None, slice_id=slice)
+                          state=state, facts=facts, temporal=temporal or None, slice_id=slice,
+                          facts_error=facts_error)
         except Refusal as exc:
             return _refusal(exc)
         from ..survey.coverage import placeholder_census
@@ -5113,6 +5124,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         if sk.slice is not None:
             out.update(declared=sk.slice["declared"], not_declared=sk.slice["not_declared"],
                        inlined=sk.slice["inlined"], locks=sk.slice["locks"], state_from=sk.slice["source"])
+            if sk.slice.get("facts_error"):
+                out["facts_error"] = sk.slice["facts_error"]    # why state_from is "ast", never a silent fallback
             if sk.slice.get("container_inlined"):
                 out["container_inlined"] = sk.slice["container_inlined"]
             if sk.slice.get("container_holders"):
@@ -5132,7 +5145,8 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
             out["note"] = ("one skeleton for the whole bundle; for a slice pass slice= (or functions= and module=): "
                            "one spec per slice")
         if write:
-            from ..skeleton.regen import pending_revisits, require_preserved, write_snapshot
+            from ..skeleton.regen import pending_revisits, read_last_gen, require_preserved, write_last_gen
+            from ..skeleton.regen import write_snapshot
             path = module_spec_dir(index, b) / f"{sk.name}.tla"
             # Read the revisit store before anything is written: a store nothing can read is a refusal
             # body, and a refusal that came after the spec was rewritten would leave this regen's output
@@ -5149,9 +5163,11 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                     mp = path.parent / "mapping.json"
                     old_mapping = json.loads(mp.read_text()) if mp.exists() else None
                     res = merge(path.read_text(), sk.text, index, old_mapping,
-                                canonical=facts.canonical if facts is not None else None)
+                                canonical=facts.canonical if facts is not None else None,
+                                last_gen=read_last_gen(root, path))
                     path.write_text(res.text)
                     write_snapshot(root, path, res.text)
+                    write_last_gen(root, path, sk.text)
                     from ..skeleton.regen import update_pending_revisits
                     pending = update_pending_revisits(path, res.text, res.revisit, old_mapping, index)
                     from ..skeleton.tla import refresh_mapping
@@ -5163,6 +5179,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 else:
                     path.write_text(sk.text)
                     write_snapshot(root, path, sk.text)
+                    write_last_gen(root, path, sk.text)
                     from ..skeleton.tla import record_mapping
                     (path.parent / "mapping.json").write_text(
                         json.dumps(record_mapping(sk.text, index), indent=1, sort_keys=True))
@@ -5679,6 +5696,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
         ``@loop`` threads are judged by the asyncio rules (model-slice-python skill, "One event loop")."""
         from ..confirm import confirm_counterexample as _confirm
         from ..deploy.model import gil_specialisation, python_runtime
+        from ..security.admission import refuse_non_java
         inputs, lang = _inputs_for(root)
         index = inputs.index if inputs is not None else build_index(root)
         try:
@@ -5707,18 +5725,21 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                 from ..confirm_go import confirm_counterexample as _confirm_go
                 from ..queries import GoQueries
                 conf = _confirm_go(GoQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "go")        # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             if lang == "node":            # Node's checks, through the same interface
                 from ..confirm_node import confirm_counterexample as _confirm_node
                 from ..queries import NodeQueries
                 conf = _confirm_node(NodeQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "node")      # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             if lang == "lean":            # Lean's checks, through the same interface
                 from ..confirm_lean import confirm_counterexample as _confirm_lean
                 from ..queries import LeanQueries
                 conf = _confirm_lean(LeanQueries(root), run, module, cfg, subject=v.subject)
+                refuse_non_java(root, module, "lean")      # a manifest naming this spec: Java-only
                 FindingLog(root).record_confirmation(conf)
                 return _confirmation(conf, v)
             # the re-check of whether the failure needs a pause is bound to the same deployment
@@ -5728,6 +5749,7 @@ def build_server(*, prerequisite_problems: list[str] | None = None) -> MCPServer
                             subject=v.subject, deployment=model, library=library(index, b),
                             gil_profile=gil_specialisation(model),
                             **({"facts": facts} if facts is not None else {}))
+            refuse_non_java(root, module, "python")     # a manifest naming this spec: Java-only
         except Refusal as exc:
             return _refusal(exc)
         FindingLog(root).record_confirmation(conf)

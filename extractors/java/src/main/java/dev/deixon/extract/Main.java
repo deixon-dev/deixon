@@ -162,6 +162,7 @@ public final class Main {
             }
             model.imports.put(rel, imports);
         }
+        model.sealQualified();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("dxfacts_raw", RAW_VERSION);
         out.put("language", "java");
@@ -169,6 +170,7 @@ public final class Main {
         out.put("source_roots", rootRow);
         out.put("classes", model.classRows());
         out.put("functions", model.functionRows());
+        out.put("overload_rows", model.overloadRows());
         out.put("starts", model.starts);
         out.put("typed_args", model.typedArgs);
         out.put("imports", model.imports);

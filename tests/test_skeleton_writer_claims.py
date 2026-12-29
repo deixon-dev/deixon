@@ -110,7 +110,13 @@ def test_control_a_direct_store_is_still_a_write(tmp_path):
     index = build_index(_pkg(tmp_path, ROOT))
     facts = concurrency_facts(index)
     sl = slice_state(index, ["pkg.m.Manager.register"], None, facts)
-    assert sl.not_declared.get("pkg.m.Manager.root") == ["pkg.m.Manager.register"]
+    # the direct store is still a write of root ...
+    assert sl.writers.get("pkg.m.Manager.root") == ["pkg.m.Manager.register"]
+    # ... but root is declared now: the W2-06 gate holds a race candidate on it
+    # (registerChild-read x register-write), so it leaves not_declared.
+    assert sl.declared.get("pkg.m.Manager.root") == (
+        "racing: written by Manager.register, and the concurrency facts hold a race candidate on it")
+    assert "pkg.m.Manager.root" not in sl.not_declared
 
 
 def test_subclass_own_attribute_write_is_not_a_write_of_the_base(tmp_path):

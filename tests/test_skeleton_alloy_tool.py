@@ -57,7 +57,7 @@ def test_the_tool_gives_venue_s_maps_as_functions_and_a_cited_trace(tmp_path):
     out = _tool("generate_alloy_skeleton")(root=str(_venue(tmp_path)), class_ref="com.example.tix.Venue",
                                            pattern="consistency-coherence")
     assert "sectionOf: Elem -> lone Elem" in out["text"] and "seatsIn: Elem -> lone Elem" in out["text"]
-    cite = re.search(r"^-- @code (.*)$", out["text"], re.M).group(1).split()
+    cite = re.search(r"^-- @origin generated  @code (.*)$", out["text"], re.M).group(1).split()
     assert {"com.example.tix.Venue.addSeat", "com.example.tix.Venue.moveSeat"} <= set(cite)
     assert out["operations"][:2] == ["addSeat", "moveSeat"]
 

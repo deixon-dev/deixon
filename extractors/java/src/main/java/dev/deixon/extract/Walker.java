@@ -57,7 +57,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-/** Pass 2 over one compilation unit: functions, accesses with the locks held, calls, lock acquisitions, starts. */
+/** Pass 2 over one compilation unit: functions, accesses with the locks held, calls, lock acquisitions, starts,
+ *  blocking waits. */
 final class Walker {
     private static final int READ = 0, WRITE = 1, RW = 2;
     private static final Set<String> WRITE_OPS = Set.of("add", "addAll", "addFirst", "addLast", "put", "putAll",
@@ -84,6 +85,28 @@ final class Walker {
     private static final Set<String> SYNC_UTIL = Set.of("Vector", "Hashtable", "Stack");
     private static final Set<String> EXECUTOR_OPS = Set.of("submit", "execute", "invokeAll", "invokeAny",
             "schedule", "scheduleAtFixedRate", "scheduleWithFixedDelay");
+    /** Blocking waits, by declaring type: a call of one of these methods on a receiver of the type, or a subtype
+     *  of it, is a wait the async-transport obligation reads. JDK-only in v0. Starts and waits are different
+     *  questions, so this sits beside EXECUTOR_OPS, not inside it. */
+    private static final Map<String, Set<String>> BLOCKING_OPS = Map.ofEntries(
+            Map.entry("java.util.concurrent.Future", Set.of("get", "join")),
+            Map.entry("java.util.concurrent.CountDownLatch", Set.of("await")),
+            Map.entry("java.util.concurrent.CyclicBarrier", Set.of("await")),
+            Map.entry("java.util.concurrent.locks.Condition",
+                    Set.of("await", "awaitUninterruptibly", "awaitNanos", "awaitUntil")),
+            Map.entry("java.util.concurrent.Semaphore", Set.of("acquire", "acquireUninterruptibly", "tryAcquire")),
+            Map.entry("java.util.concurrent.Phaser",
+                    Set.of("arriveAndAwaitAdvance", "awaitAdvance", "awaitAdvanceInterruptibly")),
+            Map.entry("java.util.concurrent.Exchanger", Set.of("exchange")),
+            Map.entry("java.util.concurrent.locks.LockSupport", Set.of("park", "parkNanos", "parkUntil")),
+            Map.entry("java.lang.Thread", Set.of("join", "sleep")),
+            Map.entry("java.lang.Object", Set.of("wait")),
+            Map.entry("java.util.concurrent.BlockingQueue", Set.of("take", "put")),
+            Map.entry("java.util.concurrent.ExecutorService", Set.of("awaitTermination")));
+    /** Wait verbs for the name fallback: a call of one of these on a receiver that does not resolve is a wait
+     *  with confidence "name", in the Python precedent's direction. FROZEN for v0. */
+    private static final Set<String> WAIT_VERBS = Set.of("get", "join", "await", "sleep", "wait", "take",
+            "lockInterruptibly");
 
     private final Model m;
     private final String file;
@@ -104,6 +127,8 @@ final class Walker {
         String cls;
         boolean ctor, clinit, startArg;
         String storing;                         // how the value an assignment stores is made
+        String overload;                        // the side-table key this walk's rows land on, null when merged-only
+        boolean ownBody = true;                 // false inside a nested lambda or class: its rows are its own rows
         Set<String> locals = new HashSet<>();
         final Map<String, Map<String, Object>> pendingLocks = new java.util.HashMap<>();   // lock() awaiting its unlock()
     }
@@ -138,6 +163,7 @@ final class Walker {
         for (BodyDeclaration<?> b : t.getMembers()) {
             if (b instanceof MethodDeclaration md) {
                 Ctx c = ctx(cls, cls + "." + md.getNameAsString(), "method", md, false, false);
+                c.overload = claimOverload(cls, md.getNameAsString(), md.getParameters(), md, "method");
                 c.fn.isPublic |= (md.isPublic() || (iface && !md.isPrivate())) && ci != null && ci.isPublic;
                 c.fn.isStatic = md.isStatic();
                 c.fn.declaresThrows = !md.getThrownExceptions().isEmpty();
@@ -159,6 +185,7 @@ final class Walker {
                 c.fn.publishesSelf = publishesSelf(md);
             } else if (b instanceof ConstructorDeclaration cd) {
                 Ctx c = ctx(cls, cls + ".<init>", "constructor", cd, true, false);
+                c.overload = claimOverload(cls, "<init>", cd.getParameters(), cd, "constructor");
                 c.fn.isPublic |= cd.isPublic() && ci != null && ci.isPublic;
                 c.fn.declaresThrows = !cd.getThrownExceptions().isEmpty();
                 cd.getParameters().forEach(p -> c.locals.add(p.getNameAsString()));
@@ -308,6 +335,44 @@ final class Walker {
         return c;
     }
 
+    private static final Set<String> PRIMITIVES =
+            Set.of("boolean", "byte", "char", "short", "int", "long", "float", "double", "void");
+
+    /** The side-table key this overload's walk claims ({@code cls.name/arity:params}), or null when a parameter
+     *  type cannot be qualified (merged-only) or a second span claims the key (poisoned, both merged-only). */
+    private String claimOverload(String cls, String name, List<Parameter> params, Node n, String kind) {
+        List<String> ps = new ArrayList<>();
+        for (Parameter p : params) {
+            String spelling = p.getType().asString();
+            if (p.isVarArgs() && !spelling.endsWith("[]")) spelling += "[]";
+            String t = overloadParam(spelling, file, cls);
+            if (t == null) return null;
+            ps.add(t);
+        }
+        String q = cls + "." + name + "/" + ps.size() + ":" + String.join(",", ps);
+        return m.overload(q, cls, file, kind, module, line(n), endLine(n)) == null ? null : q;
+    }
+
+    /** One parameter's key spelling: generics stripped (overloads differ by erasure), arrays kept (a scalar and an
+     *  array are different overloads), varargs as the array they are; null when the spelling cannot be qualified
+     *  (ambiguous or unknown: it could collide, so the overload stays merged-only). */
+    private String overloadParam(String spelling, String inFile, String using) {
+        String s = spelling.replaceAll("<.*", "").trim();
+        if (s.endsWith("...")) s = s.substring(0, s.length() - 3) + "[]";
+        int dims = 0;
+        while (s.endsWith("[]")) {
+            s = s.substring(0, s.length() - 2);
+            dims++;
+        }
+        if (PRIMITIVES.contains(s)) return s + "[]".repeat(dims);
+        if (s.contains(".") && (m.classes.containsKey(s) || s.startsWith("java."))) {
+            return s + "[]".repeat(dims);
+        }
+        String q = m.qualifyName(s, inFile, using);
+        if (q.equals(s) && !m.classes.containsKey(q)) return null;
+        return q + "[]".repeat(dims);
+    }
+
     private static void collectLocals(Node n, Set<String> out) {
         n.findAll(VariableDeclarator.class).forEach(v -> {
             if (!(v.getParentNode().orElse(null) instanceof FieldDeclaration)) out.add(v.getNameAsString());
@@ -356,6 +421,7 @@ final class Walker {
                     if (n.equals("lock") || n.equals("lockInterruptibly")) {
                         Set<String> h = new TreeSet<>(held);
                         h.add(k);
+                        blockingLock(mc, c, line(mc), held);   // the wait, before the lock is held
                         Map<String, Object> ar = acquire(c, k, line(mc), 0);
                         if (base != null) {
                             String bt = localType(base, c);
@@ -395,8 +461,8 @@ final class Walker {
             Map<String, Object> tr = new LinkedHashMap<>();
             tr.put("line", line(ts.getTryBlock()));
             tr.put("end", endLine(ts.getTryBlock()));
-            List<List<Integer>> handlers = new ArrayList<>();
-            for (CatchClause cc : ts.getCatchClauses()) handlers.add(List.of(line(cc.getBody()), endLine(cc.getBody())));
+            List<Object> handlers = new ArrayList<>();
+            for (CatchClause cc : ts.getCatchClauses()) handlers.add(catchRow(cc, c));
             tr.put("catches", handlers);
             tr.put("finally", ts.getFinallyBlock().map(fb -> List.of(line(fb), endLine(fb))).orElse(null));
             c.fn.tries.add(tr);
@@ -461,7 +527,7 @@ final class Walker {
         }
         if (s instanceof LabeledStmt ls) return walkStmt(ls.getStatement(), c, held);
         if (s instanceof com.github.javaparser.ast.stmt.ThrowStmt th) {
-            c.fn.throwLines.add(line(th));
+            c.fn.throwLines.add(throwRow(th, c));
             walkExpr(th.getExpression(), c, held, READ);
             return held;
         }
@@ -614,17 +680,23 @@ final class Walker {
         int fnBefore = c.fn.calls.size();
         for (Expression a : mc.getArguments()) walkExpr(a, c, held, READ);
         typedArgs(mc, c, fnBefore);
-        if (lockKey(mc, c) != null) return;           // lock(), unlock(), tryLock(): not a call into the project
+        // lock(), unlock(), tryLock(): not a call into the project; the wait, if any, is recorded on this path
+        if (lockKey(mc, c) != null) {
+            blockingLock(mc, c, ln, held);
+            return;
+        }
         List<String> targets = new ArrayList<>();
         String[] rtype = new String[1];
-        String status = resolveCall(mc, c, scope, targets, rtype);
-        call(c, ln, targets, status, mc.toString(), held, recv, false, rtype[0]);
+        String[] qt = new String[1];
+        String status = resolveCall(mc, c, scope, targets, rtype, qt);
+        call(c, ln, targets, status, mc.toString(), held, recv, false, rtype[0], qt[0]);
         c.fn.calls.get(c.fn.calls.size() - 1).put("method", name);
         c.fn.calls.get(c.fn.calls.size() - 1).put("at", at(mc));
         if ("proj".equals(status)) {                      // what each argument is, for the callee's parameters
             c.fn.calls.get(c.fn.calls.size() - 1).put("args", mc.getArguments().stream().map(a -> argKind(a, c)).toList());
         }
         if ("ext".equals(status)) jdkFill(mc, name, rtype[0], c, ln, held);
+        blockingCall(mc, c, scope, ln, held);
     }
 
     /** Library methods that write into an array argument -> (declaring types, destination argument index). */
@@ -682,12 +754,14 @@ final class Walker {
         if (args.stream().noneMatch(a -> a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) return;
         ResolvedMethodDeclaration rm = safe(mc::resolve);
         List<Model.Overload> candidates = null;   // the fallback's provable overloads, when the solver fails
+        String targetQ = null;                    // their merged target, whose rows the copies key on
         String targetCls = null, targetFile = null;   // the class and file their types are written in
         if (rm == null) {
             List<String> ts = new ArrayList<>();
-            if ("proj".equals(resolveCall(mc, c, mc.getScope().orElse(null), ts, new String[1])) && ts.size() == 1) {
+            if ("proj".equals(resolveCall(mc, c, mc.getScope().orElse(null), ts, new String[1], null)) && ts.size() == 1) {
                 candidates = provableOverloads(mc, c, ts.get(0));
                 if (candidates != null) {
+                    targetQ = ts.get(0);
                     targetCls = ts.get(0).substring(0, ts.get(0).lastIndexOf('.'));
                     targetFile = m.classes.get(targetCls).file;
                 }
@@ -724,6 +798,35 @@ final class Walker {
             r.put("function", c.fn.q);
             r.put("line", line(a));
             m.typedArgs.add(r);
+            if (rm != null) {
+                if (c.overload != null) {   // the caller's own row carries its rows
+                    Model.Fn o = m.overloadRows.get(c.overload);
+                    if (o != null) o.typedArgs.add(r);
+                }
+            } else {
+                copyFallback(r, targetQ, candidates, targetCls, targetFile);
+            }
+        }
+    }
+
+    /** The fallback row under each candidate overload's own key: the union proof holds for each member, so each
+     *  member carries the copy. A candidate whose parameters cannot be spelled is skipped (merged-only). */
+    private void copyFallback(Map<String, Object> r, String targetQ, List<Model.Overload> candidates,
+                              String targetCls, String targetFile) {
+        for (Model.Overload o : candidates) {
+            List<String> ps = new ArrayList<>();
+            for (String p : o.params) {
+                String t = overloadParam(p, targetFile, targetCls);
+                if (t == null) {
+                    ps = null;
+                    break;
+                }
+                ps.add(t);
+            }
+            if (ps == null) continue;
+            Model.Fn f = m.overloadForCopy(targetQ + "/" + ps.size() + ":" + String.join(",", ps), targetCls,
+                    targetFile);
+            if (f != null) f.typedArgs.add(r);
         }
     }
 
@@ -906,13 +1009,15 @@ final class Walker {
         return q;
     }
 
-    private String resolveCall(MethodCallExpr mc, Ctx c, Expression scope, List<String> targets, String[] rtype) {
+    private String resolveCall(MethodCallExpr mc, Ctx c, Expression scope, List<String> targets, String[] rtype,
+                               String[] qt) {
         String name = mc.getNameAsString();
         ResolvedMethodDeclaration rm = safe(mc::resolve);
         if (rm != null) {
             String decl = safe(() -> qname(rm.declaringType()));
             if (decl != null && m.classes.containsKey(decl)) {
                 targets.add(decl + "." + name);
+                if (qt != null) qt[0] = qualifiedBind(rm, decl, name);
                 return "proj";
             }
             if (decl != null) {
@@ -960,6 +1065,26 @@ final class Walker {
         return "unresolved";
     }
 
+    /** The overload the solver proved, as a side-table key ({@code decl.name/arity:params}), or null when a
+     *  parameter type cannot be spelled the way emission spells it. A candidate until
+     *  {@link Model#sealQualified} keeps it: the target's walk may not have arrived yet. */
+    private String qualifiedBind(ResolvedMethodDeclaration rm, String decl, String name) {
+        Integer n = safe(rm::getNumberOfParams);
+        if (n == null) return null;
+        Model.ClassInfo ci = m.classes.get(decl);
+        String inFile = ci == null ? file : ci.file;
+        List<String> ps = new ArrayList<>();
+        for (int k = 0; k < n; k++) {
+            final int i = k;
+            String t = safe(() -> rm.getParam(i).getType().describe());
+            if (t == null) return null;
+            String p = overloadParam(t, inFile, decl);
+            if (p == null) return null;
+            ps.add(p);
+        }
+        return decl + "." + name + "/" + n + ":" + String.join(",", ps);
+    }
+
     private String findMethod(String cls, String name, boolean skipSelf) {
         Set<String> seen = new HashSet<>();
         List<String> work = new ArrayList<>(List.of(cls));
@@ -1001,6 +1126,8 @@ final class Walker {
                 if (b instanceof MethodDeclaration md && md.getBody().isPresent()) {
                     Ctx a = new Ctx();
                     a.cls = c.cls;
+                    a.overload = c.overload;   // a typed-args row inside still attributes to the enclosing overload
+                    a.ownBody = false;         // its calls are its own rows, never the enclosing overload's
                     a.fn = m.fn(anon + "." + md.getNameAsString(), c.cls, file, "anonymous", module);
                     a.fn.anonType = m.classes.containsKey(type) ? type : m.qualifyName(oc.getType().getNameWithScope(), file, c.cls);
                     a.fn.start = Math.min(a.fn.start, line(md));
@@ -1139,6 +1266,8 @@ final class Walker {
         if (m.functions.containsKey(q)) return q;
         Ctx a = new Ctx();
         a.cls = c.cls;
+        a.overload = c.overload;   // a typed-args row inside still attributes to the enclosing overload
+        a.ownBody = false;         // its calls are its own rows, never the enclosing overload's
         a.fn = m.fn(q, c.cls, file, "lambda", module);
         a.fn.start = line(le);
         a.fn.end = le.getEnd().map(p -> p.line).orElse(a.fn.start);
@@ -1337,6 +1466,185 @@ final class Walker {
         m.starts.add(r);
     }
 
+    // -- throws rows --------------------------------------------------------------------------------------
+    /** A catch handler's row: its span and its caught type, qualified at emission. A type that does not
+     *  resolve keeps its as-written spelling with resolved false; a clause the walker cannot parse keeps
+     *  today's bare span — omit, don't guess. */
+    private Object catchRow(CatchClause cc, Ctx c) {
+        int hs = line(cc.getBody()), he = endLine(cc.getBody());
+        String spelling = safe(() -> cc.getParameter().getType().asString());
+        if (spelling == null || spelling.isEmpty()) return List.of(hs, he);
+        String q = m.qualifyName(spelling, file, c.cls);
+        boolean resolved = !q.equals(spelling) || m.classes.containsKey(q) || loadJdk(q) != null;
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", hs);
+        r.put("end", he);
+        r.put("type", q);
+        r.put("resolved", resolved);
+        return r;
+    }
+
+    /** A throw's row: its line and what it throws — a constructed throwable (new, with its type where
+     *  resolved), a rethrown caught parameter (param, with the handler's span), or anything else (other). */
+    private Map<String, Object> throwRow(com.github.javaparser.ast.stmt.ThrowStmt th, Ctx c) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", line(th));
+        Expression e = th.getExpression();
+        while (e instanceof com.github.javaparser.ast.expr.EnclosedExpr en) e = en.getInner();
+        if (e instanceof ObjectCreationExpr oc) {
+            r.put("kind", "new");
+            r.put("type", thrownType(oc, c));
+        } else if (e instanceof NameExpr n) {
+            List<Integer> handler = caughtParam(n, th);
+            if (handler != null) {
+                r.put("kind", "param");
+                r.put("handler", handler);
+            } else {
+                r.put("kind", "other");
+            }
+        } else {
+            r.put("kind", "other");
+        }
+        return r;
+    }
+
+    /** The constructed throwable's type, qualified where it resolves, else null. */
+    private String thrownType(ObjectCreationExpr oc, Ctx c) {
+        String spelling = safe(() -> oc.getType().getNameWithScope());
+        if (spelling == null || spelling.isEmpty()) return null;
+        String q = m.qualifyName(spelling, file, c.cls);
+        if (q.equals(spelling) && !m.classes.containsKey(q) && loadJdk(q) == null) return null;
+        return q;
+    }
+
+    /** The enclosing catch's span when {@code n} is the parameter it catches, else null. The nearest
+     *  enclosing clause with the name wins (a nested clause with the same name shadows, as Java scoping says);
+     *  the name must then resolve to a parameter: the solver honours shadowing, so a shadowing local, loop
+     *  variable or pattern variable resolves to a non-parameter and is not a rethrow, while a method or lambda
+     *  parameter with the name is either illegal (a catch parameter cannot share its enclosing callable's
+     *  parameter name) or behind a boundary below. A boundary crossed first — a lambda, a nested callable or
+     *  class — is a deferred throw, not the handler rethrowing. Unresolvable is not param. */
+    private List<Integer> caughtParam(NameExpr n, com.github.javaparser.ast.stmt.ThrowStmt th) {
+        String name = n.getNameAsString();
+        Node cur = th.getParentNode().orElse(null);
+        while (cur != null) {
+            if (cur instanceof LambdaExpr || cur instanceof MethodDeclaration || cur instanceof ConstructorDeclaration
+                    || cur instanceof InitializerDeclaration || cur instanceof ClassOrInterfaceDeclaration
+                    || cur instanceof EnumConstantDeclaration || cur instanceof EnumDeclaration) return null;
+            if (cur instanceof ObjectCreationExpr oc && oc.getAnonymousClassBody().isPresent()) return null;
+            if (cur instanceof CatchClause cc && cc.getParameter().getNameAsString().equals(name)) {
+                ResolvedValueDeclaration rv = safe(n::resolve);
+                if (rv == null || !Boolean.TRUE.equals(safe(rv::isParameter))) return null;
+                return List.of(line(cc.getBody()), endLine(cc.getBody()));
+            }
+            cur = cur.getParentNode().orElse(null);
+        }
+        return null;
+    }
+
+    // -- blocking waits -------------------------------------------------------------------------------------
+    /** A blocking row for a call on the call path, or none. The solver's declaring type first: a resolved
+     *  non-table type is omitted, fail-open — the verb list never backstops a resolution. Else the receiver's
+     *  declared type; else, on a receiver that does not resolve, the name fallback. */
+    private void blockingCall(MethodCallExpr mc, Ctx c, Expression scope, int ln, Set<String> held) {
+        String name = mc.getNameAsString();
+        int arity = mc.getArguments().size();
+        ResolvedMethodDeclaration rm = safe(mc::resolve);
+        String decl = rm == null ? null : safe(() -> qname(rm.declaringType()));
+        if (decl != null) {
+            blockingTyped(c, ln, mc, name, arity, decl, held);
+            return;
+        }
+        String t = (scope == null || scope instanceof ThisExpr || scope instanceof SuperExpr) ? c.cls
+                : typeOf(scope, c);
+        if (t == null || (!m.classes.containsKey(t) && !t.contains("."))) {
+            if (WAIT_VERBS.contains(name)) blockingRow(c, ln, mc, name, "?", false, "name", held);
+            return;
+        }
+        if (m.classes.containsKey(t)) return;   // a project type: affirmatively not a v0 wait
+        blockingTyped(c, ln, mc, name, arity, t, held);
+    }
+
+    /** A blocking row where the receiver's type, or a supertype of it, is a table type with the method
+     *  (a {@code CompletableFuture.get} is a {@code Future.get}); otherwise omitted. */
+    private void blockingTyped(Ctx c, int ln, MethodCallExpr mc, String name, int arity, String type,
+                               Set<String> held) {
+        for (String cand : withSupertypes(type)) {
+            if (!BLOCKING_OPS.getOrDefault(cand, Set.of()).contains(name)) continue;
+            Boolean timeout = blockingTimeout(cand, name, arity);
+            if (timeout == null) return;   // a never-waiting arity (bare tryAcquire): no row
+            String op = cand.equals("java.util.concurrent.BlockingQueue") ? "queue-" + name : name;
+            blockingRow(c, ln, mc, op, cand.substring(cand.lastIndexOf('.') + 1), timeout, "type", held);
+            return;
+        }
+    }
+
+    /** Whether the matched overload takes a timeout; null when the arity never waits (no row). */
+    private static Boolean blockingTimeout(String type, String name, int arity) {
+        return switch (name) {
+            case "tryAcquire" -> arity == 2 ? Boolean.TRUE : null;
+            case "awaitTermination", "sleep", "awaitNanos", "awaitUntil", "parkNanos", "parkUntil" -> Boolean.TRUE;
+            case "get", "await" -> arity == 2 ? Boolean.TRUE : Boolean.FALSE;
+            case "join" -> "java.lang.Thread".equals(type) && arity > 0 ? Boolean.TRUE : Boolean.FALSE;
+            case "wait" -> arity > 0 ? Boolean.TRUE : Boolean.FALSE;
+            case "exchange" -> arity > 1 ? Boolean.TRUE : Boolean.FALSE;
+            default -> Boolean.FALSE;
+        };
+    }
+
+    /** A blocking row on the lock path: lock verbs emit no call row, so the wait is recorded here, at the
+     *  early-return site. {@code lock} and {@code lockInterruptibly} always wait; timed {@code tryLock} waits;
+     *  bare {@code tryLock} and {@code unlock} never do. */
+    private void blockingLock(MethodCallExpr mc, Ctx c, int ln, Set<String> held) {
+        String name = mc.getNameAsString();
+        Boolean timeout = switch (name) {
+            case "lock", "lockInterruptibly" -> Boolean.FALSE;
+            case "tryLock" -> mc.getArguments().size() == 2 ? Boolean.TRUE : null;
+            default -> null;
+        };
+        if (timeout == null) return;
+        Expression scope = mc.getScope().orElse(null);
+        ResolvedMethodDeclaration rm = safe(mc::resolve);
+        String decl = rm == null ? null : safe(() -> qname(rm.declaringType()));
+        String t = decl != null ? decl : (scope == null ? null : typeOf(scope, c));
+        boolean typed = t != null && t.startsWith("java.util.concurrent.locks.");
+        blockingRow(c, ln, mc, name, typed ? "Lock" : "?", timeout, typed ? "type" : "name", held);
+    }
+
+    private void blockingRow(Ctx c, int ln, MethodCallExpr mc, String op, String on, boolean timeout,
+                             String confidence, Set<String> held) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("line", ln);
+        String t = mc.toString().replaceAll("\\s+", " ");
+        r.put("call", t.length() > 120 ? t.substring(0, 120) : t);
+        r.put("op", op);
+        r.put("on", on);
+        r.put("timeout", timeout);
+        r.put("waits_on", new ArrayList<>());
+        r.put("locks", new ArrayList<>(new TreeSet<>(held)));
+        r.put("confidence", confidence);
+        c.fn.blocking.add(r);
+    }
+
+    /** The type and its supertypes, superclass chain first (deterministic: reflection declaration order). */
+    private static List<String> withSupertypes(String type) {
+        List<String> out = new ArrayList<>(List.of(type));
+        Class<?> k = loadJdk(type);
+        if (k == null) return out;
+        Set<String> seen = new HashSet<>(Set.of(type));
+        List<Class<?>> work = new ArrayList<>();
+        if (k.getSuperclass() != null) work.add(k.getSuperclass());
+        work.addAll(List.of(k.getInterfaces()));
+        while (!work.isEmpty()) {
+            Class<?> x = work.remove(0);
+            if (!seen.add(x.getName().replace('$', '.'))) continue;
+            out.add(x.getName().replace('$', '.'));
+            if (x.getSuperclass() != null) work.add(x.getSuperclass());
+            work.addAll(List.of(x.getInterfaces()));
+        }
+        return out;
+    }
+
     // -- locks ------------------------------------------------------------------------------------------------
     /** The lock a lock()/unlock()/tryLock()/lockInterruptibly() call is on, or null when it is not one. */
     private String lockKey(MethodCallExpr mc, Ctx c) {
@@ -1402,7 +1710,7 @@ final class Walker {
         if (e instanceof MethodCallExpr mc) {
             List<String> ts = new ArrayList<>();
             String[] rt = new String[1];
-            String status = resolveCall(mc, c, mc.getScope().orElse(null), ts, rt);
+            String status = resolveCall(mc, c, mc.getScope().orElse(null), ts, rt, null);
             if ("proj".equals(status) && ts.size() == 1) return "call:" + ts.get(0);
             if ("ext".equals(status) && rt[0] != null) {
                 // a library-typed call, with what its receiver is, so a view of a library object
@@ -1820,19 +2128,24 @@ final class Walker {
         r.put("construction", construction);
         if (rw.equals("write") && via.equals("attribute")) r.put("value", c.storing == null ? "?" : c.storing);
         c.fn.accesses.add(r);
+        if (c.overload != null && c.ownBody) {
+            Model.Fn o = m.overloadRows.get(c.overload);
+            if (o != null) o.accesses.add(r);
+        }
     }
 
     private void call(Ctx c, int line, List<String> targets, String status, String text, Set<String> held,
                       Object recv, boolean arg) {
-        call(c, line, targets, status, text, held, recv, arg, null);
+        call(c, line, targets, status, text, held, recv, arg, null, null);
     }
 
     private void call(Ctx c, int line, List<String> targets, String status, String text, Set<String> held,
-                      Object recv, boolean arg, String rtype) {
+                      Object recv, boolean arg, String rtype, String qtarget) {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("rtype", rtype);
         r.put("line", line);
         r.put("targets", new ArrayList<>(new TreeSet<>(targets)));
+        r.put("qtarget", qtarget);
         r.put("status", status);
         String t = text.replaceAll("\\s+", " ");
         r.put("text", t.length() > 120 ? t.substring(0, 120) : t);
@@ -1840,6 +2153,10 @@ final class Walker {
         r.put("recv", recv);
         r.put("arg", arg);
         c.fn.calls.add(r);
+        if (c.overload != null && c.ownBody) {
+            Model.Fn o = m.overloadRows.get(c.overload);
+            if (o != null) o.calls.add(r);
+        }
         switch (status) {
             case "proj", "arg" -> m.resolvedCalls++;
             case "ext" -> m.externalCalls++;

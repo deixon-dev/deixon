@@ -84,8 +84,10 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
 - You MAY delete any generated element the property does not need: a variable, a constant, a placeholder action.
   A regeneration merged onto your spec (write=True) does not add back a variable or constant your spec does not
   declare, nor one whose `@code` target your own variable already models; it lists each under `skipped`. A
-  deleted placeholder action comes back on such a merge (`FALSE`, `@not-checked`), modelling nothing and
-  changing no verdict once one action is yours; delete it again or leave it.
+  deleted placeholder action stays deleted on such a merge — and is listed under `skipped` too — when your spec
+  holds elements of yours and the last generation is on record (it is, from the first write on); otherwise the
+  placeholder comes back (`FALSE`, `@not-checked`), modelling nothing and changing no verdict once one action is
+  yours.
 - `PlaceholderRefused`: `module_check`, `review_diff`, interface rechecks, `verify_external_finding` and
   `verify_fix` refuse a clean verdict on a skeleton with no action of yours (each still a `FALSE` placeholder or
   a generated transition, a split of one included); `tla_check` only reports the count. An action you write that
@@ -302,6 +304,10 @@ the code alone.
   same field. Anything less comes back `temporal-only` and names no CWE. Never write a CWE, a severity or an
   exploit into a finding because the race looks hostile: the gates decide the category, and G5 needs a reviewer
   who did not implement the change.
+  - Every security profile is Java-only. On a Python, Go, Node or Lean tree a manifest naming the spec makes
+    `confirm_counterexample` refuse as `SecurityProfileJavaOnly` — it names the manifest, the spec and the arm,
+    and the profile when the manifest carries one — and records no confirmation; there is no bypass flag. That
+    refusal is the slice's answer, and it stands as reported — not as 'no admission'.
   - G5's record has no writer in the product: no tool appends a reviewer's reading or verdict, so the manifest's
     review is written by hand, and G5's refusal says so. Never present that record as a tool's output.
   - G6's statement is the same kind of record: the manifest's owner appends the sentence by hand, and G6 refuses

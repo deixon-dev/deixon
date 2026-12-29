@@ -1290,6 +1290,23 @@
       {
        "context": "caller",
        "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop",
+       "line": 33,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
        "function": "pkg.app.server.Server.add_sockets",
        "line": 20,
        "locks": [],
@@ -1299,6 +1316,169 @@
        ],
        "path": [
         "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop0",
+       "line": 36,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop0"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop1",
+       "line": 39,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop1"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop2",
+       "line": 42,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop2"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop3",
+       "line": 45,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop3"
+       ],
+       "rw": "read",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.add_sockets",
+       "line": 20,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.add_sockets"
+       ],
+       "rw": "write",
+       "state": "pkg.app.server.Server.sockets",
+       "via": "item"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/app/server.py",
+       "function": "pkg.app.server.Server.stop4",
+       "line": 48,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.app.server.Server.stop4"
        ],
        "rw": "read",
        "state": "pkg.app.server.Server.sockets",

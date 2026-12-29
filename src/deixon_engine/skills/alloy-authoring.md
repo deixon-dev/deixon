@@ -22,6 +22,16 @@ it — so a model that "passes" only because a rule was skipped will not get a v
 - Put `-- @question <the question, in the user's words>` above a `run` that shows a
   situation the requirements neither require nor forbid ("is this allowed?").
 
+## Generated models
+
+- A model the generators wrote is refused on the refuting surfaces (`verify_external_finding`,
+  `verify_fix`) until one element is yours: every element still carries `-- @origin generated`
+  and none is the agent's. A hand-added element (untagged) lifts the refusal, as does retagging
+  an element `-- @origin agent` once it models what the property needs.
+- Editing a generated element in place without retagging leaves the refusal standing: the tag,
+  not the bytes, says who wrote it. `check_alloy` still checks such a model; only a refuting
+  verdict on it is refused.
+
 ## Structure
 
 - Domain types become sigs; helpers do not. One `extends` chain; interface-like

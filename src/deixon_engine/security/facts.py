@@ -74,8 +74,10 @@ Two of these can only be answered where the facts can decide the question, and b
   the registration at all, or on a tree whose extractor does name blocking calls and names none of the publisher's
   own. Teaching the Java extractor to name blocking calls (``await``, ``join``, ``get`` on a future, ``sleep``, a
   latch) is the way to make the wider question decidable; it is a change to the extractor and its jar, and is not
-  made here. What no fact here says is *when* the listener runs: the obligation is about the publisher's own wait,
-  and an already-complete future runs the listener inside the registration however the publisher's own body reads.
+  made here. What the completion branch reads is *when* the listener runs against a completion the publisher
+  records: an already-complete future runs the listener inside the registration, so a registration on a carrier
+  the publisher completed on an earlier line — or on the registration's own line, where no order is read — is
+  refused with that completion named.
   A loop after the registration that neither calls nor touches a state leaves nothing in the facts at all, and is not
   refused: these answers are the facts' own, and a fact nothing records cannot be read either way.
 * ``publish-before-assign`` requires a write the publisher makes on a line before the registration, of a state the
@@ -857,6 +859,236 @@ def _registration_read(accesses: list[dict], registration: int, receiver: str, s
     return -1
 
 
+#: R-02 subscribe: ``subscribe(`` boundary-matched — ``unsubscribe(`` has no boundary before ``subscribe``,
+#: and ``subscribeOn(`` fails the paren — beside the scheduler twin that must stand before it in the same text.
+_SUBSCRIBE_CALL = re.compile(r"\bsubscribe\s*\(")
+_SCHEDULER_TWIN = re.compile(r"\b(subscribeOn|publishOn|observeOn)\s*\(")
+
+#: R-02 Guava: the five statics, each boundary-matched with its ``Futures.`` receiver — the Async twins listed
+#: outright, since the boundary on the base verb cannot catch them (the ``handle``/``handleAsync`` precedent).
+_FUTURES_STATIC = re.compile(r"\bFutures\.(transformAsync|transform|catchingAsync|catching|addCallback)\s*\(")
+
+#: R-02 complete-before: the completion family, which shares one inline mechanism.
+_COMPLETION_CALL = re.compile(
+    r"\b(complete|completeExceptionally|completeAsync|obtrudeValue|obtrudeException|cancel)\s*\(")
+
+#: R-02 Guava: where each verb's signature puts the callback (0-based), and the arities it takes — the transform
+#: group takes the future, the callback and an optional executor, the catching group the future, the exception
+#: class, the callback and an optional executor.
+_GUAVA_CALLBACK_AT = {"transform": 1, "transformAsync": 1, "addCallback": 1, "catching": 2, "catchingAsync": 2}
+_GUAVA_ARITY = {"transform": (2, 3), "transformAsync": (2, 3), "addCallback": (2, 3),
+                "catching": (3, 4), "catchingAsync": (3, 4)}
+
+
+def _subscribe_match(text: str) -> bool:
+    """Does this carrier read as a scheduler-chained ``subscribe`` (R-02)?
+
+    The verb boundary-matched, with a scheduler twin standing strictly before it in the same text — the chain
+    twin, which is what makes the shape deferral evidence. A bare ``subscribe`` has no twin, ``unsubscribe(``
+    has no boundary, and a twin in a separate statement is not in this text at all.
+    """
+    verb = _SUBSCRIBE_CALL.search(text or "")
+    if verb is None:
+        return False
+    twin = _SCHEDULER_TWIN.search(text or "")
+    return twin is not None and twin.start() < verb.start()
+
+
+def _split_top_level(text: str, open_paren: int) -> list[str] | None:
+    """The top-level argument segments of the call whose parens open at ``open_paren`` — or None, failing closed.
+
+    A comma nested in parens, brackets or braces does not split, and neither does one in a string or char
+    literal; a text that will not parse — an unbalanced closer, or the end of the text before the call closes
+    (a 120-cap cut mid-call) — is not a shape this reader registers. What follows the closing paren is not read.
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    quote = ""
+    i = open_paren
+    n = len(text or "")
+    while i < n:
+        ch = text[i]
+        if quote:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+            buf.append(ch)
+        elif ch in "([{":
+            depth += 1
+            if depth > 1:
+                buf.append(ch)
+        elif ch in ")]}":
+            if depth == 0:
+                return None
+            if depth == 1 and ch == ")":
+                parts.append("".join(buf))
+                return [p.strip() for p in parts]
+            depth -= 1
+            buf.append(ch)
+        elif ch == "," and depth == 1:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    return None
+
+
+def _segment_root(segment: str) -> str | None:
+    """The state a subject segment reads — or None when it names none.
+
+    A lambda or a method reference is skipped: it names a body, not a state. Otherwise the root is the base of
+    the segment's leading access path — ``f`` in ``f`` and in ``this.f``, ``factory`` in ``factory.pool`` — the
+    name whose read row the registration owns. A segment that opens with no name reads nothing here.
+    """
+    if "->" in (segment or "") or "::" in (segment or ""):
+        return None
+    match = re.match(r"\s*(?:this\.)?([A-Za-z_$][\w$]*)", segment or "")
+    return match.group(1) if match else None
+
+
+def _guava_gate(text: str) -> tuple[str, list[str]] | None:
+    """The ``Futures.`` static this carrier is, with its argument segments — or None (R-02).
+
+    The receiver boundary-matched, the text parsed into top-level segments, the arity fitting the verb, and the
+    first segment holding a lambda or method reference sitting at the verb's callback position. Anything else —
+    a project twin, a wrong arity, a callback anywhere else, a text that will not parse — is not a registration.
+    """
+    found = _FUTURES_STATIC.search(text or "")
+    if found is None:
+        return None
+    verb = found.group(1)
+    segments = _split_top_level(text or "", found.end() - 1)
+    if segments is None:
+        return None
+    low, high = _GUAVA_ARITY[verb]
+    if not low <= len(segments) <= high:
+        return None
+    first = next((i for i, s in enumerate(segments) if "->" in s or "::" in s), None)
+    if first != _GUAVA_CALLBACK_AT[verb]:
+        return None
+    return verb, segments
+
+
+def _carrier_span_lines(spans: dict, places: list, idx: int | None, registration: int) -> set[int]:
+    """The lines the carrier's source span covers — or the registration line where no span resolves.
+
+    The fallback is the registration line alone: a row the span cannot place is read where the carrier begins,
+    and nowhere else.
+    """
+    span = spans.get(idx) if idx is not None else None
+    if span is None or not places or span[1] <= span[0]:
+        return {registration}
+    return set(range(places[span[0]][0], places[span[1] - 1][0] + 1))
+
+
+def _chain_prefix_rows(root: str | Path | None, publisher_file: str, calls: list[dict],
+                       listener_idx: int | None, listener_text: str, registration: int) -> list[int]:
+    """The carrier's chain-prefix rows: the inner links its text extends (R-02 subscribe).
+
+    A prefix row is a non-argument row on the carrier's span lines whose text the carrier's extends link by link
+    (``mono.subscribeOn(sched)`` under ``mono.subscribeOn(sched).subscribe(..)``) and whose span the carrier's
+    holds where both resolve — so a twin discarded in a separate statement on the same line is not one. Only a
+    scheduler-chained subscribe has prefix rows; every other listener has none.
+    """
+    if listener_idx is None or not _subscribe_match(listener_text or ""):
+        return []
+    spans, _blob, places = _call_spans(root, publisher_file, calls)
+    lines = _carrier_span_lines(spans, places, listener_idx, registration)
+    carrier_span = spans.get(listener_idx)
+    out = []
+    for i, other in enumerate(calls):
+        if i == listener_idx or other.get("status") == "arg":
+            continue
+        prefix = other.get("text") or ""
+        if not prefix or not (listener_text or "").startswith(prefix + "."):
+            continue
+        if (other.get("line") or 0) not in lines:
+            continue
+        span = spans.get(i)
+        if carrier_span is not None and span is not None and not (
+                carrier_span[0] <= span[0] and span[1] <= carrier_span[1]):
+            continue
+        out.append(i)
+    return out
+
+
+def _subject_drop(root: str | Path | None, publisher_file: str, calls: list[dict], listener_idx: int | None,
+                  listener_text: str, registration: int, accesses: list[dict], receiver: str,
+                  shadowed: bool) -> set[int]:
+    """The rows of ``accesses`` that are an R-02 registration's own subject reads.
+
+    A subscribe chain owns the identifiers inside its prefix parens; a ``Futures.`` static owns its segment-0
+    root (the future) and its last-segment root (the executor) — lambda and method-reference segments owning
+    nothing, so a two-argument call's callback excludes no row. Per root the first read row on the carrier's
+    span lines is the registration's, first-only mirroring ``_registration_read``, and the receiver's own row
+    stays its own: where a root names the receiver, that row is not dropped twice. Instance verbs drop nothing.
+    """
+    spans, _blob, places = _call_spans(root, publisher_file, calls)
+    lines = _carrier_span_lines(spans, places, listener_idx, registration)
+    roots: list[str] = []
+    if _subscribe_match(listener_text or ""):
+        for i in _chain_prefix_rows(root, publisher_file, calls, listener_idx, listener_text or "",
+                                    registration):
+            prefix = calls[i].get("text") or ""
+            segments = _split_top_level(prefix, prefix.find("(")) if "(" in prefix else None
+            for segment in segments or []:
+                name = _segment_root(segment)
+                if name:
+                    roots.append(name)
+    else:
+        gate = _guava_gate(listener_text or "")
+        if gate is not None:
+            for segment in (gate[1][0], gate[1][-1]):
+                name = _segment_root(segment)
+                if name:
+                    roots.append(name)
+    if not roots:
+        return set()
+    own = _registration_read(accesses, registration, receiver, shadowed=shadowed)
+    drop = set()
+    for name in roots:
+        for i, access in enumerate(accesses):
+            if (i != own and (access.get("line") or 0) in lines and access.get("rw") == "read"
+                    and _short(access.get("state") or "") == name):
+                drop.add(i)
+                break
+    return drop
+
+
+def _completion_before(calls: list[dict], listener_text: str,
+                       registration: int) -> tuple[int, str | None, str, bool] | None:
+    """The completion row that voids the registration — or None (R-02 complete-before).
+
+    A call of the completion family on the registration's own carrier — the instance or chain receiver, or the
+    segment-0 root of a ``Futures.`` static — on an earlier line or the registration's own. The earliest line
+    voids where several complete; a completion after the registration is not one (it stays a call after it).
+    Returns the completion's line, the carrier, its text, and whether it completes asynchronously.
+    """
+    gate = _guava_gate(listener_text or "")
+    carrier = _segment_root(gate[1][0]) if gate is not None else _registration_receiver(listener_text or "")
+    best = None
+    for idx, c in enumerate(calls):
+        if c.get("status") == "arg":
+            continue
+        found = _COMPLETION_CALL.search(c.get("text") or "")
+        if found is None or (c.get("line") or 0) > registration:
+            continue
+        if _registration_receiver(c.get("text") or "") != carrier:
+            continue
+        key = ((c.get("line") or 0), idx)
+        if best is None or key < best[0]:
+            best = (key, ((c.get("line") or 0), carrier, c.get("text") or "",
+                          found.group(1) == "completeAsync"))
+    return best[1] if best else None
+
+
 def _indent(text: str) -> int:
     return len(text) - len(text.lstrip())
 
@@ -1059,13 +1291,20 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         # The registration table: the seven historic verbs plus the JDK completion-stage family. The long
         # distinctive verbs match by substring, as before; under that rule each Async twin is covered by its
         # base verb — except ``handle``, which alone is boundary-matched (bare ``"handle"`` would catch the
-        # sink's own ``handleKexMessage``), so its twin ``handleAsync`` is listed outright.
-        if not (any(m in text for m in ("addListener", "addCallback", "onComplete", "whenComplete",
-                                        "addCompletionListener", "thenAccept", "thenRun",
-                                        "thenApply", "thenCombine", "thenCompose",
-                                        "exceptionally", "exceptionallyCompose", "handleAsync"))
-                or re.search(r"\bhandle\s*\(", text)):
-            continue
+        # sink's own ``handleKexMessage``), so its twin ``handleAsync`` is listed outright. R-02 reads two
+        # shapes beside them: a ``subscribe`` chained with a scheduler twin in the carrier's own text, and
+        # the ``Futures.`` statics with the callback at its argument position. A ``Futures.``-receiver static
+        # registers only through that gate — it never falls back to the substring rule.
+        if _FUTURES_STATIC.search(text) is not None:
+            if _guava_gate(text) is None:
+                continue
+        elif not (any(m in text for m in ("addListener", "addCallback", "onComplete", "whenComplete",
+                                          "addCompletionListener", "thenAccept", "thenRun",
+                                          "thenApply", "thenCombine", "thenCompose",
+                                          "exceptionally", "exceptionallyCompose", "handleAsync"))
+                  or re.search(r"\bhandle\s*\(", text)):
+            if not _subscribe_match(text):
+                continue
         verb_call = True
         # the callback is an argument paired with the carrier by source span, not by line: the writer is its
         # target, or is reached from it
@@ -1121,9 +1360,15 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         # rows paired with it — are the registration itself, not work done after it, wherever the argument's line
         # falls: a split registration's argument sits a line below the carrier's begin.
         registration_arg_ids = {id(calls[ai]) for (ci, ai) in paired if ci == listener_idx}
+        # R-02: a subscribe chain's prefix rows are the registration's subject expression — the registration
+        # itself, not calls after it — so they are out beside the carrier and its argument rows. A call nested
+        # inside a prefix's parens is not a prefix row, and still refuses.
+        prefix_ids = {id(calls[i]) for i in _chain_prefix_rows(root, publisher_file, calls, listener_idx,
+                                                              listener.get("text") or "", registration)}
         after_calls = [c for c in calls
                        if c is not listener
                        and id(c) not in registration_arg_ids
+                       and id(c) not in prefix_ids
                        and ((c.get("line") or 0) > registration
                             or (c.get("line") == registration and c.get("status") != "arg"))]
         publisher_fn = functions.get(publisher) or {}
@@ -1143,6 +1388,16 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         # that name on the line is the spin beside it (``_shadowed_receiver``).
         receiver = _registration_receiver(listener.get("text") or "")
         accesses = publisher_fn.get("accesses") or []
+        # R-02: a subscribe chain's prefix arguments and a ``Futures.`` static's subject arguments are the
+        # registration's own reads, not work beside it. Their rows leave the table here — the registration's
+        # own read of its receiver aside, which the lines below still exclude by index — so the own-read and
+        # after-access readings below are untouched, and instance verbs filter nothing.
+        if _subscribe_match(listener.get("text") or "") or _guava_gate(listener.get("text") or "") is not None:
+            drop = _subject_drop(root, publisher_file, calls, listener_idx, listener.get("text") or "",
+                                 registration, accesses, receiver,
+                                 _shadowed_receiver(root, publisher_fn, receiver, registration,
+                                                    listener.get("text") or ""))
+            accesses = [a for i, a in enumerate(accesses) if i not in drop]
         own_read = _registration_read(accesses, registration, receiver,
                                       shadowed=_shadowed_receiver(root, publisher_fn, receiver, registration,
                                                                   listener.get("text") or ""))
@@ -1158,12 +1413,42 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                              for b in list((f or {}).get("blocking") or []) + list((f or {}).get("blocks_via") or []))
         blocking_recorded = named_blocking > 0
         where = f"line {registration} ({(listener.get('text') or '')[:70]!r})"
+        # R-02 complete-before: a completion of the registration's carrier on an earlier line — or on the
+        # registration's own line, where no order is read — voids the window, so the completion branch speaks
+        # instead of every branch that assumes a live one. An earlier-undecided registration that predates the
+        # completion keeps the undecided sentence: it may open a live window first. The clause is blanked for
+        # the branch below and restored after it, so publish-before-assign reads the clause it always read.
+        completion = _completion_before(calls, listener.get("text") or "", registration)
+        kept_undecided = undecided_clause
+        if completion is not None and not any(u[0] < completion[0] for u in earlier):
+            undecided_clause = ""
         if undecided_clause:
             add("async-transport", False,
                 f"{_short(publisher)} registers {_short(writer)} as a callback at {where}, and an earlier registration "
                 f"may install it: {undecided_clause}",
                 f"a registration before line {registration} may be the one that installs {_short(writer)}, so which "
                 f"registration opens the window is not decided by these facts: {undecided_clause}")
+        elif completion is not None:
+            cline, carrier, ctext, casync = completion
+            if cline == registration:
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                    f"{carrier} is completed on the registration's own line {registration} ({ctext[:70]!r}), so "
+                    f"the callback may run inside the registration",
+                    "the carrier is completed on the registration's own line, "
+                    "so the completion may not be a later event")
+            elif casync:
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                    f"{carrier} is completed asynchronously at line {cline} ({ctext[:70]!r}) and may already be "
+                    f"completed, so the callback may run inside the registration",
+                    "the carrier may complete before the registration, so the completion may not be a later event")
+            else:
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                    f"{carrier} was already completed at line {cline} ({ctext[:70]!r}), so the callback runs "
+                    f"inside the registration",
+                    "the carrier completes before the registration, so the completion is not a later event")
         elif waited:
             add("async-transport", False,
                 f"{_short(publisher)} registers the callback at {where} but blocks after it "
@@ -1198,6 +1483,7 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
                 f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and makes no call and "
                 f"touches no state at or after it, so nothing it does once the registration is on record is recorded "
                 f"as waiting")
+        undecided_clause = kept_undecided
 
     # -- publish-before-assign: a state the peer's path validates, written before the registration ---------
     # The fault line's read is read once, here, because two obligations are about it: the field this line uses is
@@ -1705,6 +1991,178 @@ def _callers_of(functions: dict, target: str) -> list[str]:
                   if any(target in (c.get("targets") or []) for c in functions[n].get("calls", [])))
 
 
+def _rows_no_swallow(functions: dict, fn: str, call_line: int | None) -> tuple[str, str]:
+    """The no-swallow reading of ``fn``'s caller region from the extractor's rows.
+
+    Returns ``(verdict, detail)``. ``"clean"``/``"swallow"`` decide from facts; ``"abstain"`` leaves the
+    H2/H3 text rule to decide exactly as today. The region runs from the entry call to the function's end
+    (the rows' ``end``, mirroring the text rule's), and the rows must be COMPLETE for it: every handler in
+    the region typed and resolved, every throw in the region's try and handler spans kinded ``new``/``param``
+    with its type known, no call or lock acquisition inside a region try (an unkinded potential throw), and
+    no throw escaping the region opaquely. Anything the rows' vocabulary does not cover — an unparsed
+    handler, an ``other`` throw, a fault leaving a handler as a new construction, a rethrow caught by a
+    nested handler — abstains: the fallback decides, and no record is made.
+    """
+    g = functions.get(fn) or {}
+    if "tries" not in g or "throw_lines" not in g:
+        return ("abstain", "no row data")
+    end = g.get("end")
+    if not isinstance(call_line, int) or not isinstance(end, int):
+        return ("abstain", "the region cannot be bounded from facts")
+    tries = g.get("tries") or []
+    for tr in tries:
+        if not isinstance(tr, dict) or not isinstance(tr.get("line"), int) \
+                or not isinstance(tr.get("end"), int):
+            return ("abstain", "an unparsed try")
+    handlers = []       # (try, handler) with the handler's line in the region
+    for tr in tries:
+        if tr["line"] > end:
+            continue                    # the whole statement is past the region
+        for h in tr.get("catches") or []:
+            if not isinstance(h, dict) or not isinstance(h.get("line"), int) \
+                    or not isinstance(h.get("end"), int):
+                return ("abstain", "an unparsed handler")
+            if call_line <= h["line"] <= end:
+                handlers.append((tr, h))
+    for _tr, h in handlers:
+        if h.get("resolved") is not True or not h.get("type"):
+            return ("abstain", f"the catch at line {h['line']} has no resolved caught type")
+    region_tries = [tr for tr in tries if tr["line"] <= end and tr["end"] >= call_line]
+    inits = {}          # (line, class) -> constructions in a region try: the ones throws throw
+    for c in g.get("calls", []):
+        if c.get("status") == "arg" or not isinstance(c.get("line"), int):
+            continue
+        if not (call_line <= c["line"] <= end):
+            continue
+        hit = next((tr for tr in region_tries if tr["line"] <= c["line"] <= tr["end"]), None)
+        if hit is None:
+            continue
+        text = c.get("text") or ""
+        if text.startswith("new "):
+            # a construction: its short name (assembled <init> rows carry no targets to read)
+            cls = text[4:].split("(")[0].split("<")[0].strip().rsplit(".", 1)[-1]
+            if cls:
+                key = (c["line"], cls)
+                inits[key] = inits.get(key, 0) + 1
+                continue                # matched against the try's new-throws below, or abstained
+        return ("abstain", f"the try at line {hit['line']} holds a call the rows do not kind")
+    for a in g.get("acquires", []):
+        if not isinstance(a.get("line"), int):
+            continue
+        hit = next((tr for tr in region_tries if tr["line"] <= a["line"] <= tr["end"]), None)
+        if hit is not None and call_line <= a["line"] <= end:
+            return ("abstain", f"the try at line {hit['line']} holds a lock acquisition the rows do not kind")
+    throws = []
+    for t in g.get("throw_lines") or []:
+        if not isinstance(t, dict) or not isinstance(t.get("line"), int):
+            return ("abstain", "an unparsed throw")
+        if not (call_line <= t["line"] <= end):
+            continue
+        if t.get("kind") not in ("new", "param"):
+            return ("abstain", f"the throw at line {t['line']} is not kinded")
+        if t["kind"] == "new" and not t.get("type"):
+            return ("abstain", f"the throw at line {t['line']} has no resolved type")
+        throws.append(t)
+    try_spans = [(tr["line"], tr["end"]) for tr in region_tries]
+    handler_spans = [(h["line"], h["end"]) for _tr, h in handlers]
+    for (line, cls), count in sorted(inits.items()):
+        matching = [t for t in throws if t["kind"] == "new" and t["line"] == line
+                    and (t["type"] or "").rsplit(".", 1)[-1] == cls
+                    and any(s <= line <= e for s, e in try_spans)]
+        if count != 1 or len(matching) != 1:
+            return ("abstain", f"the construction at line {line} is not the try's own throw")
+    for t in throws:
+        if not any(s <= t["line"] <= e for s, e in try_spans + handler_spans):
+            return ("abstain", f"the throw at line {t['line']} leaves the region")
+
+    def linked(t):
+        """The region handler a param rethrow belongs to, when exactly one fits its span."""
+        link = t.get("handler")
+        if not (isinstance(link, list) and len(link) == 2 and all(isinstance(x, int) for x in link)):
+            return None
+        fits = [h for _tr, h in handlers if [h["line"], h["end"]] == link]
+        return fits[0] if len(fits) == 1 else None
+
+    for t in throws:
+        if t["kind"] == "param" and linked(t) is None:
+            return ("abstain", f"the rethrow at line {t['line']} names no single handler")
+
+    def nested_caught(t, tr, h):
+        """A handler nested strictly inside ``h`` catches the throw first (None when unknowable).
+
+        Same-line equality of a nested candidate's span proves neither nesting nor its absence, so it is
+        opaque; the handler's own try (itself and its siblings, which never catch the handler's own throws)
+        is not a nested catcher.
+        """
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        for tr2, h2 in handlers:
+            if tr2 is tr:
+                continue
+            if not (h["line"] <= tr2["line"] and tr2["end"] <= h["end"]):
+                continue
+            if tr2["line"] <= t["line"] <= tr2["end"] and h2["type"] == thrown:
+                if (tr2["line"], tr2["end"]) == (h["line"], h["end"]):
+                    return None
+                return True
+        return False
+
+    for t in throws:
+        owners = [(tr, h) for tr, h in handlers if h["line"] <= t["line"] <= h["end"]]
+        if t["kind"] == "param":
+            h = linked(t)
+            if not any(h2 is h for _tr2, h2 in owners):
+                return ("abstain", f"the rethrow at line {t['line']} is outside its handler")
+            tr = next(tr2 for tr2, h2 in handlers if h2 is h)
+            caught = nested_caught(t, tr, h)
+            if caught is None or caught is True:
+                return ("abstain", f"the rethrow at line {t['line']} is caught by a nested handler")
+        else:
+            for tr, h in owners:
+                caught = nested_caught(t, tr, h)
+                if caught is None:
+                    return ("abstain", f"the throw at line {t['line']} cannot be placed")
+                if caught is False:
+                    return ("abstain", f"the throw at line {t['line']} leaves the handler "
+                                       "in a shape the rows do not kind")
+    for t in throws:
+        if not any(s <= t["line"] <= e for s, e in try_spans):
+            continue                    # a handler-span throw: rethrow evidence, not an escape
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        if not any(h["type"] == thrown and tr["line"] <= t["line"] <= tr["end"] for tr, h in handlers):
+            return ("abstain", f"the throw at line {t['line']} is caught by no handler in the region")
+
+    def caught_by(t, tr, h):
+        """A try-span throw the handler catches: exact type match within the handler's try."""
+        thrown = t["type"] if t["kind"] == "new" else linked(t)["type"]
+        return thrown == h["type"] and tr["line"] <= t["line"] <= tr["end"]
+
+    def rethrows(_tr, h):
+        return any(t["kind"] == "param" and linked(t) is h for t in throws)
+
+    def closes(_tr, h):
+        return any(isinstance(c.get("line"), int) and h["line"] <= c["line"] <= h["end"]
+                   and isinstance(c.get("method"), str) and _CLOSE.search(c["method"] + "(")
+                   for c in g.get("calls", []))
+
+    for tr, h in handlers:
+        caught = [t for t in throws if caught_by(t, tr, h)]
+        if caught and not rethrows(tr, h) and not closes(tr, h):
+            return ("swallow", f"the catch at line {h['line']} ({h['type']}) neither rethrows nor closes; "
+                               f"the throw at line {caught[0]['line']}")
+    if not handlers:
+        return ("clean", "no catch in region")
+    tr0, h0 = handlers[0]
+    return ("clean", f"the try at line {tr0['line']} holds no throw the catch at line {h0['line']} "
+                     f"({h0['type']}) swallows")
+
+
+def _rows_note(rows_verdict: str, rows_detail: str, text_verdict: str) -> str:
+    """The §3.2.2 record: nothing when rows abstain or agree; the rows side when they decide apart."""
+    if rows_verdict == "abstain" or rows_verdict == text_verdict:
+        return ""
+    return f"; rows: {rows_detail} (rows-FIX candidate: the verdict follows the text rule)"
+
+
 def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> tuple[str | None, str]:
     """The H2/H3 hand: ``(evidence, "")`` when the pinned dispatch shape holds, else ``(None, reason)``.
 
@@ -1749,11 +2207,13 @@ def _pinned_hand(entry: str, functions: dict, pin, root: str | Path | None) -> t
     for fn in callers:
         cline = _call_line(functions, fn, entry)
         verdict, text, found = _no_swallow(root, functions, fn, cline)
+        rows_verdict, rows_detail = _rows_no_swallow(functions, fn, cline)
+        note = _rows_note(rows_verdict, rows_detail, verdict)
         if verdict == "swallow":
-            return (None, f"{_two(fn)} swallows the throwable ({text})")
+            return (None, f"{_two(fn)} swallows the throwable ({text})" + note)
         if verdict != "clean":
-            return (None, f"{_two(fn)} cannot be read ({text})")
-        frames.append((fn, functions[fn].get("file") or "?", cline, text))
+            return (None, f"{_two(fn)} cannot be read ({text})" + note)
+        frames.append((fn, functions[fn].get("file") or "?", cline, text + note))
         catches += found
     shape = "H3" if catches else "H2"
     fn, file, cline, text = frames[0]
