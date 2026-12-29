@@ -41,6 +41,13 @@ final class Model {
     /** Method q -> its overloads in walk order (the fallback proves the binding from all of them, never from the
      *  first walked alone). */
     final Map<String, List<Overload>> overloads = new TreeMap<>();
+    /** Qualified key ({@code cls.name/arity:params}) -> the overload's own rows (S0-d side table). The merged
+     *  {@link #functions} row keeps every overload's rows, as before; this holds each qualifiable overload's own
+     *  calls, accesses and typed-args copies beside it. Get-or-created: a fallback copy may arrive before its
+     *  overload's walk. */
+    final Map<String, Fn> overloadRows = new TreeMap<>();
+    /** Qualified keys two overloads computed (an array against a scalar): neither binds, both stay merged-only. */
+    final Set<String> poisonedQualifiers = new java.util.TreeSet<>();
     final Map<String, Object> imports = new TreeMap<>();
     final Map<String, String[]> sources = new TreeMap<>();      // rel -> lines
     final Map<String, List<String>> fileImports = new TreeMap<>(); // rel -> import names (no static, no ".*")
@@ -87,8 +94,10 @@ final class Model {
         final List<Map<String, Object>> accesses = new ArrayList<>();
         final List<Map<String, Object>> acquires = new ArrayList<>();
         boolean declaresThrows;                                           // a ``throws`` clause
-        final List<Integer> throwLines = new ArrayList<>();               // its own ``throw`` statements
+        final List<Map<String, Object>> throwLines = new ArrayList<>();  // its own ``throw`` rows (line, kind)
         final List<Map<String, Object>> tries = new ArrayList<>();        // try blocks and their handlers
+        final List<Map<String, Object>> blocking = new ArrayList<>();     // its own blocking waits
+        final List<Map<String, Object>> typedArgs = new ArrayList<>();    // side-table rows only: their typed-args copies
     }
 
     void declare(String rel, CompilationUnit cu, String text) {
@@ -388,6 +397,64 @@ final class Model {
         return f;
     }
 
+    /** The side-table row for one overload's walk (its span adopting a copy-pre-created row), or null when the key
+     *  is poisoned or a second span claims it — then the row is dropped and the overloads stay merged-only. */
+    Fn overload(String q, String cls, String file, String kind, String module, int start, int end) {
+        if (poisonedQualifiers.contains(q)) return null;
+        Fn f = overloadRows.get(q);
+        if (f == null) {
+            f = new Fn();
+            f.q = q;
+            f.cls = cls;
+            f.file = file;
+            f.kind = kind;
+            f.module = module;
+            f.start = start;
+            f.end = end;
+            overloadRows.put(q, f);
+            return f;
+        }
+        if (f.start == Integer.MAX_VALUE) {   // a copy arrived before the walk: the walk adopts the row
+            f.cls = cls;
+            f.file = file;
+            f.kind = kind;
+            f.module = module;
+            f.start = start;
+            f.end = end;
+            return f;
+        }
+        if (f.start == start && f.end == end) return f;
+        overloadRows.remove(q);
+        poisonedQualifiers.add(q);
+        return null;
+    }
+
+    /** A side-table row for a copy to land on, pre-created when its overload's walk has not arrived yet; null
+     *  when the key is poisoned. */
+    Fn overloadForCopy(String q, String cls, String file) {
+        if (poisonedQualifiers.contains(q)) return null;
+        Fn f = overloadRows.get(q);
+        if (f == null) {
+            f = new Fn();
+            f.q = q;
+            f.cls = cls;
+            f.file = file;
+            f.kind = "method";
+            overloadRows.put(q, f);
+        }
+        return f;
+    }
+
+    /** After pass 2: a call's qualified bind names an emitted side-table row, or it is null (merged-only). */
+    void sealQualified() {
+        for (Fn f : functions.values()) {
+            for (Map<String, Object> c : f.calls) {
+                Object q = c.get("qtarget");
+                if (q instanceof String s && !overloadRows.containsKey(s)) c.put("qtarget", null);
+            }
+        }
+    }
+
     String digest(String file, int start, int end) {
         String[] lines = sources.get(file);
         StringBuilder sb = new StringBuilder();
@@ -464,6 +531,27 @@ final class Model {
             r.put("throws", f.declaresThrows);
             r.put("throw_lines", f.throwLines);
             r.put("tries", f.tries);
+            r.put("blocking", f.blocking);
+            out.add(r);
+        }
+        return out;
+    }
+
+    List<Map<String, Object>> overloadRows() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Fn f : overloadRows.values()) {
+            if (f.start == Integer.MAX_VALUE) continue;   // a copy with no walk: not an overload's own rows
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("q", f.q);
+            r.put("class", f.cls);
+            r.put("file", f.file);
+            r.put("module", f.module);
+            r.put("kind", f.kind);
+            r.put("start", f.start);
+            r.put("end", f.end);
+            r.put("calls", f.calls);
+            r.put("accesses", f.accesses);
+            r.put("typed_args", f.typedArgs);
             out.add(r);
         }
         return out;
