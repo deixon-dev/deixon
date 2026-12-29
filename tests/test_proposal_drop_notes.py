@@ -502,3 +502,57 @@ def test_16_neutrality_golden(tmp_path):
     assert res["sources"]["node_init"] == ("node lifecycle: 1 race candidate(s) dropped as "
                                            "$init-only, 0 caller-vs-caller signal(s) dropped as $init-only")
     assert _assert_orphan_invariant(res) == [S2]
+
+
+# ------------------------------------------------- B-drop wording shapes (W2-03…W2-06)
+#
+# The B-drop drop-naming wordings ride beside the D9 rows: exact strings, so a wording
+# change breaks here first. Behaviour (counts, records, controls) lives in
+# ``test_bdrop_pairing_drops.py``, which also owns the builders imported below.
+
+from test_bdrop_pairing_drops import (  # noqa: E402  (builders stay in one module)
+    _cand as _bd_cand,
+    _facts as _bd_facts,
+    flag_tree as _bd_flag_tree,
+    flag_vanish_tree as _bd_flag_vanish_tree,
+    script_tree as _bd_script_tree,
+    session_lonely_tree as _bd_session_lonely_tree,
+    session_tree as _bd_session_tree,
+    widget_tree as _bd_widget_tree,
+)
+
+
+def test_bdrop_w2_03_private_owner_wording(tmp_path):
+    c = _bd_cand(_bd_facts(_bd_session_tree(tmp_path / "t")), "fx.session.Session.ready")
+    a = "thread:fx.session.Service._run_a"
+    b = "thread:fx.session.Service._run_b"
+    assert c.notes[1:] == [
+        f"private owner fresh:fx.session.Session@fx/session.py:21 in two contexts ({a}, {b}): "
+        f"2 pair(s) dropped (an object only one context can reach)",
+        f"private owner fresh:fx.session.Session@fx/session.py:26 in two contexts ({a}, {b}): "
+        f"2 pair(s) dropped (an object only one context can reach)",
+    ]
+    facts = _bd_facts(_bd_session_lonely_tree(tmp_path / "t2"))
+    assert [r["count"] for r in facts.process_facts["private_owner_dropped"]] == [1, 1]
+
+
+def test_bdrop_w2_04_kept_sample_wording(tmp_path):
+    c = _bd_cand(_bd_facts(_bd_widget_tree(tmp_path / "t")), "fx.proto.Widget.level")
+    assert ("12 more pair(s) need an object used outside its owner "
+            "(fx.threaded.Holder.widget): kept in escaped_pairs (3 total)") in c.notes
+    c = _bd_cand(_bd_facts(_bd_script_tree(tmp_path / "t2")), "fx.lib.Counter.n")
+    assert ("script threads not counted (started outside the package): "
+            "thread:fx.lib.Counter.calibrate") in c.notes
+
+
+def test_bdrop_w2_05_erase_wording(tmp_path):
+    c = _bd_cand(_bd_facts(_bd_flag_tree(tmp_path / "t")), "fx.flag.Flag.ticks")
+    assert ("caller pairs erased from scoring (GIL verdict unreachable): 64 pair(s) dropped; "
+            "caller_pairs_total is the pre-erase count") in c.notes
+    facts = _bd_facts(_bd_flag_vanish_tree(tmp_path / "t2"))
+    (rec,) = facts.process_facts["caller_caller_dropped"]
+    assert (rec["state"], rec["caller_pairs_total"]) == ("fx.flag.Flag.mode", 28)
+
+
+# W2-06 adds pairs, no words: its §5 rows (pair shapes, controls, surfacing) live in
+# test_bdrop_pairing_drops.py, and the rank-movement golden there enumerates the moves.
