@@ -4680,7 +4680,7 @@ def test_the_project_sam_placement_entry_names_the_declared_type(tmp_path):
     assert raw_mod._Raw(extract(root), root).placed_bodies() == [{
         "function": "fx.KexSession.doKexNegotiation", "line": 35,
         "body": "fx.KexSession.doKexNegotiation$lambda@35:19", "carrier_line": 35,
-        "carrier": "fx.Svc.serve", "dispatch": ["fx.Svc.serve"],
+        "carrier": "fx.Svc.serve", "dispatch": ["fx.Svc.serve/1:fx.Handler"],
         "sam": "handle", "type": "fx.Handler"}]
 
 
