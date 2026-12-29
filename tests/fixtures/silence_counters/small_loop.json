@@ -73,6 +73,78 @@
       {
        "context": "caller",
        "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.add",
+       "line": 19,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.add"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.create_loop",
+       "line": 35,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.create_loop"
+       ],
+       "rw": "read",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "attribute"
+      },
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
+       "function": "pkg.loop.hub.Hub.remove",
+       "line": 26,
+       "locks": [],
+       "name": "",
+       "owner": [
+        "?"
+       ],
+       "path": [
+        "pkg.loop.hub.Hub.remove"
+       ],
+       "rw": "write",
+       "state": "pkg.loop.hub.Hub.readers",
+       "via": "pop"
+      }
+     ],
+     [
+      {
+       "context": "caller",
+       "file": "pkg/loop/hub.py",
        "function": "pkg.loop.hub.Hub.remove",
        "line": 26,
        "locks": [],
