@@ -94,8 +94,10 @@ def test_async_enters_and_awaits_fail():
 def test_logging_and_printing_are_ignored():
     e = extract_method(_m('LOGGER.debug("add %s", x)\nself.items.append(x)'), F)
     assert e.lines == ["s2.items = s.items + x"]
+    assert e.dropped == ["line 2: LOGGER.debug(...) call not modelled (touches no modelled state)"]
     e = extract_method(_m('print(x)\nself.items.append(x)'), F)
     assert e.lines == ["s2.items = s.items + x"]
+    assert e.dropped == ["line 2: print(...) call not modelled (touches no modelled state)"]
     assert extract_method(_m('self.log(x)\nself.items.append(x)'), F) is None
 
 

@@ -476,6 +476,7 @@ def generate(index: CodeIndex, class_ref: str, *, pattern: str,
                 continue
             if not arguments_ok(m, ex):
                 continue
+            notes += [f"{m}: {d}" for d in ex.dropped]     # what the extracted op leaves out, each named
             (guards if ex.kind == "guard" else extracted)[m] = ex
     elif lang in ("java", "go", "node"):
         from .extract_ts import available, extract_class_ts, grammar_for_suffix, verify_ts
