@@ -4510,6 +4510,343 @@ def test_a_predicate_carrier_invoked_inline_is_published(tmp_path):
             "before the listener registration at line 36") in got.evidence, got.evidence
 
 
+#: a project SAM carrier invoked inline: ``serve`` takes the project ``Handler`` and invokes ``handle`` (tails A2)
+SERVE_SVC = """package {pkg};
+public class Svc {
+    public void serve(Handler handler) {
+        handler.handle("v");
+    }
+}
+"""
+HANDLER_IFACE = """package {pkg};
+public interface Handler {
+    void handle(String value);
+}
+"""
+#: the same SAM redeclaring ``toString``: ``Object`` signatures do not count toward the abstract total
+HANDLER_TOSTRING_IFACE = """package {pkg};
+public interface Handler {
+    void handle(String value);
+    String toString();
+}
+"""
+#: the same SAM with a default beside it: the default's row falls outside the abstract span, so the join
+#: attributes precisely
+HANDLER_DEFAULT_IFACE = """package {pkg};
+public interface Handler {
+    void handle(String value);
+
+    default void helper() {
+    }
+}
+"""
+#: two abstracts: ambiguity is not a proof
+HANDLER_TWO_IFACE = """package {pkg};
+public interface Handler {
+    void handle(String value);
+    void close();
+}
+"""
+#: a project class with exactly one abstract method: rule 1 refuses it, and only rule 1
+HANDLER_CLASS = """package {pkg};
+public abstract class Handler {
+    public abstract void handle(String value);
+}
+"""
+#: one own abstract plus a non-pinned library ancestor: rule 4 refuses it, and only rule 4
+HANDLER_LIBANCESTOR_IFACE = """package {pkg};
+import java.util.Comparator;
+public interface Handler extends Comparator<String> {
+    void handle(String value);
+}
+"""
+#: a carrier over a project interface with same-name overloads
+RUN_SVC = """package {pkg};
+public class Svc {
+    public void run(R r) {
+        r.run();
+    }
+}
+"""
+RUN_IFACE = """package {pkg};
+public interface R {
+    void run();
+    void run(int x);
+}
+"""
+#: the same overloads on one line: two rows, one line — name count 1, isolating rule 3
+RUN_SAMELINE_IFACE = """package {pkg};
+public interface R {
+    void run(); void run(int x);
+}
+"""
+#: a default declared between two overload lines: the merged span holds three rows and fails closed
+OVER_SVC = """package {pkg};
+public class Svc {
+    public void over(H h) {
+        h.run();
+    }
+}
+"""
+OVERSTRICT_IFACE = """package {pkg};
+public interface H {
+    void run();
+    default void m() {
+    }
+    void run(int x);
+}
+"""
+#: an empty project interface: zero members prove nothing
+EMPTY_IFACE = """package {pkg};
+public interface Empty {
+}
+"""
+EMPTY_SVC = """package {pkg};
+public class Svc {
+    public void serve(Empty e) {
+        e.toString();
+    }
+}
+"""
+#: a project interface declaring nothing and extending a pinned SAM: the lambda binds it with ``accept``
+MYCONSUMER_IFACE = """package {pkg};
+import java.util.function.Consumer;
+public interface MyConsumer extends Consumer {
+}
+"""
+TAKE_SVC = """package {pkg};
+public class Svc {
+    public void take(MyConsumer consumer) {
+        consumer.accept(new Object());
+    }
+}
+"""
+#: a subinterface declaring nothing over a project interface with one abstract: the closure join, cross-file
+A_IFACE = """package {pkg};
+public interface A {
+    void m(String value);
+}
+"""
+B_IFACE = """package {pkg};
+public interface B extends A {
+}
+"""
+#: the same shape with the subinterface declaring a second abstract: two across the closure
+B_WITH_N_IFACE = """package {pkg};
+public interface B extends A {
+    void n(String value);
+}
+"""
+USE_SVC = """package {pkg};
+public class Svc {
+    public void use(B b) {
+        b.m("v");
+    }
+}
+"""
+#: the same carrier invoking the subinterface's own method: the two-abstract control is refused by the count, and
+#: §6.1's closure-dropped mutant places it only through this invocation
+USE_N_SVC = """package {pkg};
+public class Svc {
+    public void use(B b) {
+        b.n("v");
+    }
+}
+"""
+
+
+def test_a_body_handed_to_a_project_sam_carrier_is_published(tmp_path):
+    """Tails A2: ``serve`` over the project ``Handler`` — the rows prove it single, so the obligation passes with
+    the placement sentence naming the declared type, the carrier, the line and the body."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("kexState is written in doKexNegotiation$lambda@35:19, "
+            "which doKexNegotiation reaches through serve at line 35, "
+            "with the body at line 35 placed at Svc.serve line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_the_project_sam_placement_entry_names_the_declared_type(tmp_path):
+    """Tails A2: direct ``placed_bodies()`` read-back — ``type`` is the qualified project type as the ``typed_args``
+    row binds it."""
+    from deixon_engine.facts import raw as raw_mod
+    from deixon_engine.index.java import extract
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_IFACE})
+    assert raw_mod._Raw(extract(root), root).placed_bodies() == [{
+        "function": "fx.KexSession.doKexNegotiation", "line": 35,
+        "body": "fx.KexSession.doKexNegotiation$lambda@35:19", "carrier_line": 35,
+        "carrier": "fx.Svc.serve", "dispatch": ["fx.Svc.serve/1:fx.Handler"],
+        "sam": "handle", "type": "fx.Handler"}]
+
+
+def test_a_project_sam_redeclaring_tostring_is_published(tmp_path):
+    """Tails A2: the ``Handler`` redeclaring ``toString`` beside ``handle`` — ``Object`` signatures do not count."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_TOSTRING_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.serve line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_project_sam_extending_a_pinned_sam_is_published(tmp_path):
+    """Tails A2: ``MyConsumer`` extends ``Consumer`` declaring nothing — the pinned-ancestor rule places it with
+    ``accept``."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.take(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": TAKE_SVC, "MyConsumer.java": MYCONSUMER_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through take at line 35, "
+            "with the body at line 35 placed at Svc.take line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_project_sam_inherited_across_files_is_published(tmp_path):
+    """Tails A2: ``B`` extends ``A`` declaring nothing — the closure join walks cross-file and places with the
+    inherited method."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.use(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": USE_SVC, "A.java": A_IFACE, "B.java": B_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through use at line 35, "
+            "with the body at line 35 placed at Svc.use line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_project_sam_with_a_default_beside_it_is_published(tmp_path):
+    """Tails A2: the default method's row falls outside the abstract span — the join attributes precisely."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_DEFAULT_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("with the body at line 35 placed at Svc.serve line 35, "
+            "before the listener registration at line 36") in got.evidence, got.evidence
+
+
+def test_a_project_sam_carrier_is_published_under_the_fallback(tmp_path):
+    """Tails A2 under the fallback: the agreed project type places with no extractor change — the solver-blind twin
+    of the first fix."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + CANARY_SITE + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_IFACE, "Canary.java": CANARY},
+        package="fx.sub", under=MISMATCH_DIR)
+    got = _fobligations(root, "fx.sub")["publish-before-assign"]
+    assert got.passed is True, got.evidence
+    assert ("which doKexNegotiation reaches through serve at line 35, "
+            "with the body at line 35 placed at Svc.serve line 35, "
+            "before the listener registration at line 37") in got.evidence, got.evidence
+    rows = _typed_at(root, "fx.sub", 35)
+    assert [t["type"] for t in rows] == ["fx.sub.Handler"], rows
+    assert _typed_at(root, "fx.sub", 36) == [], "the canary proves the fallback fired"
+
+
+def test_a_project_interface_with_two_abstracts_places_nothing(tmp_path):
+    """Tails A2: ``handle`` beside ``close`` — two abstracts, refused as today."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_TWO_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_project_interface_with_overloads_places_nothing(tmp_path):
+    """Tails A2: ``run()`` beside ``run(int)`` — the ``params`` count is 2, not 1."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.run(() -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": RUN_SVC, "R.java": RUN_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "run" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_project_interface_with_same_line_overloads_places_nothing(tmp_path):
+    """Tails A2: ``void run(); void run(int x);`` on one line — two rows, one line (name count 1, isolating rule 3)."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.run(() -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": RUN_SVC, "R.java": RUN_SAMELINE_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "run" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_default_between_overload_lines_places_nothing(tmp_path):
+    """Tails A2: a default method declared between two overload lines — refused over-strict by design (fail-closed):
+    the merged span holds a row attributing to no abstract member, so the count fails rather than guessing."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.over(() -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": OVER_SVC, "H.java": OVERSTRICT_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "over" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_project_class_with_one_abstract_places_nothing(tmp_path):
+    """Tails A2: a project ``class`` declaring exactly one abstract method — refused by rule 1, and only rule 1."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_CLASS})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_an_empty_project_interface_places_nothing(tmp_path):
+    """Tails A2: an empty project interface — zero members prove nothing (rule 2)."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(e -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": EMPTY_SVC, "Empty.java": EMPTY_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_project_sam_with_a_library_ancestor_places_nothing(tmp_path):
+    """Tails A2: one own abstract plus a non-pinned library ancestor with abstracts — refused by rule 4, and only
+    rule 4."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.serve(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": SERVE_SVC, "Handler.java": HANDLER_LIBANCESTOR_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "serve" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
+def test_a_subinterface_adding_an_abstract_places_nothing(tmp_path):
+    """Tails A2: ``B`` extends ``A`` declaring ``m`` and declares ``n`` — two abstracts across the closure."""
+    root = ftree(tmp_path, {"KexSession.java": _handed_session(
+        '        svc.use(x -> kexState.set("RUN"));\n' + REGISTER),
+        "Svc.java": USE_N_SVC, "A.java": A_IFACE, "B.java": B_WITH_N_IFACE})
+    got = _fobligations(root, "fx")["publish-before-assign"]
+    assert got.passed is False, got.evidence
+    assert "nothing is published before the registration" in got.missing, got.missing
+    assert "use" in got.missing and "these facts record no hand-off for that call" in got.missing, got.missing
+    assert "placed at" not in got.missing, got.missing
+
+
 # -- S0-d: per-overload rows, qualified end to end (0.8.0) -------------------------------------------
 #: the S0-d carrier: overload I (``run(Runnable)``) invokes its parameter, overload S
 #: (``run(Runnable, boolean)``) stores it. ``Runnable`` is ``java.lang``: no import, both qualify.
