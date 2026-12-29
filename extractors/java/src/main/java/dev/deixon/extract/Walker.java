@@ -747,8 +747,9 @@ final class Walker {
     }
 
     /** For each lambda or method reference passed to a project method, the declared type of the parameter it is
-     *  passed as (``usingWatcher(Watcher w)`` given ``e -> ...``), from the solver, recorded in ``typed_args``.
-     *  When the solver fails, pass-1 data proves the binding (§3A.0) or the row is omitted: no type is guessed. */
+     *  passed as (``usingWatcher(Watcher w)`` given ``e -> ...``), from the solver, recorded in ``typed_args``,
+     *  with the parameter position it binds (``index``). When the solver fails, pass-1 data proves the binding
+     *  (§3A.0) or the row is omitted: no type is guessed. */
     private void typedArgs(MethodCallExpr mc, Ctx c, int fnBefore) {
         List<Expression> args = mc.getArguments();
         if (args.stream().noneMatch(a -> a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) return;
@@ -776,8 +777,10 @@ final class Walker {
             if (!(a instanceof LambdaExpr || a instanceof MethodReferenceExpr)) continue;
             String t;
             boolean prequalified;
+            int index;
             if (rm != null) {
                 final int k = Math.min(i, rm.getNumberOfParams() - 1);
+                index = k;      // the parameter position the argument binds: a varargs-tail body binds n-1
                 t = safe(() -> rm.getParam(k).getType().describe());
                 if (t == null) {
                     t = safe(() -> rm.toAst().map(n -> ((com.github.javaparser.ast.body.CallableDeclaration<?>) n)
@@ -787,6 +790,7 @@ final class Walker {
             } else {
                 t = fallbackType(candidates, targetCls, targetFile, a, i);
                 prequalified = true;
+                index = i;      // the fallback proves only fixed-arity bindings, so i is the parameter position
             }
             if (t == null) continue;
             String type = prequalified ? t : m.qualifyName(t.replaceAll("<.*", ""), file, c.cls);
@@ -797,6 +801,7 @@ final class Walker {
             r.put("targets", targets);
             r.put("function", c.fn.q);
             r.put("line", line(a));
+            r.put("index", index);
             m.typedArgs.add(r);
             if (rm != null) {
                 if (c.overload != null) {   // the caller's own row carries its rows

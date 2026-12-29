@@ -608,21 +608,25 @@ class _Raw:
         argument's own), "body", "carrier_line", "carrier", "dispatch", "sam", "type"}``, sorted.
 
         A handed body B, paired to carrier call C in function F, is placed at C's line iff every resolved target
-        T of C satisfies INLINE: (1) C has exactly one argument; (2) the ``typed_args`` row for (F, the argument's
-        line, B) names a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM
-        whose receiver is the receiving parameter alone (``param:<T>#0``); (4) all of ``dispatch(C.targets)``
-        satisfy it. A proved-single project interface is an interface whose closure holds exactly one abstract
-        member name, ``Object`` signatures aside, with each abstract member's own span holding exactly one
-        declaration row (``_resolve_project_sam``). A missing
+        T of C satisfies INLINE: (1) exactly one argument position of C carries a handed body — C may take N
+        arguments, and the ``typed_args`` rows for (F, the argument's line, B) agree on one index; (2) those rows
+        name a pinned-or-proved-single SAM type, targets-led; (3) T's own calls hold a call of the SAM method whose
+        receiver is the receiving parameter alone at the bound index (``param:<T>#<i>``); (4) all of
+        ``dispatch(C.targets)`` satisfy it. A proved-single project interface is an interface whose closure holds
+        exactly one abstract member name, ``Object`` signatures aside, with each abstract member's own span holding
+        exactly one declaration row (``_resolve_project_sam``). A missing
         ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
-        ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
-        no other language models a lambda target as a function with ``typed_args`` rows.
+        ``typed_args`` rows do not settle to one type or one index, and two carriers claiming one row all fail
+        closed. Java only: no other language models a lambda target as a function with ``typed_args`` rows.
 
         At a site whose call row carries a ``qtarget`` the join reads the side table only: the dispatch carries
         the qualifier (an override without this signature's row still vetoes, on its merged row), the type comes
         from the side-table ``typed_args`` copies, and the entry's ``dispatch`` names the qualified rows read.
         The entry's ``carrier`` stays merged, so the sentence is unchanged. A null ``qtarget`` reads merged, as
-        before.
+        before. A multi-argument call whose row carries a ``qtarget`` reads that overload's side-table rows; a
+        merged-only multi-argument call proceeds on the merged rows only when exactly one side-table row carries
+        the key, and fails closed on two or more (the merged union cannot attribute the index) or on none.
+        Single-argument calls read exactly as before.
 
         The pairing is the consumer's own (``security.facts._pairs_with_their_call``): the call whose span of
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
@@ -650,7 +654,7 @@ class _Raw:
                 continue
             pairs = list(_pairs_with_their_call(self.root, f.get("file") or "", calls))
             for arg, owner in pairs:
-                if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
+                if (owner.get("status") != "proj" or not owner.get("args")
                         or not owner.get("targets")):
                     continue
                 qt = owner.get("qtarget")
@@ -662,6 +666,11 @@ class _Raw:
                     typed_here = [t for row in self.overload_rows.values()
                                   for t in row.get("typed_args", [])]
                 else:
+                    if len(owner.get("args") or []) != 1:
+                        merged = owner["targets"][0] if len(owner["targets"]) == 1 else None
+                        if merged is None or sum(1 for k in self.overload_rows
+                                                 if _split_qualified(k)[0] == merged) != 1:
+                            continue      # two or more side-table rows (or none): the union cannot attribute
                     targets = self.dispatch(owner["targets"])
                     typed_here = typed
                 if not targets:
@@ -677,7 +686,12 @@ class _Raw:
                              and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
                     if len(types) != 1:
                         continue
+                    indexes = {t.get("index") for t in typed_here if t.get("function") == q
+                               and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
+                    if len(indexes) != 1:
+                        continue      # one body at two positions: the proof binds neither
                     type0 = next(iter(types)) or ""
+                    index = next(iter(indexes))
                     sam = _resolve_sam_type(type0, timps)
                     if sam is not None:
                         sam_type, sam_method = sam, PINNED_SAMS[sam]
@@ -687,7 +701,7 @@ class _Raw:
                             continue
                         sam_type, sam_method = pair
                     if not all(any(c.get("method") == sam_method
-                                   and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#0")
+                                   and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#{index}")
                                    for c in self._join_calls(t, qualified)) for t in targets):
                         continue
                     entry = {"function": q, "line": arg.get("line"), "body": body,
