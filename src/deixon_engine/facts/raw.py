@@ -164,6 +164,13 @@ def _resolve_sam_type(t: str, imports: list) -> str | None:
     return None
 
 
+def _split_qualified(key: str) -> tuple[str, str | None]:
+    """A side-table key into (merged key, qualifier): split on ``/``, never ``.``. The one qualifier parser;
+    every qualified join below reads through it, so no ``.``-split site ever sees a qualified key."""
+    merged, sep, qualifier = key.partition("/")
+    return (merged, "/" + qualifier) if sep else (key, None)
+
+
 def _recv_is_param(recv, want: str) -> bool:
     """The receiver is the receiving parameter alone: the extractor records a parameter receiver as the local's
     values, so ``want`` is the values' only entry — a bare ``param:`` string where one ever occurs, else the
@@ -213,6 +220,7 @@ class _Raw:
             raise RawError(f"dxfacts_raw version {raw.get('dxfacts_raw')!r}: this engine reads versions {READ_VERSIONS}")
         self.raw, self.root, self.lang = raw, root, raw.get("language", "")
         self.fns = {f["q"]: f for f in raw["functions"]}
+        self.overload_rows = {f["q"]: f for f in raw.get("overload_rows", [])}
         self.classes = {c["name"]: c for c in raw["classes"]}
         self._cha: dict[tuple, list] = {}
         self._stores: dict | None = None
@@ -432,6 +440,32 @@ class _Raw:
             self._dispatch[key] = sorted(t for t in out if t in self.fns)
         return self._dispatch[key]
 
+    def _dispatch_qualified(self, target: str, qualifier: str) -> list[str]:
+        """The qualified bind plus every override carrying the qualifier — the side-table row where the
+        subclass overrides this signature, else the merged row (override sets differ per signature, so a
+        subclass overriding another spelling still vetoes, as merged). A missing base row falls back to the
+        merged target, as a null ``qtarget`` would."""
+        base = target + qualifier
+        out = [base] if base in self.overload_rows else [target]
+        cls, _, m = target.rpartition(".")
+        if cls in self.classes and not m.startswith("<"):
+            for d in sorted(self.subclasses(cls)):
+                dq = f"{d}.{m}{qualifier}"
+                if dq in self.overload_rows:
+                    out.append(dq)
+                elif f"{d}.{m}" in self.fns:
+                    out.append(f"{d}.{m}")
+        return sorted(set(out))
+
+    def _join_calls(self, t: str, qualified: bool) -> list:
+        """The calls the INLINE rule reads for target ``t``: its side-table row when the site is qualified
+        (a merged-fallback override reads its merged row), else its merged row."""
+        if qualified:
+            row = self.overload_rows.get(t)
+            if row is not None:
+                return row.get("calls", [])
+        return (self.fns.get(t) or {}).get("calls", [])
+
     # -- contexts and closures ------------------------------------------------------------------------------
     def contexts(self) -> list[Context]:
         if self.lang == "python":            # placed (caller/thread formation is native judgment)
@@ -491,6 +525,9 @@ class _Raw:
                 add(f["anon_type"], [q], f"an anonymous class in {q.split('$anon')[0]}")
         for t in self.raw.get("typed_args", []):
             add(t["type"], t["targets"], f"passed at {t['function']}:{t['line']}", functional=True)
+        for row in self.overload_rows.values():
+            for t in row.get("typed_args", []):
+                add(t["type"], t["targets"], f"passed at {t['function']}:{t['line']}", functional=True)
         self._callbacks = out
         return out
 
@@ -508,6 +545,12 @@ class _Raw:
         ``args`` key, an empty target set, a resolved carrier with no function row, a disagreement the
         ``typed_args`` rows do not settle to one type, and two carriers claiming one row all fail closed. Java only:
         no other language models a lambda target as a function with ``typed_args`` rows.
+
+        At a site whose call row carries a ``qtarget`` the join reads the side table only: the dispatch carries
+        the qualifier (an override without this signature's row still vetoes, on its merged row), the type comes
+        from the side-table ``typed_args`` copies, and the entry's ``dispatch`` names the qualified rows read.
+        The entry's ``carrier`` stays merged, so the sentence is unchanged. A null ``qtarget`` reads merged, as
+        before.
 
         The pairing is the consumer's own (``security.facts._pairs_with_their_call``): the call whose span of
         source holds the body's place, so the carrier this names is the carrier the refusal would name. It is
@@ -528,7 +571,17 @@ class _Raw:
                 if (owner.get("status") != "proj" or len(owner.get("args") or []) != 1
                         or not owner.get("targets")):
                     continue
-                targets = self.dispatch(owner["targets"])
+                qt = owner.get("qtarget")
+                merged_qt, qualifier = _split_qualified(qt) if qt is not None else (None, None)
+                qualified = (qualifier is not None and len(owner["targets"]) == 1
+                             and merged_qt == owner["targets"][0])
+                if qualified:
+                    targets = self._dispatch_qualified(owner["targets"][0], qualifier)
+                    typed_here = [t for row in self.overload_rows.values()
+                                  for t in row.get("typed_args", [])]
+                else:
+                    targets = self.dispatch(owner["targets"])
+                    typed_here = typed
                 if not targets:
                     continue
                 carrier = owner["targets"][0]
@@ -538,7 +591,7 @@ class _Raw:
                 for body in arg.get("targets") or []:
                     if body not in self.fns:
                         continue
-                    types = {t.get("type") for t in typed if t.get("function") == q
+                    types = {t.get("type") for t in typed_here if t.get("function") == q
                              and t.get("line") == arg.get("line") and body in (t.get("targets") or [])}
                     if len(types) != 1:
                         continue
@@ -546,8 +599,8 @@ class _Raw:
                     if sam is None:
                         continue
                     if not all(any(c.get("method") == PINNED_SAMS[sam]
-                                   and _recv_is_param(c.get("recv"), f"param:{t}#0")
-                                   for c in (self.fns.get(t) or {}).get("calls", [])) for t in targets):
+                                   and _recv_is_param(c.get("recv"), f"param:{_split_qualified(t)[0]}#0")
+                                   for c in self._join_calls(t, qualified)) for t in targets):
                         continue
                     entry = {"function": q, "line": arg.get("line"), "body": body,
                              "carrier_line": owner.get("line"), "carrier": carrier, "dispatch": targets,
