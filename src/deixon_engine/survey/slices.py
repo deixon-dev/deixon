@@ -1345,10 +1345,16 @@ def _window_states(w) -> tuple[str, str, str]:
     return (f[0], f[1] if len(f) > 1 else "", s[1] if len(s) > 1 else "")
 
 
+def _kept_pairs(c) -> list:
+    """A candidate's kept sharing-gated pairs (0.8.0 W2-04): the escaped and script kept samples.
+    [] on every path that builds no kept sample (the readers treat them as rank signals only)."""
+    return list(getattr(c, "escaped_pairs", None) or []) + list(getattr(c, "script_pairs", None) or [])
+
+
 def _race_property(c) -> list[str]:
     props = []
     accs = c.accesses
-    ww = any(p[0].rw == "write" and p[1].rw == "write" for p in c.pairs)
+    ww = any(p[0].rw == "write" and p[1].rw == "write" for p in list(c.pairs) + _kept_pairs(c))
     rmw = any(_window_states(w)[0] == "read" and _window_states(w)[1] == c.state == _window_states(w)[2]
               and w.second.startswith("write") for w in c.windows) or c.kind in ("caller-read-then-write", "caller-caller")
     if ww or rmw:
@@ -1600,7 +1606,7 @@ class _Intent:
         if self.eng is None:
             doc = self._d.get("docstring_claims", {})
             seen = set()
-            for pair in list(c.pairs) + list(getattr(c, "caller_pairs", []) or []):
+            for pair in list(c.pairs) + list(getattr(c, "caller_pairs", []) or []) + _kept_pairs(c):
                 for a in pair:
                     if a.context != "caller":
                         continue
@@ -1613,7 +1619,7 @@ class _Intent:
             return ""
         fns = self.eng.e.fns
         seen = set()
-        for pair in list(c.pairs) + list(getattr(c, "caller_pairs", []) or []):
+        for pair in list(c.pairs) + list(getattr(c, "caller_pairs", []) or []) + _kept_pairs(c):
             for a in pair:
                 if a.context != "caller":
                     continue
@@ -1805,6 +1811,8 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         such code itself, as long as some function stays."""
         from ..deploy.effects import dead_reason
         pairs = list(c.caller_pairs if caller else c.pairs)
+        if not caller:
+            pairs += _kept_pairs(c)
         dead_p = [p for p in pairs if len(p) == 2 and any(dead_reason(dep, a.function, a.file, a.line) for a in p)]
         live = {a.function for p in pairs if p not in dead_p for a in p} | {
             a.function for a in getattr(c, "accesses", None) or () if not dead_reason(dep, a.function, a.file, a.line)}
@@ -1828,7 +1836,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         same = "every conflicting pair is the same code reached from two contexts" in c.notes
         st = struct.of(c.state, c)
         contrib = base * factor * (SAME_CODE_FACTOR if same else 1.0) * st["factor"]
-        funcs = {a.function for p in c.pairs for a in p}
+        funcs = {a.function for p in list(c.pairs) + _kept_pairs(c) for a in p}
         funcs |= {w.function for w in c.windows if c.state in (_window_states(w)[1], _window_states(w)[2])}
         dep_out = dep_funcs(c, funcs) if dep else []
         if dep_out:
@@ -1887,6 +1895,14 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         if owner_only:
             detail += (f"; every pair needs an object used outside its owner ({', '.join(c.owners)}): "
                        f"x{OWNER_ONLY}")
+        if getattr(c, "escaped_pairs_total", 0):
+            detail += (f"; kept escaped pairs: {len(c.escaped_pairs)} of {c.escaped_pairs_total} shown "
+                       f"(sharing-gated rank signal: they race only if code uses an owner's object "
+                       f"outside it)")
+        if getattr(c, "script_pairs_total", 0):
+            detail += (f"; kept script-side pairs: {len(c.script_pairs)} of {c.script_pairs_total} shown "
+                       f"(sharing-gated rank signal: script threads "
+                       f"{', '.join(getattr(c, 'script_contexts', []))})")
         if process:
             detail += (f"; process sharing: {getattr(c, 'item_kind', '')} shared with {', '.join(getattr(c, 'process_contexts', []))}"
                        f", start method {', '.join(getattr(c, 'start_method', [])) or '?'}")
@@ -1949,6 +1965,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         if not pair and getattr(c, "caller_caller", False) and getattr(c, "caller_pairs", None):
             # the same item also conflicts between two user threads (caller vs caller): its own signal
             cgil = getattr(c, "caller_gil", "") or c.gil
+            cgil_fallback = not getattr(c, "caller_gil", "")
             cfac = ONE_LOOP_NOWINDOW if one_loop and cgil == "no-window" else GIL_FACTOR.get(cgil, 1.0)
             cc = W_RACE_CALLER_PAIR * cfac * st["factor"]
             cfuncs = {a.function for p in c.caller_pairs for a in p}
@@ -1983,6 +2000,9 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
                         f"in common; GIL: {cgil}")) + f"; S={st['factor']:.3f}" \
                 + (f"; {intent.none_text(c.state)}: x{NO_INTENT if cdem else LOOP_NO_INTENT}" if cdem_any else
                    f"; thread-safety intent: {cwhy}" if cwhy else "")
+            if cgil_fallback:
+                cdetail = cdetail + (f"; no caller verdict was computed for these pairs (caller_gil missing), "
+                                     f"so the score used the general verdict ({cgil})")
             raw.append({"keys": {("state", c.state)}, "states": {c.state}, "functions": cfuncs,
                         "contexts": {"caller"}, "questions": {c.question} if c.question else set(),
                         "properties": ["lost update"], "gil": cgil, "kind": "race",
@@ -2009,7 +2029,7 @@ def propose_slices(index: CodeIndex, *, root: str | Path | None = None, limit: i
         # functions: their call is the step whose order against the loop's callbacks is open
         steps = list(getattr(c, "caller_steps", None) or [])
         caller_only = bool(getattr(c, "caller_only", False))
-        funcs = {a.function for p in c.pairs for a in p} | set(steps)
+        funcs = {a.function for p in list(c.pairs) + _kept_pairs(c) for a in p} | set(steps)
         label = _project_loop_label(c)
         detail = ((f"caller code vs project-loop callbacks on {c.state}: caller steps {', '.join(steps)}; runs "
                    f"{', '.join(c.callbacks)} of {c.project_loop} ({c.confidence}); ordering if the caller runs on the "
@@ -2946,7 +2966,7 @@ def _run_of(a) -> str:
 
 def _loop_example(c) -> str:
     """One concrete pair of the candidate, in words: which callback reads or writes the item, and in which function."""
-    pair = next((p for p in (c.pairs or []) if len(p) == 2), None)
+    pair = next((p for p in list(c.pairs or []) + _kept_pairs(c) if len(p) == 2), None)
     if pair is None:
         return f"{len(c.callbacks)} callbacks touch it"
     a, b = pair
