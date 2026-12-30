@@ -9,8 +9,10 @@ limits beside it; a slice that passes fewer is reported `temporal-only` and no C
 attributed.
 
 The registered public claim is the `C-SEC-1` row of [claims.md](../claims.md) (efficacy,
-Demonstrated (thin)). This page explains the mechanism behind that row, and says nothing
-beyond it.
+Experimental since 2026-12-29 — tested; no real-world use reported yet). This page explains
+the mechanism behind that row, and says nothing beyond it. The row is no longer a category
+claim: the pipeline can re-confirm the defect statically, but the category admission is
+refused under the hardened G4, so no CWE category is attributed.
 
 ## What a security slice is
 
@@ -88,14 +90,17 @@ composed from the profile at admission time, never read from a record, so the wo
 drift from the profile's.
 
 The exact sentence template, with the tree, its commit, the CWE chain and the fault site
-filled in:
+filled in (the confirmation id is fixed wording in the profile's sentence, not a
+placeholder):
 
 ```text
-On this pinned {tree} tree ({sha}), this temporal pipeline, extended with explicit remote-peer and readiness semantics, found a {cwe} key-exchange race to a null exchange ({resultant}), confirmed statically at {sink}.
+On this pinned {tree} tree ({sha}), this temporal pipeline, extended with explicit remote-peer and readiness semantics, can re-confirm the {cwe} key-exchange race to a null exchange ({resultant}) statically at {sink} (confirmation cd1743ebe68e); the category admission is refused under the hardened G4, so no CWE category is attributed.
 ```
 
 (`{tree}` is the repository name, `{sha}` the 40-hex tree commit, `{cwe}` `CWE-362`,
-`{resultant}` `CWE-476`, `{sink}` the `file:line` fault site.)
+`{resultant}` `CWE-476`, `{sink}` the `file:line` fault site. The confirmation id
+`cd1743ebe68e` is literal profile wording citing the re-confirmation the sentence
+reports.)
 
 The six limits, verbatim from the profile — any public restatement must carry them beside the
 sentence:
@@ -137,10 +142,11 @@ This limit has one reading: the pipeline links the defect to no CVE identifier a
 one up. So it neither asserts nor denies that a CVE exists now or is issued later for the same
 defect. It is not the statement "no CVE exists", and it is not a claim that a CVE exists.
 
-## What the claim is not
+## What the sentence is not
 
-The six limits are the shape of the evidence, not hedges added for caution. In plain words:
-the claim is about one tree, one slice and one property — a general CWE-362 detector is not
+The six limits are the shape of the evidence, not hedges added for caution. The sentence
+reports a static re-confirmation, not a category: in plain words, it is about one tree,
+one slice and one property — a general CWE-362 detector is not
 what was tested; the admission neither asserts nor excludes authentication bypass or secret or
 key exposure, and the gates test neither; key-exchange scheduling is not a verification of the SSH protocol's
 security; no severity or CVSS is implied and no exploit was run; and the tree's other modules
