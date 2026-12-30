@@ -47,7 +47,7 @@ The scenarios come from published studies and post-mortems:
   - a key-rotation job removed a key that live tokens still used (Azure AD, Mar 2021);
   - a race fix that added a lock deadlocked with memory reclaim and CPU hotplug, and was reverted (Linux zswap,
     2025);
-  - a delayed worker's check-then-write applied a stale plan (AWS DynamoDB DNS, Oct 2025).
+  - a delayed worker's check-then-write applied a stale plan (AWS DynamoDB name system, October twenty twenty-five).
 
 What these have in common: **the code that breaks is not in the diff**, so review of the diff cannot see it.
 deixon's part is to point at that code, to check a model of it, and to confirm a counterexample against the real
@@ -214,7 +214,7 @@ Running more workers for availability is what made the race possible.
 **Review.** It reports "1 new with this change": `t4.Dns.applied`. The lazy check wrote `DnsApplied`.
 
 **The spec** (`PlanApply.tla`): two workers apply plans 1 and 2. The property is that the applied generation never goes
-backwards. TLC's trace: both checks pass, plan 2 is written, then plan 1 overwrites it (`applied: 2 -> 1`).
+backwards. TLC's trace: both checks pass, plan 2 is written, then plan 1 overwrites it (`applied` moves from two to one).
 
 **`confirm_on_both`: introduced.**
 - **Before:** refuted, "…which is one thread: it cannot interrupt itself".
@@ -256,7 +256,7 @@ connection at all.
 
 **The pattern.** Caching a non-thread-safe helper "for performance" makes one object shared across request threads.
 
-**Base.** `Pages.serve` makes a `new Renderer()` for every request on an 8-thread pool.
+**Base.** `Pages.serve` makes a `new Renderer()` for every request on an eight-thread pool.
 
 **The change** keeps one `Renderer` in a field and reuses it.
 

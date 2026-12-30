@@ -39,7 +39,7 @@ instead is mutual exclusion or channel synchronisation:
   address is still a race — model that.
 - **Channels.** Model a channel as a buffer sequence plus a
   closed flag: `buf \in Seq(Value)`, `closed \in BOOLEAN`. A send appends
-  when `Len(buf) < cap` (unbuffered: `cap = 0`, so a send is only enabled
+  when `Len(buf) < cap` (unbuffered: `cap` is zero, so a send is only enabled
   jointly with a receive — model the rendezvous as ONE action both parties
   take together, never two half-steps). A receive takes the head, or any
   value past `close` (model post-close receives as returning a fixed

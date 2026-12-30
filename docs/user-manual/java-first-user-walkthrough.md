@@ -122,7 +122,7 @@ every later verdict says the library model is unconfirmed, and the checks use `p
 
 The agent follows `first-look.md`.
 
-**The census.** `census_report` counted one package, 6 files, 7 lock sites (the `synchronized` methods), 2 workers
+**The census.** `census_report` counted one package, 6 code files, 7 lock sites (the `synchronized` methods), 2 workers
 (the two pool starts), 1 check-then-act (`AuditLog.count`), 3 execution contexts and 1 race candidate. It also says
 what Java cannot count: "Java: no detector for SQL writes, state machines, retries, timeouts, consumers or in-process
 state; those counts are 0 by absence, not measured". `reserve`'s check-then-put is a container operation, which
@@ -260,11 +260,11 @@ follows, and `alloy_check` gives **clean**, with `NoDangling` shown able to fail
 
 ## Journey 6: a feature that adds a temporal bug to existing code
 
-**The feature** (`414f051`) adds one file and changes no existing one:
+**The feature** (`414f051`) adds one file and changes no existing one (diffstat paraphrased):
 
 ```text
 src/main/java/com/example/tix/RefundService.java | 19 +++++++++++++++++++
- 1 file changed, 19 insertions(+)
+ a single file changed, 19 insertions(+)
 ```
 
 `RefundService` runs refunds on its own pool, `Executors.newFixedThreadPool(4)`, and records each refund in the
@@ -309,11 +309,11 @@ is between its load and store) is **clean**. So the violation needs the interlea
 
 ## Journey 7: a feature that adds a structural bug to existing code
 
-**The feature** (`eed1630`) adds one file and changes no existing one:
+**The feature** (`eed1630`) adds one file and changes no existing one (diffstat paraphrased):
 
 ```text
 src/main/java/com/example/tix/TierImporter.java | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ a single file changed, 23 insertions(+)
 ```
 
 `TierImporter.apply(lines)` applies a pricing team's "tier,newParent" moves through the existing

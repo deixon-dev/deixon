@@ -129,9 +129,9 @@ before implementing, and keep the spec as the regression artifact. Flow:
 - Long results carry a `cost` block saying what the run spent — time, judge tokens,
   memory and served context ([costs and limits](costs-and-limits.md)).
 - A first greenfield run takes about 30–60 minutes; a first-look bug hunt, less.
-  Code-mode timing depends on size and language: a scoped module root (under ~400 files) takes seconds to
-  ~2 minutes for the first look, a mid-size tree minutes; trees over ~2,000 files are refused at the default
-  4 GB ceiling with scoping guidance. Python is the slowest path, Go and Java the fastest.
+  Code-mode timing depends on size and language: a scoped module root (under ~400 source files) takes seconds to
+  ~2 minutes for the first look, a mid-size tree minutes; trees over ~2,000 source files are refused at the default
+  four-gigabyte ceiling with scoping guidance. Python is the slowest path, Go and Java the fastest.
 - On a first run the agent may offer tools it finds alongside: Spec Kit, Kiro or OpenSpec specs,
   [Petra](https://www.petracode.co.uk/)'s solvers, or
   Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) (EGM). In requirements work it

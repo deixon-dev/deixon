@@ -136,7 +136,7 @@ ordered tool names the following step in `next`.
        unused is ruled out, and with one subclass in use only the base methods it dispatches to stay;
        a private function only unused code calls is ruled out too (`deployment.scope.dead`). The census
        reads the same answers (`scope: deployment`, with what was left out under `deployment`).
-     - **F4, progress and timeouts** (`temporal_questions(root)`, `F4.operations`): the public
+     - **F4, progress and time limits** (`temporal_questions(root)`, `F4.operations`): the public
        operations that wait or end work (close, stop, join, result, get ..., or a `timeout` defaulting
        to None). Per operation ask "must it return once called (every job, waiter or request it serves
        eventually served): yes, yes within N seconds, no, or unknown?" with `answer_question(root,
@@ -209,7 +209,7 @@ ordered tool names the following step in `next`.
      verdict is about CPython 3.12-3.14, which this code cannot run on: say so. `2.x and 3.x` is
      dual-target code: the verdicts hold for its Python 3 runs. Python 2 evidence in vendored code
      or scripts outside the package does not count, and the line names where it was excluded.
-     Python 2 files are parsed through a line-preserving rewrite, so their line numbers hold; a file
+     Python 2 source files are parsed through a line-preserving rewrite, so their line numbers hold; a file
      that still does not parse is listed in the census and in the coverage map as "not indexed
      (unparsed)". Name every such file in the report: nothing in it was examined.
      The boundary also names runtime incompatibilities beyond syntax (a name removed from
@@ -237,8 +237,8 @@ ordered tool names the following step in `next`.
    - **A full scan**: before one, whether the person or
      deixon started it, ask in chat (elicitation forms do not show in every client):
      - whether to read every proposal, or keep the screen at its depth;
-     - the share of screen survivors to model (a share in (0, 1]; the release policy uses 10, 15, 20 or
-       25%);
+     - the fraction of screen survivors to model (a fraction in (0, 1]; the release policy employs ten, fifteen, twenty or
+       twenty-five percent);
      - a cap on that;
      - whether one modelled case goes to the most severe survivor whatever its rank (recommended:
        yes). Say what it is and what it costs, in these words or your own: one of the modelled
@@ -252,7 +252,7 @@ ordered tool names the following step in `next`.
      and about a quarter of the proposals survive. Store the answer with `set_scan_policy(root, screen_slices="all", depth_fraction=...,
      depth_max=..., reserved_severity_slot=...)`. It becomes the default, and nothing asks again: the commit guard,
      `review_diff` and the lazy check use it as stored. A setting that reads less than the default (a screen
-     number other than 50, the screen off, fewer depth slices, a cap below 3) counts only with the person's
+     number other than 50, the screen off, fewer depth slices, a cap below three) counts only with the person's
      yes: `set_scan_policy` asks them for it, and until they agree the default is used and the report says so
      (**No check**: declining keeps the default; nothing fails). Never narrow the scan by editing `policy.yaml` yourself.
 

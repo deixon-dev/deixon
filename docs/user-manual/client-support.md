@@ -64,7 +64,7 @@ below):
 | opencode | Yes (since April 2026) |
 | Goose | Yes (in the client's declared capabilities; older docs tables still say no) |
 | oterm | Yes |
-| Claude Code | No (feature request open since June 2025) |
+| Claude Code | No (feature ticket open since June 2025) |
 | Claude Desktop | No (docs: not yet supported) |
 | Cursor | No |
 | Cline | No |

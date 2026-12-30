@@ -38,7 +38,7 @@ refusal. The shape below is an example, not a transcript:
   in force (see below), so the two read as a fraction.
 - `context_bytes_served`: skill text, skill lists and startup instructions the server has
   handed to the agent so far in this process (`mcp/skills.py` counter). Each skill read
-  counts its UTF-8 bytes; the `read_skill` list counts its JSON bytes; the server counts
+  counts its UTF-8 encoded bytes; the `read_skill` list counts its JSON bytes; the server counts
   the startup instructions once per server.
 
 ## The agent-side boundary
@@ -74,7 +74,7 @@ disables it). A watchdog thread reads the process's peak RSS, and past the ceili
 engine answers a JSON refusal instead of growing (`memguard.refusal`; the watchdog and
 the main-thread check are covered in `tests/test_memguard.py`). Before heavy indexing the
 engine also pre-flights the tree against a file budget — 500 indexable files per GB of
-ceiling (`memguard.FILE_BUDGET_PER_GB`), so 2000 files at the default — and refuses above
+ceiling (`memguard.FILE_BUDGET_PER_GB`), so 2000 indexable files at the default — and refuses above
 it in under a second rather than grinding into the ceiling (`memguard.TreeTooLarge`).
 
 ## How to lower each cost

@@ -92,13 +92,13 @@ calls by name. Trust shapes are open-world (`*_spotted`): lists of
 what was found, never counts of what is absent, so no absence claim
 can be misread from them.
 
-On Lean core Init (2,591 files, 78,260 declarations, about half a
+On Lean core Init (2,591 source files, 78,260 declarations, about half a
 minute) it spots, among others: 0 sorrys, 13 axioms with some 74,000
 transitive users (over-approximated through name-resolved call
 edges), 269 `unsafe`-modified and about 1,600 `partial` definitions
 of all declaration kinds (the earlier elaborated numbers counted
 unsafe defs only, and lost most partials to parse recovery, so the
-two are not comparable), 4 files mentioning `native_decide`, about
+two are not comparable), 4 source files mentioning `native_decide`, about
 1,000 externs, and 63 task spawns, 60 of them untargeted closures.
 A generated-Lean audit starts here: spotted sorrys and unexpected
 axioms are findings before any model is written.

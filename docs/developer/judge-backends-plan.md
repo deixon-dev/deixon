@@ -392,7 +392,7 @@ method stops here — data, packets, and verdicts live there.
 1. Provider set for stage 2: superseded — the owner asked for a vendor-neutral
    framework instead. Landed: LiteLLM as an optional `judge` extra (one
    `completion()` call, `provider/model` names, key passed explicitly from the
-   `DEIXON_JUDGE_KEY` file, mandatory timeout, version gate `>= 1.111`;
+   `DEIXON_JUDGE_KEY` file, mandatory time limit, version gate `>= 1.111`;
    client-side, direct to the vendor, telemetry off). The api backend is built
    on it, with cassette-recorded tests.
 2. Decided 2026-11-25: no live weekly CI set at this juncture (single-person

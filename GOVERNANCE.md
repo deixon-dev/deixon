@@ -56,7 +56,7 @@ Formal verdicts come from real TLC and Alloy runs with hard timeouts. Never mock
 backend is unavailable the run is an error and produces no verdict.
 
 **Enforcement:** real. Every solver run goes through `checker/process.run`, which runs TLC and Alloy with a
-mandatory timeout (at most `MAX_TIMEOUT`, 3600 s) and returns the real exit code. A missing JDK, jar or `javac`, or
+mandatory timeout (at most `MAX_TIMEOUT`, one hour) and returns the real exit code. A missing JDK, jar or `javac`, or
 a TLC that cannot load, raises `BackendUnavailable`, never a verdict (`tests/test_gates.py`, the
 `*_is_backend_unavailable` tests). Downloaded jars are checked against the hashes in
 `src/deixon_engine/tools/jars.yaml`.

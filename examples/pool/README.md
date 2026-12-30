@@ -40,7 +40,7 @@ the `refine_done` gate, and both tutorial walkthroughs. Expect `# replay GREEN`.
 `Pool.cfg` checks 2 connections, 2 threads, time 0–3, reap age 2 — not the real
 32 connections, hundreds of threads, and 5 minutes. Three reasons, all deliberate:
 
-1. **Small scope finds the bugs.** TLC explores *every* reachable state (31,332 here);
+1. **Small scope finds the bugs.** TLC explores *every* reachable state; here that means thirty-one thousand three hundred thirty-two states, while
    production sizes are computationally infeasible anywhere. Races, deadlocks, and
    ordering violations manifest at tiny scope — small scope is the working hypothesis
    behind bounded model checking.

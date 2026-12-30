@@ -121,7 +121,7 @@ the reservation still counts against the pool while an orphaned writer might sti
 
 Until that start, the dead call is not merely lingering — it is **unbounded**. A checker without the
 launcher can outlive its engine, and a `SIGKILL` leaves no supervisor and no sampler, so nothing enforces
-the run's quota and the directory grows with no cap at all: measured against a 1 MiB quota, 2 MiB at the
+the run's quota and the directory grows without limit: measured against a 1 MiB allowance, 2 MiB at the
 kill and 27 MiB 0.6 seconds later. `DEADLINE_S` (4,500 seconds, 75 minutes) is the window a *kept*
 directory waits for; it is not a bound on a crashed one's growth.
 
@@ -173,11 +173,11 @@ otherwise the default is used and the report says so; never narrow the scan by h
 
 | key | default | effect |
 |---|---|---|
-| `first_look.depth_slices` / `checker_seconds` | 3 / 600 | depth-check slots; total checker seconds for layer 3 |
+| `first_look.depth_slices` / `checker_seconds` | 3 / 600 | depth-check allowance; total checker seconds for layer 3 |
 | `first_look.depth_threshold` | 1.5 | at/above: chosen, skipped with a reason, or screened-falsified; below needs a reason |
 | `first_look.screen_slices` | 50 | screened before depth; default 50 scales (top 10% per track, floor 50), an explicit non-50 number is literal, `all` reads every proposal, 0 disables |
 | `first_look.structural_depth_slices` / `structural_screen_slices` | 2 / `all` | structural track's own depth budget; `all` screens at most 25 |
-| `first_look.depth_fraction` / `depth_max` / `reserved_severity_slot` | absent (0.15 / 30 / true in a full read) | full read only: depth budget `max(depth_slices, ceil(f × survivors))`, its cap, and one slot for the most severe survivor; absent = off / no cap / off |
+| `first_look.depth_fraction` / `depth_max` / `reserved_severity_slot` | absent, which in a full read means point-one-five / thirty / true | full read only: depth budget `max(depth_slices, ceil(f × survivors))`, its cap, and one slot for the most severe survivor; absent = off / no cap / off |
 | `sweep.every_days` / `sweep.modules_per_sweep` | 14 / 2 | a module unexamined this long is due; this many modules per sweep |
 | `golden.max_behind_commits` / `golden.max_behind_days` | absent (no horizon) | past either, a review's golden block claims nothing about the approved golden; re-approve at the landed tip |
 | `judge.enabled` / `backends` / `provider`+`model` / `budget_tokens` | false / `[hand-back]` / absent / absent | direct-model choice, written from your answer; provider and model come as a pair or neither; absent cap = engine default |
@@ -186,7 +186,7 @@ otherwise the default is used and the report says so; never narrow the scan by h
 
 `answers.yaml` (frozen at run start; without `decided_by.client` it is refused): `deployment` names the conditions verdicts are read under (`confirm: true` confirms once no dimension is unknown); `evidence`/`judge` mirror `policy.yaml`'s minus `decided_by` (judge backends default to all three when absent); `sharing`/`usage`/`start_method`/`process_target`/`process_lock`/`loop` answer deployment questions per class, object, or function (`usage` also: `close_concurrent`, who runs the loop); `options` sets non-default values — `_unlisted: default` evaluates unlisted guards at their code default; `progress`/`failure`: what must return, which failures must be survived; `scope` — `unused` drops a module's proposals/confirmations, most specific wins; `scenarios.accepted`: 12-hex digests accepted headlessly, each with the person's quoted words as `{digest, quote}` (a bare digest accepts but holds done with `transcription-unquoted`; listed in the done report); `questions`: answers `ask_user` by id; `reentrant`: per resource `refuse` / `serialize` / `independent-resources`, never defaulted — unanswered stays open.
 
-| variable | default | effect |
+| name | preset | purpose |
 |---|---|---|
 | `DX_MEM_LIMIT_MB` / `DX_HEAVY_SLOTS` / `DX_JAVA_HEAP_MB` | 4096 / 2 / 4096 | memory ceiling (`0` disables the first, passes no `-Xmx` for the third); machine-wide heavy extract slots (`0` disables) |
 | `DEIXON_JAVA` / `JAVA_HOME`, `DEIXON_GO` | unset | JDK and Go binaries to use (else install locations / `PATH`); validated before use |

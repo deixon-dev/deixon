@@ -231,7 +231,7 @@ so far against the per-call token cap.
 
 ## Compact laptops: one fresh session per slice
 
-On a 16–32 GB laptop, open a fresh agent session (or sub-turn) per slice, and carry over only
+On a laptop with sixteen to thirty-two gigabytes of memory, open a fresh agent session (or sub-turn) per slice, and carry over only
 the slice brief plus recorded verdicts and answers — not the whole conversation. Long sessions
 accumulate cross-slice context rot: stale assumptions from slice A leak into slice B, the growing
 history crowds a compact model's window, and a long-lived agent plus the JVM checkers compete for
@@ -257,7 +257,7 @@ formalize rows refused at validation or type-check, screening rows with no selec
 only calibrated entry is a 70B cloud model on restatements. Treat a compact local model as an
 unproven judge: fine for drafting under the checkers, not for calibrated verdicts.
 
-On a 16 GB laptop, pair the compact model with one of these instead of asking it to judge alone:
+On a laptop with sixteen gigabytes of memory, pair the compact model with one of these instead of asking it to judge alone:
 
 - *Hybrid judge backends.* Keep the local CLI for drafting (`command`, or plain hand-back) and put
   a calibrated provider model on the `api` backend for the judgements that need it — the `judge:`

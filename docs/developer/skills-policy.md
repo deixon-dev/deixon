@@ -24,7 +24,7 @@ every such move must still measure.
 ## Today
 
 234 unmarked-unprompted + 5 unmarked-prompted must-do sentences across 35 skills (377 total).
-`model-slice` (547 lines) and `first-look` (530) are the two past the 500-line ceiling.
+`model-slice` (547 counted lines) and `first-look` (530) are the two past the 500-line ceiling.
 `workflow` (0 unmarked) is the model to copy. Each diagnostic shape's remedy is its `hint`
 (one home, `confirm.py`) and the skill keeps a pointer bullet; 36 of 123 tools return `next`, counted
 by `tests/test_tool_next_count.py` off the registration table and the 19 response builders that carry
@@ -33,7 +33,7 @@ it.
 ## Kinds
 
 Four: router, judgement, authoring reference (served on demand, split per language), and
-operational card (40 lines or fewer, with the sequence moved into `next`). "Stage
+operational card (40 or fewer lines, with the sequence moved into `next`). "Stage
 orchestrator" is not a kind: it fails the rule.
 
 Every skill carries a header with five fields: use-when, freedom, load, tools named,
@@ -42,7 +42,7 @@ frontmatter.
 
 ## Standard
 
-- Length bounds: 100 / 250 / 40 lines by kind, 500 hard.
+- Length bounds: 100 / 250 / 40 allowed lines by kind, 500 hard.
 - Normative words: MUST, MUST NOT, never only, each marked.
 - Enforcement (all in CI): the lint is a ratchet (unmarked counts per file never grow —
   `tests/test_skill_lint.py`), a tool-name existence test (every cited tool call names a

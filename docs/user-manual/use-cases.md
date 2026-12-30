@@ -89,7 +89,7 @@ configuration combination. Consequences:
 - They can escape tests, because the failing interleaving or config can be a
   rare one; a test suite can pass many times before failing in production.
 - They are expensive: a 3 a.m. deadlock, a silently lost firmware update, a
-  double charge. The debugging cost dwarfs the fix, which is often 3 lines.
+  double charge. The debugging cost dwarfs the fix, which is often 3 changed lines.
 
 Model checking explores the interleavings of a model systematically rather
 than sampling them, within the bound the model covers. deixon's job is to
@@ -565,7 +565,7 @@ PYTHONPATH=src python3 -m deixon_engine.guard.hook install --repo . --pkg <pkg> 
 ```
 
 After each commit, the hook starts `golden_run` over `<commit>^1..<commit>` plus an E3
-change review (subprocess, 600 s cap) in the background and exits at once. A commit never
+change review (a subprocess timing out after 600 s) in the background and exits at once. A commit never
 waits for the guard and never fails because of it.
 - **Reports** go to `.git/deixon-guard/<sha12>.txt`: the commit, its parent, the time
   taken, the ranked report, and `stats`. `latest.txt` holds the report for the current
@@ -574,7 +574,7 @@ waits for the guard and never fails because of it.
   another run's lock: it writes `<sha12>.queued.txt`, says it never read the parent, and
   leaves `latest.txt` alone, so a commit's own report cannot lose its verdict to a run that
   never looked at the commit.
-- **Bounded:** the background run carries a wall-clock budget — `--budget`, 1800 s unless you
+- **Bounded:** the background run has a duration allowance — `--budget`, 1800 s unless you
   set one. A run that passes it is stopped, the processes it started with it, and its report
   says so: `budget:  stopped after 1800.02s in phase 'E3 review' (the run's budget is 1800s);
   finished: guard, touched proposals`. The report keeps what had already finished.
