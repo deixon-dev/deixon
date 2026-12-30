@@ -11,7 +11,7 @@ grade its row allows. Grades are certified by the project's independent evaluato
 | Planned | none | "planned", "in progress" |
 | Experimental | shipped and tested; no real-input evidence, or only self-authored truth | "can", "accepts", "is designed to", "tested; no real-world use reported yet" (user-facing copy writes that phrase instead of the word "experimental"); never "finds", "catches", "detects" |
 | Demonstrated | at least one end-to-end run on real, non-self-authored input with an outcome checked against external truth, published as a worked example | "has found … in [named example]", "works on [named input]" |
-| Measured | recall and precision with intervals on a sealed held-out set with external truth, per stated scope, dated, on a release candidate; void runs counted as misses | "finds X% (95% CI a–b) of [defect kind] on [benchmark], [date], [languages]" |
+| Measured | detection and correctness rates with uncertainty bands on a frozen private item set with external truth, per stated scope, dated, on a release candidate; empty runs counted as misses | "detects X% (95% CI a–b) of [defect shape] on [benchmark], [date], [languages]" |
 | Mechanism-tested (mechanism claims only) | a named test that fails if the mechanism is removed | present tense ("verifies", "refuses") |
 
 A sentence covering several scope cells reports the lowest grade, or splits. A grade goes
