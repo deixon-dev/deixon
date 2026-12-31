@@ -345,7 +345,7 @@ def test_shallow_clone_refuses(tmp_path, capsys):
     assert _git(dst, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
 
     expected = [f"shallow: {dst} is a shallow clone, so the ancestry check would be unreliable "
-                f"(re-clone without --depth, cf. evals repo evals/release/PRE-TAG.md F5)"]
+                f"(re-clone without --depth, cf. the pre-tag release guide)"]
     assert check_candidate.refusal_lines(str(dst), tip, "9.9.9", tip) == expected
     assert _main(dst, tip, "9.9.9", tip) == 2
     out = capsys.readouterr().out.strip().splitlines()

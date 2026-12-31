@@ -212,8 +212,8 @@ def _evaluate(repo: str, commit: str, expect_version: str,
         return ([str(exc)], None, None)
     if shallow:
         return ([f"shallow: {repo} is a shallow clone, so the ancestry check would be "
-                 f"unreliable (re-clone without --depth, cf. evals repo "
-                 f"evals/release/PRE-TAG.md F5)"], None, None)
+                 f"unreliable (re-clone without --depth, cf. the pre-tag release guide)"],
+                None, None)
     # Abbrevs, before the reads that name them in their error ops.
     try:
         commit12 = _short(repo, commit_full)
