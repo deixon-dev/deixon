@@ -147,6 +147,7 @@ jobs:
           tests/test_mcp_only.py tests/test_mcp_capabilities.py tests/test_public_wording.py
           tests/test_no_private_paths_in_prose.py
           tests/test_lean_text.py tests/test_lean_ingest.py tests/test_lean_nospawn.py
+          tests/test_prose_pins.py
 
   full:
     # `!inputs.publish_tag` keeps a publish dispatch from also running `full` and then `release`, whatever ref it
