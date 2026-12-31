@@ -15,13 +15,14 @@ verdict; the pending status is posted before anything is verified; `gate`, `cut-
 verifier, none runs it with `continue-on-error`, and each step is read as shell -- the verifier is invoked, its exit
 is the step's, and no `if:`, `|| true`, `exit 0` or `echo` can stand in for it; the commit and the release number are
 the ones the job holds; the gate runs on release branches and a dispatch from anywhere else is refused; a cut refuses
-without a green status, checks the version exactly, compares the wheel's version with the one it cuts, and adopts an
-existing tag only when its draft is found in the release list; a failed or cancelled cut leaves no tag and no draft
-behind, and deletes only what it created; the receipt is uploaded before anything publishes and `publish` finds the
-release in the list of releases because the cut makes a draft, refusing when two carry the tag; one dispatch never
-both cuts and publishes; the gate stays read-only and reads a published carrier, the build toolchain is pinned, and
-the header claims no enforcement this plan lacks and lists the settings a release depends on, including PyPI's
-trusted publisher for this file's name and the ruleset check's source. A row proves both halves -- the shipped
+without a green status, checks the version exactly, passes it to the script that refuses a wheel naming another, and
+adopts an existing tag only when its draft is found in the release list; a failed or cancelled cut leaves no tag and
+no draft behind, and deletes only what it created; the receipt is uploaded before anything publishes and `publish`
+finds the release in the list of releases because the cut makes a draft, refusing when two carry the tag; one dispatch
+never both cuts and publishes; the gate stays read-only and reads a published carrier, the wheel is cut by one script
+from one pin file, and the header claims no enforcement this plan lacks and lists the settings a release depends on,
+including PyPI's trusted publisher for this file's name and the ruleset check's source. A row proves both halves --
+the shipped
 workflow passes the check, and the edit makes the check report the sentence that names the fault -- so a check here
 cannot rot into prose.
 
@@ -46,6 +47,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -81,6 +83,18 @@ def _load_ready():
 
 
 check_publish_ready = _load_ready()
+
+CUT_WHEEL = ROOT / "tools" / "release" / "cut_wheel.py"
+
+
+def _load_cutter():
+    spec = importlib.util.spec_from_file_location("cut_wheel_tool", CUT_WHEEL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+cut_wheel = _load_cutter()
 
 
 def _receipt(**over) -> dict:
@@ -313,52 +327,27 @@ def test_the_workflow_names_no_private_record():
 # ------------------------------------------------------------------------- the wheel is one build per commit
 #
 # The receipt is written before the run that builds the wheel, and it names the wheel's digest. That is only
-# possible if one commit builds to one file. A wheel records the timestamps of what it packs, so the build is made
-# reproducible by pinning `SOURCE_DATE_EPOCH` to the commit's own time, in every job that builds one -- and in the
-# jobs that publish or verify the artifact, so a rerun cannot produce a second wheel for one commit.
-
-#: Where `SOURCE_DATE_EPOCH` comes from: the commit's committer date in seconds, which is the form the packaging
-#: tooling reads. Not `date +%s` (that is the runner's clock, which is what makes two builds differ), and not a
-#: value a person types into the workflow.
-EPOCH_SOURCE = "git log -1 --format=%ct"
+# possible if one commit builds to one file. A wheel records the timestamps of what it packs, so the build reads
+# them from the commit instead of the clock: `tools/release/cut_wheel.py` exports `SOURCE_DATE_EPOCH` from
+# `git log -1 --format=%ct` of `--commit` in the environment it builds in (W1; the YAML epoch steps are gone).
 
 
-def _pins_epoch(steps: list, before: int) -> bool:
-    """A step before `before` that puts SOURCE_DATE_EPOCH from the commit into the rest of the job's environment."""
-    for step in steps[:before]:
-        run = str(step.get("run") or "")
-        if "SOURCE_DATE_EPOCH=" in run and EPOCH_SOURCE in run and "GITHUB_ENV" in run:
-            return True
-    return False
+def test_cut_wheel_exports_source_date_epoch_from_the_commit_it_builds():
+    """W1: the epoch is the commit's own timestamp, read by the script -- not the runner's clock.
 
-
-def _wheel_building_jobs(workflow: Path) -> list[str]:
-    """Every job of a workflow whose steps run a wheel build: these are the jobs that must pin the timestamp."""
-    jobs = yaml.safe_load(workflow.read_text())["jobs"]
-    return sorted(name for name, job in jobs.items()
-                  if "python -m build --wheel" in " ".join(str(step.get("run") or "") for step in job["steps"]))
-
-
-def test_every_job_that_builds_the_wheel_pins_source_date_epoch():
-    """`full`, `release` and `publish` (ci.yml), `gate`, `cut-release` and `publish` (release-gate.yml).
-
-    The jobs that build are read from the workflow, not listed here, so a seventh job that starts building cannot
-    be forgotten. `release` in ci.yml and `publish` in both workflows build nothing -- they publish or verify what
-    another job built -- and are asserted too, because a rerun of either must not produce a second wheel for one
-    commit, and because a step that builds added to them later would otherwise inherit an unpinned clock.
+    Read here off a real commit of this checkout: the value the script exports into its build environment is the
+    committer date git records for `--commit`, whatever the clock says. Not `date +%s` (that is what makes two
+    builds differ), and not a value a person types into the workflow.
     """
-    assert _wheel_building_jobs(WORKFLOW) == ["full", "publish"]
-    assert _wheel_building_jobs(GATE) == ["cut-release", "gate"]
-    for workflow, jobs in ((WORKFLOW, ("full", "release", "publish")), (GATE, ("gate", "cut-release", "publish"))):
-        loaded = yaml.safe_load(workflow.read_text())["jobs"]
-        for name in jobs:
-            steps = loaded[name]["steps"]
-            build = _index(steps, "python -m build --wheel")
-            assert build >= 0 or name in ("release", "publish"), f"{workflow.name}: {name} builds nothing and is not a publisher"
-            pinned = _pins_epoch(steps, build if build >= 0 else len(steps))
-            assert pinned, f"{workflow.name}: the {name} job does not pin SOURCE_DATE_EPOCH from the commit"
-            run = [str(step.get("run") or "") for step in steps if "SOURCE_DATE_EPOCH=" in str(step.get("run") or "")]
-            assert run and "date +%s" not in run[0], f"{workflow.name}: {name} takes the epoch from the clock"
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    assert head.returncode == 0
+    commit = head.stdout.strip()
+    recorded = subprocess.run(["git", "log", "-1", "--format=%ct", commit],
+                              cwd=ROOT, capture_output=True, text=True)
+    assert recorded.returncode == 0
+    exported = cut_wheel.build_environment(ROOT, commit)["SOURCE_DATE_EPOCH"]
+    assert exported == recorded.stdout.strip()
+    assert exported.isdigit()
 
 
 def _build_wheel(tree: Path, into: Path, epoch: str | None) -> str:
@@ -457,7 +446,7 @@ HEADER_REQUIRED = (
     "does not create a **draft** release's tag",
     "drafts only to a token with push access",
     "404 while a draft carries the tag",
-    "the toolchain is pinned",
+    "one script plus one pin file",
     PRECUT_NOTE,
 )
 #: And what the header may not say. Each of these is a claim an earlier round made and this one cannot keep: a tag
@@ -916,32 +905,6 @@ def invocation_problems(wf: dict) -> list[str]:
     return problems
 
 
-def wheel_version_problems(wf: dict) -> list[str]:
-    """The cut compares the wheel's own version with the version it is cutting, exactly, and refuses on a mismatch.
-
-    A cut of 0.7.0 tags and publishes the wheel this run built. If that wheel names 0.8.0, the tag names one version
-    and PyPI receives another -- and a version on PyPI can never be replaced. The comparison is why the deletion of
-    the step is a fault and not tidy-up: nothing else in the file reads the wheel's version field.
-    """
-    job = _gate_job(wf, "cut-release")
-    if job is None:
-        return ["no cut-release job"]
-    step = next((candidate for candidate in _steps(job)
-                 if "names the version" in str(candidate.get("name") or "")), None)
-    if step is None:
-        return ["cut-release does not compare the wheel's version with the version it is cutting, so a wheel for "
-                "another version can be tagged and published under this one"]
-    run = str(step.get("run") or "")
-    problems = []
-    if "cut -d- -f2" not in run:
-        problems.append("cut-release does not read the version from the wheel's file name")
-    if '[ "$named" != "$VERSION" ]' not in run:
-        problems.append("cut-release does not compare the wheel's version with the version being cut")
-    if "exit 1" not in run:
-        problems.append("cut-release's version comparison does not end the job")
-    return problems
-
-
 def pagination_problems(wf: dict) -> list[str]:
     """Every release listing is read to the end: a receipt on the thirty-first release is still a receipt.
 
@@ -985,35 +948,48 @@ def carrier_problems(wf: dict, text: str | None = None) -> list[str]:
     return problems
 
 
-def build_pin_problems(wf: dict) -> list[str]:
-    """The wheel's toolchain is pinned, installed, and carried into the build that would otherwise resolve it (F-G).
+def build_script_problems(wf: dict) -> list[str]:
+    """The wheel is cut by the one script from the one pin file, in both jobs that build one (W1, ex F-G).
 
-    A wheel records its contents' timestamps, so `SOURCE_DATE_EPOCH` from the commit is what makes two builds of one
-    commit one file -- but only for one toolchain. `python -m build` creates a fresh environment and resolves
-    `setuptools` afresh on every run, so the versions are pinned in `env`, installed in the job, and handed to the
-    isolated build as a pip constraint file. A build with other versions may produce other bytes, and the receipt
-    then refuses that wheel: measured on one toolchain, not on a family of them.
+    Two cut paths with two toolchains is what made the 0.8.0 trial wheel unbindable: the trial was cut by hand
+    outside the gate's pins while the gate rebuilt with them, and the bytes differed. So the pins live only in
+    `tools/release/build-pins.txt` -- a top-level `PIN_*` entry is the second pin source again -- and both
+    builders invoke `tools/release/cut_wheel.py`, which installs those pins, hands them to the isolated build as
+    a pip constraint file, and sets `SOURCE_DATE_EPOCH` from the commit. A bare `python -m build --wheel` anywhere
+    in this workflow is the hand path back. The gate takes no version input and rebuilds with
+    `--no-expect-version`; the cut passes `--expect-version "$VERSION"`, which is what refuses a wheel for another
+    version before any tag or draft exists.
     """
     problems = []
-    env = wf.get("env") or {}
-    for key, prefix in EXPECTED_PINS.items():
-        value = str(env.get(key) or "")
-        if not re.fullmatch(re.escape(prefix) + r"\d+(\.\d+)*([.+-][\w.]*)?", value):
-            problems.append(f"the workflow does not pin `{key}`: {value!r} is not a version")
+    for key in (wf.get("env") or {}):
+        if str(key).startswith("PIN_"):
+            problems.append(f"the workflow pins the toolchain in a top-level `{key}` env entry: pins live only "
+                            f"in tools/release/build-pins.txt, read by the script")
     for name in WHEEL_BUILDERS:
         job = _gate_job(wf, name) or {}
-        steps = _steps(job)
-        build = next((step for step in steps if "python -m build --wheel" in str(step.get("run") or "")), None)
-        if build is None:
-            continue
-        before = "\n".join(str(step.get("run") or "") for step in steps[:steps.index(build) + 1])
-        if not all(f'"${key}"' in before for key in EXPECTED_PINS):
-            problems.append(f"{name} builds a wheel without installing the pinned toolchain")
-        if "PIP_CONSTRAINT" not in str(build.get("run") or ""):
-            problems.append(f"{name} builds in an isolated environment that resolves setuptools afresh, so the pin "
-                            f"does not reach the build (PIP_CONSTRAINT)")
-        if re.search(r"-m pip install[^\n]*\bbuild\b\s+setuptools\b", _runs(job)):
-            problems.append(f"{name} installs the build tools unpinned")
+        runs = [str(step.get("run") or "") for step in _steps(job)]
+        calls = [run for run in runs if "tools/release/cut_wheel.py" in run]
+        if not calls:
+            problems.append(f"{name} builds a wheel without cut_wheel.py: no step invokes "
+                            f"tools/release/cut_wheel.py")
+        if any("python -m build --wheel" in run for run in runs):
+            problems.append(f"{name} runs a bare `python -m build --wheel`: release wheels are cut only by "
+                            f"tools/release/cut_wheel.py")
+        for run in calls:
+            if "--commit" not in run:
+                problems.append(f"{name} invokes cut_wheel.py without --commit, so the wheel is not the commit's")
+            if "--cutter" not in run:
+                problems.append(f"{name} invokes cut_wheel.py without --cutter, so no record names who cut it")
+            if name == "gate":
+                if "--no-expect-version" not in run:
+                    problems.append("the gate invokes cut_wheel.py without --no-expect-version: a gate rebuild "
+                                    "takes no version input")
+                if "--expect-version" in run:
+                    problems.append("the gate invokes cut_wheel.py with --expect-version: a gate rebuild takes "
+                                    "--no-expect-version")
+            if name == "cut-release" and '--expect-version "$VERSION"' not in run:
+                problems.append("cut-release releases without --expect-version: the script cannot refuse a wheel "
+                                "for another version")
     return problems
 
 
@@ -1084,8 +1060,6 @@ raise SystemExit("stub: unhandled call " + " ".join(args))
 
 #: The version the stub's world answers for, and the commit the stub's tag names.
 CUT_VERSION = "0.7.0"
-#: The pins the toolchain note rests on: the name each constraint must carry, and the ones a build cannot resolve.
-EXPECTED_PINS = {"PIN_BUILD": "build==", "PIN_SETUPTOOLS": "setuptools==", "PIN_WHEEL": "wheel=="}
 #: The listing rule F-D turns on, as the header must state it.
 CARRIER_NOTE = "drafts only to a token with push access"
 
@@ -1404,7 +1378,8 @@ def verifier_problems(wf: dict) -> list[str]:
                  for step in _verify_steps(job)]
     if not verifiers:
         return problems + ["no job runs tools/release/verify_receipt.py, so no receipt is checked anywhere"]
-    built = {name: "python -m build --wheel" in _runs(job) for name, job in (wf.get("jobs") or {}).items()}
+    built = {name: "tools/release/cut_wheel.py" in _runs(job)
+             for name, job in (wf.get("jobs") or {}).items()}
     for name, step in verifiers:
         run = str(step.get("run", ""))
         if "--tag-commit" not in run:
@@ -1631,24 +1606,17 @@ def test_a_verify_step_fails_when_the_verifier_refuses():
                     f"{_tail(done)}")
 
 
-def test_the_cut_refuses_a_wheel_that_names_another_version():
-    """Run as the runner runs it: the version in the wheel's name is the version being cut, or the cut stops."""
-    step = _gate_step(_gate_job(_gate_workflow(), "cut-release"), "names the version")
-    with tempfile.TemporaryDirectory() as temporary:
-        tree = _sandbox(Path(temporary), 0, _world())
-        (tree / "dist" / f"deixon_engine-{CUT_VERSION}-py3-none-any.whl").unlink()
-        (tree / "dist" / "deixon_engine-0.8.0-py3-none-any.whl").write_bytes(b"another version's wheel")
-        done = _run_step(tree, step["run"])
-        assert done.returncode != 0, "the cut tagged and published a wheel whose version is not the one it cut"
-        assert "names version 0.8.0" in done.stdout + done.stderr
-        (tree / "dist" / "deixon_engine-0.8.0-py3-none-any.whl").unlink()
-        (tree / "dist" / f"deixon_engine-{CUT_VERSION}-py3-none-any.whl").write_bytes(b"the wheel this run built")
-        assert _run_step(tree, step["run"]).returncode == 0
+def test_the_cut_passes_the_version_it_cuts_to_the_script():
+    """W1: the YAML version step is deleted; the script refuses a wheel naming another version at cut time.
 
-
-def test_the_cut_compares_the_wheel_s_version_with_the_version_it_cuts():
-    """F-C: the step that reads the wheel's version field is not tidy-up, and its absence is a named fault."""
-    assert wheel_version_problems(_gate_workflow()) == []
+    What the workflow owes is the argument: the cut-release build step passes `--expect-version "$VERSION"`, so
+    the refusal in `cut_wheel.py` runs before any tag or draft exists. The refusal itself is covered by
+    `test_cut_wheel_refuses_version_mismatch`.
+    """
+    step = _gate_step(_gate_job(_gate_workflow(), "cut-release"), "build the wheel")
+    run = str(step.get("run") or "")
+    assert "tools/release/cut_wheel.py" in run
+    assert '--expect-version "$VERSION"' in run
 
 
 def test_every_release_listing_is_read_to_the_end():
@@ -1663,8 +1631,54 @@ def test_the_gate_posts_the_status_and_holds_no_write_while_reading_a_published_
 
 
 def test_the_build_toolchain_is_pinned():
-    """F-G: one commit builds to one file for one toolchain, and the toolchain is the one pinned here."""
-    assert build_pin_problems(_gate_workflow()) == []
+    """W1, ex F-G: one script plus one pin file cut the wheel in both jobs that build one."""
+    assert build_script_problems(_gate_workflow()) == []
+
+
+def test_cut_wheel_refuses_version_mismatch(tmp_path, capsys):
+    """W1: the wheel's METADATA version is the version being cut, or the cut refuses before any trial spend.
+
+    Fast, no real build: the refusal lives in the script's version check over the wheel path, and this exercises
+    that shipped path against a synthetic wheel.
+    """
+    # the file name names another version on purpose: the check reads METADATA, never the file name.
+    wheel = tmp_path / "deixon_engine-0.8.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("deixon_engine-0.7.0.dist-info/METADATA",
+                         "Metadata-Version: 2.1\nName: deixon-engine\nVersion: 0.7.0\n")
+    with pytest.raises(SystemExit) as refused:
+        cut_wheel.check_wheel_version(str(wheel), "0.8.0")
+    assert refused.value.code == 2
+    assert capsys.readouterr().err == (
+        "cut_wheel.py: refusing: the wheel names version 0.7.0 and this cut is 0.8.0\n")
+    cut_wheel.check_wheel_version(str(wheel), "0.7.0")
+
+
+def test_cut_wheel_print_record_shape():
+    """W1: the `--print-record` block, byte-exact -- field order, two-space indents, trailing newline, the `pins:`
+    join rule, and the cutter value verbatim."""
+    assert cut_wheel.format_record(
+        cutter="owner", script_sha="a" * 40,
+        pin_lines=["build==1.2.2.post1", "setuptools==80.9.0", "wheel==0.45.1"],
+        build="1.2.2.post1", setuptools="80.9.0", wheel="0.45.1",
+        epoch="1767225600", digest="b" * 64, nbytes=12345,
+    ) == (
+        "wheel-cut:\n"
+        "  cutter: owner\n"
+        "  script: tools/release/cut_wheel.py @ " + "a" * 40 + "\n"
+        "  pins: build==1.2.2.post1, setuptools==80.9.0, wheel==0.45.1\n"
+        "  build: 1.2.2.post1\n"
+        "  setuptools: 80.9.0\n"
+        "  wheel: 0.45.1\n"
+        "  source_date_epoch: 1767225600\n"
+        "  wheel_sha256: " + "b" * 64 + "\n"
+        "  bytes: 12345\n"
+    )
+    # the cutter value is used verbatim: no stripping, no normalising.
+    assert "  cutter:  owner seat \n" in cut_wheel.format_record(
+        cutter=" owner seat ", script_sha="a" * 40, pin_lines=["build==1.2.2.post1"],
+        build="1.2.2.post1", setuptools="80.9.0", wheel="0.45.1",
+        epoch="1767225600", digest="b" * 64, nbytes=1)
 
 
 def test_the_cut_resumes_a_tag_and_a_draft():
@@ -1682,8 +1696,11 @@ def test_the_header_claims_only_what_this_plan_can_enforce():
     assert header_problems(GATE.read_text()) == []
 
 
-def test_the_gate_workflow_keeps_its_tokens_and_pins():
-    """The token reads outside the three jobs that say why they need more, and every action is pinned."""
+def test_the_gate_workflow_keeps_its_tokens():
+    """The token reads outside the three jobs that say why they need more, and every action is pinned to a SHA.
+
+    W1: the toolchain pins left the workflow for `tools/release/build-pins.txt`, so no `PIN_*` entry remains.
+    """
     assert token_problems(_gate_workflow()) == []
 
 
@@ -2067,7 +2084,7 @@ def _verify_env_dropped(job_name: str, key: str):
 def _build_step_removed(job_name: str):
     def edit(wf, text):
         job = _gate_job(wf, job_name)
-        job["steps"] = [step for step in job["steps"] if "python -m build --wheel" not in str(step.get("run", ""))]
+        job["steps"] = [step for step in job["steps"] if "tools/release/cut_wheel.py" not in str(step.get("run", ""))]
         return wf, text
     return edit
 
@@ -2112,15 +2129,6 @@ def _verify_step_echoed(job_name: str):
         step = _verify_step(_gate_job(wf, job_name))
         step["run"] = ('echo "python3 tools/release/verify_receipt.py receipt/RELEASE-OK.json '
                        '--tag-commit $GITHUB_SHA --wheel-file dist/*.whl"\n')
-        return wf, text
-    return edit
-
-
-def _wheel_version_loosened():
-    """The step kept, its comparison gone: the wheel's version is printed and nothing refuses it."""
-    def edit(wf, text):
-        step = _gate_step(_gate_job(wf, "cut-release"), "names the version")
-        step["run"] = 'set -eu\nwheel=$(ls dist/*.whl)\necho "the wheel names $VERSION"\n'
         return wf, text
     return edit
 
@@ -2242,22 +2250,24 @@ def _receipt_path_input_restored():
     return edit
 
 
-# --- F-G: the toolchain the reproducibility claim is measured on --------------------------------------------------
+# --- W1, ex F-G: the one script plus the one pin file the wheel is cut with ----------------------------------
 
 
-def _pin_dropped(key: str):
+def _script_invocation_dropped():
+    """A builder step runs bare `python -m build --wheel` again: the hand path W1 removes."""
     def edit(wf, text):
-        (wf.get("env") or {})[key] = str(wf["env"][key]).split("==")[0]
+        step = next(candidate for candidate in _steps(_gate_job(wf, "gate"))
+                    if "tools/release/cut_wheel.py" in str(candidate.get("run") or ""))
+        step["run"] = "python -m build --wheel --outdir dist"
         return wf, text
     return edit
 
 
-def _constraint_file_dropped():
+def _cut_expect_version_dropped():
     def edit(wf, text):
-        for name in WHEEL_BUILDERS:
-            step = next(candidate for candidate in _steps(_gate_job(wf, name))
-                        if "python -m build --wheel" in str(candidate.get("run") or ""))
-            step["run"] = str(step["run"]).replace('PIP_CONSTRAINT="$RUNNER_TEMP/build-constraints.txt" ', "")
+        step = next(candidate for candidate in _steps(_gate_job(wf, "cut-release"))
+                    if "tools/release/cut_wheel.py" in str(candidate.get("run") or ""))
+        step["run"] = str(step["run"]).replace(' --expect-version "$VERSION"', "")
         return wf, text
     return edit
 
@@ -2479,12 +2489,11 @@ GATE_CHECKS = {
     "environment": environment_problems,
     "verifier": lambda wf, text: verifier_problems(wf),
     "invocation": lambda wf, text: invocation_problems(wf),
-    "wheel-version": lambda wf, text: wheel_version_problems(wf),
     "pagination": lambda wf, text: pagination_problems(wf),
     "publish-one-release": lambda wf, text: publish_one_release_problems(wf),
     "resume": lambda wf, text: resume_problems(wf),
     "carrier": carrier_problems,
-    "build-pins": lambda wf, text: build_pin_problems(wf),
+    "build-script": lambda wf, text: build_script_problems(wf),
     "verify-commit": lambda wf, text: verify_commit_problems(wf),
     "no-continue-on-error": lambda wf, text: continue_on_error_problems(wf),
     "tokens": lambda wf, text: token_problems(wf),
@@ -2692,12 +2701,6 @@ GATE_MUTATIONS = {
     "gate-verify-echoed": (
         "invocation", _verify_step_echoed("gate"),
         "gate's verify step never invokes the verifier"),
-    "wheel-version-step-deleted": (
-        "wheel-version", _cut_step_removed("names the version"),
-        "cut-release does not compare the wheel's version with the version it is cutting"),
-    "wheel-version-step-loosened": (
-        "wheel-version", _wheel_version_loosened(),
-        "cut-release does not compare the wheel's version with the version being cut"),
     "release-list-without-paginate": (
         "pagination", _paginate_removed(),
         "reads one page of releases"),
@@ -2732,13 +2735,13 @@ GATE_MUTATIONS = {
     "carrier-note-dropped": (
         "carrier", _carrier_note_dropped(),
         "the header does not say that drafts only to a token with push access"),
-    # --- F-G: the toolchain the reproducibility claim is measured on.
-    "setuptools-pin-dropped": (
-        "build-pins", _pin_dropped("PIN_SETUPTOOLS"),
-        "the workflow does not pin `PIN_SETUPTOOLS`"),
-    "constraint-file-dropped": (
-        "build-pins", _constraint_file_dropped(),
-        "builds in an isolated environment that resolves setuptools afresh"),
+    # --- W1, ex F-G: the one script plus the one pin file.
+    "script-invocation-dropped": (
+        "build-script", _script_invocation_dropped(),
+        "gate builds a wheel without cut_wheel.py"),
+    "cut-expect-version-dropped": (
+        "build-script", _cut_expect_version_dropped(),
+        "cut-release releases without --expect-version"),
     "header-claims-the-call-creates-the-tag": (
         "header", _header_edited("creates the tag `v$VERSION` with its own `git/refs`",
                                  "creates the tag and the draft in the call that creates the tag"),

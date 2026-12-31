@@ -132,12 +132,12 @@
 # `gate` sets a status, `cut-release` creates a tag and a release, `publish` adds to the release and asks PyPI for
 # the identity token. No secret is stored and none is passed.
 #
-# One wheel per commit holds for one toolchain, and the toolchain is pinned in `env` below. A wheel records its
-# contents' timestamps, so `SOURCE_DATE_EPOCH` from the commit is what makes two builds of one commit one file --
-# but only while `build`, `setuptools` and `wheel` are what they were: `python -m build` creates a fresh environment
-# and resolves `setuptools` afresh on every run, so the versions are pinned, installed, and handed to the isolated
-# build as a pip constraint file as well. A build with other versions is another toolchain, may produce another
-# digest, and the receipt then refuses that wheel: which is the honest outcome, not a reproducible one.
+# One wheel per commit holds for one script plus one pin file. `tools/release/cut_wheel.py` is the only
+# supported way to cut a release wheel -- trial, gate, cut and rebuild all invoke it at the commit -- and
+# `tools/release/build-pins.txt` is the only pin source: the script installs those pins, hands them to the
+# isolated build as a pip constraint file, and sets `SOURCE_DATE_EPOCH` from the commit it builds. A pin
+# change without a script run is a no-op by construction, and a wheel cut any other way is not the commit's
+# file: the receipt refuses it, which is the honest outcome, not a reproducible one.
 
 name: release-gate
 
@@ -175,14 +175,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  # The toolchain the one-wheel-per-commit claim is made for, pinned rather than resolved (the header says why).
-  # Both build jobs install these three and hand the last two to the isolated build as a pip constraint file, so the
-  # environment `python -m build` would otherwise create from PyPI carries the same versions as the job.
-  PIN_BUILD: "build==1.2.2.post1"
-  PIN_SETUPTOOLS: "setuptools==80.9.0"
-  PIN_WHEEL: "wheel==0.45.1"
 
 concurrency:
   # Never cancelled: a status half-written, or a publish killed mid-upload, is worse than a queued run. A cut and a
@@ -248,21 +240,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
-      - name: Release gate — SOURCE_DATE_EPOCH is the commit's own timestamp
-        # The receipt names the wheel's digest before the run that builds it, so one commit must build to one file.
-        # A wheel records its contents' timestamps; taking them from the commit -- a fact of the tag, the same on
-        # every runner and every rerun -- is what makes the digest predictable rather than a fact about the clock.
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Release gate — build the wheel from this commit
         # The wheel the receipt is checked against is one this run built from the checked-out commit, with the pinned
         # toolchain: a digest the pusher states is not a measurement, and a digest from another toolchain is not this
         # commit's file.
-        run: |
-          set -eu
-          python -m pip install --disable-pip-version-check "$PIN_BUILD" "$PIN_SETUPTOOLS" "$PIN_WHEEL"
-          printf '%s\n' "$PIN_SETUPTOOLS" "$PIN_WHEEL" > "$RUNNER_TEMP/build-constraints.txt"
-          PIP_CONSTRAINT="$RUNNER_TEMP/build-constraints.txt" python -m build --wheel --outdir dist
-          ls -l dist
+        run: python3 tools/release/cut_wheel.py --commit "$GITHUB_SHA" --outdir dist --cutter gate --no-expect-version
       - name: Release gate — the receipt, by asset id or from the release that carries one
         # Two ways in, both of them an asset on a release that already exists, and one rule out: whatever arrives is
         # verified in the next step against this commit and the wheel above. Nothing is read from
@@ -418,21 +400,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: "pyproject.toml"
-      - name: Cut release — SOURCE_DATE_EPOCH is the commit's own timestamp
-        # This job builds the wheel it cuts the release with, from the commit the tag will name: the same timestamp
-        # the gate's build used, so the wheel cut is the wheel gated.
-        timeout-minutes: 2
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: Cut release — build the wheel from this commit
         # The same pinned toolchain the gate built with: a wheel from another one is another file, and the receipt
         # this job verified names the digest of this one.
         timeout-minutes: 20
-        run: |
-          set -eu
-          python -m pip install --disable-pip-version-check "$PIN_BUILD" "$PIN_SETUPTOOLS" "$PIN_WHEEL"
-          printf '%s\n' "$PIN_SETUPTOOLS" "$PIN_WHEEL" > "$RUNNER_TEMP/build-constraints.txt"
-          PIP_CONSTRAINT="$RUNNER_TEMP/build-constraints.txt" python -m build --wheel --outdir dist
-          ls -l dist
+        run: python3 tools/release/cut_wheel.py --commit "$GITHUB_SHA" --outdir dist --cutter cut-release --expect-version "$VERSION"
       - name: Cut release — the receipt, by asset id or from the release that carries one
         # Both ways in are an asset on a release that already exists, and the rule out is the same one the gate
         # states: nothing is read from `receipt/RELEASE-OK.json` in the checkout unless a step put it there, and no
@@ -494,21 +466,6 @@ jobs:
           done
           echo "no release asset certifies $commit and the wheel this run built from it." >&2
           exit 1
-      - name: Cut release — the wheel names the version being cut
-        # The wheel's version field, compared exactly: a substring test on `-$VERSION-` admits a wheel for
-        # `0.7.0-py3` beside a cut of `0.7.0`.
-        timeout-minutes: 2
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -eu
-          wheel=$(ls dist/*.whl)
-          named=$(basename "$wheel" | cut -d- -f2)
-          if [ "$named" != "$VERSION" ]; then
-            echo "the wheel $wheel names version $named and this cut is $VERSION" >&2
-            exit 1
-          fi
-          echo "the wheel names $VERSION"
       - name: Cut release — the tag and the draft this cut is about
         # The release list -- not the tag ref -- says whether this cut is new. GitHub does not create a draft
         # release's tag until the release is published, so a draft `gh release create --draft` made has no
