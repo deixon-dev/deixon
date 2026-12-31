@@ -581,6 +581,87 @@ def test_stale_install(found):
     assert not by(found, "stale-install", "pump.Pump.guarded")
 
 
+#: S01-shape constructed fixture (0.8.1 E1): the queue field is statically typed
+#: ``Queue``, so the extractor resolves the completion-half ``remove(Object)`` to its
+#: declaring interface ``java.util.Collection`` while ``peek`` stays ``java.util.Queue``.
+#: Its own tree: the shared fixture's EXPECTED/pair pins count one positive per detector.
+S01_FIXTURE_FILES = {
+    "vpump/ValuePump.java": """package vpump;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
+
+public class ValuePump {
+    private final Queue<String> slots = new ConcurrentLinkedQueue<>();
+    private final AtomicReference<String> active = new AtomicReference<>();
+
+    boolean isDone() {
+        return active.get() != null;
+    }
+
+    void place() {
+        String head = slots.peek();
+        active.compareAndSet(null, head);
+    }
+
+    void guarded() {
+        String head = slots.peek();
+        active.compareAndSet(null, head);
+        if (isDone()) {
+            slots.remove(head);
+        }
+    }
+
+    void evict(String done) {
+        slots.remove(done);
+    }
+}
+""",
+}
+
+
+def s01_line_of(rel: str, needle: str) -> int:
+    return next(i for i, line in enumerate(S01_FIXTURE_FILES[rel].splitlines(), 1) if needle in line)
+
+
+@pytest.fixture(scope="module")
+def s01_tree(tmp_path_factory):
+    root = tmp_path_factory.mktemp("rj_s01") / "tree"
+    for rel, text in S01_FIXTURE_FILES.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+@pytest.fixture(scope="module")
+def s01_raw(s01_tree):
+    return extract(s01_tree)
+
+
+@pytest.fixture(scope="module")
+def s01_found(s01_raw, s01_tree):
+    return java_patterns(s01_raw, s01_tree)
+
+
+def test_stale_install_collection_remove(s01_found, s01_raw):
+    """The S01 shape must fire: Queue-typed field, peek + CAS install, remove(Object)
+    completion half resolving to java.util.Collection. Misses pre-fix, fires post-fix."""
+    removes = [c for g in s01_raw["functions"] for c in g.get("calls", [])
+               if (c.get("method") or "") == "remove" and c.get("status") == "ext"]
+    assert removes, "fixture has no ext remove call"
+    assert {c.get("rtype") for c in removes} == {"java.util.Collection"}, (
+        "S01 shape requires the remove(Object) rtype to be exactly java.util.Collection; "
+        f"got {[c.get('rtype') for c in removes]}")
+    [p] = by(s01_found, "stale-install", "vpump.ValuePump.place")
+    assert p.line == s01_line_of("vpump/ValuePump.java", "active.compareAndSet(null, head);")
+    assert p.state == "vpump.ValuePump.active"
+    assert p.property == "lost update"
+    assert "slots.peek()" in p.evidence and "vpump.ValuePump.evict" in p.evidence
+    assert "nothing rechecks a done state" in p.evidence
+    assert not by(s01_found, "stale-install", "vpump.ValuePump.guarded")
+
+
 def test_arithmetic_retry(found):
     [p] = by(found, "arithmetic-retry", "retry.Backoff.schedule")
     assert p.line == line_of("retry/Backoff.java", "retryAt = System.currentTimeMillis() + capped;")
