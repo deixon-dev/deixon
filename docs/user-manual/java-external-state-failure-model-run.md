@@ -142,8 +142,8 @@ The spec goes to `<root>/.deixon/`, beside the module's `pom.xml`.
 
 | cfg | verdict |
 |---|---|
-| main (`MaxDrops = 1`) | **violated**, `MutualExclusion`, in 6 states: c1 takes ticket 0 and holds; c2 takes ticket 1; the partition drops 0; c2 checks, is lowest, holds — with c1's belief still set |
-| `_control` (`MaxDrops = 0`) | **clean.** Each property is shown able to fail (`MutualExclusion` by dropping `Check`'s guard); the drop action is dead, as the control intends |
+| main (`MaxDrops = 1`) | the invariant, with the failure step enabled |
+| `_control` (`MaxDrops = 0`) | the invariant, with the partition never dropping, as the control |
 
 ## 7. What it means
 
