@@ -62,8 +62,8 @@ falsify and confirm. A MUST here is a must-do. (Nothing here runs the code: stat
   its state items are declared. `functions` (dotted names, private ones included; a `#<line>` suffix is dropped)
   and `module` (the spec's name) do the same by hand. Without either the tool makes one skeleton for the whole
   bundle, a `FALSE` placeholder per exported operation: fit for a small module only. The header's last line
-  (`placeholders when last generated or merged: 4 of 5 actions are FALSE, ...`) and the reply's `placeholders`
-  count them as of the last generation or merge; `PLACEHOLDER-LINE-STALE` warns once edits move it.
+  names how many actions are still `FALSE`, and the reply's `placeholders` agrees with that count as of
+  the last generation or merge; `PLACEHOLDER-LINE-STALE` warns once edits move it.
 - The file lands in the bundle's spec directory: `<module>.tla` in the `.deixon/` directory beside the bundle's
   first package (`code/pkg/.deixon/`, or `code/pkg/sub/.deixon/` for a bundle `pkg.sub+...`), never the
   repository root's. The result's `path` names it.
