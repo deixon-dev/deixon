@@ -1089,10 +1089,6 @@ def _completion_before(calls: list[dict], listener_text: str,
     return best[1] if best else None
 
 
-def _indent(text: str) -> int:
-    return len(text) - len(text.lstrip())
-
-
 #: A local, a parameter, or a field written in Java: an optional ``final`` or ``var``, then a capitalised or generic
 #: type, a primitive, or ``var`` itself, then the name and then the token that closes a declarator. It cannot tell a
 #: local from a field, which is why its caller bounds the lines it reads (`_shadowed_receiver`).
@@ -1164,7 +1160,7 @@ def _code_only(lines: list[str], start: int, end: int) -> list[str]:
 
 
 def _shadowed_receiver(root: Path, publisher_fn: dict, receiver: str, registration: int,
-                       registration_text: str = "") -> bool:
+                       registration_text: str = "") -> bool | None:
     """Does the publisher declare a local or a parameter of the receiver's own name at or before the registration?
 
     The facts carry a state per access and no receiver: an access row is emitted for a field access and for nothing
@@ -1174,10 +1170,11 @@ def _shadowed_receiver(root: Path, publisher_fn: dict, receiver: str, registrati
     lines: a local of that name at or before the registration shadows the field, and then no row on that line is the
     registration's own read of it.
 
-    Only the publisher's block is read — the lines from the function's first line to the registration's, and of those
-    only the ones at least as deep as the registration, plus the registration's own line and the signature — since a
-    declaration further out cannot shadow the receiver the registration is called on. A receiver written as a field
-    of this object (``this.kexFuture.addListener(..)``) is not shadowed by anything, whatever a local is called, and
+    Only the publisher's block is read — the lines from the function's first line to the registration's — and every
+    line in it counts at whatever indent it sits at, since a local declared in an enclosing block is in scope at a
+    nested registration: a method-level local shadows the field for the whole method body (JLS §6.3/§14.4).
+    A receiver written as a field of this object (``this.kexFuture.addListener(..)``) is not shadowed by anything,
+    whatever a local is called, and
     neither is one on a line whose only declaration is a comment or a string (``_code_only``): reading either as a
     shadow stopped the exclusion where the row really was the registration and refused a tree that passes.
 
@@ -1188,8 +1185,8 @@ def _shadowed_receiver(root: Path, publisher_fn: dict, receiver: str, registrati
     ``Object a = x, kexFuture = y;`` only the first name follows its type, so ``kexFuture`` is not read as a shadow and
     the tree stays unshadowed. A **parenthesised lambda parameter** is the same direction again: ``_LAMBDA_PARAM``
     matches a bare name before ``->``, so ``(kexFuture) -> ...`` is not matched and its shadow is not read. A same-name
-    local declared in a block that closed before the registration, at the registration's own indent or deeper, reads
-    as a shadow and refuses the tree: fail-closed, which is the direction this reading is allowed to err in. A Java
+    local declared in a block that closed before the registration reads as a shadow at any indent and refuses
+    the tree: fail-closed, which is the direction this reading is allowed to err in. A Java
     **text block** (three double quotes opening and closing) is not blanked by ``_code_only`` — that reader knows only
     the single-character quote — so a declaration written inside one is read as code and can shadow the receiver, the
     over-strict direction: a tree that passes is refused rather than a shadow missed.
@@ -1200,13 +1197,10 @@ def _shadowed_receiver(root: Path, publisher_fn: dict, receiver: str, registrati
         return False                    # ``this.kexFuture.addListener``: the receiver is the field, not a local
     lines = _lines(root, publisher_fn.get("file") or "")
     if not lines or not 0 < registration <= len(lines):
-        return False
+        return None
     start = max(1, min(publisher_fn.get("line") or 1, registration))
     code = _code_only(lines, start, registration)
-    block = _indent(code[-1])
     for i, text in enumerate(code, start):
-        if i not in (start, registration) and _indent(text) < block:
-            continue                    # not in the registration's block: a local there cannot shadow its receiver
         for m in _DECLARATION.finditer(text):
             if m.group(1) == receiver:
                 return True
@@ -1388,102 +1382,113 @@ def from_inputs(inputs, actors: dict, *, root: str | Path, sink_line: int | None
         # that name on the line is the spin beside it (``_shadowed_receiver``).
         receiver = _registration_receiver(listener.get("text") or "")
         accesses = publisher_fn.get("accesses") or []
-        # R-02: a subscribe chain's prefix arguments and a ``Futures.`` static's subject arguments are the
-        # registration's own reads, not work beside it. Their rows leave the table here — the registration's
-        # own read of its receiver aside, which the lines below still exclude by index — so the own-read and
-        # after-access readings below are untouched, and instance verbs filter nothing.
-        if _subscribe_match(listener.get("text") or "") or _guava_gate(listener.get("text") or "") is not None:
-            drop = _subject_drop(root, publisher_file, calls, listener_idx, listener.get("text") or "",
-                                 registration, accesses, receiver,
-                                 _shadowed_receiver(root, publisher_fn, receiver, registration,
-                                                    listener.get("text") or ""))
-            accesses = [a for i, a in enumerate(accesses) if i not in drop]
-        own_read = _registration_read(accesses, registration, receiver,
-                                      shadowed=_shadowed_receiver(root, publisher_fn, receiver, registration,
-                                                                  listener.get("text") or ""))
-        after_accesses = [a for i, a in enumerate(accesses)
-                          if i != own_read and _after_the_registration(a, registration)]
-        # Whether a call can wait is a fact only where the tree's extractor names blocking calls at all. The Java
-        # extractor names none (`facts/raw.py`: ``blocking`` and ``blocks_via`` are always empty for Java), so on a
-        # Java tree this set is empty *because nothing was recorded*, not because nothing waits. Reading that
-        # emptiness as "the publisher never waits" is how this obligation passed on a publisher that awaited a
-        # future straight after registering a listener: a fact-set that cannot decide the question was counted as
-        # a fact that decided it. A call after the registration on such a tree is now a refusal.
-        named_blocking = sum(1 for f in functions.values()
-                             for b in list((f or {}).get("blocking") or []) + list((f or {}).get("blocks_via") or []))
-        blocking_recorded = named_blocking > 0
+        # Moved above the shadow check from beside the branches below: the unreadable-source refusal names it,
+        # and a second definition would add an int-slice twin site. The nearest-``if`` guard is the same here.
         where = f"line {registration} ({(listener.get('text') or '')[:70]!r})"
-        # R-02 complete-before: a completion of the registration's carrier on an earlier line — or on the
-        # registration's own line, where no order is read — voids the window, so the completion branch speaks
-        # instead of every branch that assumes a live one. An earlier-undecided registration that predates the
-        # completion keeps the undecided sentence: it may open a live window first. The clause is blanked for
-        # the branch below and restored after it, so publish-before-assign reads the clause it always read.
-        completion = _completion_before(calls, listener.get("text") or "", registration)
-        kept_undecided = undecided_clause
-        if completion is not None and not any(u[0] < completion[0] for u in earlier):
-            undecided_clause = ""
-        if undecided_clause:
+        # Read once for the two readers below: None means the publisher's source cannot be read (or the
+        # registration falls outside it), and then no read on the line can be told from the registration's own —
+        # refuse, naming the file (the null-sink P1 mirror). Past the check the local is a bool, as before.
+        shadowed = _shadowed_receiver(root, publisher_fn, receiver, registration,
+                                      listener.get("text") or "")
+        if shadowed is None:
             add("async-transport", False,
-                f"{_short(publisher)} registers {_short(writer)} as a callback at {where}, and an earlier registration "
-                f"may install it: {undecided_clause}",
-                f"a registration before line {registration} may be the one that installs {_short(writer)}, so which "
-                f"registration opens the window is not decided by these facts: {undecided_clause}")
-        elif completion is not None:
-            cline, carrier, ctext, casync = completion
-            if cline == registration:
-                add("async-transport", False,
-                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
-                    f"{carrier} is completed on the registration's own line {registration} ({ctext[:70]!r}), so "
-                    f"the callback may run inside the registration",
-                    "the carrier is completed on the registration's own line, "
-                    "so the completion may not be a later event")
-            elif casync:
-                add("async-transport", False,
-                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
-                    f"{carrier} is completed asynchronously at line {cline} ({ctext[:70]!r}) and may already be "
-                    f"completed, so the callback may run inside the registration",
-                    "the carrier may complete before the registration, so the completion may not be a later event")
-            else:
-                add("async-transport", False,
-                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
-                    f"{carrier} was already completed at line {cline} ({ctext[:70]!r}), so the callback runs "
-                    f"inside the registration",
-                    "the carrier completes before the registration, so the completion is not a later event")
-        elif waited:
-            add("async-transport", False,
-                f"{_short(publisher)} registers the callback at {where} but blocks after it "
-                f"({len(waited)} blocking call(s)): the listener may run before the registration returns",
-                "the publisher waits, so the completion is not a later event")
-        elif after_calls and not blocking_recorded:
-            made = ", ".join(f"{(c.get('text') or '').strip()[:40]!r} at line {c.get('line')}"
-                             for c in after_calls[:3])
-            more = f" and {len(after_calls) - 3} more" if len(after_calls) > 3 else ""
-            add("async-transport", False,
-                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then calls "
-                f"{made}{more}",
-                "the extractor records no blocking facts, so whether the publisher waits after the registration "
-                "cannot be decided from this tree's facts")
-        elif after_accesses:
-            touched = ", ".join(f"{_short(a.get('state') or '?')} ({a.get('rw')}) at line {a.get('line')}"
-                                for a in after_accesses[:3])
-            more = f" and {len(after_accesses) - 3} more" if len(after_accesses) > 3 else ""
-            add("async-transport", False,
-                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then works on "
-                f"{touched}{more}: work after the registration that is not a call",
-                "a loop or a wait that is not a call is recorded as a state access, and the facts cannot say "
-                "whether it waits: refusing rather than passing on work they cannot classify")
-        elif after_calls:
-            tail = (f"and the {len(after_calls)} call(s) it makes after it are none of them among the "
-                    f"{named_blocking} blocking call(s) this tree records")
-            add("async-transport", True,
-                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} {tail}, so nothing it "
-                f"does once the registration is on record is recorded as waiting")
+                f"{_short(publisher)} registers {_short(writer)} as a callback at {where}: "
+                f"the source of {publisher_file or '?'} cannot be read, "
+                "so the registration's own read cannot be told from work beside it",
+                f"the source of {publisher_file or '?'} cannot be read, so whether the publisher waits "
+                "after the registration cannot be decided from this tree's facts")
         else:
-            add("async-transport", True,
-                f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and makes no call and "
-                f"touches no state at or after it, so nothing it does once the registration is on record is recorded "
-                f"as waiting")
-        undecided_clause = kept_undecided
+            # R-02: a subscribe chain's prefix arguments and a ``Futures.`` static's subject arguments are the
+            # registration's own reads, not work beside it. Their rows leave the table here — the registration's
+            # own read of its receiver aside, which the lines below still exclude by index — so the own-read and
+            # after-access readings below are untouched, and instance verbs filter nothing.
+            if _subscribe_match(listener.get("text") or "") or _guava_gate(listener.get("text") or "") is not None:
+                drop = _subject_drop(root, publisher_file, calls, listener_idx, listener.get("text") or "",
+                                     registration, accesses, receiver, shadowed)
+                accesses = [a for i, a in enumerate(accesses) if i not in drop]
+            own_read = _registration_read(accesses, registration, receiver, shadowed=shadowed)
+            after_accesses = [a for i, a in enumerate(accesses)
+                              if i != own_read and _after_the_registration(a, registration)]
+            # Whether a call can wait is a fact only where the tree's extractor names blocking calls at all. The Java
+            # extractor names none (`facts/raw.py`: ``blocking`` and ``blocks_via`` are always empty for Java), so on a
+            # Java tree this set is empty *because nothing was recorded*, not because nothing waits. Reading that
+            # emptiness as "the publisher never waits" is how this obligation passed on a publisher that awaited a
+            # future straight after registering a listener: a fact-set that cannot decide the question was counted as
+            # a fact that decided it. A call after the registration on such a tree is now a refusal.
+            named_blocking = sum(1 for f in functions.values()
+                                 for b in list((f or {}).get("blocking") or []) + list((f or {}).get("blocks_via") or []))
+            blocking_recorded = named_blocking > 0
+            # R-02 complete-before: a completion of the registration's carrier on an earlier line — or on the
+            # registration's own line, where no order is read — voids the window, so the completion branch speaks
+            # instead of every branch that assumes a live one. An earlier-undecided registration that predates the
+            # completion keeps the undecided sentence: it may open a live window first. The clause is blanked for
+            # the branch below and restored after it, so publish-before-assign reads the clause it always read.
+            completion = _completion_before(calls, listener.get("text") or "", registration)
+            kept_undecided = undecided_clause
+            if completion is not None and not any(u[0] < completion[0] for u in earlier):
+                undecided_clause = ""
+            if undecided_clause:
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where}, and an earlier registration "
+                    f"may install it: {undecided_clause}",
+                    f"a registration before line {registration} may be the one that installs {_short(writer)}, so which "
+                    f"registration opens the window is not decided by these facts: {undecided_clause}")
+            elif completion is not None:
+                cline, carrier, ctext, casync = completion
+                if cline == registration:
+                    add("async-transport", False,
+                        f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                        f"{carrier} is completed on the registration's own line {registration} ({ctext[:70]!r}), so "
+                        f"the callback may run inside the registration",
+                        "the carrier is completed on the registration's own line, "
+                        "so the completion may not be a later event")
+                elif casync:
+                    add("async-transport", False,
+                        f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                        f"{carrier} is completed asynchronously at line {cline} ({ctext[:70]!r}) and may already be "
+                        f"completed, so the callback may run inside the registration",
+                        "the carrier may complete before the registration, so the completion may not be a later event")
+                else:
+                    add("async-transport", False,
+                        f"{_short(publisher)} registers {_short(writer)} as a callback at {where} but the carrier "
+                        f"{carrier} was already completed at line {cline} ({ctext[:70]!r}), so the callback runs "
+                        f"inside the registration",
+                        "the carrier completes before the registration, so the completion is not a later event")
+            elif waited:
+                add("async-transport", False,
+                    f"{_short(publisher)} registers the callback at {where} but blocks after it "
+                    f"({len(waited)} blocking call(s)): the listener may run before the registration returns",
+                    "the publisher waits, so the completion is not a later event")
+            elif after_calls and not blocking_recorded:
+                made = ", ".join(f"{(c.get('text') or '').strip()[:40]!r} at line {c.get('line')}"
+                                 for c in after_calls[:3])
+                more = f" and {len(after_calls) - 3} more" if len(after_calls) > 3 else ""
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then calls "
+                    f"{made}{more}",
+                    "the extractor records no blocking facts, so whether the publisher waits after the registration "
+                    "cannot be decided from this tree's facts")
+            elif after_accesses:
+                touched = ", ".join(f"{_short(a.get('state') or '?')} ({a.get('rw')}) at line {a.get('line')}"
+                                    for a in after_accesses[:3])
+                more = f" and {len(after_accesses) - 3} more" if len(after_accesses) > 3 else ""
+                add("async-transport", False,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and then works on "
+                    f"{touched}{more}: work after the registration that is not a call",
+                    "a loop or a wait that is not a call is recorded as a state access, and the facts cannot say "
+                    "whether it waits: refusing rather than passing on work they cannot classify")
+            elif after_calls:
+                tail = (f"and the {len(after_calls)} call(s) it makes after it are none of them among the "
+                        f"{named_blocking} blocking call(s) this tree records")
+                add("async-transport", True,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} {tail}, so nothing it "
+                    f"does once the registration is on record is recorded as waiting")
+            else:
+                add("async-transport", True,
+                    f"{_short(publisher)} registers {_short(writer)} as a callback at {where} and makes no call and "
+                    f"touches no state at or after it, so nothing it does once the registration is on record is recorded "
+                    f"as waiting")
+            undecided_clause = kept_undecided
 
     # -- publish-before-assign: a state the peer's path validates, written before the registration ---------
     # The fault line's read is read once, here, because two obligations are about it: the field this line uses is
