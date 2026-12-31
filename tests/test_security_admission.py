@@ -1892,7 +1892,29 @@ def test_a_tree_with_no_publication_is_not_a_publish_before_the_assign(tmp_path)
     assert got["async-transport"].passed is True, got["async-transport"].evidence
 
 
-def test_async_transport_decides_the_question_where_the_facts_name_blocking_calls():
+#: The readable publisher file the blocking-decision tables below are read against: the fail-closed shadow
+#: read refuses a publisher whose source cannot be read, so these tables — which pin the blocking branches,
+#: not the shadow — carry a file whose lines hold the registration and declare no ``future``.
+FX_PUBLISH_FILE = "fx/Publish.java"
+
+
+def _fx_publish_source(line11: str, line13: str) -> str:
+    """Fifteen lines of publisher source: the function at line 10, the registration at line 12."""
+    pad = [f"    // pad line {i}" for i in range(4, 10)]
+    return "\n".join(["public class Publish {",
+                      "    private Worker worker;",
+                      "    private Store store;",
+                      *pad,
+                      "    public void publish() {",
+                      f"        {line11}",
+                      "        future.addListener(f -> { assign(); });",
+                      f"        {line13}",
+                      "    }",
+                      "}",
+                      ""])
+
+
+def test_async_transport_decides_the_question_where_the_facts_name_blocking_calls(tmp_path):
     """The other direction, on a fact-set that can decide it: the check is not "always refuse".
 
     ``from_inputs`` reads one ``functions`` table, so the three answers are put to it directly — with a publisher
@@ -1908,7 +1930,7 @@ def test_async_transport_decides_the_question_where_the_facts_name_blocking_call
         ``blocking`` is the extractor's own reading of which calls wait. A tree that records them at all puts the
         wait before the registration in the publisher's list; the question is only ever about what comes after the
         line."""
-        publisher = {"line": 10, "calls": [
+        publisher = {"line": 10, "file": FX_PUBLISH_FILE, "calls": [
             {"line": 11, "text": "worker.join()", "status": "ext"},
             {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
             {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
@@ -1919,13 +1941,16 @@ def test_async_transport_decides_the_question_where_the_facts_name_blocking_call
                     {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
 
     actors = {"publisher": "Fx.publish", "writer": "Fx.assign"}
+    root = tmp_path / "decides"
+    (root / "fx").mkdir(parents=True)
+    (root / FX_PUBLISH_FILE).write_text(_fx_publish_source("worker.join();", 'log("registered");'))
     decided = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(blocking_after=False))),
-                                    actors, root=".")
+                                    actors, root=root)
     got = {o.id: o for o in decided}["async-transport"]
     assert got.passed is True and "are none of them among the" in got.evidence, (got.evidence, got.missing)
 
     waited = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(blocking_after=True))),
-                                   actors, root=".")
+                                   actors, root=root)
     got = {o.id: o for o in waited}["async-transport"]
     assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
 
@@ -6039,7 +6064,7 @@ def test_every_mutation_of_the_overload_rows_fails_the_named_test(row, tmp_path)
     assert verdict.bit, verdict.detail
 
 
-def test_async_transport_reads_a_call_into_a_callee_that_blocks():
+def test_async_transport_reads_a_call_into_a_callee_that_blocks(tmp_path):
     """F4: a wait reached through a helper is a wait the publisher makes.
 
     The Java extractor records no blocking row at all, so this branch is measured on the table it would read: a
@@ -6048,7 +6073,7 @@ def test_async_transport_reads_a_call_into_a_callee_that_blocks():
     from types import SimpleNamespace
 
     def tree_facts(*, via):
-        return {"Fx.publish": {"line": 10, "calls": [
+        return {"Fx.publish": {"line": 10, "file": FX_PUBLISH_FILE, "calls": [
             {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
             {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
             {"line": 13, "text": "helper()", "status": "proj", "targets": ["Fx.helper"]},
@@ -6062,13 +6087,16 @@ def test_async_transport_reads_a_call_into_a_callee_that_blocks():
                 {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
 
     actors = {"publisher": "Fx.publish", "writer": "Fx.assign"}
+    root = tmp_path / "via"
+    (root / "fx").mkdir(parents=True)
+    (root / FX_PUBLISH_FILE).write_text(_fx_publish_source("// settle the helper", "helper();"))
     quiet = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(via=False))),
-                                  actors, root=".")
+                                  actors, root=root)
     got = {o.id: o for o in quiet}["async-transport"]
     assert got.passed is True, (got.evidence, got.missing)
 
     waits = facts_mod.from_inputs(SimpleNamespace(facts=SimpleNamespace(functions=tree_facts(via=True))),
-                                 actors, root=".")
+                                 actors, root=root)
     got = {o.id: o for o in waits}["async-transport"]
     assert got.passed is False and "blocks after it" in got.evidence, (got.evidence, got.missing)
 
@@ -7531,7 +7559,7 @@ STEP_NOT_KNOWN = {"Fx.entry": {"line": 10, "calls": [
     "Fx.assign": {"line": 50, "calls": [], "accesses": []}}
 STEP_NOT_KNOWN_ACTORS = {"entry": "Fx.entry", "publisher": "Fx.publish", "writer": "Fx.assign", "sink": "Fx.sink"}
 
-BLOCKING_ON_THE_REGISTRATION_LINE = {"Fx.publish": {"line": 10, "calls": [
+BLOCKING_ON_THE_REGISTRATION_LINE = {"Fx.publish": {"line": 10, "file": FX_PUBLISH_FILE, "calls": [
     {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
     {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]}],
     # the wait is written on the registration's own line: the registration is one statement among others there
@@ -7558,7 +7586,7 @@ def test_a_caller_whose_step_the_facts_do_not_place_counts_no_read():
     assert "nothing on the path to sink reads it before the fault line" in got.missing, got.missing
 
 
-def test_a_blocking_row_on_the_registration_line_is_a_wait():
+def test_a_blocking_row_on_the_registration_line_is_a_wait(tmp_path):
     """Survivor 2: ``waited``'s ``>= registration``, on a table that puts the wait on the registration's own line.
 
     A publisher that writes ``future.get()`` and registers the listener on one line may wait after the registration
@@ -7568,9 +7596,13 @@ def test_a_blocking_row_on_the_registration_line_is_a_wait():
     ``THE_SAME_LINE_BLOCKING_READ_AS_AFTER``."""
     from types import SimpleNamespace
 
+    root = tmp_path / "same-line"
+    (root / "fx").mkdir(parents=True)
+    (root / FX_PUBLISH_FILE).write_text(
+        _fx_publish_source("// nothing before the registration", "// nothing after the registration"))
     got = {o.id: o for o in facts_mod.from_inputs(
         SimpleNamespace(facts=SimpleNamespace(functions=BLOCKING_ON_THE_REGISTRATION_LINE)),
-        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=root)}["async-transport"]
     assert got.passed is False, (got.evidence, got.missing)
     assert "blocks after it" in got.evidence, got.evidence
 
@@ -10083,7 +10115,7 @@ def _probe_a_call_into_a_callee_that_blocks_is_a_wait(module, context) -> None:
     """The named test's own assertion, on the table a blocking-aware extractor would produce."""
     from types import SimpleNamespace
 
-    functions = {"Fx.publish": {"line": 10, "calls": [
+    functions = {"Fx.publish": {"line": 10, "file": FX_PUBLISH_FILE, "calls": [
         {"line": 12, "text": "future.addListener(f -> { assign(); })", "status": "ext"},
         {"line": 12, "text": "lambda", "status": "arg", "targets": ["Fx.publish$lambda@12:31"]},
         {"line": 13, "text": "helper()", "status": "proj", "targets": ["Fx.helper"]},
@@ -10093,9 +10125,11 @@ def _probe_a_call_into_a_callee_that_blocks_is_a_wait(module, context) -> None:
         "Fx.assign": {"line": 30, "calls": [], "accesses": []},
         "Fx.publish$lambda@12:31": {"line": 12, "calls": [
             {"line": 12, "text": "assign()", "status": "proj", "targets": ["Fx.assign"]}], "accesses": []}}
+    (context.root / "fx").mkdir(parents=True, exist_ok=True)
+    (context.root / FX_PUBLISH_FILE).write_text(_fx_publish_source("// settle the helper", "helper();"))
     got = {o.id: o for o in module.from_inputs(
         SimpleNamespace(facts=SimpleNamespace(functions=functions)),
-        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=context.root)}["async-transport"]
     assert got.passed is False, (got.evidence, got.missing)
     assert "blocks after it" in got.evidence, got.evidence
 
@@ -10323,9 +10357,12 @@ def _probe_a_same_line_blocking_row_is_a_wait(module, context) -> None:
     """The named test's own assertion, on the table with the wait on the registration's own line (survivor 2)."""
     from types import SimpleNamespace
 
+    (context.root / "fx").mkdir(parents=True, exist_ok=True)
+    (context.root / FX_PUBLISH_FILE).write_text(
+        _fx_publish_source("// nothing before the registration", "// nothing after the registration"))
     got = {o.id: o for o in module.from_inputs(
         SimpleNamespace(facts=SimpleNamespace(functions=BLOCKING_ON_THE_REGISTRATION_LINE)),
-        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=".")}["async-transport"]
+        {"publisher": "Fx.publish", "writer": "Fx.assign"}, root=context.root)}["async-transport"]
     assert got.passed is False, (got.evidence, got.missing)
     assert "blocks after it" in got.evidence, got.evidence
 
@@ -10564,10 +10601,8 @@ THE_THIS_QUALIFIED_RECEIVER_SHADOWED = Mutation(
 THE_SHADOWED_RECEIVER_COUNTED = Mutation(
     name="the first read of the receiver's name on the registration's line excluded again (a shadowed receiver)",
     target="facts",
-    old=("        own_read = _registration_read(accesses, registration, receiver,\n"
-         "                                      shadowed=_shadowed_receiver(root, publisher_fn, receiver, registration,\n"
-         "                                                                  listener.get(\"text\") or \"\"))\n"),
-    new="        own_read = _registration_read(accesses, registration, receiver)\n",
+    old="            own_read = _registration_read(accesses, registration, receiver, shadowed=shadowed)\n",
+    new="            own_read = _registration_read(accesses, registration, receiver)\n",
     test="test_a_spin_on_the_receiver_on_the_registration_line_is_work_beside_it",
     probe=_probe_a_shadowed_receiver_is_work,
     note="L1: a registration called on a local of the field's name leaves no row of the field, so the exclusion takes "
@@ -10693,11 +10728,11 @@ THE_RACED_WRITE_ON_THE_LINE_PLACED_BEFORE = Mutation(
 THE_RECEIVER_EXCLUSION_WIDENED = Mutation(
     name="every access of the receiver on the registration's line excluded (the exclusion by state name)",
     target="facts",
-    old=("        after_accesses = [a for i, a in enumerate(accesses)\n"
-         "                          if i != own_read and _after_the_registration(a, registration)]\n"),
-    new=("        after_accesses = [a for a in accesses\n"
-         "                          if _after_the_registration(a, registration)\n"
-         "                          and _short(a.get(\"state\") or \"\") != receiver]\n"),
+    old=("            after_accesses = [a for i, a in enumerate(accesses)\n"
+         "                              if i != own_read and _after_the_registration(a, registration)]\n"),
+    new=("            after_accesses = [a for a in accesses\n"
+         "                              if _after_the_registration(a, registration)\n"
+         "                              and _short(a.get(\"state\") or \"\") != receiver]\n"),
     test="test_a_spin_on_the_receiver_on_the_registration_line_is_work_beside_it",
     probe=_probe_a_spin_on_the_receiver_is_work,
     note="the width the review found: by name, the spin on the receiver written on the registration's own line is "
@@ -12452,8 +12487,8 @@ R08B_THE_NO_LISTENER_EVIDENCE_UNQUALIFIED = Mutation(
 R08B_THE_ASYNC_UNDECIDED_BRANCH_DROPPED = Mutation(
     name="async-transport read off the later registration while an earlier one is undecided",
     target="facts",
-    old="        if undecided_clause:\n            add(\"async-transport\", False,\n",
-    new="        if False:\n            add(\"async-transport\", False,\n",
+    old="            if undecided_clause:\n                add(\"async-transport\", False,\n",
+    new="            if False:\n                add(\"async-transport\", False,\n",
     test="test_r08b_a_registration_past_the_bound_refuses_in_both_orders",
     probe=_probe_r08b_a_registration_past_the_bound_refuses_in_both_orders,
     note="the registration at 14 makes nothing after it, so async-transport passes on it",
@@ -13805,6 +13840,231 @@ def test_a_sink_in_an_empty_file_refuses_like_a_missing_one(tmp_path):
     assert got.passed is False, got.evidence
     assert got.evidence == NULLSINK_REFUSAL_EVIDENCE, got.evidence
     assert got.missing == NULLSINK_REFUSAL_MISSING, got.missing
+
+
+# -- an unreadable publisher source refuses, and every in-range declaration line counts (0.8.0 R-05) --
+# ``_shadowed_receiver`` read an unreadable publisher file (or a registration past its end) as unshadowed, so
+# the spin beside the registration was excluded as the registration's own and the tree passed; and its block
+# guard skipped a same-name local in an enclosing block, which JLS scope says shadows the receiver. The fix
+# refuses the unreadable shapes naming the file (the P1 mirror) and reads every declaration-like line from the
+# function's first line to the registration's, so an enclosing-block shadow refuses — and a closed sibling
+# block's local refuses too, fail-closed, pinned here as the documented cost.
+#
+# Own tree, own names (fx.Relay.* in fx/Relay.java), distinct from the researcher's, the fleet's and the
+# review's probes. Constructed inputs through from_inputs, no extractor and no JDK, so the pins run everywhere.
+R05_FILE = "fx/Relay.java"
+R05_PUBLISHER = "fx.Relay.arm"
+R05_WRITER = "fx.Relay.flush"
+R05_LAMBDA = "fx.Relay.arm$lambda"
+R05_TRACK = "relay.addListener(f -> flush())"
+#: The two pass-shaped clauses the refusal must never carry, from the branches it replaces.
+R05_PASS_SHAPES = ("makes no call", "none of them among")
+#: The refusal every unreadable shape carries: the file named in both strings, no pass-shaped clause in either.
+R05_REFUSAL_EVIDENCE = ("arm registers flush as a callback at line 6 ('relay.addListener(f -> flush())'): "
+                        "the source of fx/Relay.java cannot be read, so the registration's own read cannot be "
+                        "told from work beside it")
+R05_REFUSAL_MISSING = ("the source of fx/Relay.java cannot be read, so whether the publisher waits after the "
+                       "registration cannot be decided from this tree's facts")
+#: The empty-``file``-key twin names ``?`` where the path would stand, as P1's does.
+R05_REFUSAL_EVIDENCE_UNKNOWN = ("arm registers flush as a callback at line 6 ('relay.addListener(f -> flush())'): "
+                                "the source of ? cannot be read, so the registration's own read cannot be told "
+                                "from work beside it")
+R05_REFUSAL_MISSING_UNKNOWN = ("the source of ? cannot be read, so whether the publisher waits after the "
+                               "registration cannot be decided from this tree's facts")
+#: The after-accesses refusal the newly-read shadows pin: the spin's read, quoted as work.
+R05_SPIN_EVIDENCE = ("arm registers flush as a callback at line 6 ('relay.addListener(f -> flush())') and then "
+                     "works on relay (read) at line 6: work after the registration that is not a call")
+R05_SIBLING_EVIDENCE = ("arm registers flush as a callback at line 8 ('relay.addListener(f -> flush())') and then "
+                        "works on relay (read) at line 8: work after the registration that is not a call")
+R05_SPIN_MISSING = ("a loop or a wait that is not a call is recorded as a state access, and the facts cannot say "
+                    "whether it waits: refusing rather than passing on work they cannot classify")
+
+#: F4: a method-level local (line 4, indent 8) in scope at the nested registration (line 6, indent 12).
+R05_ENCLOSING = """public class Relay {
+    private boolean ready;
+    public void arm() {
+        Object relay;
+        if (ready) {
+            relay.addListener(f -> flush());
+        }
+    }
+}
+"""
+
+#: F5: a closed sibling block's local, out of scope at the registration but read as a shadow — fail-closed,
+#: the direction this reading is allowed to err in. Deliberately shallower than the registration, so the pin
+#: bites the guard deletion rather than the indent it sits at.
+R05_CLOSED_SIBLING = """public class Relay {
+    private boolean ready;
+    public void arm() {
+        {
+        Object relay = open();
+        }
+        if (ready) {
+            relay.addListener(f -> flush());
+        }
+    }
+}
+"""
+
+#: C1: no same-name local anywhere in range; the registration at line 5 stands nested but unshadowed.
+R05_UNSHADOWED = """public class Relay {
+    private boolean ready;
+    public void arm() {
+        if (ready) {
+            relay.addListener(f -> flush());
+        }
+    }
+}
+"""
+
+#: C2: a same-block local (line 5, indent 12) shadows the registration (line 6, indent 12), as before.
+R05_SAME_BLOCK = """public class Relay {
+    private boolean ready;
+    public void arm() {
+        if (ready) {
+            Object relay;
+            relay.addListener(f -> flush());
+        }
+    }
+}
+"""
+
+#: C3: an enclosing same-name local beside a ``this``-qualified receiver — the field, not the local.
+R05_THIS_QUALIFIED = """public class Relay {
+    private boolean ready;
+    public void arm() {
+        Object relay;
+        if (ready) {
+            this.relay.addListener(f -> flush());
+        }
+    }
+}
+"""
+
+#: F3: three lines, so the registration at line 6 falls outside the file.
+R05_SHORT = """public class Relay {
+    private boolean ready;
+}
+"""
+
+
+def _r05_functions(*, file=R05_FILE, start=3, registration=6, tracked=R05_TRACK, accesses=None):
+    """The publisher's table: the registration plus its argument on one line, reaching the writer."""
+    calls = [
+        {"line": registration, "text": tracked, "status": "ext"},
+        {"line": registration, "text": "lambda", "status": "arg", "targets": [R05_LAMBDA]},
+    ]
+    publisher = {"line": start, "calls": calls, "accesses": accesses or []}
+    if file is not None:
+        publisher["file"] = file
+    return {
+        R05_PUBLISHER: publisher,
+        R05_LAMBDA: {"line": registration, "calls": [
+            {"line": registration, "text": "flush()", "status": "proj", "targets": [R05_WRITER]}],
+            "accesses": []},
+        R05_WRITER: {"line": 30, "calls": [], "accesses": []},
+    }
+
+
+def _r05_tree(tmp_path: Path, source: str | None) -> Path:
+    """A tree whose publisher file holds ``source`` — or is never created when it is None."""
+    root = tmp_path / "shadowed"
+    (root / "fx").mkdir(parents=True, exist_ok=True)
+    if source is not None:
+        (root / R05_FILE).write_text(source)
+    return root
+
+
+def _r05_answer(root: Path, functions: dict):
+    from types import SimpleNamespace
+    inputs = SimpleNamespace(facts=SimpleNamespace(functions=functions, handoffs=lambda name: []))
+    got = {o.id: o for o in facts_mod.from_inputs(
+        inputs, {"publisher": R05_PUBLISHER, "writer": R05_WRITER}, root=root)}
+    return got["async-transport"]
+
+
+def _r05_spin(line: int) -> list[dict]:
+    """The spin beside the registration: one read of the receiver's field on that line."""
+    return [{"rw": "read", "state": "fx.Relay.relay", "line": line}]
+
+
+def test_a_publisher_whose_source_is_missing_refuses_naming_the_file(tmp_path):
+    """F1: the file is never created, so the registration's own read cannot be told from the spin — refuse."""
+    got = _r05_answer(_r05_tree(tmp_path, None), _r05_functions(accesses=_r05_spin(6)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_REFUSAL_EVIDENCE, got.evidence
+    assert got.missing == R05_REFUSAL_MISSING, got.missing
+    assert R05_FILE in got.evidence and R05_FILE in got.missing
+    for shape in R05_PASS_SHAPES:
+        assert shape not in got.evidence and shape not in got.missing, shape
+    # the empty-``file``-key twin: no path to name, so the refusal names ``?`` in both strings.
+    twin = _r05_answer(_r05_tree(tmp_path, None), _r05_functions(file="", accesses=_r05_spin(6)))
+    assert twin.passed is False, twin.evidence
+    assert twin.evidence == R05_REFUSAL_EVIDENCE_UNKNOWN, twin.evidence
+    assert twin.missing == R05_REFUSAL_MISSING_UNKNOWN, twin.missing
+
+
+def test_a_publisher_in_an_empty_file_refuses_like_a_missing_one(tmp_path):
+    """F2: present but empty is incoherent facts for a publisher with declared lines — fail closed, same strings."""
+    got = _r05_answer(_r05_tree(tmp_path, ""), _r05_functions(accesses=_r05_spin(6)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_REFUSAL_EVIDENCE, got.evidence
+    assert got.missing == R05_REFUSAL_MISSING, got.missing
+
+
+def test_a_registration_line_past_the_files_end_refuses(tmp_path):
+    """F3: line facts newer than the checkout — the registration falls outside the file, fail closed."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_SHORT), _r05_functions(accesses=_r05_spin(6)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_REFUSAL_EVIDENCE, got.evidence
+    assert got.missing == R05_REFUSAL_MISSING, got.missing
+
+
+def test_a_shadow_in_an_enclosing_block_is_read_and_refuses(tmp_path):
+    """F4: a method-level local shadows the field at a nested registration (JLS scope), so the read is the spin's."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_ENCLOSING), _r05_functions(accesses=_r05_spin(6)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_SPIN_EVIDENCE, got.evidence
+    assert got.missing == R05_SPIN_MISSING, got.missing
+
+
+def test_a_closed_sibling_block_shadowing_refuses_fail_closed(tmp_path):
+    """F5: a closed block's local is out of scope at the registration, but read as a shadow — the allowed cost."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_CLOSED_SIBLING),
+                      _r05_functions(registration=8, accesses=_r05_spin(8)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_SIBLING_EVIDENCE, got.evidence
+    assert got.missing == R05_SPIN_MISSING, got.missing
+
+
+def test_an_unshadowed_registration_in_a_readable_file_passes_byte_identical(tmp_path):
+    """C1: no same-name local and no work beside — the pass sentence, pinned to the byte."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_UNSHADOWED), _r05_functions(registration=5))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert got.evidence == ("arm registers flush as a callback at line 5 ('relay.addListener(f -> flush())') and "
+                            "makes no call and touches no state at or after it, so nothing it does once the "
+                            "registration is on record is recorded as waiting"), got.evidence
+    assert got.missing == "", got.missing
+
+
+def test_a_shadowed_registration_in_a_readable_file_refuses_byte_identical(tmp_path):
+    """C2: a same-block local shadows as before — the existing refusal, pinned to the byte."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_SAME_BLOCK), _r05_functions(accesses=_r05_spin(6)))
+    assert got.passed is False, got.evidence
+    assert got.evidence == R05_SPIN_EVIDENCE, got.evidence
+    assert got.missing == R05_SPIN_MISSING, got.missing
+
+
+def test_a_this_qualified_receiver_with_an_enclosing_local_passes(tmp_path):
+    """C3: ``this.relay`` names the field whatever a local is called — the early-out, untouched."""
+    got = _r05_answer(_r05_tree(tmp_path, R05_THIS_QUALIFIED),
+                      _r05_functions(tracked="this.relay.addListener(f -> flush())", accesses=_r05_spin(6)))
+    assert got.passed is True, (got.evidence, got.missing)
+    assert got.evidence == ("arm registers flush as a callback at line 6 ('this.relay.addListener(f -> flush())') "
+                            "and makes no call and touches no state at or after it, so nothing it does once the "
+                            "registration is on record is recorded as waiting"), got.evidence
+    assert got.missing == "", got.missing
 
 
 # -- P3 fixtures (the table and the two mutation rows sit above ``FACT_MUTATIONS``) ------------------------------
