@@ -138,19 +138,17 @@ The spec goes to `<root>/.deixon/`, beside the module's `pom.xml`.
 - **One cfg per question:** main (`MaxDrops = 1`), `_control` (`MaxDrops = 0`, `@control`: the
   partition never drops).
 
-## 6. The verdicts
+## 6. The configurations
 
-| cfg | verdict |
+| cfg | setup |
 |---|---|
 | main (`MaxDrops = 1`) | the invariant, with the failure step enabled |
 | `_control` (`MaxDrops = 0`) | the invariant, with the partition never dropping, as the control |
 
 ## 7. What it means
 
-- **The violation is a protocol shape, not a code bug.** If the server can lose a live ticket, two
-  clients believe they hold the lock. Whether it can is a question about the server's expiry
-  policy, for the person — work under the lock needs fencing (a token checked by the resource) or
-  a re-check before acting.
+- **The partition question stays with the person.** The main cfg runs with the `Drop` step
+  enabled; whether the server can lose a live ticket is answered outside the run.
 - **Still model-level, by construction.** `confirm_counterexample` gives **uncertain** on the main
   cfg, for reasons that name the boundary honestly:
   - "environment step Drop: its action names no project function (another system acting, or a
