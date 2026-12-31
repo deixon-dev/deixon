@@ -131,7 +131,7 @@ def python_tree(tmp_path):
     return str(root)
 
 
-def test_propose_slices_names_the_run_card(node_tree, python_tree, tools):
+def test_propose_slices_names_the_run_card(node_tree, python_tree, tools, admitting_pool):
     out = tools["propose_slices"].fn(root=node_tree, limit=5)
     assert out["next"] == ('read the run\'s modelling card before refining slices: '
                             'read_skill("model-slice-node"); then screen and record the choice '
@@ -142,7 +142,7 @@ def test_propose_slices_names_the_run_card(node_tree, python_tree, tools):
                             "with choose_slices (step 3)")
 
 
-def test_generate_skeleton_names_the_run_card(node_tree, tools):
+def test_generate_skeleton_names_the_run_card(node_tree, tools, admitting_pool):
     from deixon_engine.index.node import node_inputs
     from deixon_engine.mcp.server import SKELETON_NEXT_CFG_FORMS, _CADENCE_NEXT
     bundle = "+".join(node_inputs(node_tree).index.bundles[0])
