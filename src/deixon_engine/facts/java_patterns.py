@@ -400,7 +400,8 @@ def stale_installs(q) -> list[Pattern]:
     for f, g in q.r.fns.items():
         for c in g.get("calls", []):
             if (c.get("status") == "ext" and (c.get("method") or "") == "remove"
-                    and _si_queue(c.get("rtype") or "")):
+                    and (_si_queue(c.get("rtype") or "")
+                         or (c.get("rtype") or "") == "java.util.Collection")):
                 removes.setdefault(g.get("file", ""), []).append((f, c["line"]))
     for f, g in q.r.fns.items():
         peeks = [c for c in g.get("calls", [])
