@@ -23,9 +23,17 @@ def _session(**callbacks):
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
+    # the spawned server admits each tool call against the host volume's free space (17,860 MiB
+    # at the defaults); the capability round-trip is the subject, not the host's disk, so its demand
+    # is lowered the way tests/test_fresh_venv.py's _smoke_env does for its own subprocesses.
     params = StdioServerParameters(command=sys.executable, args=["-m", "deixon_engine.mcp"],
                                    env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
-                                        "DX_MEM_LIMIT_MB": "0"},
+                                        "DX_MEM_LIMIT_MB": "0",
+                                        "DX_RUN_TMP_MB": "1",
+                                        "DX_RUN_TMP_TICK": "1",
+                                        "DX_TMP_RATE_MBPS": "1",
+                                        "DX_KEPT_MB": "2",
+                                        "DX_HOST_RESERVE_MB": "1"},
                                    cwd=str(ROOT))
     return stdio_client(params), ClientSession, callbacks
 
@@ -149,7 +157,10 @@ def test_server_never_requests_sampling(tmp_path):
             async with ClientSession(read, write, sampling_callback=tripwire) as s:
                 await s.initialize()
                 await s.list_tools()
-                await s.call_tool("open_questions", {"root": str(tmp_path)})
+                out = await s.call_tool("open_questions", {"root": str(tmp_path)})
+                body = json.loads(out.content[0].text)
+                assert body == {"open": [], "next": "none open; re-run refine_done"}, \
+                    "the tripwire session called nothing: the tool was refused"
                 await s.list_prompts()
                 await s.list_resources()
     _run(go())

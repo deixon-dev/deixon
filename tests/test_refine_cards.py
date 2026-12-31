@@ -140,7 +140,7 @@ def tools():
     return build_server(prerequisite_problems=[])._tool_manager._tools
 
 
-def test_open_questions_names_the_open_kinds_cards(tmp_path, tools):
+def test_open_questions_names_the_open_kinds_cards(tmp_path, tools, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     from deixon_engine.refine.questions import QuestionLog
     note_stateless(str(tmp_path), "refine card tests run outside a run")
@@ -150,14 +150,14 @@ def test_open_questions_names_the_open_kinds_cards(tmp_path, tools):
                             '(cards: read_skill("refine-step-5"))')
 
 
-def test_open_questions_with_nothing_open_says_so(tmp_path, tools):
+def test_open_questions_with_nothing_open_says_so(tmp_path, tools, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "refine card tests run outside a run")
     out = tools["open_questions"].fn(root=str(tmp_path))
     assert out["open"] == [] and out["next"] == "none open; re-run refine_done"
 
 
-def test_refine_done_names_the_reasons_cards(tmp_path, tools):
+def test_refine_done_names_the_reasons_cards(tmp_path, tools, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     from deixon_engine.refine.questions import QuestionLog
     (tmp_path / "Store.tla").write_text(
