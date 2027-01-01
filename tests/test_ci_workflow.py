@@ -631,6 +631,46 @@ def lockstep_backstop_problems(wf: dict) -> list[str]:
     return problems
 
 
+#: The fast tier's authorship backstop: a blocking step that runs the authorship script over the push range.
+AUTHORS_STEP = "Authorship (blocking)"
+AUTHORS_SCRIPT = "tools/dev/check_authorship.py"
+AUTHORS_MISSING = "fast has no authorship backstop step"
+AUTHORS_NOT_RUN = "fast's authorship backstop does not run tools/dev/check_authorship.py"
+AUTHORS_NO_RANGE = "fast's authorship backstop does not run over the push range"
+AUTHORS_CONTINUES = "fast's authorship backstop sets continue-on-error, so a failed guard still passes the job"
+AUTHORS_CONDITIONAL = "fast's authorship backstop is conditional, so a push can miss it"
+
+
+def authorship_backstop_problems(wf: dict) -> list[str]:
+    """The fast tier must run the authorship script over the push range, unconditionally and blocking.
+
+    The step is a landing check (no agent-pattern author or committer in the pushed before..HEAD, or the pull
+    request's base..HEAD), so its presence, the script and range it runs, and its blocking force are each read
+    here: a ``continue-on-error`` or a condition lets a violation through green.
+    """
+    job = wf["jobs"].get("fast")
+    if job is None:
+        return ["no fast job"]
+    steps = job.get("steps", [])
+    names = [str(s.get("name", "")) for s in steps]
+    if AUTHORS_STEP not in names:
+        return [AUTHORS_MISSING]
+    step = steps[names.index(AUTHORS_STEP)]
+    problems = []
+    if step.get("if") is not None:
+        problems.append(AUTHORS_CONDITIONAL)
+    if _continues_on_error(step):
+        problems.append(AUTHORS_CONTINUES)
+    run = str(step.get("run", ""))
+    if AUTHORS_SCRIPT not in run:
+        problems.append(AUTHORS_NOT_RUN)
+    elif "--since" not in run or "--until" not in run:
+        problems.append(AUTHORS_NO_RANGE)
+    if not (WORKFLOW.parents[2] / AUTHORS_SCRIPT).is_file():
+        problems.append(f"fast names {AUTHORS_SCRIPT}, which does not exist")
+    return problems
+
+
 def fast_tier_problems(wf: dict) -> list[str]:
     """`fast` is the only tier a push to main, a v* tag or a pull request reaches, so a guard placed anywhere else
     runs in no gate: the weekly `full` run is skipped while the repository is private. Running in that tier is
@@ -656,6 +696,7 @@ def fast_tier_problems(wf: dict) -> list[str]:
     if _continues_on_error(job) or any(_continues_on_error(s) for s in guard_steps):
         problems.append(CONTINUE_ON_ERROR)
     problems += lockstep_backstop_problems(wf)
+    problems += authorship_backstop_problems(wf)
     return problems
 
 
@@ -857,6 +898,38 @@ def test_the_fast_tier_is_network_free_outside_its_pinned_fetches():
 def test_the_lockstep_backstop_runs_in_the_fast_tier():
     """The lockstep trailer script is a blocking fast-tier step, after the capability-map report and before tests."""
     assert lockstep_backstop_problems(_load()) == []
+
+
+def test_fast_has_authorship_step():
+    """The authorship script is a blocking, unconditional fast-tier step over the push range."""
+    assert authorship_backstop_problems(_load()) == []
+
+
+def test_the_authorship_backstop_checks_fire_on_planted_faults():
+    wf = _load()
+    steps = wf["jobs"]["fast"]["steps"]
+    steps[:] = [s for s in steps if str(s.get("name", "")) != AUTHORS_STEP]
+    assert authorship_backstop_problems(wf) == [AUTHORS_MISSING]
+
+    wf = _load()
+    step = next(s for s in wf["jobs"]["fast"]["steps"] if str(s.get("name", "")) == AUTHORS_STEP)
+    step["run"] = "echo no guard here"
+    assert authorship_backstop_problems(wf) == [AUTHORS_NOT_RUN]
+
+    wf = _load()
+    step = next(s for s in wf["jobs"]["fast"]["steps"] if str(s.get("name", "")) == AUTHORS_STEP)
+    step["run"] = f"python3 {AUTHORS_SCRIPT}"
+    assert authorship_backstop_problems(wf) == [AUTHORS_NO_RANGE]
+
+    wf = _load()
+    step = next(s for s in wf["jobs"]["fast"]["steps"] if str(s.get("name", "")) == AUTHORS_STEP)
+    step["continue-on-error"] = True
+    assert authorship_backstop_problems(wf) == [AUTHORS_CONTINUES]
+
+    wf = _load()
+    step = next(s for s in wf["jobs"]["fast"]["steps"] if str(s.get("name", "")) == AUTHORS_STEP)
+    step["if"] = "github.event_name == 'push'"
+    assert authorship_backstop_problems(wf) == [AUTHORS_CONDITIONAL]
 
 
 def test_the_skip_and_network_checks_fire_on_planted_faults():

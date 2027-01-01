@@ -131,6 +131,22 @@ jobs:
             since="HEAD~1"
           fi
           python3 tools/dev/check_lockstep_trailers.py --since "$since" --until HEAD --claims docs/claims.md
+      - name: Authorship (blocking)
+        # The authorship backstop this repository can run on its own: no commit in the push range carries an
+        # agent-pattern author or committer (#1068). Same range as the lockstep step: the pushed before..HEAD, or
+        # the pull request's base..HEAD. On a pull request this is a pre-merge refusal; on a push to main it detects
+        # after landing (the commit is already public) — the refusal there already happened or was bypassed locally.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            since="${{ github.event.pull_request.base.sha }}"
+          else
+            since="${{ github.event.before }}"
+          fi
+          since="${since:-HEAD~1}"
+          if [ "$since" = "0000000000000000000000000000000000000000" ]; then
+            since="HEAD~1"
+          fi
+          python3 tools/dev/check_authorship.py --since "$since" --until HEAD
       - name: Coordination state stays out (CLAUDE.md 3)
         run: |
           test ! -e docs/project/coordination

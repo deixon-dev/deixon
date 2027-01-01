@@ -8,3 +8,6 @@ scratch-path tools/dev/leak_check.py
 email tools/dev/leak_check.py
 # The .mailmap maps historical agent author addresses to the owner (whole file): listed addresses are the mapping source.
 email .mailmap
+# The shared authorship verdict fixture (whole file): its rows are the identities the guard judges, real
+# historical strays and passing humans alike, which the email rule would otherwise flag (#1068).
+email tests/fixtures/authorship_verdicts.txt
