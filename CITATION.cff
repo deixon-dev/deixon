@@ -1,6 +1,6 @@
 # CITATION.cff for the deixon 0.8.0 Zenodo deposit.
-# DOI below is a PLACEHOLDER: after the owner publishes this deposit on Zenodo,
-# replace it with the issued DOI (and re-verify MANIFEST if this file changes).
+# DOI below is the issued 0.8.0 deposit DOI (verified record 25873938);
+# re-verify MANIFEST if this file changes.
 cff-version: 1.2.0
 title: "deixon 0.8.0 — source deposit (paper artifact)"
 version: 0.8.0
