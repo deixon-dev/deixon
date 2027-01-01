@@ -11,7 +11,7 @@ pass|deixon-evaluator|17014638+ashitpatel@users.noreply.github.com
 pass|Jane|jane@posteo.de
 pass|Bob|bob@gmail.com
 pass|github-actions[bot]|41898282+github-actions[bot]@users.noreply.github.com
-pass|Ashit Patel|ashit_patel@yahoo.com
+pass|Ashit Patel|19800101+fixture-pass-noreply@users.noreply.github.com
 refuse|fm-drift-lander|fm-drift-lander@localhost
 refuse|fm-tailsb-lander|fm-tailsb-lander@localhost
 refuse|fm-resolver|fm-resolver@localhost
