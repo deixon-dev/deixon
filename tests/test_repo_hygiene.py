@@ -331,7 +331,8 @@ def test_the_json_report_names_the_accepted_exceptions():
     assert r.returncode == 0, r.stdout + r.stderr
     report = json.loads(r.stdout)
     assert report["unaccepted"] == []
-    assert {f["rule"] for f in report["findings"]} == {"large-file", "home-path", "scratch-path"}
+    assert {f["rule"] for f in report["findings"]} == {"large-file", "home-path", "scratch-path",
+                                                          "personal-name"}
 
 
 def test_every_allow_entry_names_a_real_exception():
