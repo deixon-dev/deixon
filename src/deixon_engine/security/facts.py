@@ -1115,10 +1115,10 @@ def _code_only(lines: list[str], start: int, end: int) -> list[str]:
 
     A line that reads ``// Object kexFuture = null;`` declares nothing, and neither does ``String s = "Object
     kexFuture;";`` — reading either as a declaration stopped the registration's own read from being excluded and
-    refused a tree that passes. Blanking keeps each line's leading whitespace, so the indent test still works on what
-    is left. The Java **text block** (three double quotes opening and closing) is not read as one string: this knows
-    the single-character quote only, so a declaration written inside a text block is not blanked and can be read as
-    code — over-strict, refusing a tree that passes, and the direction stated in ``_shadowed_receiver``.
+    refused a tree that passes. Blanking keeps one output line per input line, so every reader finds each line at
+    its own number. The Java **text block** (three double quotes opening and closing) is not read as one string:
+    this knows the single-character quote only, so a declaration written inside a text block is not blanked and can
+    be read as code — over-strict, refusing a tree that passes, and the direction stated in ``_shadowed_receiver``.
     """
     out: list[str] = []
     block = False
