@@ -1,0 +1,28 @@
+# CITATION.cff for the deixon 0.8.0 Zenodo deposit.
+# DOI below is a PLACEHOLDER: after the owner publishes this deposit on Zenodo,
+# replace it with the issued DOI (and re-verify MANIFEST if this file changes).
+cff-version: 1.2.0
+title: "deixon 0.8.0 — source deposit (paper artifact)"
+version: 0.8.0
+doi: 10.5281/zenodo.25873938
+date-released: 2027-01-01
+repository-code: "https://github.com/deixon-dev/deixon"
+repository-artifact: "https://github.com/deixon-dev/deixon/releases/tag/v0.8.0"
+commit: dec459b0595052916dd45ab5e41421d4664c2897
+authors:
+  - family-names: Patel
+    given-names: Ashit
+license: Apache-2.0
+type: software
+abstract: >-
+  Lightweight neurosymbolic verification and regression-guarding layer for
+  coding agents: small TLA+/Alloy models checked with real model checkers,
+  with every counterexample confirmed against the real source. Paper artifact
+  pinning tag v0.8.0 (commit dec459b0595052916dd45ab5e41421d4664c2897).
+keywords:
+  - formal-verification
+  - model-checking
+  - TLA-plus
+  - Alloy
+  - coding-agents
+  - neurosymbolic
