@@ -13,9 +13,6 @@
     },
     "scratch-path": {
       "tools/dev/leak_check.py": "the leak check's own generic scratch-path rule and its selftest plants; they name no real folder"
-    },
-    "commandcode": {
-      "tests/fixtures/authorship_verdicts.txt": "the shared authorship verdict fixture names a historical agent address as a pinned-miss row (#1068)"
     }
   }
 }
