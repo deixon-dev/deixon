@@ -6,3 +6,5 @@ email tests/fixtures/shop/deploy/prod/shop.yaml
 home-path tools/dev/leak_check.py
 scratch-path tools/dev/leak_check.py
 email tools/dev/leak_check.py
+# The .mailmap maps historical agent author addresses to the owner (whole file): listed addresses are the mapping source.
+email .mailmap
