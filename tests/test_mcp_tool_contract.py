@@ -49,6 +49,7 @@ healthy copy and fails on the mutant copy, and the named test is a function in t
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import inspect
 import itertools
@@ -88,6 +89,48 @@ MIN_DESCRIPTION = 40
 #: malformed fixture too.  Same pair as ``tests/test_tool_refusal_boundary.py``; the protocol
 #: test below fails if a later tool joins them without being removed here.
 ALLOWED_NO_REFUSAL = frozenset({"prerequisites", "driver_envelope_info"})
+
+#: The run pool every server child and every in-process run-opening probe in this file uses:
+#: hermetic under the calling test's tmp dir, so the admission never reads the host's volume or
+#: another process's ledger.  The product's own floor is 17,860 MiB free (see
+#: ``conftest.admitting_pool``); on a host below it every gated tool call waits out ``DX_POOL_WAIT``
+#: and then refuses ``VolumeTooFull`` — 108 of the 123 tools open a run, so one matrix burns
+#: 108 x 60 s and the gate dies.  These knobs admit at 617 MiB free (charge 296 + kept 320 +
+#: reserve 1) with the slot count and entry budget at their product values; the matrix's measured
+#: peak is 38 KiB in 60 entries, so no tool body can cross a quota here.  ``DX_POOL_WAIT`` is 0 as
+#: in ``admitting_pool``: the hermetic pool is uncontended by construction (one sequential session),
+#: so any wait would be this setup's own bug and must fail fast, not burn the gate.
+POOL_ENV = {
+    "DX_POOL_SLOTS": "6",
+    "DX_RUN_TMP_MB": "256",
+    "DX_RUN_TMP_ENTRIES": "200000",
+    "DX_RUN_TMP_TICK": "5",
+    "DX_TMP_RATE_MBPS": "8",
+    "DX_KEPT_MB": "320",
+    "DX_HOST_RESERVE_MB": "1",
+    "DX_TMP_POOL_GB": "2",
+    "DX_POOL_WAIT": "0",
+}
+
+
+def _pool_env(home: Path) -> dict[str, str]:
+    """The hermetic pool rooted at ``home``: its pool, ledger and locks, nothing of the host's."""
+    return {"DX_HOME": str(home), "DEIXON_RUN_POOL": str(home / "tmp"), **POOL_ENV}
+
+
+@contextlib.contextmanager
+def _hermetic_pool(home: Path):
+    """Run one in-process probe against the hermetic pool, restoring the host's knobs afterwards."""
+    saved = {key: os.environ.get(key) for key in ("DX_HOME", "DEIXON_RUN_POOL", *POOL_ENV)}
+    os.environ.update(_pool_env(home))
+    try:
+        yield home
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1",
                                 reason="opt-out for constrained runners")
@@ -490,10 +533,11 @@ def _refusal_problems(name: str, reply: dict) -> list[str]:
 # Protocol fixtures: one real stdio session each, results read per tool below
 # =====================================================================================================================
 
-def _server_parameters(src: Path | None = None):
+def _server_parameters(src: Path | None = None, *, home: Path):
     from mcp.client.stdio import StdioServerParameters
     return StdioServerParameters(command=sys.executable, args=["-m", "deixon_engine.mcp"],
-                                 env={**os.environ, "PYTHONPATH": str(src or SRC), "DX_MEM_LIMIT_MB": "0"},
+                                 env={**os.environ, "PYTHONPATH": str(src or SRC), "DX_MEM_LIMIT_MB": "0",
+                                      **_pool_env(home)},
                                  cwd=str(ROOT))
 
 
@@ -556,7 +600,7 @@ def _refusal_arguments(tool, fx: dict) -> dict:
     return {name: value(name, props.get(name, {})) for name in tool.parameters.get("required", [])}
 
 
-async def _call_matrix(fx: dict, arguments_for, *, person: bool) -> dict:
+async def _call_matrix(fx: dict, arguments_for, *, person: bool, home: Path) -> dict:
     from mcp.client.session import ClientSession
     from mcp.client.stdio import stdio_client
 
@@ -565,7 +609,7 @@ async def _call_matrix(fx: dict, arguments_for, *, person: bool) -> dict:
         return mt.ElicitResult(action="accept", content={"answer": "yes"})
 
     out = {"listed": [], "replies": {}}
-    async with stdio_client(_server_parameters()) as (read, write):
+    async with stdio_client(_server_parameters(home=home)) as (read, write):
         callbacks = {"elicitation_callback": answer} if person else {}
         async with ClientSession(read, write, **callbacks) as session:
             await session.initialize()
@@ -593,7 +637,10 @@ def protocol_contract(tmp_path_factory) -> dict:
     """One session lists all tools and makes one minimal valid call to each of the 123."""
     base = tmp_path_factory.mktemp("mcp-tool-contract")
     fx = _contract_fixture(base)
-    return asyncio.run(_call_matrix(fx, _minimal_arguments, person=True))
+    home = base / "pool-home"
+    out = asyncio.run(_call_matrix(fx, _minimal_arguments, person=True, home=home))
+    assert (home / "tmp" / ".pool").is_file(), "the protocol server did not use the hermetic pool"
+    return out
 
 
 @pytest.fixture(scope="module")
@@ -601,7 +648,10 @@ def protocol_refusals(tmp_path_factory) -> dict:
     """One session calls all 123 tools against one malformed fixture."""
     base = tmp_path_factory.mktemp("mcp-tool-refusal")
     fx = _refusal_fixture(base)
-    return asyncio.run(_call_matrix(fx, _refusal_arguments, person=True))
+    home = base / "pool-home"
+    out = asyncio.run(_call_matrix(fx, _refusal_arguments, person=True, home=home))
+    assert (home / "tmp" / ".pool").is_file(), "the protocol server did not use the hermetic pool"
+    return out
 
 
 # =====================================================================================================================
@@ -717,8 +767,9 @@ def _pole_tree(base: Path, *, instruction_only: bool = False) -> Path:
 
 def _pole_refusal_body(server_module, tree: Path) -> dict:
     note_stateless(str(tree), "the pole refusal test drives instruction_slices after a note_stateless")
-    server = server_module.build_server(prerequisite_problems=[])
-    result = asyncio.run(server.call_tool("instruction_slices", {"root": str(tree)}))
+    with _hermetic_pool(tree.parent / "pool-home"):
+        server = server_module.build_server(prerequisite_problems=[])
+        result = asyncio.run(server.call_tool("instruction_slices", {"root": str(tree)}))
     assert not result.is_error, f"instruction_slices answered a transport error: {result}"
     text = "".join(getattr(block, "text", "") for block in (result.content or []))
     return json.loads(text)
@@ -814,12 +865,13 @@ def _probe_refusal_floor(row: dict, source_text: str, workspace: Path) -> None:
         state = root / ".deixon" / "stateless.json"
         state.parent.mkdir(parents=True, exist_ok=True)
         state.symlink_to(root / "no-such-dir" / "target")  # writing the bypass raises FileNotFoundError
-        server = module.build_server(prerequisite_problems=[])
-        try:
-            result = asyncio.run(server.call_tool("note_stateless",
-                                                   {"root": str(root), "reason": "floor probe"}))
-        except BaseException as exc:  # noqa: BLE001
-            raise AssertionError(f"{row['test']} stayed green: refusal escaped as {type(exc).__name__}: {exc}")
+        with _hermetic_pool(workspace / "pool-home"):
+            server = module.build_server(prerequisite_problems=[])
+            try:
+                result = asyncio.run(server.call_tool("note_stateless",
+                                                       {"root": str(root), "reason": "floor probe"}))
+            except BaseException as exc:  # noqa: BLE001
+                raise AssertionError(f"{row['test']} stayed green: refusal escaped as {type(exc).__name__}: {exc}")
         text = "".join(getattr(block, "text", "") for block in (result.content or []))
         body = json.loads(text)
         assert body.get("refused"), f"{row['test']} stayed green: no refusal body: {body}"
