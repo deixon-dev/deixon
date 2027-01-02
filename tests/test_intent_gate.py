@@ -36,14 +36,14 @@ def _rewrite(intent: Path, mutate) -> dict:
     return rec
 
 
-def test_gate_change_refuses_an_intent_with_no_refine_run_on_record(tmp_path, tools):
+def test_gate_change_refuses_an_intent_with_no_refine_run_on_record(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     out = _gate(tools, args)
     assert out["refused"] == "IntentUnrefined", out
     assert "refine_intent" in out["reason"], out
 
 
-def test_gate_change_proceeds_after_refine_intent_even_when_not_done(tmp_path, tools):
+def test_gate_change_proceeds_after_refine_intent_even_when_not_done(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     refined = _refine(tools, args["root"], args["intent_path"])
     assert refined["done"] is False      # no model: the checker kinds never ran, yet the run counts
@@ -51,7 +51,7 @@ def test_gate_change_proceeds_after_refine_intent_even_when_not_done(tmp_path, t
     assert out["verdict"] == "PASS", out
 
 
-def test_an_edit_to_an_items_text_reopens_the_gate(tmp_path, tools):
+def test_an_edit_to_an_items_text_reopens_the_gate(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     _refine(tools, args["root"], args["intent_path"])
     assert _gate(tools, args)["verdict"] == "PASS"
@@ -60,7 +60,7 @@ def test_an_edit_to_an_items_text_reopens_the_gate(tmp_path, tools):
     assert out["refused"] == "IntentUnrefined", out
 
 
-def test_a_kind_flip_reopens_the_gate(tmp_path, tools):
+def test_a_kind_flip_reopens_the_gate(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     _refine(tools, args["root"], args["intent_path"])
     assert _gate(tools, args)["verdict"] == "PASS"
@@ -69,7 +69,7 @@ def test_a_kind_flip_reopens_the_gate(tmp_path, tools):
     assert out["refused"] == "IntentUnrefined", out
 
 
-def test_recording_an_acceptance_does_not_reopen_the_gate(tmp_path, tools):
+def test_recording_an_acceptance_does_not_reopen_the_gate(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     _refine(tools, args["root"], args["intent_path"])
     assert _gate(tools, args)["verdict"] == "PASS"
@@ -82,7 +82,7 @@ def test_recording_an_acceptance_does_not_reopen_the_gate(tmp_path, tools):
     assert "refused" not in out, out
 
 
-def test_a_whitespace_only_reformat_does_not_reopen_the_gate(tmp_path, tools):
+def test_a_whitespace_only_reformat_does_not_reopen_the_gate(tmp_path, tools, admitting_pool):
     args = _gate_files(tmp_path)
     _refine(tools, args["root"], args["intent_path"])
     assert _gate(tools, args)["verdict"] == "PASS"

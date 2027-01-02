@@ -54,7 +54,7 @@ def _key_file(tmp_path, monkeypatch, content="sk-test"):
     monkeypatch.setenv(jd.KEY_ENV, str(tmp_path / "k.key"))
 
 
-def test_setup_status_reports_backends_choice_and_guide(tmp_path):
+def test_setup_status_reports_backends_choice_and_guide(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path)})
     assert out["status"] == "setup-status"
@@ -70,7 +70,7 @@ def test_setup_status_reports_backends_choice_and_guide(tmp_path):
     assert "action" in out["next"] and "enable" in out["next"]
 
 
-def test_setup_status_survives_a_malformed_policy(tmp_path):
+def test_setup_status_survives_a_malformed_policy(tmp_path, admitting_pool):
     (tmp_path / ".deixon").mkdir()
     (tmp_path / ".deixon" / "policy.yaml").write_text("judge: [1, 2]\n")
     server = build_server(prerequisite_problems=[])
@@ -86,21 +86,21 @@ def test_setup_status_works_headless(tmp_path):
     assert out["status"] == "setup-status"
 
 
-def test_judge_status_reports_backend_status(tmp_path):
+def test_judge_status_reports_backend_status(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_status", {"root": str(tmp_path)})
     assert set(out["backend_status"]) == {"api", "command", "hand-back"}
     assert out["backend_status"]["command"]["configured"] is False
 
 
-def test_enable_needs_a_key_first_and_asks_nothing(tmp_path):
+def test_enable_needs_a_key_first_and_asks_nothing(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
                 elicit=_typed())     # empty queue: any elicitation attempt fails loudly
     assert out["status"] == "need_key" and "anthropic" in out["guide"]["key_steps"]
 
 
-def test_enable_writes_the_choice_after_a_probe(tmp_path, monkeypatch):
+def test_enable_writes_the_choice_after_a_probe(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch)
     _key_file(tmp_path, monkeypatch)
@@ -117,7 +117,7 @@ def test_enable_writes_the_choice_after_a_probe(tmp_path, monkeypatch):
     assert len(recs) == 1 and json.loads(recs[0])["prompt_version"] == "judge-probe-v1"
 
 
-def test_enable_includes_a_configured_command(tmp_path, monkeypatch):
+def test_enable_includes_a_configured_command(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch)
     _key_file(tmp_path, monkeypatch)
@@ -129,7 +129,7 @@ def test_enable_includes_a_configured_command(tmp_path, monkeypatch):
     assert load_policy(tmp_path).judge.backends == ("api", "command", "hand-back")
 
 
-def test_enable_decline_writes_nothing(tmp_path, monkeypatch):
+def test_enable_decline_writes_nothing(tmp_path, monkeypatch, admitting_pool):
     _key_file(tmp_path, monkeypatch)
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"},
@@ -139,7 +139,7 @@ def test_enable_decline_writes_nothing(tmp_path, monkeypatch):
     assert not (tmp_path / ".deixon" / "judge.jsonl").exists()
 
 
-def test_enable_probe_failure_writes_nothing_and_scrubs_the_key(tmp_path, monkeypatch):
+def test_enable_probe_failure_writes_nothing_and_scrubs_the_key(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _key_file(tmp_path, monkeypatch, "sk-live-9x-reject-me")
     _stub_litellm(monkeypatch, script=[Exception("key sk-live-9x-reject-me rejected")])
@@ -151,7 +151,7 @@ def test_enable_probe_failure_writes_nothing_and_scrubs_the_key(tmp_path, monkey
     assert not load_policy(tmp_path).judge.chosen
 
 
-def test_enable_reasks_a_bad_budget(tmp_path, monkeypatch):
+def test_enable_reasks_a_bad_budget(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch)
     _key_file(tmp_path, monkeypatch)
@@ -162,20 +162,20 @@ def test_enable_reasks_a_bad_budget(tmp_path, monkeypatch):
     assert load_policy(tmp_path).judge.budget_tokens == 7000
 
 
-def test_unknown_action_is_unusable(tmp_path):
+def test_unknown_action_is_unusable(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "frobnicate"})
     assert out["status"] == "unusable" and "frobnicate" in out["reason"]
 
 
-def test_enable_without_elicitation_points_at_the_answers_file(tmp_path, monkeypatch):
+def test_enable_without_elicitation_points_at_the_answers_file(tmp_path, monkeypatch, admitting_pool):
     _key_file(tmp_path, monkeypatch)
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_setup", {"root": str(tmp_path), "action": "enable"})
     assert out["status"] == "unusable" and "answers.yaml" in out["reason"]
 
 
-def test_enable_records_the_uncalibrated_override_when_allowed(tmp_path, monkeypatch):
+def test_enable_records_the_uncalibrated_override_when_allowed(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch)
     _key_file(tmp_path, monkeypatch)
@@ -196,7 +196,7 @@ def _enable_for_tryout(server, tmp_path):
                  elicit=_typed("anthropic", "claude-x", "50000", "no"))
 
 
-def test_tryout_reports_per_check_results_and_records_them(tmp_path, monkeypatch):
+def test_tryout_reports_per_check_results_and_records_them(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch, script=[_ok('{"ok": true}'), _ok('{"items": []}'),
                                          _ok('{"larger": 12}')])
@@ -212,7 +212,7 @@ def test_tryout_reports_per_check_results_and_records_them(tmp_path, monkeypatch
                                                   "judge-tryout-reason-v1"]
 
 
-def test_tryout_failure_advises_and_never_unconfigures(tmp_path, monkeypatch):
+def test_tryout_failure_advises_and_never_unconfigures(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     bad = _ok("sure, whatever you say")
     _stub_litellm(monkeypatch, script=[_ok('{"ok": true}')] + [dict(bad) for _ in range(6)])
@@ -225,7 +225,7 @@ def test_tryout_failure_advises_and_never_unconfigures(tmp_path, monkeypatch):
     assert load_policy(tmp_path).judge.enabled is True   # advice only: the choice stands
 
 
-def test_tryout_names_the_budget_when_accounting_refuses(tmp_path, monkeypatch):
+def test_tryout_names_the_budget_when_accounting_refuses(tmp_path, monkeypatch, admitting_pool):
     from test_judge import _stub_litellm
     _stub_litellm(monkeypatch, script=[_ok('{"ok": true}')])
     _key_file(tmp_path, monkeypatch)
@@ -237,7 +237,7 @@ def test_tryout_names_the_budget_when_accounting_refuses(tmp_path, monkeypatch):
     assert out["passed"] == 0 and "over-budget refusals, not model failures" in out["advice"]
 
 
-def test_tryout_needs_a_recorded_api_choice_and_a_key(tmp_path, monkeypatch):
+def test_tryout_needs_a_recorded_api_choice_and_a_key(tmp_path, monkeypatch, admitting_pool):
     from deixon_engine.survey.policy import write_judge
     from test_judge_policy import DECIDED
     server = build_server(prerequisite_problems=[])

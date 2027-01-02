@@ -204,7 +204,7 @@ def test_headless_records_the_files_f4_f5_answers_and_refuses_without_one(tmp_pa
     assert stored["failure:sigterm"]["answer"] == "drain"
 
 
-def test_elicited_f4_f5_answers_use_their_schemas_and_win_over_the_file(tmp_path):
+def test_elicited_f4_f5_answers_use_their_schemas_and_win_over_the_file(tmp_path, admitting_pool):
     root = _pkg(tmp_path)
     seen = {}
 
@@ -232,7 +232,7 @@ def test_elicited_f4_f5_answers_use_their_schemas_and_win_over_the_file(tmp_path
     assert _qa(root).all()["progress:ppkg.pool.Pool.close"]["answer"]["within_s"] == 5.0
 
 
-def test_temporal_questions_lists_waits_and_guesses_failures(tmp_path):
+def test_temporal_questions_lists_waits_and_guesses_failures(tmp_path, admitting_pool):
     root = _pkg(tmp_path)
     (root / "ppkg" / "procs.py").write_text("import multiprocessing\n\n\ndef start():\n    "
                                             "multiprocessing.Process(target=print).start()\n")
@@ -253,7 +253,7 @@ def test_temporal_questions_lists_waits_and_guesses_failures(tmp_path):
 
 # ------------------------------------------------------------------------------------------ skeleton
 
-def test_no_answers_leave_the_skeleton_byte_identical(tmp_path):
+def test_no_answers_leave_the_skeleton_byte_identical(tmp_path, admitting_pool):
     root = _pkg(tmp_path)
     base = _gen(root).text
     assert "Fairness ==" not in base and "F4" not in base and "F5" not in base
@@ -331,7 +331,7 @@ def test_a_dotted_tail_matches_only_on_a_name_boundary(tmp_path):
                                                                          "within_s": None})}).text
 
 
-def test_the_tool_builds_the_scaffold_from_the_file_and_from_elicited_answers(tmp_path):
+def test_the_tool_builds_the_scaffold_from_the_file_and_from_elicited_answers(tmp_path, admitting_pool):
     root = _pkg(tmp_path)
     gs = _tool("generate_skeleton")
     _file(root, ANSWERS)

@@ -147,7 +147,7 @@ def _typed(*answers):
     return elicit
 
 
-def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path):
+def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path, admitting_pool):
     (tmp_path / "logs").mkdir()                                    # observation paths must exist
     (tmp_path / "logs" / "a.jsonl").write_text("")
     (tmp_path / "logs" / "b.jsonl").write_text("")
@@ -176,7 +176,7 @@ def test_the_headless_client_cannot_choose_for_the_person(tmp_path):
     assert out["status"] == "unchosen" and out["recorded_as_open"] is True, out
 
 
-def test_the_reproduce_tools_refuse_to_run_code_without_a_choice(tmp_path):
+def test_the_reproduce_tools_refuse_to_run_code_without_a_choice(tmp_path, admitting_pool):
     from test_defects_compose_repro import _tool
     from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "counterapp"
