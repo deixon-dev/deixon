@@ -61,7 +61,8 @@ def test_tool_allow_copy_matches_evals_original():
         "the evals original no longer documents the tool copy; the entries below compare against an unknown contract"
     mine = _entry_lines((ROOT / "tools" / "dev" / "leak-allow.txt").read_text())
     theirs = _entry_lines(orig_text)
+    drifted = [f"  copy-only: {ln}" for ln in mine if ln not in theirs]
+    drifted += [f"  original-only: {ln}" for ln in theirs if ln not in mine]
     assert mine == theirs, (
         "tools/dev/leak-allow.txt drifted from the evals original (entry lines must match exactly):\n"
-        + "\n".join(f"  copy-only: {ln}" for ln in mine if ln not in theirs)
-        + "\n".join(f"  original-only: {ln}" for ln in theirs if ln not in mine))
+        + "\n".join(drifted))
