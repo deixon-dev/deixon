@@ -18,8 +18,9 @@ repository holds no deny list. They are spelled from parts below, which keeps th
 scanned at push time -- from adding a new literal occurrence of one to its prose: the assembly buys exactly
 that, and no more. It does not make the tree publish no private layout: ``.github/workflows/ci.yml`` already
 carries one of them literally, on the line that asserts the private directory is absent, and the scan passes
-over that line because its caller's allow list accepts it, not because of an entry in
-``tools/dev/leak-allow.txt``.
+over that line because its caller's allow list accepts it. Both allow copies carry that entry now -- the tool
+copy mirrors the evals original entry for entry (``tests/test_leak_check.py``) -- and the push's scan reads
+the evals one.
 
 Rule 12: ``FIXTURES`` builds the cases this gate is measured on and ``MUTATIONS`` replays each line its verdict
 rests on -- the node list, the ast read, the file set, the tokens, the case flag and the match -- so the claims
@@ -152,21 +153,21 @@ def test_the_gate_is_reading_the_tree_it_guards():
     assert any(text.strip() for _, text in prose_of(blend)), "no docstring was read from the blend module"
 
 
-def test_the_ci_absence_assertion_is_out_of_scope_without_an_allow_entry():
+def test_the_ci_absence_assertion_is_out_of_scope():
     """The exemption is structural, not a list: the workflow that asserts the private directory is absent is
-    not in the gate's file set, so no line of it can be read as a citation -- and nothing is allow-listed to
-    hide a citation in a file that is read."""
+    not in the gate's file set, so no line of it can be read as a citation -- and the tool copy accepts no
+    workflow line except the absence assertion itself, mirrored from the evals original."""
     workflow = ROOT / ".github" / "workflows" / "ci.yml"
     text = workflow.read_text(encoding="utf-8")
     assert any(token in text for token in PRIVATE), \
         "the workflow names no private path any more: the case this gate exists for is gone"
     assert workflow not in prose_files(ROOT)
-    # `workflow not in the file set` is only half the claim its name makes: the other half is that the scan's
-    # caller accepts that line rather than this repository's allow list. An entry here would hide the very
-    # citation the gate is built around, and would be the allow-list-of-lines this file argues against.
+    # The tool copy mirrors the evals original entry for entry (tests/test_leak_check.py), so it carries the
+    # caller's pin of the absence-assertion line too. What it must never carry is a bare whole-file entry for
+    # the workflow: that would hide any citation, and would be the allow-list-of-lines this file argues against.
     allow = (ROOT / "tools" / "dev" / "leak-allow.txt").read_text(encoding="utf-8").splitlines()
-    assert not [line for line in allow if ".github/workflows/ci.yml" in line], \
-        "an allow entry names the workflow: its exemption is the caller's, not a line here"
+    assert not [line for line in allow if line.strip() == "deny .github/workflows/ci.yml"], \
+        "a whole-file entry for the workflow would hide any citation: only the mirrored pin may name it"
 
 
 # ----------------------------------------------------------------------------------------- the fixtures

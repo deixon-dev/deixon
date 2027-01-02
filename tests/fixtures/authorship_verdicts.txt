@@ -1,0 +1,40 @@
+# The shared authorship verdict fixture (#1068, T4): identity -> verdict rows BOTH suites drive,
+# so the tool CI checker's copied pattern table cannot drift from gov tools/authorship.py (the one home).
+# A change to either reader lands with the other, or the drift pin fails.
+# Format: pass|Name|email | refuse|Name|email | exit|<checker>|<case>|<code>.
+# C10: the empty-range exits differ by design (gov range passes, the CI checker cannot measure) and both
+# rows are encoded here so the drift pin cannot fail on the deliberate difference.
+exit|gov-range|empty|0
+exit|ci-checker|empty|2
+pass|Ashit Patel|17014638+ashitpatel@users.noreply.github.com
+pass|deixon-evaluator|17014638+ashitpatel@users.noreply.github.com
+pass|Jane|jane@posteo.de
+pass|Bob|bob@gmail.com
+pass|github-actions[bot]|41898282+github-actions[bot]@users.noreply.github.com
+pass|Ashit Patel|19800101+fixture-pass-noreply@users.noreply.github.com
+refuse|fm-drift-lander|fm-drift-lander@localhost
+refuse|fm-tailsb-lander|fm-tailsb-lander@localhost
+refuse|fm-resolver|fm-resolver@localhost
+refuse|fm-s5-build|fm-s5-build@local
+refuse|fm-bdrop-build|fm-bdrop-build@local
+refuse|fm-r08a|fm@deixon.local
+refuse|fm|fm@deixon.local
+refuse|fleet-worker|fleet-worker@local
+refuse|deixon|dev@deixon.example
+refuse|filing-seat|filing-seat@local
+refuse|fleet-builder|fleet-builder@example.com
+refuse|reviewer|reviewer@deixon.local
+refuse|fm-push-worker|fm-push-worker@local
+refuse|fleet-worker|fleet-worker@example.com
+refuse|fleet|fleet@local
+refuse|fleet-manager|fleet-manager@example.invalid
+refuse|fm-trial-recorder|fm-trial-recorder@localhost
+refuse|evaluator|evaluator@local
+refuse|c3e9|c3e9@deixon.local
+refuse|twin-carry|twin-carry@local
+refuse|PUB1|pub1@example.invalid
+refuse|FM-X|FM-X@LOCAL
+refuse|fm-x|fm-x@Localhost.
+refuse|Fleet-Builder|fleet-builder@EXAMPLE.com
+refuse|bot-x|bot-x@posteo.de
+pass|FM|someone@gmail.com

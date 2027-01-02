@@ -1,4 +1,6 @@
 # Accepted leak-check hits (rule path[:line], or rule path ~ snippet).
+# A copy of the evals original: the entry lines below must match its entry lines exactly (same lines, same
+# order; comments may differ), checked by tests/test_leak_check.py. Edit both sides together.
 # Fake connection-string addresses in a deployment fixture (no real host, no password).
 email tests/fixtures/shop/config/prod/database.yaml
 email tests/fixtures/shop/deploy/prod/shop.yaml
@@ -6,5 +8,14 @@ email tests/fixtures/shop/deploy/prod/shop.yaml
 home-path tools/dev/leak_check.py
 scratch-path tools/dev/leak_check.py
 email tools/dev/leak_check.py
+# The CI guard step must name the pattern it guards (it fails if that state appears). Content-pinned (not :LINE)
+# so edits above the guard don't re-trip the scan.
+deny .github/workflows/ci.yml ~ test ! -e docs/project/coordination
 # The .mailmap maps historical agent author addresses to the owner (whole file): listed addresses are the mapping source.
 email .mailmap
+# This file quotes the guarded pattern, so the private scan flags this file too; accept the whole file for the
+# deny rule (a :LINE or ~ snippet pin would name the pattern a second time, or drift when entries move).
+deny tools/dev/leak-allow.txt
+# The shared authorship verdict fixture (whole file): its rows are the identities the guard judges,
+# fictitious strays and passing humans alike, which the email rule would otherwise flag (#1068; PII reworked, #1122).
+email tests/fixtures/authorship_verdicts.txt
