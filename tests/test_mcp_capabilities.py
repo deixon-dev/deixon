@@ -18,14 +18,34 @@ ROOT = Path(__file__).resolve().parents[1]
 
 pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1", reason="opt-out for constrained runners")
 
+#: The hermetic run pool, same numbers as ``tests/test_mcp_tool_contract.py::POOL_ENV`` (see its
+#: comment for the why): every server child admits against a fixture-local pool, so a host below
+#: the product's 17,860 MiB floor answers ``VolumeTooFull`` here no more than it does there.
+POOL_ENV = {
+    "DX_POOL_SLOTS": "6",
+    "DX_RUN_TMP_MB": "256",
+    "DX_RUN_TMP_ENTRIES": "200000",
+    "DX_RUN_TMP_TICK": "5",
+    "DX_TMP_RATE_MBPS": "8",
+    "DX_KEPT_MB": "320",
+    "DX_HOST_RESERVE_MB": "1",
+    "DX_TMP_POOL_GB": "2",
+    "DX_POOL_WAIT": "0",
+}
 
-def _session(**callbacks):
+
+def _pool_env(home: Path) -> dict[str, str]:
+    """The hermetic pool rooted at ``home``: its pool, ledger and locks, nothing of the host's."""
+    return {"DX_HOME": str(home), "DEIXON_RUN_POOL": str(home / "tmp"), **POOL_ENV}
+
+
+def _session(home: Path, **callbacks):
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     params = StdioServerParameters(command=sys.executable, args=["-m", "deixon_engine.mcp"],
                                    env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
-                                        "DX_MEM_LIMIT_MB": "0"},
+                                        "DX_MEM_LIMIT_MB": "0", **_pool_env(home)},
                                    cwd=str(ROOT))
     return stdio_client(params), ClientSession, callbacks
 
@@ -39,7 +59,7 @@ def test_tools_list_and_call(tmp_path):
     note_stateless(str(tmp_path), "capability tests run outside a run")
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write) as s:
                 await s.initialize()
@@ -60,7 +80,7 @@ def test_async_tool_completes(tmp_path):
                                       property="P", catalogue="data-consistency")["index"]
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write) as s:
                 await s.initialize()
@@ -72,12 +92,12 @@ def test_async_tool_completes(tmp_path):
     assert _run(go())["withdrawn"]["withdraws"] == idx
 
 
-def test_prompts_list_and_get():
+def test_prompts_list_and_get(tmp_path):
     from test_mcp_skills import SHIPPED
     from deixon_engine.mcp.skills import skill_text
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write) as s:
                 await s.initialize()
@@ -89,11 +109,11 @@ def test_prompts_list_and_get():
     assert got == skill_text("review-diff")
 
 
-def test_resources_list_and_read():
+def test_resources_list_and_read(tmp_path):
     from test_mcp_skills import SHIPPED, SKILLS_DIR
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write) as s:
                 await s.initialize()
@@ -119,7 +139,7 @@ def test_elicitation_round_trip(tmp_path):
         return mt.ElicitResult(action="accept", content={"answer": "yes, shared"})
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write, elicitation_callback=person) as s:
                 await s.initialize()
@@ -144,7 +164,7 @@ def test_server_never_requests_sampling(tmp_path):
         raise RuntimeError("server requested sampling")
 
     async def go():
-        make_client, ClientSession, _ = _session()
+        make_client, ClientSession, _ = _session(tmp_path / "pool-home")
         async with make_client as (read, write):
             async with ClientSession(read, write, sampling_callback=tripwire) as s:
                 await s.initialize()
