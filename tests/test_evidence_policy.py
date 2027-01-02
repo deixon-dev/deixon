@@ -147,7 +147,7 @@ def _typed(*answers):
     return elicit
 
 
-def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path):
+def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path, admitting_pool):
     (tmp_path / "logs").mkdir()                                    # observation paths must exist
     (tmp_path / "logs" / "a.jsonl").write_text("")
     (tmp_path / "logs" / "b.jsonl").write_text("")
@@ -168,7 +168,7 @@ def test_the_person_chooses_the_evidence_policy_by_elicitation(tmp_path):
     assert ev.decided_by["action"] == "accept" and ev.decided_by["request_id"]
 
 
-def test_the_headless_client_cannot_choose_for_the_person(tmp_path):
+def test_the_headless_client_cannot_choose_for_the_person(tmp_path, admitting_pool):
     from deixon_engine.mcp.headless import call_tool
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "evidence tests run outside a run")

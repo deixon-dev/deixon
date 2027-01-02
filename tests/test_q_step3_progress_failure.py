@@ -204,7 +204,7 @@ def test_headless_records_the_files_f4_f5_answers_and_refuses_without_one(tmp_pa
     assert stored["failure:sigterm"]["answer"] == "drain"
 
 
-def test_elicited_f4_f5_answers_use_their_schemas_and_win_over_the_file(tmp_path):
+def test_elicited_f4_f5_answers_use_their_schemas_and_win_over_the_file(tmp_path, admitting_pool):
     root = _pkg(tmp_path)
     seen = {}
 

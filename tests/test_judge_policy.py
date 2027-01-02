@@ -173,7 +173,7 @@ def _typed(*answers):
     return elicit
 
 
-def test_the_person_chooses_by_elicitation(tmp_path):
+def test_the_person_chooses_by_elicitation(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     no_client = _call(server, "choose_judge", {"root": str(tmp_path)})
     assert no_client["status"] == "unchosen" and "elicitation" in no_client["reason"]
@@ -185,7 +185,7 @@ def test_the_person_chooses_by_elicitation(tmp_path):
     assert j.decided_by["action"] == "accept" and j.decided_by["request_id"]
 
 
-def test_a_no_is_recorded_and_never_asked_again(tmp_path):
+def test_a_no_is_recorded_and_never_asked_again(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "choose_judge", {"root": str(tmp_path)}, elicit=_typed("no"))
     assert out["status"] == "chosen"
@@ -195,7 +195,7 @@ def test_a_no_is_recorded_and_never_asked_again(tmp_path):
     assert again["status"] == "chosen" and again["already_chosen"] is True
 
 
-def test_a_decline_records_hand_back_and_never_asks_again(tmp_path):
+def test_a_decline_records_hand_back_and_never_asks_again(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     out = _call(server, "choose_judge", {"root": str(tmp_path)}, elicit=_answer(None, "decline"))
     assert out["status"] == "chosen"
@@ -203,7 +203,7 @@ def test_a_decline_records_hand_back_and_never_asks_again(tmp_path):
     assert j.chosen and not j.enabled and j.decided_by["action"] == "decline"
 
 
-def test_an_unanswered_judge_question_lists_as_open_until_answered(tmp_path):
+def test_an_unanswered_judge_question_lists_as_open_until_answered(tmp_path, admitting_pool):
     server = build_server(prerequisite_problems=[])
     _call(server, "choose_judge", {"root": str(tmp_path)})   # no client: refused, recorded
     open_q = _call(server, "open_questions", {"root": str(tmp_path)})

@@ -474,7 +474,7 @@ def _call(server, tool, args, *, elicit=None):
     return json.loads(asyncio.run(go()).content[0].text)
 
 
-def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmation(app, tmp_path):
+def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmation(app, tmp_path, admitting_pool):
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
     from deixon_engine.refine.begin import note_stateless
@@ -503,7 +503,7 @@ def test_the_tool_confirms_under_a_static_only_policy_and_records_the_confirmati
     assert out["finding_kind"].startswith("model-level finding")
 
 
-def test_confirm_refuses_todo_marked_unclassified(app, tmp_path):
+def test_confirm_refuses_todo_marked_unclassified(app, tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
@@ -518,7 +518,7 @@ def test_confirm_refuses_todo_marked_unclassified(app, tmp_path):
     assert out["refused"] == "ClassificationRefused" and "TODO-marked" in out["reason"], out
 
 
-def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path):
+def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
@@ -549,7 +549,7 @@ def test_a_composition_counterexample_is_confirmed_through_its_tool(tmp_path):
     assert not [m for m in sys.modules if m == "counterapp" or m.startswith("counterapp.")]
 
 
-def test_sharing_answers_come_only_from_the_person(app, tmp_path):
+def test_sharing_answers_come_only_from_the_person(app, tmp_path, admitting_pool):
     root = tmp_path / "confapp"
     shutil.copytree(app, root)
     from deixon_engine.refine.begin import note_stateless

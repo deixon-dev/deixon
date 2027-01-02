@@ -96,7 +96,7 @@ def _store_model(root: Path, service: str, profile: str, runtime: str, confirm: 
                    via="elicitation", elicitation=dict(EL))
 
 
-def test_control_no_answers_no_model_keeps_the_output(app):
+def test_control_no_answers_no_model_keeps_the_output(app, admitting_pool):
     out = _confirm(app)
     c = out["confirmation"]
     assert c["runtime"] == "unknown" and c["verdict"] == "uncertain"
@@ -106,7 +106,7 @@ def test_control_no_answers_no_model_keeps_the_output(app):
 
 
 @pytest.mark.parametrize("runtime,verdict", [("cpython-free-threaded", "confirmed"), ("cpython-gil", "refuted")])
-def test_answers_file_runtime_reaches_confirm_without_service_or_profile(app, runtime, verdict):
+def test_answers_file_runtime_reaches_confirm_without_service_or_profile(app, runtime, verdict, admitting_pool):
     _answers(app, _lib(runtime))
     out = _confirm(app)
     c = out["confirmation"]
@@ -117,7 +117,7 @@ def test_answers_file_runtime_reaches_confirm_without_service_or_profile(app, ru
     assert "library (confirmed)" in out["verdict"]["profile"]
 
 
-def test_passed_service_and_profile_still_win_over_the_file(app):
+def test_passed_service_and_profile_still_win_over_the_file(app, admitting_pool):
     _answers(app, _lib("cpython-free-threaded"))
     _store_model(app, "confapp", "prod", "cpython-gil", confirm=False)
     out = _confirm(app, service="confapp", profile="prod")
