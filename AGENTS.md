@@ -36,6 +36,11 @@ A leak check runs on every commit and in CI (`tools/dev/leak_check.py`, tested b
 `.github/workflows/ci.yml`) and refuses machine paths and private email addresses. It cannot recognise most of the
 above, so the rules bind as written (GOVERNANCE.md Rule 1). When in doubt, leave it out and ask.
 
+Where an evals checkout stands beside this clone, the commit hook also runs the private deny-list scan, so a
+commit that would pass here and refuse at push refuses at commit instead. That block is machine-local: a fresh
+clone does not have it until the tracked copy (`tools/hooks/tool-pre-commit-private-scan.sh` in the evals
+checkout) is appended to `.git/hooks/pre-commit` by hand.
+
 ## Compliance
 
 Original work only, with sources cited in place; permissive-licence dependencies recorded in
