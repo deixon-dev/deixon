@@ -532,7 +532,7 @@ def test_the_tool_returns_a_refusal_for_a_clean_spec(app, tmp_path, admitting_po
     assert out["refused"] in ("ConfirmRefused", "LintRejected")
 
 
-def test_a_composition_counterexample_is_confirmed_through_its_tool(tmp_path):
+def test_a_composition_counterexample_is_confirmed_through_its_tool(tmp_path, admitting_pool):
     root = tmp_path / "counterapp"
     shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "defects_compose" / "counterapp", root)
     from deixon_engine.refine.begin import note_stateless
@@ -638,7 +638,7 @@ def test_the_skills_send_a_static_only_agent_to_confirm_counterexample():
         assert "branch conditions checked only in part" in " ".join(text.split()), name
 
 
-def test_a_deadlock_is_confirmed_only_where_the_blocked_thread_waits_on_a_blocking_call(tmp_path):
+def test_a_deadlock_is_confirmed_only_where_the_blocked_thread_waits_on_a_blocking_call(tmp_path, admitting_pool):
     root = tmp_path / "waitapp"
     shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "defects_compose" / "waitapp", root)
     from deixon_engine.refine.begin import note_stateless

@@ -58,7 +58,7 @@ def test_triage_tools_registered_with_and_without_java():
 # ---------------------------------------------------------------- behaviour
 
 
-def test_hunt_symptoms_freezes_and_reports(tmp_path):
+def test_hunt_symptoms_freezes_and_reports(tmp_path, admitting_pool):
     fn = _tools()["hunt_symptoms"].fn
     out = fn(root=str(_tree(tmp_path)), store=str(tmp_path / "store"), top=3)
     assert SpecStore(tmp_path / "store").has(out["fingerprint"])
@@ -89,7 +89,7 @@ def _gate_files(tmp_path: Path):
             "diff_path": str(diff), "intent_path": str(intent)}
 
 
-def test_gate_change_passes_and_refuses(tmp_path):
+def test_gate_change_passes_and_refuses(tmp_path, admitting_pool):
     fn = _tools()["gate_change"].fn
     args = _gate_files(tmp_path)
     _tools()["refine_intent"].fn(root=args["root"], intent_path=args["intent_path"])
@@ -105,7 +105,7 @@ def test_gate_change_passes_and_refuses(tmp_path):
     assert bad["refused"] == "InvalidPath"
 
 
-def test_mine_history_reports_and_gate_hook_prints(tmp_path):
+def test_mine_history_reports_and_gate_hook_prints(tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     repo = tmp_path / "r"
     repo.mkdir()
@@ -128,7 +128,7 @@ def test_mine_history_reports_and_gate_hook_prints(tmp_path):
     assert missing["refused"] == "GateError"
 
 
-def test_triage_tools_run_without_java_and_headless(monkeypatch, tmp_path):
+def test_triage_tools_run_without_java_and_headless(monkeypatch, tmp_path, admitting_pool):
     monkeypatch.setattr(srv, "check_prerequisites", lambda **k: list(NO_JAVA))
     tools = srv.build_server()._tool_manager._tools
     out = tools["hunt_symptoms"].fn(root=str(_tree(tmp_path)), store=str(tmp_path / "store"))

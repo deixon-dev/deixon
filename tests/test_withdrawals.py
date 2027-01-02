@@ -83,7 +83,7 @@ def test_what_is_protected(tmp_path):
     assert protected({"status": "deterministic defect", "evidence": "model-level"})
 
 
-def test_without_forms_a_bug_stays_marked_and_the_question_stays_open(tmp_path, tools):
+def test_without_forms_a_bug_stays_marked_and_the_question_stays_open(tmp_path, tools, admitting_pool):
     i = _bug(tmp_path)
     out = _withdraw(tools, tmp_path, i, "on reading, the lock covers it", NoForms())
     assert out["status"] == "kept" and out["recorded_as_open"]
@@ -95,7 +95,7 @@ def test_without_forms_a_bug_stays_marked_and_the_question_stays_open(tmp_path, 
     assert entry["withdrawal_proposed"]["reason"] == "on reading, the lock covers it"
 
 
-def test_the_persons_yes_withdraws_it_and_is_recorded(tmp_path, tools):
+def test_the_persons_yes_withdraws_it_and_is_recorded(tmp_path, tools, admitting_pool):
     i = _bug(tmp_path)
     out = _withdraw(tools, tmp_path, i, "the lock covers it", _ctx("yes"))
     assert out["withdrawn"]["decided_by"]["client"] == "scripted"
@@ -106,7 +106,7 @@ def test_the_persons_yes_withdraws_it_and_is_recorded(tmp_path, tools):
     assert w["withdrawn_by"] == "the person" and w["reason"] == "the lock covers it"
 
 
-def test_the_persons_no_keeps_it_and_answers_the_question(tmp_path, tools):
+def test_the_persons_no_keeps_it_and_answers_the_question(tmp_path, tools, admitting_pool):
     i = _bug(tmp_path)
     out = _withdraw(tools, tmp_path, i, "the lock covers it", _ctx("no"))
     assert out["status"] == "kept" and out["withdrawal_proposed"]["outcome"] == PERSON_KEPT
@@ -114,7 +114,7 @@ def test_the_persons_no_keeps_it_and_answers_the_question(tmp_path, tools):
     assert _open(tools, tmp_path) == []                                     # answered: keep it
 
 
-def test_a_decline_keeps_it_and_leaves_the_question_open(tmp_path, tools):
+def test_a_decline_keeps_it_and_leaves_the_question_open(tmp_path, tools, admitting_pool):
     i = _bug(tmp_path)
     out = _withdraw(tools, tmp_path, i, "the lock covers it", _ctx("", "decline"))
     assert out["status"] == "kept" and out["withdrawal_proposed"]["outcome"] == "declined"
@@ -156,7 +156,7 @@ def test_superseding_a_bug_with_one_as_strong_works_and_is_listed(tmp_path):
     assert j in [f["index"] for f in log.findings()]
 
 
-def test_a_model_level_finding_is_withdrawn_as_before_and_listed(tmp_path, tools):
+def test_a_model_level_finding_is_withdrawn_as_before_and_listed(tmp_path, tools, admitting_pool):
     j = _model_level(tmp_path)
     out = _withdraw(tools, tmp_path, j, "an abstraction artefact", NoForms())
     assert out["withdrawn"]["withdraws"] == j and "decided_by" not in out["withdrawn"]
@@ -164,7 +164,7 @@ def test_a_model_level_finding_is_withdrawn_as_before_and_listed(tmp_path, tools
     assert withdrawn_findings(FindingLog(tmp_path))[0]["withdrawn_by"] == "the agent"
 
 
-def test_an_empty_reason_is_still_refused(tmp_path, tools):
+def test_an_empty_reason_is_still_refused(tmp_path, tools, admitting_pool):
     i = _bug(tmp_path)
     out = _withdraw(tools, tmp_path, i, "  ", NoForms())
     assert out.get("refused") and "needs a reason" in json.dumps(out)

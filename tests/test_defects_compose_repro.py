@@ -111,7 +111,7 @@ OSpec == OInit /\\ [][\\E o \\in OrderIds : OPlace(o)]_OVars
 """
 
 
-def test_6_an_interface_that_instantiates_a_published_interface_can_be_published(shop):
+def test_6_an_interface_that_instantiates_a_published_interface_can_be_published(shop, admitting_pool):
     spec_dir = shop / "shop" / "orders" / ".deixon"
     (spec_dir / "Orders_Iface.tla").write_text(ORDERS_IFACE)
     out = _tool("publish_module_interface")(root=str(shop), bundle="shop.orders",
@@ -140,7 +140,7 @@ UnitPrice == 3
 """
 
 
-def test_7_refinement_check_resolves_the_module_specs_assumed_interfaces(shop):
+def test_7_refinement_check_resolves_the_module_specs_assumed_interfaces(shop, admitting_pool):
     spec_dir = shop / "shop" / "inventory" / ".deixon"
     assumed = spec_dir / "assumed" / "shop.billing"
     assumed.mkdir(parents=True)
@@ -157,7 +157,7 @@ def test_7_refinement_check_resolves_the_module_specs_assumed_interfaces(shop):
 
 # ---------------------------------------------------------------- 8, 9: deadlock reproduction through the tool
 
-def test_8_a_deadlock_is_reproduced_through_the_tool_with_the_models_completing_control(waitapp):
+def test_8_a_deadlock_is_reproduced_through_the_tool_with_the_models_completing_control(waitapp, admitting_pool):
     out = _tool("reproduce_counterexample")(**_wait_args(waitapp))
     assert "refused" not in out, out
     rep = out["reproduction"]
@@ -177,7 +177,7 @@ def test_8_the_headless_client_reproduces_the_deadlock_too(waitapp):
     assert out["reproduction"]["reproduced"] is True
 
 
-def test_9_reproduce_counterexample_carries_the_unconstrained_neighbours(waitapp):
+def test_9_reproduce_counterexample_carries_the_unconstrained_neighbours(waitapp, admitting_pool):
     out = _tool("reproduce_counterexample")(**_wait_args(waitapp, touched=["zkserver"]))
     assert out["verdict"]["neighbours"] == {"zkserver": "unconstrained"}
     assert "zkserver: unconstrained" in out["verdict"]["strength"]
@@ -226,7 +226,7 @@ def test_10_an_explicit_control_order_is_run_and_reported(counterapp, tmp_path):
         reproduce(run, harness, root=counterapp, copies=1, subject="Counting", control=["a"])
 
 
-def test_10_a_defect_that_fails_in_every_order_with_two_threads_is_a_race(counterapp):
+def test_10_a_defect_that_fails_in_every_order_with_two_threads_is_a_race(counterapp, admitting_pool):
     src = counterapp / ".deixon" / "compositions" / "harness_counting.py"
     always = src.parent / "harness_always.py"
     always.write_text(src.read_text().split("\ndef check")[0] +
@@ -248,7 +248,7 @@ def test_10_a_defect_that_fails_in_every_order_with_two_threads_is_a_race(counte
                                       property="AllCounted", catalogue="data-consistency", reproduction_id=rep["id"])
 
 
-def test_10_the_module_tool_takes_an_explicit_control(waitapp):
+def test_10_the_module_tool_takes_an_explicit_control(waitapp, admitting_pool):
     out = _tool("reproduce_counterexample")(**_wait_args(waitapp, control=[["waiter", "wait"], ["setter", "set"]]))
     rep = out["reproduction"]
     assert rep["control_ran"].startswith("schedule, given:") and rep["reproduced"] is True
@@ -256,7 +256,7 @@ def test_10_the_module_tool_takes_an_explicit_control(waitapp):
 
 # ---------------------------------------------------------------- 11: replaying a composition counterexample
 
-def test_11_a_composition_counterexample_is_replayed_on_the_real_code(counterapp):
+def test_11_a_composition_counterexample_is_replayed_on_the_real_code(counterapp, admitting_pool):
     out = _tool("reproduce_composition_counterexample")(**_counting_args(counterapp))
     assert "refused" not in out, out
     rep = out["reproduction"]
@@ -267,7 +267,7 @@ def test_11_a_composition_counterexample_is_replayed_on_the_real_code(counterapp
     assert out["failing_test"] is not None
 
 
-def test_11_a_composition_whose_steps_are_not_thread_steps_is_refused_with_its_reason(tmp_path):
+def test_11_a_composition_whose_steps_are_not_thread_steps_is_refused_with_its_reason(tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     comp = tmp_path / "composition"
     shutil.copytree(FIX / "composition", comp)
@@ -366,7 +366,7 @@ def test_11_require_thread_steps_refuses_a_step_that_names_no_thread_of_pc():
     require_thread_steps(labelled)                       # an instantiated operator's step binds to its thread
 
 
-def test_11_the_composition_tool_refuses_a_clean_composition(counterapp):
+def test_11_the_composition_tool_refuses_a_clean_composition(counterapp, admitting_pool):
     cfg = counterapp / ".deixon" / "compositions" / "Counting.cfg"
     cfg.write_text("SPECIFICATION Spec\nINVARIANT TypeOK\n")
     spec = cfg.with_suffix(".tla")
@@ -377,7 +377,7 @@ def test_11_the_composition_tool_refuses_a_clean_composition(counterapp):
 
 # ---------------------------------------------------------------- 12 (lead's addition): sibling cfgs through module_check
 
-def test_12_module_check_sees_the_module_specs_sibling_cfgs(counterapp):
+def test_12_module_check_sees_the_module_specs_sibling_cfgs(counterapp, admitting_pool):
     d = counterapp / "counterapp" / ".deixon"
     for cfg, prop in (("Counter.cfg", None), ("Counter_counted.cfg", "AllCounted")):
         out = _tool("module_check")(root=str(counterapp), bundle="counterapp", module=str(d / "Counter.tla"),
@@ -399,7 +399,7 @@ def _always_failing(counterapp) -> dict:
     return _tool("reproduce_composition_counterexample")(**_counting_args(counterapp, "harness_always.py"))
 
 
-def test_a_race_in_every_order_is_recorded_as_a_bug_and_listed(counterapp):
+def test_a_race_in_every_order_is_recorded_as_a_bug_and_listed(counterapp, admitting_pool):
     from deixon_engine.survey.policy import Policy
     from deixon_engine.survey.report import first_look
     out = _always_failing(counterapp)
@@ -443,7 +443,7 @@ def test_a_deterministic_defect_is_recorded_under_its_own_status_and_listed_with
     assert [(b["status"], b.get("label")) for b in bugs] == [("deterministic defect", DETERMINISTIC)]
 
 
-def test_a_race_or_an_unreproduced_run_is_refused_as_a_deterministic_defect(counterapp):
+def test_a_race_or_an_unreproduced_run_is_refused_as_a_deterministic_defect(counterapp, admitting_pool):
     race = _tool("reproduce_composition_counterexample")(**_counting_args(counterapp))["reproduction"]
     assert race["reproduced"] is True
     log = FindingLog(counterapp)

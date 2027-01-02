@@ -31,7 +31,7 @@ def _activate(run):
                                        via="elicitation", elicitation={"action": "accept"})
 
 
-def test_hook_text_names_both_calls(tmp_path):
+def test_hook_text_names_both_calls(tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "hook tool runs outside a run in tests")
     text = hook_text(store=SpecStore(tmp_path / "store"), baseline="fp", root=str(tmp_path),

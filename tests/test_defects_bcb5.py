@@ -218,7 +218,7 @@ def test_regenerating_over_an_agent_spec_keeps_its_header_and_skips_clashing_nam
     assert merge(res.text, sk.text, index).text == res.text
 
 
-def test_the_tool_reports_what_the_merge_skipped(pkg):
+def test_the_tool_reports_what_the_merge_skipped(pkg, admitting_pool):
     index = build_index(pkg)
     from deixon_engine.layout import module_spec_dir
     d = module_spec_dir(index, ("pkg",))
@@ -366,7 +366,7 @@ def lib(tmp_path) -> Path:
     return root
 
 
-def test_refused_elicitations_are_open_questions_until_answered(lib):
+def test_refused_elicitations_are_open_questions_until_answered(lib, admitting_pool):
     # no elicitation in this client: each question is refused, and recorded as open at the refusal
     for tool, args in (("ask_deployment_question", {"service": "lib", "profile": "library",
                                                      "dimension": "python_runtime"}),
@@ -392,7 +392,7 @@ def test_refused_elicitations_are_open_questions_until_answered(lib):
     assert left == ["library_usage"]
 
 
-def test_a_library_with_open_questions_is_labelled_library_not_none(lib):
+def test_a_library_with_open_questions_is_labelled_library_not_none(lib, admitting_pool):
     assert _model(str(lib), "lib", "none") is None                       # nothing asked: no model
     assert "library (UNCONFIRMED)" in _model(str(lib), "lib", "library").label()
     _call("ask_deployment_question", {"root": str(lib), "service": "lib", "profile": "library",
@@ -402,7 +402,7 @@ def test_a_library_with_open_questions_is_labelled_library_not_none(lib):
 
 # ================================================================ bare names
 
-def test_module_check_resolves_bare_names_and_refuses_unknown_ones(shop):
+def test_module_check_resolves_bare_names_and_refuses_unknown_ones(shop, admitting_pool):
     out = _tool("module_check")(root=str(shop), bundle="shop.inventory", module="Inventory", cfg="Inventory.cfg")
     assert "refused" not in out and out["outcome"] == "clean" and out["subject"] == "Inventory", out
     bad = _tool("module_check")(root=str(shop), bundle="shop.inventory", module="Inventry", cfg="Inventory.cfg")

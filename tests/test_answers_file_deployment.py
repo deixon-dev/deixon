@@ -126,7 +126,7 @@ def test_passed_service_and_profile_still_win_over_the_file(app, admitting_pool)
     assert "chosen" not in rj and "passed service/profile" in rj["why"] and rj["model"] == "confapp/prod"
 
 
-def test_the_only_confirmed_stored_model_is_used(app):
+def test_the_only_confirmed_stored_model_is_used(app, admitting_pool):
     _store_model(app, "confapp", "prod", "cpython-free-threaded", confirm=True)
     _store_model(app, "confapp", "staging", "cpython-gil", confirm=False)       # unconfirmed: never chosen
     out = _confirm(app)
@@ -134,7 +134,7 @@ def test_the_only_confirmed_stored_model_is_used(app):
     assert out["runtime_judged"]["chosen"] == "only confirmed model" and out["runtime_judged"]["model"] == "confapp/prod"
 
 
-def test_several_confirmed_models_choose_none_and_say_so(app):
+def test_several_confirmed_models_choose_none_and_say_so(app, admitting_pool):
     _store_model(app, "confapp", "prod", "cpython-free-threaded", confirm=True)
     _store_model(app, "confapp", "staging", "cpython-gil", confirm=True)
     out = _confirm(app)
@@ -144,14 +144,14 @@ def test_several_confirmed_models_choose_none_and_say_so(app):
     assert rj["runtimes"] == ["cpython-gil", "cpython-free-threaded"] and "pass service and profile" in rj["why"]
 
 
-def test_only_unconfirmed_models_choose_none(app):
+def test_only_unconfirmed_models_choose_none(app, admitting_pool):
     _store_model(app, "confapp", "prod", "cpython-free-threaded", confirm=False)
     out = _confirm(app)
     assert out["confirmation"]["runtime"] == "unknown"
     assert out["runtime_judged"]["chosen"] == "none" and "unconfirmed" in out["runtime_judged"]["why"]
 
 
-def test_a_file_profile_with_no_stored_model_is_built_from_the_file(app):
+def test_a_file_profile_with_no_stored_model_is_built_from_the_file(app, admitting_pool):
     _answers(app, _lib("cpython-free-threaded", profile="server").replace(", library_usage: several threads", ""))
     m, basis = srv._model_basis(str(app), None, None)
     assert basis["how"] == "answers-file" and basis["stored"] is False and m.profile == "server"
@@ -161,7 +161,7 @@ def test_a_file_profile_with_no_stored_model_is_built_from_the_file(app):
     assert out["confirmation"]["runtime"] == "cpython-free-threaded"
 
 
-def test_module_check_names_the_chosen_model(app):
+def test_module_check_names_the_chosen_model(app, admitting_pool):
     d = app / "confapp" / ".deixon"
     args = {"root": str(app), "bundle": "confapp", "module": str(d / "TightCounter.tla"),
             "cfg": str(d / "TightCounter.cfg")}
@@ -430,7 +430,7 @@ def test_an_ambiguous_default_stays_not_stated(tmp_path):
     assert [r for r in _dep(root)["ambiguous"] if r["option"] == "flavour"]
 
 
-def test_tools_read_an_unlisted_option_as_default_answered(tmp_path):
+def test_tools_read_an_unlisted_option_as_default_answered(tmp_path, admitting_pool):
     root = _hq(tmp_path / "u", "{_unlisted: default}")
     out = _tool("option_checklist")(root=str(root))
     a = out["answered"]["lookahead"]

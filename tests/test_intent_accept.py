@@ -69,7 +69,7 @@ def test_status_error_needs_the_persons_record():
     assert status_error({"id": "b", "status": "blocked", "reason": "r"}, {}) is None          # unchanged
 
 
-def test_the_persons_yes_writes_their_record(tmp_path, tools):
+def test_the_persons_yes_writes_their_record(tmp_path, tools, admitting_pool):
     p = _intent(tmp_path, {"status": "blocked", "reason": "ungrounded"})
     out = _accept(tools, p, _ctx("yes"))
     assert out["status"] == "accepted"
@@ -80,7 +80,7 @@ def test_the_persons_yes_writes_their_record(tmp_path, tools):
     assert _open(tools, tmp_path) == []
 
 
-def test_the_persons_no_blocks_the_item(tmp_path, tools):
+def test_the_persons_no_blocks_the_item(tmp_path, tools, admitting_pool):
     p = _intent(tmp_path, {"status": "accepted-ungrounded", "acceptance": {"by": "agent", "date": "2026-11-15"}})
     out = _accept(tools, p, _ctx("no"))
     assert out["status"] == "blocked"
@@ -89,7 +89,7 @@ def test_the_persons_no_blocks_the_item(tmp_path, tools):
     assert _open(tools, tmp_path) == []
 
 
-def test_a_decline_or_no_client_writes_nothing_and_leaves_it_open(tmp_path, tools):
+def test_a_decline_or_no_client_writes_nothing_and_leaves_it_open(tmp_path, tools, admitting_pool):
     p = _intent(tmp_path, {"status": "accepted-ungrounded", "acceptance": {"by": "agent", "date": "2026-11-15"}})
     before = p.read_text()
     assert _accept(tools, p, _ctx("", "decline"))["status"] == "not accepted"

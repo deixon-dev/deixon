@@ -144,7 +144,7 @@ def test_the_label_names_the_client_even_before_any_tool_runs(tmp_path):
     assert "answered by client-q" in m.label()
 
 
-def test_an_elicited_answer_wins_over_the_file(tmp_path):
+def test_an_elicited_answer_wins_over_the_file(tmp_path, admitting_pool):
     root = _lib(tmp_path)
     _file(root, ANSWERS)
     server = build_server(prerequisite_problems=[])
@@ -157,7 +157,7 @@ def test_an_elicited_answer_wins_over_the_file(tmp_path):
     assert answers["qlib.core.Counter"]["shared"] is True
 
 
-def test_the_evidence_policy_is_not_asked_again_once_chosen(tmp_path):
+def test_the_evidence_policy_is_not_asked_again_once_chosen(tmp_path, admitting_pool):
     root = _lib(tmp_path)
     server = build_server(prerequisite_problems=[])
     asked = []
@@ -183,7 +183,7 @@ def _known_model(root):
     DeploymentStore(root).save_proposal(m)
 
 
-def test_corrections_are_read(tmp_path):
+def test_corrections_are_read(tmp_path, admitting_pool):
     from deixon_engine.refine.begin import note_stateless
     note_stateless(str(tmp_path), "answers-file tests run outside a run")
     _known_model(tmp_path)
@@ -328,7 +328,7 @@ def test_a_malformed_questions_section_falls_through_to_open(tmp_path):
     assert out["status"] == "open", out
 
 
-def test_the_file_answers_through_mcp_without_elicitation(tmp_path):
+def test_the_file_answers_through_mcp_without_elicitation(tmp_path, admitting_pool):
     from deixon_engine.mcp.server import build_server
     root = _lib(tmp_path)
     qid = _qid("custom", "Is the pool shared?")

@@ -214,7 +214,7 @@ def test_an_unanswered_judge_question_lists_as_open_until_answered(tmp_path, adm
     assert all(q["kind"] != "judge-mode" for q in open_q["open"])
 
 
-def test_the_answers_file_can_choose_for_a_headless_client(tmp_path):
+def test_the_answers_file_can_choose_for_a_headless_client(tmp_path, admitting_pool):
     from answers_helper import person_froze  # the person's file, frozen when placed
     (tmp_path / ".deixon").mkdir()
     (tmp_path / ".deixon" / "answers.yaml").write_text(
@@ -227,7 +227,7 @@ def test_the_answers_file_can_choose_for_a_headless_client(tmp_path):
     assert j.chosen and j.enabled and j.decided_by["via"] == "answers-file"
 
 
-def test_a_malformed_judge_section_is_refused_not_ignored(tmp_path):
+def test_a_malformed_judge_section_is_refused_not_ignored(tmp_path, admitting_pool):
     from answers_helper import person_froze
     (tmp_path / ".deixon").mkdir()
     (tmp_path / ".deixon" / "answers.yaml").write_text(
@@ -239,7 +239,7 @@ def test_a_malformed_judge_section_is_refused_not_ignored(tmp_path):
     assert not load_policy(tmp_path).judge.chosen
 
 
-def test_the_answers_file_defaults_backends_to_everything(tmp_path):
+def test_the_answers_file_defaults_backends_to_everything(tmp_path, admitting_pool):
     from answers_helper import person_froze
     (tmp_path / ".deixon").mkdir()
     (tmp_path / ".deixon" / "answers.yaml").write_text(
@@ -261,7 +261,7 @@ def test_the_headless_client_cannot_choose_for_the_person(tmp_path):
     assert [q["kind"] for q in open_questions(tmp_path)] == ["judge-mode"]
 
 
-def test_judge_status_reports_choice_and_spend(tmp_path):
+def test_judge_status_reports_choice_and_spend(tmp_path, admitting_pool):
     from deixon_engine.judge import JudgeCall, judge
     server = build_server(prerequisite_problems=[])
     out = _call(server, "judge_status", {"root": str(tmp_path)})
@@ -276,7 +276,7 @@ def test_judge_status_reports_choice_and_spend(tmp_path):
     assert out["chosen"] is True and out["enabled"] is True and out["spend"]["calls"] == 1
 
 
-def test_judge_status_reports_a_malformed_policy(tmp_path):
+def test_judge_status_reports_a_malformed_policy(tmp_path, admitting_pool):
     (tmp_path / ".deixon").mkdir()
     (tmp_path / ".deixon" / "policy.yaml").write_text("judge: [1, 2]\n")
     server = build_server(prerequisite_problems=[])

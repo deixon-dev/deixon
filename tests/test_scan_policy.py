@@ -74,7 +74,7 @@ def test_a_hand_edited_weaker_value_is_not_in_force_and_the_report_says_so(tmp_p
     assert any("first_look.screen_slices = 0 is not in force" in ln and "default 50 is used" in ln for ln in lines)
 
 
-def test_no_client_stores_it_unbacked_and_the_question_stays_open(tmp_path, tools):
+def test_no_client_stores_it_unbacked_and_the_question_stays_open(tmp_path, tools, admitting_pool):
     out = _set(tools, tmp_path, screen_slices=0)
     assert out["status"] == "not in force" and out["not_in_force"] == [{"key": "screen_slices", "value": 0}]
     assert load_policy(tmp_path).screen_slices == 50
@@ -82,7 +82,7 @@ def test_no_client_stores_it_unbacked_and_the_question_stays_open(tmp_path, tool
     assert q["tool"] == "set_scan_policy" and "screen_slices = 0" in q["question"]
 
 
-def test_the_persons_yes_puts_it_in_force(tmp_path, tools):
+def test_the_persons_yes_puts_it_in_force(tmp_path, tools, admitting_pool):
     out = _set(tools, tmp_path, _ctx("yes"), screen_slices=0)
     assert out["status"] == "stored with the person's yes" and load_policy(tmp_path).screen_slices == 0
     rec = yaml.safe_load(state_path(tmp_path, "policy.yaml").read_text())["first_look"]["decided_by"]["screen_slices"]
@@ -90,7 +90,7 @@ def test_the_persons_yes_puts_it_in_force(tmp_path, tools):
     assert _open(tools, tmp_path) == []
 
 
-def test_the_persons_no_leaves_it_out(tmp_path, tools):
+def test_the_persons_no_leaves_it_out(tmp_path, tools, admitting_pool):
     out = _set(tools, tmp_path, _ctx("no"), screen_slices=0, depth_fraction=0.15)
     assert out["status"] == "the person said no" and out["left_out"] == {"screen_slices": 0}
     pol = load_policy(tmp_path)
@@ -98,13 +98,13 @@ def test_the_persons_no_leaves_it_out(tmp_path, tools):
     assert _open(tools, tmp_path) == []
 
 
-def test_a_decline_stores_it_unbacked_and_open(tmp_path, tools):
+def test_a_decline_stores_it_unbacked_and_open(tmp_path, tools, admitting_pool):
     out = _set(tools, tmp_path, _ctx("", "decline"), screen_slices=0)
     assert out["status"] == "not in force" and load_policy(tmp_path).screen_slices == 50
     assert len(_open(tools, tmp_path)) == 1
 
 
-def test_a_stronger_setting_needs_nothing(tmp_path, tools):
+def test_a_stronger_setting_needs_nothing(tmp_path, tools, admitting_pool):
     out = _set(tools, tmp_path, screen_slices="all", depth_fraction=0.2, depth_max=10)
     assert out["status"] == "stored" and load_policy(tmp_path).screen_slices == "all"
 
