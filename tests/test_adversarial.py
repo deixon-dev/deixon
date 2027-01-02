@@ -83,6 +83,42 @@ pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1", reason="
 #: One tool call is one process: generous enough for a cold interpreter on a loaded machine.
 CALL_TIMEOUT = 240.0
 
+#: The hermetic run pool, same numbers as ``tests/test_mcp_tool_contract.py::POOL_ENV`` (see its
+#: comment for the why): every spawned server admits against a fixture-local pool, so a host below
+#: the product's 17,860 MiB floor answers ``VolumeTooFull`` here no more than it does there.
+POOL_ENV = {
+    "DX_POOL_SLOTS": "6",
+    "DX_RUN_TMP_MB": "256",
+    "DX_RUN_TMP_ENTRIES": "200000",
+    "DX_RUN_TMP_TICK": "5",
+    "DX_TMP_RATE_MBPS": "8",
+    "DX_KEPT_MB": "320",
+    "DX_HOST_RESERVE_MB": "1",
+    "DX_TMP_POOL_GB": "2",
+    "DX_POOL_WAIT": "0",
+}
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_pool(tmp_path):
+    """Serve this test's spawned servers from a fixture-local run pool, restoring the host's knobs after.
+
+    The forty-odd ``call``/``calls`` sites share two helpers with no pool argument; threading one
+    through every assertion would bury the family, so the pool rides the environment the spawned
+    servers inherit.  Function-scoped with a restore, so no other file in the worker sees it.
+    """
+    saved = {key: os.environ.get(key) for key in ("DX_HOME", "DEIXON_RUN_POOL", *POOL_ENV)}
+    home = tmp_path / "pool-home"
+    os.environ.update({"DX_HOME": str(home), "DEIXON_RUN_POOL": str(home / "tmp"), **POOL_ENV})
+    try:
+        yield home
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
 
 # --------------------------------------------------------------------------------------------- the protocol
 

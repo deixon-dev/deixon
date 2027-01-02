@@ -24,20 +24,40 @@ FIX = ROOT / "tests" / "fixtures" / "shop"
 
 pytestmark = pytest.mark.skipif(os.environ.get("DX_SKIP_STDIO") == "1", reason="opt-out for constrained runners")
 
+#: The hermetic run pool, same numbers as ``tests/test_mcp_tool_contract.py::POOL_ENV`` (see its
+#: comment for the why): every server child admits against a fixture-local pool, so a host below
+#: the product's 17,860 MiB floor answers ``VolumeTooFull`` here no more than it does there.
+POOL_ENV = {
+    "DX_POOL_SLOTS": "6",
+    "DX_RUN_TMP_MB": "256",
+    "DX_RUN_TMP_ENTRIES": "200000",
+    "DX_RUN_TMP_TICK": "5",
+    "DX_TMP_RATE_MBPS": "8",
+    "DX_KEPT_MB": "320",
+    "DX_HOST_RESERVE_MB": "1",
+    "DX_TMP_POOL_GB": "2",
+    "DX_POOL_WAIT": "0",
+}
+
+
+def _pool_env(home: Path) -> dict[str, str]:
+    """The hermetic pool rooted at ``home``: its pool, ledger and locks, nothing of the host's."""
+    return {"DX_HOME": str(home), "DEIXON_RUN_POOL": str(home / "tmp"), **POOL_ENV}
+
 
 def _default_src() -> Path:
     """The engine source used unless a caller names another: the replay subprocess sets its mutant here."""
     return Path(os.environ.get("DX_MCP_STDIO_SRC", str(ROOT / "src")))
 
 
-def _session(src: Path | None = None):
+def _session(src: Path | None = None, *, home: Path):
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     src = Path(src) if src is not None else _default_src()
     params = StdioServerParameters(command=sys.executable, args=["-m", "deixon_engine.mcp"],
                                    env={**os.environ, "PYTHONPATH": str(src or ROOT / "src"),
-                                        "DX_MEM_LIMIT_MB": "0"},
+                                        "DX_MEM_LIMIT_MB": "0", **_pool_env(home)},
                                    cwd=str(ROOT))
     return stdio_client(params), ClientSession
 
@@ -46,8 +66,8 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-async def _list_and_call(root):
-    make_client, ClientSession = _session()
+async def _list_and_call(root, home: Path):
+    make_client, ClientSession = _session(home=home)
     async with make_client as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
@@ -64,7 +84,7 @@ def test_stdio_lists_tools_with_schemas_and_calls_one(tmp_path):
     work = tmp_path / "shop"
     shutil.copytree(FIX, work)
     note_stateless(str(work), "stdio smoke test runs outside a run")
-    names, out = _run(_list_and_call(work))
+    names, out = _run(_list_and_call(work, tmp_path / "pool-home"))
     assert "clone_boundary_report" in names and "generate_skeleton" in names
     schema = names["clone_boundary_report"].input_schema
     assert "root" in schema.get("properties", {})
@@ -72,8 +92,8 @@ def test_stdio_lists_tools_with_schemas_and_calls_one(tmp_path):
     assert "unparsed_files" in out.content[0].text
 
 
-async def _unknown_tool():
-    make_client, ClientSession = _session()
+async def _unknown_tool(home: Path):
+    make_client, ClientSession = _session(home=home)
     async with make_client as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
@@ -84,8 +104,8 @@ async def _unknown_tool():
             return out
 
 
-def test_stdio_unknown_tool_is_a_clean_error():
-    out = _run(_unknown_tool())
+def test_stdio_unknown_tool_is_a_clean_error(tmp_path):
+    out = _run(_unknown_tool(tmp_path / "pool-home"))
     text = out if isinstance(out, str) else (out.content[0].text if out.content else "")
     assert "Traceback" not in text
     assert "no_such_tool_xyz" in text or "Unknown tool" in text or "unknown" in text.lower()
@@ -103,8 +123,8 @@ def _refusal_tree(path: Path) -> Path:
     return root
 
 
-async def _call_once(src: Path, tool: str, arguments: dict):
-    make_client, ClientSession = _session(src)
+async def _call_once(src: Path, tool: str, arguments: dict, home: Path):
+    make_client, ClientSession = _session(src, home=home)
     async with make_client as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
@@ -114,7 +134,8 @@ async def _call_once(src: Path, tool: str, arguments: dict):
 def _probe_refusal_is_a_body(src: Path, tmp_path: Path) -> None:
     """The named test's assertion: a refusal is the JSON body the caller branches on, not a transport error."""
     root = _refusal_tree(tmp_path)
-    out = _run(_call_once(src, "dependants", {"root": str(root), "provider": "p"}))
+    out = _run(_call_once(src, "dependants", {"root": str(root), "provider": "p"},
+                           tmp_path / "pool-home"))
     text = "".join(getattr(block, "text", "") for block in (out.content or []))
     assert not out.is_error, f"the refusal reached the caller as a protocol error: {text}"
     assert "Traceback (most recent call last)" not in text, f"a traceback reached the caller: {text}"
@@ -129,14 +150,14 @@ def test_a_refusal_reaches_the_caller_as_a_body_over_stdio(tmp_path):
     _probe_refusal_is_a_body(_default_src(), tmp_path / "healthy")
 
 
-async def _both_eras():
+async def _both_eras(home: Path):
     from mcp.client.session import HANDSHAKE_PROTOCOL_VERSIONS
-    make_legacy, ClientSession = _session()
+    make_legacy, ClientSession = _session(home=home)
     async with make_legacy as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
             legacy = (s.protocol_version, {t.name for t in (await s.list_tools()).tools})
-    make_modern, _ = _session()
+    make_modern, _ = _session(home=home)
     async with make_modern as (read, write):
         async with ClientSession(read, write) as s:
             disc = await s.discover()
@@ -145,8 +166,8 @@ async def _both_eras():
     return HANDSHAKE_PROTOCOL_VERSIONS, legacy, modern
 
 
-def test_stdio_speaks_both_protocol_eras():
-    handshake, legacy, modern = _run(_both_eras())
+def test_stdio_speaks_both_protocol_eras(tmp_path):
+    handshake, legacy, modern = _run(_both_eras(tmp_path / "pool-home"))
     assert legacy[0] in handshake and legacy[0] != "2026-07-28", legacy[0]
     assert {"clone_boundary_report", "generate_skeleton"} <= legacy[1]
     assert modern[0] == "2026-07-28", modern[0]
@@ -170,14 +191,15 @@ def _probe_refusal_names_its_class(src: Path, tmp_path: Path) -> None:
     work = tmp_path / "refuse"
     shutil.copytree(FIX, work)
     note_stateless(str(work), "stdio refusal test runs outside a run")
-    out = _run(_call_once(src, "read_skill", {"name": "no-such-skill"}))
+    out = _run(_call_once(src, "read_skill", {"name": "no-such-skill"}, tmp_path / "pool-home"))
     assert not out.is_error
     body = json.loads(out.content[0].text)
     assert body["refused"] == "UnknownSkill" and "no skill named" in body["reason"], body
     state = work / ".deixon" / "stateless.json"
     state.unlink()
     state.symlink_to(work / "no-such-dir" / "target")
-    out = _run(_call_once(src, "note_stateless", {"root": str(work), "reason": "refusal probe"}))
+    out = _run(_call_once(src, "note_stateless", {"root": str(work), "reason": "refusal probe"},
+                           tmp_path / "pool-home"))
     assert not out.is_error
     body = json.loads(out.content[0].text)
     assert body["refused"] == "OperationRefused" and "note_stateless" in body["reason"], body
@@ -188,8 +210,8 @@ def test_stdio_refusal_names_the_refusal_class(tmp_path):
     _probe_refusal_names_its_class(_default_src(), tmp_path / "healthy")
 
 
-async def _call_many(src: Path, calls: list[tuple[str, dict]]):
-    make_client, ClientSession = _session(src)
+async def _call_many(src: Path, calls: list[tuple[str, dict]], home: Path):
+    make_client, ClientSession = _session(src, home=home)
     async with make_client as (read, write):
         async with ClientSession(read, write) as s:
             await s.initialize()
@@ -210,7 +232,7 @@ def _probe_schema_type_check_refuses_wrong_types(src: Path, tmp_path: Path) -> N
          "spec_paths", "list"),
         ("lazy_check", {"base_root": str(root), "head_root": str(root), "budget": {}}, "budget", "integer"),
     )
-    outs = _run(_call_many(src, [(tool, args) for tool, args, _, _ in cases]))
+    outs = _run(_call_many(src, [(tool, args) for tool, args, _, _ in cases], tmp_path / "pool-home"))
     for (tool, _, field_name, kind), out in zip(cases, outs):
         text = "".join(getattr(block, "text", "") for block in (out.content or []))
         assert out.is_error, f"{tool} accepted a wrong-typed {field_name}: {text}"
